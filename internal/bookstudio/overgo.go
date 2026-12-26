@@ -43,6 +43,9 @@ func (st *Studio) post(ctx context.Context, path string, body any) ([]byte, http
 	return st.send(ctx, path, "application/json", bytes.NewReader(sent))
 }
 
+// Only transient failures can use a continuation's retry allowance.
+type transientFailure struct{ error }
+
 func (st *Studio) send(ctx context.Context, path, contentType string, body io.Reader) ([]byte, http.Header, error) {
 	method := http.MethodPost
 	if body == nil {
@@ -65,7 +68,11 @@ func (st *Studio) send(ctx context.Context, path, contentType string, body io.Re
 		return nil, nil, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("%s answered %s: %s", path, response.Status, raw)
+		err := fmt.Errorf("%s answered %s: %s", path, response.Status, raw)
+		if response.StatusCode >= http.StatusInternalServerError || response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusRequestTimeout {
+			err = transientFailure{err}
+		}
+		return nil, nil, err
 	}
 	return raw, response.Header, nil
 }

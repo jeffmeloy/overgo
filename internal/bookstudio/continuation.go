@@ -19,12 +19,13 @@ type clipStart struct {
 }
 
 type extension struct {
-	Revision int    `json:"revision"`
-	Take     int    `json:"take,omitzero" says:"The shown take, starting at 1. Omit with shot to use imported footage."`
-	Method   string `json:"method" says:"native continues the saved end, reference starts a new shot."`
-	Prompt   string `json:"prompt"`
-	Frames   int    `json:"frames" says:"Total generated frames including any repeated opening."`
-	Draft    bool   `json:"draft,omitzero" says:"A reference restart without refinement or a saved tail."`
+	Chain    *chainLimits `json:"chain,omitzero" says:"Bounded native continuations from this take."`
+	Revision int          `json:"revision"`
+	Take     int          `json:"take,omitzero" says:"The shown take, starting at 1. Omit with shot to use imported footage."`
+	Method   string       `json:"method" says:"native continues the saved end, reference starts a new shot. Resume a paused chain with resume, or approve its shown take and continue with approve."`
+	Prompt   string       `json:"prompt"`
+	Frames   int          `json:"frames" says:"Total generated frames including any repeated opening."`
+	Draft    bool         `json:"draft,omitzero" says:"A reference restart without refinement or a saved tail."`
 }
 
 type extensionGrid struct {
@@ -129,38 +130,85 @@ func (st *Studio) startExtension(ctx context.Context, ask askMake) error {
 	if err != nil {
 		return err
 	}
+	if ask.Extend.Chain != nil || ask.Extend.Method == "resume" || ask.Extend.Method == "approve" {
+		return st.startChain(ctx, f, ask)
+	}
+	p, err := st.planExtension(ctx, f, ask)
+	if err != nil {
+		return err
+	}
+	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
+		say(Filming + ": " + p.shot)
+		take, err := p.draw(ctx, st)
+		if err != nil {
+			return err
+		}
+		save := func(now *Film) error {
+			if now.Revision != f.Revision {
+				return ErrChanged
+			}
+			if !p.alternate {
+				now.Script = f.Script
+			}
+			now.Takes[p.shot] = append(now.Takes[p.shot], take)
+			return nil
+		}
+		if p.alternate {
+			return st.record(ctx, ask.Film, save)
+		}
+		_, err = st.Change(ctx, ask.Film, save)
+		return err
+	})
+}
+
+type plannedExtension struct {
+	shot, asked string
+	source      artifact.ID
+	request     shotRequest
+	alternate   bool
+}
+
+func (p *plannedExtension) draw(ctx context.Context, st *Studio) (Take, error) {
+	take, err := st.drawTake(ctx, p.request)
+	take.Asked, take.Parent = p.asked, p.source
+	return take, err
+}
+
+// Plan against a private film snapshot. The new shot is published with its take.
+func (st *Studio) planExtension(ctx context.Context, f *Film, ask askMake) (*plannedExtension, error) {
 	e := ask.Extend
 	if f.Revision != e.Revision {
-		return ErrChanged
+		return nil, ErrChanged
 	}
 	if f.Production.Mode != movie || ask.Branch != nil || ask.Output != nil || ask.Preview != 0 || ask.Until != "" ||
 		strings.TrimSpace(e.Prompt) == "" || !slices.Contains(shotLengths().Frames, e.Frames) {
-		return errors.New("choose a movie, prompt and supported shot length")
+		return nil, errors.New("choose a movie, prompt and supported shot length")
 	}
 	defer f.listing()()
+	var err error
 	var sc *Scene
 	var at int
 	source := f.Production.Footage
 	if ask.Shot == "" {
 		if !source.Valid() || e.Take != 0 {
-			return errors.New("choose imported footage")
+			return nil, errors.New("choose imported footage")
 		}
 	} else {
 		sc, at, err = f.Script.Shot(ask.Shot)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		takes := f.Takes[ask.Shot]
 		before, err := f.shows(sc, at)
 		if err != nil {
-			return fmt.Errorf("keep the source take before extending it: %w", err)
+			return nil, fmt.Errorf("keep the source take before extending it: %w", err)
 		}
 		if e.Take < 1 || e.Take > len(takes) || before != &takes[e.Take-1] {
-			return errors.New("keep the source take before extending it")
+			return nil, errors.New("keep the source take before extending it")
 		}
 		if e.Method == "native" {
 			if why := st.restartReason(ctx, f, before); why != "" {
-				return errors.New(why)
+				return nil, errors.New(why)
 			}
 		}
 		source = before.Clip
@@ -176,7 +224,7 @@ func (st *Studio) startExtension(ctx context.Context, ask askMake) error {
 		shot.Opens = InTake
 		usable -= limitsNow().HeldFrames.count()
 	default:
-		return errors.New("choose a reference restart or a final native continuation")
+		return nil, errors.New("choose a reference restart or a final native continuation")
 	}
 	shot.Seconds = float64(usable) / limitsNow().FramesPerSecond.Value
 	// A second ending belongs beside the first one. Never splice a new
@@ -199,39 +247,17 @@ func (st *Studio) startExtension(ctx context.Context, ask askMake) error {
 	}
 	request, err := f.shotRequest(sc, at)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	asked, err := digest(request)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	request.Seed = f.seed(shot.ID)
 	for _, other := range f.Takes[shot.ID] {
 		request.Seed = max(request.Seed, other.Seed+1)
 	}
-	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
-		say(Filming + ": " + shot.ID)
-		take, err := st.drawTake(ctx, request)
-		if err != nil {
-			return err
-		}
-		take.Asked, take.Parent = asked, source
-		save := func(now *Film) error {
-			if now.Revision != e.Revision {
-				return ErrChanged
-			}
-			if !alternate {
-				now.Script = f.Script
-			}
-			now.Takes[shot.ID] = append(now.Takes[shot.ID], take)
-			return nil
-		}
-		if alternate {
-			return st.record(ctx, ask.Film, save)
-		}
-		_, err = st.Change(ctx, ask.Film, save)
-		return err
-	})
+	return &plannedExtension{shot.ID, asked, source, request, alternate}, nil
 }
 
 // Reserve IDs from the whole script once, including scenes without

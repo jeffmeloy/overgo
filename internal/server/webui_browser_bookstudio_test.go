@@ -61,12 +61,12 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	check(`(() => { studioButton('b · has a take').click(); studioButton('Keep this take').click(); return true; })()`)
 	settle(`!!studioButton('Take 1 · 39 frames · kept') && studioField('shot b').readyState > 0`)
 	check(`(() => { [...studio.querySelectorAll('summary')].find((each) => each.textContent === 'What happens in the shot').click(); studioWrite('What happens', 'Tomas listens.'); return true; })()`)
-	settle(`!studio.querySelector('.err-banner') && !!studioButton('Undo the last change') && studioField('The scene is in').value === 'jetty'`)
+	settle(`!studio.querySelector('.err-banner') && !!studioButton('Undo the last change') && studioField('The scene is in').value === 'jetty' && studioField('Current shot prompt').textContent.includes('Tomas listens')`)
 
 	// The person still writes in the field when somebody else changes it.
 	const theirs = `{"film":"crossing","at":["script","scenes","sc1","shots","b","action"],"was":"Tomas listens.","to":"Tomas laughs."}`
 	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/edit", theirs), http.StatusOK)
-	settle(`studio.querySelector('pre').textContent.includes('Tomas laughs') && studioField('What happens').value === 'Tomas listens.'`)
+	settle(`studioField('Current shot prompt').textContent.includes('Tomas laughs') && studioField('What happens').value === 'Tomas listens.'`)
 	check(`(() => { studioWrite('What happens', 'Tomas weeps.'); return true; })()`)
 	settle(`laneShown(studioField("BookStudio's answer")) && studioField("BookStudio's answer").textContent.includes('someone changed it meanwhile') &&
   studioField("BookStudio's answer").getBoundingClientRect().bottom <= innerHeight`)
@@ -230,6 +230,21 @@ func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
 	film := testcheck.Must(handler.studio.Film(t.Context(), "crossing"))(t)
 	if film.Keep["a"] != file.ID || film.Takes["a"][0].From != 1 || len(handler.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
 		t.Fatal("switching modes changed the approved cut or ran a model")
+	}
+}
+
+func studioPage(t *testing.T, check, settle func(string), ready, controls string) func() {
+	t.Helper()
+	return func() {
+		t.Helper()
+		settle(ready)
+		check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = name => inputOf(panel,name);
+  window.press = name => pressStudio(panel,name);
+` + controls + `
+})()`)
 	}
 }
 
@@ -431,21 +446,12 @@ func TestWebUIBrowserStudioCompareTakes(t *testing.T) {
 	defer server.Close()
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
 	defer browser.Close()
-	open := func() {
-		t.Helper()
-		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="shot a"]')`)
-		check(`(() => {
-  window.panel = document.querySelector('#panel-bookstudio');
-` + projectControls + `
-  window.get = label => inputOf(panel,label);
-  window.press = name => pressStudio(panel,name);
+	open := studioPage(t, check, settle, webuilane.TabBuilt("bookstudio")+` && !!document.querySelector('#panel-bookstudio [aria-label="shot a"]')`, `
   window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
   window.kept = n => [...panel.querySelectorAll("button")].some(b => b.textContent.startsWith("Take "+n+" · ") && b.textContent.includes(" · kept"));
   window.readFilm = () => overgo.api.get("/bookstudio/film?film=crossing");
   window.pair = () => [get("A clip"),get("B clip")];
-  return has("Another seed") && get("Branch prompt").value.length>0;
-})()`)
-	}
+  return has("Another seed") && get("Branch prompt").value.length>0;`)
 	open()
 	check(`(press("Another seed"),true)`)
 	settle(`has("Compare takes")`)

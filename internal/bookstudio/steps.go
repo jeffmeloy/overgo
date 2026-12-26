@@ -408,6 +408,7 @@ func (st *Studio) drawTake(ctx context.Context, request shotRequest) (Take, erro
 }
 
 type takeBranch struct {
+	Locked   []int   `json:"locked,omitzero" says:"One-based prompt lines to preserve at their current positions during this rewrite."`
 	Revision int     `json:"revision"`
 	Take     int     `json:"take" says:"Take number in the shot, starting at 1."`
 	Prompt   *string `json:"prompt,omitzero" says:"Replace the prompt at the same seed. Omit to change only the seed."`
@@ -443,6 +444,12 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 	} else {
 		if strings.TrimSpace(*b.Prompt) == "" || *b.Prompt == request.Prompt {
 			return errors.New("enter a different prompt to keep the same seed")
+		}
+		old, next := strings.Split(request.Prompt, "\n"), strings.Split(*b.Prompt, "\n")
+		for _, line := range b.Locked {
+			if line < 1 || line > len(old) || line > len(next) || old[line-1] != next[line-1] {
+				return fmt.Errorf("restore locked prompt line %d", line)
+			}
 		}
 		request.Prompt, request.Seed = *b.Prompt, 0
 		asked, err = digest(request)

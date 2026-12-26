@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -51,12 +52,7 @@ func TestWebUIBrowserStudioContinuation(t *testing.T) {
 	defer server.Close()
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
 	defer browser.Close()
-	open := func() {
-		t.Helper()
-		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Start with"]')`)
-		check(`(() => {
-  window.panel = document.querySelector('#panel-bookstudio');
-` + projectControls + `
+	open := studioPage(t, check, settle, webuilane.TabBuilt("bookstudio")+` && !!document.querySelector('#panel-bookstudio [aria-label="Start with"]')`, `
   window.nextShot = () => inputOf(panel, "What happens next") || inputOf(panel, "New shot from footage");
   window.clipForm = () => nextShot().closest('[role="group"]');
   window.start = (words, frames, action) => {
@@ -65,9 +61,7 @@ func TestWebUIBrowserStudioContinuation(t *testing.T) {
     pressStudio(clipForm(), action);
     return true;
   };
-  return true;
-})()`)
-	}
+  return true;`)
 	open()
 	clip := syntheticPlayableMP4(t, 160, 96, 24, 24)
 	check(`(() => {
@@ -146,5 +140,167 @@ func TestWebUIBrowserStudioContinuation(t *testing.T) {
 	if shot := read(3); len(ws.inputs) != 4 || shot.Preset != "draft" || shot.SaveTail || shot.Video != continued.Clip ||
 		shot.Continuation.Valid() || shot.Overlap != 0 || shot.DriftStats != nil || final.Production.Footage != source || final.Screens[2].Offset != 0 {
 		t.Fatalf("draft restart inherited a continuation or lost the original: %+v", shot)
+	}
+}
+
+func TestWebUIBrowserStudioApprovedChain(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "Studio saves a bounded continuation in Chromium")
+	h, _ := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		return serveTestRequest(h, http.MethodPost, "/bookstudio/"+path, body)
+	}
+	// A different tail per clip makes replaying any earlier hop observable.
+	var tails []artifact.Content
+	for i := range 8 {
+		tails = append(tails, testcheck.Must(h3TailContract.OwnedContentBytes([]byte{byte(i)}))(t))
+	}
+	drift := testcheck.Must(artifact.JSONContent(h3DriftContract, [2][24]float32{{1}, {2}}))(t)
+	testcheck.Must(h.repository.Commit(t.Context(), artifact.Batch{Key: "studio/chain", Contents: append(tails, drift)}))(t)
+	var file attachmentIntake
+	video := intakeRequest(h, "video/mp4", string(syntheticPlayableMP4(t, 224, 128, 124, 24)))
+	requireStatus(t, video, http.StatusOK)
+	testcheck.NoError(t, json.Unmarshal(video.Body.Bytes(), &file))
+	answer := ws.answer
+	ws.answer = func(c WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
+		var r latentvideo.Ref2VAShot
+		testcheck.NoError(t, json.Unmarshal(input, &r))
+		testcheck.NoError(t, r.Validate())
+		made, ok := answer(c, input)
+		if r.Prompt == "Jump" {
+			made.Outputs[0] = testcheck.Must(artifact.ParseID(file.ID))(t)
+		}
+		made.Outputs = append(made.Outputs, tails[len(ws.inputs)-1].Descriptor.ID)
+		if !r.Continuation.Valid() {
+			made.Outputs = append(made.Outputs, drift.Descriptor.ID)
+		}
+		return made, ok
+	}
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	var attempts int
+	h.studio.Client.Transport = ownRequests{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		switch attempts {
+		case 2, 9, 10:
+			http.Error(w, "interrupted generation", http.StatusServiceUnavailable)
+			return
+		case 11:
+			http.Error(w, "missing reference", http.StatusUnprocessableEntity)
+			return
+		case 4:
+			<-release
+		}
+		h.ServeHTTP(w, r)
+	})}
+	requireStatus(t, post("create", `{"title":"Crossing","production":{"footage":"`+file.ID+`"}}`), http.StatusOK)
+	requireStatus(t, post("make", `{"film":"crossing","extend":{"revision":1,"method":"reference","prompt":"River\nFog","frames":124}}`), http.StatusOK)
+	if left := studioRun(t, h); left != "" {
+		t.Fatal(left)
+	}
+	state := func() *bookstudio.State {
+		t.Helper()
+		return testcheck.Must(h.studio.State(t.Context(), "crossing"))(t)
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	defer func() { unblock(); h.studio.Close() }()
+	open := studioPage(t, check, settle, webuilane.TabOpen("bookstudio")+` && !!document.querySelector('#panel-bookstudio [aria-label="shot shot-1"]')`, `
+  window.progress = () => get("Chain progress")?.textContent || "";
+  window.queueClips = (prompt,clips,seconds,stop) => {
+    get("What happens next").value = prompt;
+    choose(get("Shot length"),"124");
+    choose(get("Clip limit"),clips);
+    choose(get("New footage limit (s)"),seconds);
+    choose(get("Retries per clip"),"1");
+    choose(get("Stop condition"),stop);
+    press("Start chain");
+    return true;
+  };
+  return true;`)
+	open()
+	check(`!!get("Clip limit") && get("Chain quality").querySelector('[value="draft"]').disabled`)
+	check(`(() => {
+  get("Lock line 1").click();
+  const prompt = get("Branch prompt");
+  prompt.value = "Sea\nDawn";
+  prompt.dispatchEvent(new Event("input"));
+  const btn = [...panel.querySelectorAll("button")].find(b=>b.textContent==="Rewrite prompt");
+  if (!btn.disabled || !get("Prompt changes").textContent.includes("− River")) return false;
+  prompt.value = "River\nDawn";
+  prompt.dispatchEvent(new Event("input"));
+  return !btn.disabled && get("Prompt changes").textContent.includes("+ Dawn");
+})()`)
+	initial := state()
+	requireStatus(t, post("make", fmt.Sprintf(`{"film":"crossing","shot":"shot-1","branch":{"revision":%d,"take":1,"locked":[1],"prompt":"Sea"}}`, initial.Revision)), http.StatusUnprocessableEntity)
+	native := func(shot string, revision int, draft bool) *httptest.ResponseRecorder {
+		return post("make", fmt.Sprintf(`{"film":"crossing","shot":"%s","extend":{"revision":%d,"take":1,"method":"native","prompt":"Next","frames":124,"draft":%t,"chain":{"clips":2,"retries":1,"stop":"faults"}}}`, shot, revision, draft))
+	}
+	requireStatus(t, native("shot-1", initial.Revision, true), http.StatusUnprocessableEntity)
+	check(`queueClips("Follow the boat",5,12.75,"faults")`)
+	settle(`progress().includes("1 of 5 clips") && statusOfFilm().includes("Clip 2")`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	settle(`statusOfFilm().includes("Clip 2")`)
+	requireStatus(t, post("stop", `{"film":"crossing"}`), http.StatusOK)
+	unblock()
+	settle(`progress().includes("2 of 5 clips") && progress().includes("Paused")`)
+	if f := state(); len(f.Screens) != 3 || len(f.Keep) != 0 || attempts != 4 {
+		t.Fatalf("stop lost the in-flight clip, ran ahead or approved it: %d screens, %v kept, %d calls", len(f.Screens), f.Keep, attempts)
+	}
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`(press("Resume chain"),true)`)
+	settle(`progress().includes("Duration limit reached") && !statusOfFilm().includes("Being made")`)
+	auto := state()
+	if len(auto.Screens) != 4 || len(auto.Keep) != 0 || len(ws.inputs) != 4 || attempts != 5 {
+		t.Fatalf("wrong automatic range: %d screens, %v kept, %d calls", len(auto.Screens), auto.Keep, attempts)
+	}
+	for i := 1; i < 4; i++ {
+		var r latentvideo.Ref2VAShot
+		testcheck.NoError(t, json.Unmarshal(ws.inputs[i], &r))
+		if r.Continuation != tails[i-1].Descriptor.ID || r.Prompt != "Follow the boat" || r.Overlap != 22 || !r.SaveTail ||
+			auto.Screens[i].Samples*24 != 102*auto.Screens[i].Rate || auto.Takes[auto.Screens[i].Shot][0].Parent != auto.Screens[i-1].Clip {
+			t.Fatalf("clip %d did not continue its predecessor: %+v", i, r)
+		}
+	}
+	check(`(press("Review shot-4"),queueClips("Reach shore",2,0,"review"))`)
+	settle(`progress().includes("Review this take") && !statusOfFilm().includes("Being made")`)
+	pending := state()
+	if len(pending.Keep) != 0 || len(pending.Screens) != 5 {
+		t.Fatal("review must pause without approving")
+	}
+	requireStatus(t, post("make", fmt.Sprintf(`{"film":"crossing","shot":"shot-5","extend":{"revision":%d,"take":1,"method":"resume"}}`, pending.Revision)), http.StatusUnprocessableEntity)
+	check(`(press("Review shot-5"),press("Approve and continue"),true)`)
+	settle(`progress().includes("Clip limit reached") && !statusOfFilm().includes("Being made")`)
+	reviewed := state()
+	if len(reviewed.Screens) != 6 || len(reviewed.Keep) != 1 || reviewed.Keep["shot-5"] != pending.Screens[4].Clip.String() {
+		t.Fatal("approval extended beyond the reviewed take")
+	}
+	check(`(press("Review shot-6"),queueClips("Jump",3,0,"faults"))`)
+	settle(`progress().includes("failed join") && !statusOfFilm().includes("Being made")`)
+	check(`progress().includes("brightness") && !overgo.errors.length`)
+	if f := state(); len(f.Screens) != 6 || attempts != 8 {
+		t.Fatalf("failed join advanced or retried: %d screens, %d attempts", len(f.Screens), attempts)
+	}
+	check(`queueClips("Interrupted",2,0,"faults")`)
+	settle(`progress().includes("interrupted generation") && !statusOfFilm().includes("Being made")`)
+	if attempts != 10 {
+		t.Fatalf("retry allowance exceeded or unused: %d attempts", attempts)
+	}
+	check(`queueClips("Unavailable",2,0,"faults")`)
+	settle(`progress().includes("missing reference") && !statusOfFilm().includes("Being made")`)
+	missing := testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		f.Takes["shot-6"][0].Tail = artifact.ID{}
+		return nil
+	}))(t)
+	requireStatus(t, native("shot-6", missing.Revision, false), http.StatusUnprocessableEntity)
+	if attempts != 11 {
+		t.Fatal("missing inputs were retried or missing motion state reached generation")
 	}
 }

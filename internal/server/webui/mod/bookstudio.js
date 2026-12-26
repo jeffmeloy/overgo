@@ -206,13 +206,14 @@ export const studio = (function () {
         return el("div", { role: "group", "aria-label": label + " settings" },
           card(shown.next ? "Alternate ending for " + shown.next : take ? "Extend this take" : "Start a new shot",
             overgo.field(label, words), grid(overgo.field("Shot length", length), !native && overgo.field("Shot quality", quality)),
-            boundary, make, make.disabled && overgo.refused("Choose an available video recipe in Project Settings.")));
+            boundary, make, make.disabled && overgo.refused("Choose an available video recipe in Project Settings."),
+            native && !shown.next && chain.settings(project, id, revision, index + 1, words, length)));
       }
       const stateOf = (id) => { const now = (film.shown || {})[id] || {}; return now.waits ? "waits" : now.clip ? "has a take" : "not drawn"; };
       const shots = part((scenes) => scenes.map((scene) => el("div", { class: "row my-s2", role: "group", "aria-label": scene.title || scene.id },
         el("span", { class: "note", text: scene.title || scene.place }),
         ...scene.shots.map((each) => action("chip", { text: each.id + " · " + each.state, "aria-pressed": String(each.id === shot), onclick: () => { shot = each.id; watched = ""; showShot(); } })))));
-      const takes = part((id, shown, taken = [], kept, findings, index, revision, project) => {
+      const takes = part((id, shown, taken = [], kept, findings, index, revision, project, pending) => {
         const take = taken[index], clip = take?.clip || shown.clip;
         const row = (...items) => el("div", { class: "row my-s2" }, ...items);
         const label = each => "Take " + (taken.indexOf(each) + 1);
@@ -247,6 +248,10 @@ export const studio = (function () {
         }
         single();
         if (take) {
+          if (pending && pending.shot === id && pending.take === index + 1) {
+            controls.append(button("Approve and continue", () => ask("/bookstudio/make",
+              { film: project, shot: id, extend: { revision, take: index + 1, method: "approve" } })));
+          }
           if (take.inputs?.overlap_frames) {
             const usable = (take.to || take.frames) - take.from;
             controls.append(el("p", { class: "note", text: "The film uses this take from frame " + take.from + " · " +
@@ -268,13 +273,10 @@ export const studio = (function () {
             button("Select in this take", () => selection.open(clip)), clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null, kept)) : button("Keep this take", () => edit(["keep", id], clip, kept ?? null)),
             ...ends(["takes", id, String(index)])), impact);
           if (take.inputs?.model) {
-            const prompt = overgo.controlInput({ type: "prose", label: "Branch prompt", rows: 3 });
-            prompt.value = take.inputs.prompt;
             const parent = taken.find(each => each.clip === take.parent);
-            const branch = prompt => ask("/bookstudio/make", { film: project, shot: id, branch: { revision, take: index + 1, prompt } });
+            const branch = (prompt, locked) => ask("/bookstudio/make", { film: project, shot: id, branch: { revision, take: index + 1, prompt, locked } });
             controls.append(card(label(take) + (parent ? " from " + label(parent) : "") + " · Seed " + take.seed,
-              overgo.field("Branch prompt", prompt),
-              row(button("Another seed", () => branch()), button("Rewrite prompt", () => branch(prompt.value))),
+              branchEditor(overgo, button, take.inputs.prompt, branch),
               el("p", { class: "note", text: "Another seed uses the saved prompt. Rewrite prompt keeps the seed. Choose Keep this take to change the film." }),
               overgo.fold("Saved inputs", false, el("div", { class: "preview-text", text: JSON.stringify(take.inputs, null, 2) }))));
           } else controls.append(el("p", { class: "note", text: "This take has no saved generation inputs or recipe. Select an area to edit it." }));
@@ -307,7 +309,7 @@ export const studio = (function () {
             button("Remove this beat", () => edit([...path, "beats"], beats.filter((_, other) => other !== n), beats)))),
           button("Add a beat", () => edit([...path, "beats"], [...beats, {}], beats))];
       });
-      const prompt = part((path, now) => [el("pre", { class: "preview-text", text: now || "" }), field("Your own text in its place", [...path, "prompt"], { type: "prose", rows: 6 })]);
+      const prompt = part((path, now) => [el("pre", { class: "preview-text", "aria-label": "Current shot prompt", text: now || "" }), field("Your own text in its place", [...path, "prompt"], { type: "prose", rows: 6 })]);
       const shotView = el("div", {}, takes.host, overgo.fold("What happens in the shot", false, words.host), overgo.fold("What the video model is told", false, prompt.host));
 
       function showShot() {
@@ -323,7 +325,8 @@ export const studio = (function () {
         // exact request selected even after a background result arrives.
         const index = (taken || []).findIndex(t => t.clip === watched?.clip && t.asked === watched.asked && t.seed === watched.seed);
         takes.show(shot, now, taken, film.keep?.[shot], (film.found || []).filter(f => f.shot === shot),
-          index >= 0 ? index : (now.take || 0) - 1, film.revision, film.id);
+          index >= 0 ? index : (now.take || 0) - 1, film.revision, film.id,
+          !film.run.running && film.chain?.review && film.chain.revision === film.revision && film.chain);
         words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
       }
@@ -341,6 +344,10 @@ export const studio = (function () {
           footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) })),
           footage && mode === "movie" && extend(id, revision, "", {}, null, -1)];
       });
+      const { clipChain, branchEditor } = await import("/clip_chain.js");
+      const chain = clipChain(overgo, { button, card, grid, part, pick, ask, review: id => {
+        shot = id; watched = ""; showShot(); shotView.scrollIntoView();
+      } });
       const { readerOutput } = await import("/reader_output.js");
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
       const { rehearsals } = await import("/rehearsal.js");
@@ -364,7 +371,7 @@ export const studio = (function () {
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
       overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
-      overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
+      overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, chain.status.host, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
         trouble.replaceChildren();
@@ -403,6 +410,7 @@ export const studio = (function () {
         finished.show(storyboard.hidden === !!film.cut?.output ? film.cut || null : null, film.id);
         follow();
         if (storyboard.hidden) return;
+        chain.status.show(film.id, film.revision, film.chain, film.run.running, film.extension);
         movieSettings.show({ notes: script.notes, look: script.look, retakes: film.retakes, titles: film.titles }, film.models || {}, models, film.id);
         addBook.host.hidden = !!film.book || !!script.scenes?.length;
         if (!addBook.host.hidden) addBook.show(film.id);

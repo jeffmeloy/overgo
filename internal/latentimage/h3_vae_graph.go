@@ -68,9 +68,9 @@ func h3EncoderGraph(w, h int) (*h3VAEGraph, error) {
 	p.input = b.Input("pixels", dtype.F32, tensor.MustShape(3, uint64(w*h)))
 	norm := func(name string, x *tensor.Tensor) *tensor.Tensor {
 		c := x.Shape.Dims[0]
-		return b.SiLUNative(b.GroupNormNative(x, bind.Input(name+".weight", c), bind.Input(name+".bias", c), 32, 1e-6))
+		return b.SiLUNative(b.GroupNormNative(x, bind.Input(name+".weight", c), bind.Input(name+".bias", c), h3EncoderGroups, h3EncoderEps))
 	}
-	conv := func(name string, x *tensor.Tensor, out uint64, k, stride int) *tensor.Tensor {
+	conv := func(name string, x *tensor.Tensor, out uint64, k, stride, _ int) *tensor.Tensor {
 		in := x.Shape.Dims[0]
 		weight := bind.Input(name+".weight", uint64(k), uint64(k), in, out)
 		bias := bind.Input(name+".bias", out)
@@ -80,28 +80,46 @@ func h3EncoderGraph(w, h int) (*h3VAEGraph, error) {
 		padded := b.GetRows(x, h3ReflectRows(w, h, stride))
 		img := b.Reshape(padded, in, uint64(w+3-stride), uint64(h+3-stride))
 		y := b.Conv2D(img, weight, bias, uint32(stride), uint32(stride), 0, 0, 0, 0, false)
-		return b.Reshape(y, out, uint64((w/stride)*(h/stride)))
+		w, h = w/stride, h/stride
+		return b.Reshape(y, out, uint64(w*h))
 	}
-	x := conv("encoder.conv_in", p.input, 128, 3, 1)
-	for i, c := range []uint64{128, 256, 256, 512, 512, 1024} {
+	p.output = b.Transpose2D(h3EncoderLayers(p.input, norm, conv, b.Add))
+	return p, b.Err()
+}
+
+const (
+	h3EncoderGroups = 32
+	h3EncoderEps    = 1e-6
+)
+
+// The still graph and the causal video encoder have the same residual stack.
+// Only levels 1 and 2 stride in time, which leaves a still at one frame.
+func h3EncoderLayers[T any](input T, norm func(string, T) T, conv func(name string, x T, out uint64, kernel, spatial, temporal int) T, add func(T, T) T) T {
+	levels := [...]uint64{128, 256, 256, 512, 512, 1024}
+	in := levels[0]
+	x := conv("encoder.conv_in", input, in, 3, 1, 1)
+	for i, c := range levels {
 		level := fmt.Sprintf("encoder.down.%d.", i)
 		for j := range 2 {
 			base := fmt.Sprintf("%sblock.%d.", level, j)
-			y := conv(base+"conv1", norm(base+"norm1", x), c, 3, 1)
-			y = conv(base+"conv2", norm(base+"norm2", y), c, 3, 1)
-			if x.Shape.Dims[0] != c {
-				x = conv(base+"nin_shortcut", x, c, 1, 1)
+			y := conv(base+"conv1", norm(base+"norm1", x), c, 3, 1, 1)
+			y = conv(base+"conv2", norm(base+"norm2", y), c, 3, 1, 1)
+			if in != c {
+				x = conv(base+"nin_shortcut", x, c, 1, 1, 1)
+				in = c
 			}
-			x = b.Add(x, y)
+			x = add(x, y)
 		}
 		if i < 4 {
-			x = conv(level+"downsample.conv", x, c, 3, 2)
-			w, h = w/2, h/2
+			temporal := 1
+			if i == 1 || i == 2 {
+				temporal = 2
+			}
+			x = conv(level+"downsample.conv", x, c, 3, 2, temporal)
 		}
 	}
-	x = conv("encoder.conv_out", norm("encoder.norm_out", x), 2*h3VAEChannels, 3, 1)
-	p.output = b.Transpose2D(conv("quant_conv", x, 2*h3VAEChannels, 1, 1))
-	return p, b.Err()
+	x = conv("encoder.conv_out", norm("encoder.norm_out", x), 2*h3VAEChannels, 3, 1, 1)
+	return conv("quant_conv", x, 2*h3VAEChannels, 1, 1, 1)
 }
 
 const (

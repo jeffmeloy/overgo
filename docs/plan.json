@@ -12,16 +12,6 @@
       "title": "Use the same native video reference path for subject replacement and returning locations.",
       "steps": [
         {
-          "id": "causal-encoder",
-          "title": "Encode a moving H3 source with the native causal video VAE.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VAVideoEncoderAgainstComfy$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "Compare a full temporal chunk and a partial one against the pinned ComfyUI CPU encode of the avatar. Verify all normalized means, the cut at frame 17, spatial tiling, cancellation and aligned source audio. Preserve single-picture encoding."
-        },
-        {
           "id": "joint-conditioning",
           "title": "Condition an H3 shot on a reference video and its optional soundtrack.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VAJointReference$'",
@@ -29,10 +19,7 @@
             "internal/latentimage",
             "internal/latentvideo"
           ],
-          "rationale": "Keep a reference separate from a refinement start and a continuation. Sample the trimmed clip at 2 fps for Qwen, place its paired sound before the video on the same clock and preserve standalone sounds. Verify serialized conditions, order, time spans and output against the reference path. Reuse the video across both passes.",
-          "depends_on": [
-            "h3-reference/causal-encoder"
-          ]
+          "rationale": "Keep a reference separate from a refinement start and a continuation. Sample the trimmed clip at 2 fps for Qwen, place its paired sound before the video on the same clock and preserve standalone sounds. Verify serialized conditions, order, time spans and output against the reference path. Reuse the video across both passes."
         },
         {
           "id": "video-command",

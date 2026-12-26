@@ -58,6 +58,8 @@ type Ref2VASample struct {
 	Condition string
 	// Start, where given, is the clip a refinement starts from in place of an empty one.
 	Start string
+	// Source supplies decoded video and audio in place of Start's saved latents.
+	Source *Ref2VASource
 	// Width, Height and Frames are the clip's pixels and frames.
 	Width, Height, Frames int
 	// Steps and Denoise are ComfyUI's BasicScheduler's: the last Steps of the int(Steps/Denoise) step schedule.
@@ -139,10 +141,8 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 		return err
 	}
 	start := make([]float32, video+audio)
-	if s.Start != "" {
-		if err := readRef2VAClip(s.Start, r, start); err != nil {
-			return err
-		}
+	if err := s.startClip(ctx, r, start); err != nil {
+		return err
 	}
 	pinned := slices.Clone(s.Opening)
 	latentimage.PinH3(pinned, ref2vaFrames(latent[:video], r.Frames, 0, r.Held))
@@ -287,9 +287,21 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 	return nil
 }
 
-// readRef2VAClip reads the clip a refinement starts from into the sampler's carrier, video then audio.
-func readRef2VAClip(path string, r latentimage.H3AVRequest, carrier []float32) error {
-	video, audio, grid, _, err := readRef2VALatents(path)
+// startClip puts either kind of starting clip into the sampler's carrier, video then audio.
+func (s Ref2VASample) startClip(ctx context.Context, r latentimage.H3AVRequest, carrier []float32) error {
+	var video, audio []float32
+	var grid [4]int
+	var err error
+	switch {
+	case s.Source != nil && s.Start != "":
+		return errors.New("Ref2VA: supply either decoded frames or a saved starting clip")
+	case s.Source != nil:
+		video, audio, grid, err = s.encodeSource(ctx)
+	case s.Start != "":
+		video, audio, grid, _, err = readRef2VALatents(s.Start)
+	default:
+		return nil
+	}
 	if err != nil {
 		return err
 	}

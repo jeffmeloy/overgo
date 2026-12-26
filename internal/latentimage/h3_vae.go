@@ -248,13 +248,19 @@ func h3TileStarts(length, side int) []int {
 // neighbors' original moments. Decoding reads the blended preceding row
 // and the already blended left tile, including where both seams cross.
 func h3VAETiles(w, h, side int, encode bool, run func(x, y int) ([]float32, error)) ([]float32, error) {
-	if max(w, h) <= side {
-		return run(0, 0)
-	}
 	scale, channels := h3VAEStride, 3
 	if encode {
 		scale, channels = 1, 2*h3VAEChannels
 	}
+	return h3BlendTiles(w, h, side, scale, channels, run)
+}
+
+// Each planar slice blends independently, including time slices of a clip.
+func h3BlendTiles(w, h, side, scale, channels int, run func(x, y int) ([]float32, error)) ([]float32, error) {
+	if max(w, h) <= side {
+		return run(0, 0)
+	}
+	encode := scale == 1
 	xs, ys := h3TileStarts(w, side), h3TileStarts(h, side)
 	tw, th := min(w, side)*scale, min(h, side)*scale
 	width, height := w*scale, h*scale

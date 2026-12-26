@@ -18,7 +18,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Use the BookStudio handoff of v14’s writer in place of the current planner. Keep reasoning out of the script. Run the native writer from plain text of The Monkey’s Paw and then one chapter of a second public-domain story. Check every spoken line once, in order and by its speaker, presence and continuity. Read actions and staging against the text. Require both uncorrected outputs to pass and keep regression examples."
+          "rationale": "Replace the planner with the tested v14 handoff. Keep reasoning out of scripts. Run The Monkey’s Paw and a second public-domain chapter from plain text. Require both uncorrected scripts to pass independent checks of every line, order, speaker, exclusions, presence, continuity, actions and staging. Keep regressions. Draft a54dcc73 matches 1283 words and speakers but fails a lighting check. Tom Sawyer e9eecfcf has ledger ceff2942 with 78 spoken turns and six exclusions. Both are diagnostics."
         },
         {
           "id": "chapter",
@@ -47,7 +47,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+          "rationale": "Require documented human approval. Ch1 manifest 2a72373b, master 1dea099d, 13 Colab L4 clips. Replay f36bbbe3 has 14 boundaries and overlaps of 64 and 1024 samples. Ch2 afed87be, derived 9284e9a1, replay 50879a5b has 8 holds, 6 PCM changes and 1024 extra samples at frame 2815. Preserve original candidates. Pin edits, guides, voices, script, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Continue independent work."
         },
         {
           "id": "consolidate-route",
@@ -120,7 +120,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "SQA-1038/1049. 35B strategy and recovery 2/13 each (8583f439, e5e862f6), patch-only 3/14 (0ce84cd5, audit 410e2c4b), one gain after ten interventions, seven timeouts. All negative. Start one bounded trial only for a distinct solver or mechanism with host evidence of new rescues. Freeze limits first. Bind receipt and audit all 35 non-history pairs in budget. Require six net post-intervention gains over search, no protected loss, uncertainty and power. Reject partial or tied screens. Keep 58 sealed."
+          "rationale": "SQA-1038/1049. 35B strategy and recovery 2/13 each (8583f439, e5e862f6), patch-only 3/14 (0ce84cd5, audit 410e2c4b), all negative. Host token matching reached four possible cases, below six. Keep 58 sealed. Reopen for one distinct solver or mechanism with host evidence of new rescues. Freeze budget first. Bind receipt and audit all 35 non-history pairs in budget. Require six net post-intervention gains over search, no protected loss, uncertainty and power. Reject partial or tied screens."
         },
         {
           "id": "confirm",

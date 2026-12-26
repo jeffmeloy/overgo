@@ -70,3 +70,64 @@ func TestTimingAFastOpCostsLessThanOneSlowOp(t *testing.T) {
 		t.Fatalf("timing an op of %d additions ran it %d times, %d additions; one op of %d additions is less work", fast, ran, ran*fast, slow)
 	}
 }
+
+// Once a chunk has the full kernel history, both codec directions can
+// bypass boundary checks. The same signal decoded from the start must
+// give exactly the same suffix, including the last partial vector.
+func TestCodecConvolutionSuffix(t *testing.T) {
+	t.Parallel()
+	values := func(n int) []float32 {
+		x := make([]float32, n)
+		for i := range x {
+			x[i] = float32(i%29-14) / 17
+		}
+		return x
+	}
+	const in, out = 6, 4
+	for _, n := range []int{1, 15, 16, 17, 32, 65} {
+		for _, bias := range [][]float32{nil, values(out)} {
+			check := func(whole, suffix []float32, skip int) {
+				t.Helper()
+				size := len(whole) / out
+				if len(suffix) != out*(size-skip) {
+					t.Fatalf("width %d, skip %d returned %d samples", size, skip, len(suffix))
+				}
+				for ch := range out {
+					src := whole[ch*size+skip : (ch+1)*size]
+					got := suffix[ch*len(src):]
+					for i, v := range src {
+						if math.Float32bits(v) != math.Float32bits(got[i]) {
+							t.Fatalf("width %d, skip %d changed channel %d sample %d", size, skip, ch, i)
+						}
+					}
+				}
+			}
+			for _, taps := range []int{3, 7} {
+				length := n + taps - 1
+				x, w := values(in*length), values(in*out*taps)
+				draw := func(skip int) []float32 { return CausalConv1dSuffix(x, in, length, w, bias, out, taps, 1, skip) }
+				whole := draw(0)
+				check(whole, draw(taps-1), taps-1)
+				// Isolate the handoff to the scalar tail. A portable build
+				// leaves the entire row to the scalar kernel.
+				dst := make([]float32, n)
+				done := causalBlocks(dst, x, w, in, length, taps, 0)
+				if done != 0 && done != n/16*16 || !slices.Equal(dst[done:], make([]float32, n-done)) {
+					t.Fatalf("vector path touched a partial block of %d samples", n)
+				}
+				if bias == nil && !slices.Equal(dst[:done], whole[taps-1:taps-1+done]) {
+					t.Fatal("vector prefix changed the convolution")
+				}
+			}
+			for _, groups := range []int{1, 2} {
+				for _, stride := range []int{2, 5, 8} {
+					x, w := values(in*(n+1)), values(in*out/groups*stride*2)
+					draw := func(skip int) []float32 {
+						return ConvTranspose1dSuffix(x, in, n+1, w, bias, out, 2*stride, stride, groups, skip)
+					}
+					check(draw(0), draw(stride), stride)
+				}
+			}
+		}
+	}
+}

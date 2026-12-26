@@ -12,16 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "speech-windows",
-          "title": "Speed up incremental speech decoding while keeping each PCM sample identical.",
-          "verify": "go test -count=1 ./internal/hostmath -run '^TestCodecConvolutionSuffix$' \u0026\u0026 go test -count=1 ./internal/speechsynth -run '^TestMimiStreamingDecode$'",
-          "files": [
-            "internal/hostmath",
-            "internal/speechsynth"
-          ],
-          "rationale": "Most of the measured speech time is in the waveform decoder. Check suffixes against full history with and without vector support, and compare the same long reply end to end."
-        },
-        {
           "id": "clean-stop",
           "title": "Keep the portrait resident when clean cancellation is joined with successful resource cleanup.",
           "verify": "go test -count=1 ./internal/latentvideo -run '^TestRealitaInterrupt$'",

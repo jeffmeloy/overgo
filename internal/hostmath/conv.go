@@ -25,7 +25,15 @@ func CausalConv1dSuffix(x []float32, cIn, T int, w, bias []float32, cOut, k, str
 // serial kernel the dispatch calibration times.
 func causalConv1dChannels(out, x, w, bias []float32, cIn, T, outT, k, stride, leftPad, coLo, coHi int) {
 	for co := coLo; co < coHi; co++ {
-		for ot := range outT {
+		first := 0
+		if stride == 1 && leftPad == 0 {
+			var b float64
+			if bias != nil {
+				b = float64(bias[co])
+			}
+			first = causalBlocks(out[co*outT:][:outT], x, w[co*cIn*k:], cIn, T, k, b)
+		}
+		for ot := first; ot < outT; ot++ {
 			start := ot*stride - leftPad
 			var acc float64
 			for ci := range cIn {
@@ -68,6 +76,25 @@ func ConvTranspose1dSuffix(x []float32, cIn, T int, w, bias []float32, cOut, k, 
 				ci := g*cInPerG + cig
 				xRow := x[ci*T:]
 				wRow := w[(ci*cOutPerG+cog)*k:]
+				// SEANet overlaps two adjacent taps at each stride. Accumulate
+				// the earlier input first, keeping the zero-input shortcut.
+				if k == 2*stride && skip == stride {
+					for t := range T - 1 {
+						a, b := float64(xRow[t]), float64(xRow[t+1])
+						dst := acc[t*stride:][:stride]
+						if a != 0 {
+							for j := range dst {
+								dst[j] += a * float64(wRow[stride+j])
+							}
+						}
+						if b != 0 {
+							for j := range dst {
+								dst[j] += b * float64(wRow[j])
+							}
+						}
+					}
+					continue
+				}
 				for t := range T {
 					xv := float64(xRow[t])
 					if xv == 0 {

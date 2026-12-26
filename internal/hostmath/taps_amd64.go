@@ -21,3 +21,19 @@ func accumulateTapBlocks(dst, src []float32, offsets []int, weights []float32) (
 	}
 	return samples, taps
 }
+
+//go:noescape
+func causal16(dst, src, weights *float32, channels, length, taps, blocks int, bias float64)
+
+func causalBlocks(dst, src, weights []float32, channels, length, taps int, bias float64) int {
+	const lanes = 16
+	blocks := len(dst) / lanes
+	if blocks == 0 || channels <= 0 || taps <= 0 || !cpu.X86.HasAVX512F {
+		return 0
+	}
+	if length < len(dst) || taps-1 > length-len(dst) || len(src)/channels < length || len(weights)/channels < taps {
+		return 0
+	}
+	causal16(&dst[0], &src[0], &weights[0], channels, length, taps, blocks, bias)
+	return blocks * lanes
+}

@@ -67,3 +67,51 @@ loop:
 	JNZ loop
 	VZEROUPPER
 	RET
+
+// The history supplies every tap. Widen neighboring samples together,
+// retaining the serial channel and tap order in each double-precision sum.
+// func causal16(dst, src, weights *float32, channels, length, taps, blocks int, bias float64)
+TEXT ·causal16(SB), NOSPLIT, $0-64
+	MOVQ dst+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ weights+16(FP), BX
+	MOVQ length+32(FP), R8
+	MOVQ taps+40(FP), R9
+	MOVQ blocks+48(FP), R10
+	VBROADCASTSD bias+56(FP), Z5
+block:
+	VXORPD Z0, Z0, Z0
+	VXORPD Z1, Z1, Z1
+	MOVQ SI, R11
+	MOVQ BX, R12
+	MOVQ channels+24(FP), CX
+channel:
+	XORQ AX, AX
+tap:
+	VBROADCASTSS (R12), Y2
+	VCVTPS2PD Y2, Z2
+	VCVTPS2PD (R11)(AX*4), Z3
+	VCVTPS2PD 32(R11)(AX*4), Z4
+	VMULPD Z2, Z3, Z3
+	VMULPD Z2, Z4, Z4
+	VADDPD Z3, Z0, Z0
+	VADDPD Z4, Z1, Z1
+	ADDQ $4, R12
+	INCQ AX
+	CMPQ AX, R9
+	JLT tap
+	LEAQ (R11)(R8*4), R11
+	DECQ CX
+	JNZ channel
+	VADDPD Z5, Z0, Z0
+	VADDPD Z5, Z1, Z1
+	VCVTPD2PS Z0, Y0
+	VCVTPD2PS Z1, Y1
+	VMOVUPS Y0, (DI)
+	VMOVUPS Y1, 32(DI)
+	ADDQ $64, DI
+	ADDQ $64, SI
+	DECQ R10
+	JNZ block
+	VZEROUPPER
+	RET

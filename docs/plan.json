@@ -14,7 +14,7 @@
         {
           "id": "sound",
           "title": "Hold the sound and picture of the same 22 frames when continuing a joint H3 shot.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestContinuationHoldsSoundAndPicture$'",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestH3ContinuationClocksBothStereoRows$'",
           "files": [
             "internal/bookstudio",
             "internal/latentvideo",

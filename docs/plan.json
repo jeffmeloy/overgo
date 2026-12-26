@@ -12,6 +12,34 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
+          "id": "speech-windows",
+          "title": "Speed up incremental speech decoding while keeping each PCM sample identical.",
+          "verify": "go test -count=1 ./internal/hostmath -run '^TestCodecConvolutionSuffix$' \u0026\u0026 go test -count=1 ./internal/speechsynth -run '^TestMimiStreamingDecode$'",
+          "files": [
+            "internal/hostmath",
+            "internal/speechsynth"
+          ],
+          "rationale": "Most of the measured speech time is in the waveform decoder. Check suffixes against full history with and without vector support, and compare the same long reply end to end."
+        },
+        {
+          "id": "clean-stop",
+          "title": "Keep the portrait resident when clean cancellation is joined with successful resource cleanup.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestRealitaInterrupt$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "A stop during sampling caused a 25.96 GB upload on restart. Exercise nested cancellation and preserve eviction when a second error occurs."
+        },
+        {
+          "id": "preview",
+          "title": "Offer an opt-in 192x256 portrait for sustained Chat playback and keep full-size defaults.",
+          "verify": "go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarPreview$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "Measure steady production after the first window separately from response latency. Require 200+ unique native pictures at 24 fps with bounded backlog, synchronized original sound, interruption and warm restart. Report speech end to first visible picture. The sustained row retains the three-second requirement."
+        },
+        {
           "id": "sustained",
           "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
@@ -19,9 +47,11 @@
             "internal/server",
             "internal/latentvideo",
             "internal/latentimage",
-            "internal/cuda"
+            "internal/cuda",
+            "internal/media",
+            "internal/speechsynth"
           ],
-          "rationale": "SQA-1040. On a 300-frame reply, production was 13.39 fps after the first window. Playback reached 24 fps with 146 queued and 21.97 s to first picture. Speech took 8.35 s, sampling 17.77 s and decode 5.10 s. Overlap speech and video. Require at least 200 unique frames at 24 fps in production and playback with ASR, voice and chat resident. Check backlog, gaps, sync, memory and interruption. Require first visible playback within 3 s of speech end on warm turns. Never count a preloaded clip as live."
+          "rationale": "SQA-1040. At 288x384, 300 frames ran at 13.39 fps with 146 queued and 21.97 s to first picture. At 192x256, 25.78 fps still took 8.81 s including 5.50 s of speech. Overlap speech and video. Require at least 200 unique frames at 24 fps in production and playback with ASR, voice and chat resident. Check backlog, gaps, sync, memory and interruption. Require first visible playback within 3 s of speech end on warm turns. Never count a preloaded clip as live. Retain full-size coverage."
         }
       ]
     },

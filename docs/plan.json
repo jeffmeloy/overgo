@@ -12,20 +12,6 @@
       "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
       "steps": [
         {
-          "id": "directed-cast",
-          "title": "Control expression, gaze and gestures over time and keep multiple speakers distinct.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarDirectedDialogue$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/server",
-            "internal/mediacapability",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use timed prompt segments and stable cast IDs. Start with one speaker, then alternate two with separate tracks. Check active mouth, silent listener, cue timing, identity after a cut and an unchanged line after an edit. Compose shots without simultaneous control. For returning locations reuse the joint reference study when applicable."
-        },
-        {
           "id": "object-edit",
           "title": "Edit, replace or remove a selected object in a still or moving shot.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTrackedObjectEdit$'",
@@ -206,10 +192,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots.",
-          "depends_on": [
-            "avatar-direction/directed-cast"
-          ]
+          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots."
         }
       ]
     },

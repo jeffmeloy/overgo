@@ -13,14 +13,15 @@ import (
 // LineDirection edits a sentence without rewriting the imported script. An
 // empty presenter follows the scene, an empty voice follows the presenter.
 type LineDirection struct {
-	ID         string `json:"id"`
-	Text       string `json:"text,omitzero"`
-	Kind       string `json:"kind,omitzero" says:"On camera by default, narration for voice only, stage for silence."`
-	Presenter  string `json:"presenter,omitzero"`
-	Voice      string `json:"voice,omitzero" says:"Presenter whose voice to use."`
-	Pause      int    `json:"pause,omitzero" says:"Milliseconds of silence following this line."`
-	Pace       string `json:"pace,omitzero"`
-	Expression string `json:"expression,omitzero"`
+	Performance Performance `json:"performance,omitzero"`
+	ID          string      `json:"id"`
+	Text        string      `json:"text,omitzero"`
+	Kind        string      `json:"kind,omitzero" says:"On camera by default, narration for voice only, stage for silence."`
+	Presenter   string      `json:"presenter,omitzero"`
+	Voice       string      `json:"voice,omitzero" says:"Presenter whose voice to use."`
+	Pause       int         `json:"pause,omitzero" says:"Milliseconds of silence following this line."`
+	Pace        string      `json:"pace,omitzero"`
+	Expression  string      `json:"expression,omitzero"`
 }
 
 func (p Production) checkReading() error {
@@ -35,6 +36,9 @@ func (p Production) checkReading() error {
 			return errors.New("give each line one direction")
 		}
 		seen[d.ID] = true
+		if err := p.checkPerformance(d.Performance, d.Presenter, -1); err != nil {
+			return err
+		}
 		if d.Kind != "" && d.Kind != "camera" && d.Kind != "narration" && d.Kind != "stage" {
 			return errors.New("choose on camera, offscreen narration or stage direction")
 		}
@@ -194,7 +198,7 @@ func (f *Film) prepareLine(line *ReadingLine) error {
 		line.Waits = "Audition and accept the line first."
 		return nil
 	}
-	line.Samples = int64(math.Round(made.Seconds * 48000))
+	line.Samples = int64(math.Round(made.Seconds * mixRate))
 	if line.Kind == "narration" {
 		return nil
 	}
@@ -202,12 +206,16 @@ func (f *Film) prepareLine(line *ReadingLine) error {
 		line.Waits = "Choose an on-camera presenter."
 		return nil
 	}
+	if err := prod.checkPerformance(line.Performance, p.ID, int(line.Samples)); err != nil {
+		line.Waits = err.Error()
+		return nil
+	}
 	line.Portrait, _, _, err = f.presenterPicture(p)
 	if err != nil {
 		line.Waits = err.Error()
 		return nil
 	}
-	if err = f.planTake(p, &line.PresenterPreview, made, line.ID); err != nil {
+	if err = f.planTake(p, &line.PresenterPreview, made, line.ID, line.Performance); err != nil {
 		return err
 	}
 	if line.asked != "" {

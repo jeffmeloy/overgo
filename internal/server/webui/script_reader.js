@@ -53,7 +53,7 @@ export function scriptReader(overgo, { part, grid, pick, card, button, edit, aga
         if (group) {
           for (const l of lines) if (l.group === line.group) edits.set(l.id, { id: l.id, ...edits.get(l.id), ...cast });
         }
-        edits.set(line.id, { id: line.id, ...cast, text: text.value === line.source ? "" : text.value, kind: kind.value,
+        edits.set(line.id, { ...edits.get(line.id), id: line.id, ...cast, text: text.value === line.source ? "" : text.value, kind: kind.value,
           pause: Number(pause.value), pace: pace.value, expression: expression.value });
         const savedLine = await edit(["production", "directions"], [...edits.values()], saved.directions ?? null);
         if (savedLine?.revision === revision) showLine();

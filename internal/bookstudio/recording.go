@@ -30,10 +30,11 @@ type AudioSource struct {
 // Every position counts sample frames from the start of the complete mix.
 // Ranges are half-open. Gaps hold the picture while the mix keeps playing.
 type AudioRange struct {
-	From    int    `json:"from"`
-	To      int    `json:"to"`
-	Speaker string `json:"speaker,omitzero" says:"Presenter ID, empty for a hold."`
-	Text    string `json:"text,omitzero"`
+	Performance Performance `json:"performance,omitzero"`
+	From        int         `json:"from"`
+	To          int         `json:"to"`
+	Speaker     string      `json:"speaker,omitzero" says:"Presenter ID, empty for a hold."`
+	Text        string      `json:"text,omitzero"`
 }
 
 type AudioChapter struct {
@@ -102,6 +103,12 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		}
 		if r.Speaker != "" && p.presenter(r.Speaker) == nil {
 			return fmt.Errorf("choose a saved presenter for speaker %q", r.Speaker)
+		}
+		if r.Speaker == "" && (r.Performance.Listener != "" || len(r.Performance.Cues) != 0) {
+			return errors.New("choose a speaker before directing a range")
+		}
+		if err := p.checkPerformance(r.Performance, r.Speaker, r.To-r.From); err != nil {
+			return err
 		}
 		end = r.To
 	}
@@ -393,6 +400,11 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: "Choose a portrait and an avatar video recipe for " + r.Speaker + "."})
 			continue
 		}
+		other, err := f.listener(p, r.Performance.Listener)
+		if err != nil {
+			steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: err.Error()})
+			continue
+		}
 		var previous *Take
 		for next := r.From; next < r.To; {
 			from := next
@@ -407,6 +419,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			}
 			begin := from - skip
 			to := track.takeEnd(begin, r.To)
+			request.Prompt = r.Performance.Prompt(p.Framing, begin-r.From, to-r.From, track.Rate)
 			next = to
 			request.SaveTail = to < r.To
 			var files []artifact.ID
@@ -424,7 +437,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			raw := find(f.Takes[key], func(t *Take) bool { return t.Asked == rawKey })
 			if raw != nil {
 				shot.Raw = raw.Clip
-				asked, err = p.placement(rawKey)
+				asked, err = p.placement(rawKey, other)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -441,7 +454,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 					var take Take
 					var err error
 					if raw != nil {
-						take, err = st.placePresenter(ctx, *raw, p)
+						take, err = st.PlacePresenter(ctx, *raw, p, other)
 					} else {
 						audio, e := st.selection(ctx, track, begin, to, true)
 						if e != nil {
@@ -476,7 +489,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 // longLine uses the accepted audition as a recording. Keep each completed
 // draw in the film so interruption or a layout change costs no redraw.
 // Only the joined performance gets a background and an approval.
-func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio artifact.ID, say func(string)) (Take, error) {
+func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio artifact.ID, cues []PerformanceCue, say func(string)) (Take, error) {
 	data, _, err := st.file(ctx, audio)
 	if err != nil {
 		return Take{}, err
@@ -489,7 +502,15 @@ func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio arti
 	line.Soundtrack = track
 	p.Layout, p.Background = "full", artifact.ID{}
 	line.Production.Presenters = []Presenter{p}
-	line.Production.Ranges = []AudioRange{{Speaker: p.ID, To: track.Samples}}
+	// Script directions count 48 kHz samples. Convert once before the
+	// recording planner clips cues against each draw and its held opening.
+	r := AudioRange{Speaker: p.ID, To: track.Samples}
+	for _, c := range cues {
+		c.From = (c.From*track.Rate + mixRate/2) / mixRate
+		c.To = (c.To*track.Rate + mixRate/2) / mixRate
+		r.Performance.Cues = append(r.Performance.Cues, c)
+	}
+	line.Production.Ranges = []AudioRange{r}
 	for {
 		shots, steps, err := line.recorded()
 		if err != nil {

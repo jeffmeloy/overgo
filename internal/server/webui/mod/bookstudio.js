@@ -393,7 +393,7 @@
         const from = boundary("Start"), to = boundary("End");
         const save = button("Save range", () => {
           const next = ranges.slice();
-          next[index < 0 ? next.length : index] = { from: from.value(), to: to.value(), speaker: speaker.value, text: words.value };
+          next[index < 0 ? next.length : index] = { ...ranges[index], from: from.value(), to: to.value(), speaker: speaker.value, text: words.value };
           audio.pause();
           edit(["production", "ranges"], next, production.ranges ?? null);
         });

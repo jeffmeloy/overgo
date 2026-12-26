@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -81,6 +82,10 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 	portrait := m.keep([]byte("portrait"), media.PNGMediaType)
 	f := river()
 	f.Production = Production{Mode: followAudio, Avatar: "avatar", Recording: mix, Presenters: []Presenter{{ID: "a", Portrait: portrait, LikenessConsent: true, Framing: "headshot", Layout: "full"}}, Ranges: []AudioRange{{From: 0, To: len(pcm), Speaker: "a"}}}
+	f.Production.Ranges[0].Performance.Cues = []PerformanceCue{
+		{From: quiet - rate/2, To: quiet + rate/2, Gaze: "up"},
+		{From: quiet + rate, To: quiet + 2*rate, Gesture: "wave"},
+	}
 	id := m.create(f).ID
 	testcheck.NoError(t, m.run(id, Filming))
 	st := testcheck.Must(m.State(t.Context(), id))(t)
@@ -89,6 +94,13 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 	}
 	a, b := st.Recorded[0], st.Recorded[1]
 	skip := 22 * rate / 24
+	// This cue starts within the repeated frames. Measure both clipped
+	// prompts from their own first frame, including the continuation.
+	if !strings.Contains(m.filmed[0].Prompt, fmt.Sprintf("From %.6f to %.6f seconds, gaze: up.", float64(quiet)/rate-0.5, float64(quiet)/rate)) ||
+		strings.Contains(m.filmed[0].Prompt, "wave") ||
+		!strings.Contains(m.filmed[1].Prompt, "From 0.416667 to 1.416667 seconds, gaze: up. From 1.916667 to 2.916667 seconds, gesture: wave.") {
+		t.Fatal(m.filmed[0].Prompt, m.filmed[1].Prompt)
+	}
 	if !m.filmed[0].SaveTail || !m.filmed[1].Tail.Valid() || m.filmed[1].Overlap != 22 || m.filmed[1].SaveTail || a.To != quiet || b.From != a.To || b.To != len(pcm) || b.Skip != skip || st.Screens[1].Offset != skip || st.Screens[1].SoundOffset != a.To {
 		t.Fatalf("boundary %d: %+v", quiet, st.Recorded)
 	}

@@ -40,7 +40,7 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 		Presenters: []Presenter{{ID: "River", Portrait: m.keep([]byte("portrait"), "image/png"), LikenessConsent: true, Layout: "full", Framing: "bust"}},
 		Recording:  a, Sources: []AudioSource{{"One", []artifact.ID{a}}, {"Two", []artifact.ID{b}}},
 		Stem:   []AudioSource{{"Guide", []artifact.ID{wav(make([]float32, end))}}},
-		Ranges: []AudioRange{{0, join, "River", "First words."}, {join, end, "River", "Last words."}},
+		Ranges: []AudioRange{{To: join, Speaker: "River", Text: "First words."}, {From: join, To: end, Speaker: "River", Text: "Last words."}},
 		Cuts:   []PictureCut{{Shot: "recording/0", From: rate / 4, To: rate * 3 / 4, Offset: rate / 2, Picture: insert, Inset: 50}},
 	}
 	id := m.create(Film{Script: Script{Title: "River"}, Production: production}).ID

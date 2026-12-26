@@ -129,7 +129,13 @@ func (s *State) readerScreens() {
 		if l.Start == nil || l.Samples == 0 {
 			continue
 		}
-		s.Screens = append(s.Screens, Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: cmp.Or(l.Speaker, l.Presenter, s.Production.Presenter), Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
+		// Keep the source label on the line. The screen identifies the
+		// presenter actually drawn, even with a separate voice or group cast.
+		speaker := cmp.Or(l.Speaker, l.Presenter, s.Production.Presenter)
+		if l.Kind != "narration" && l.presenter != nil {
+			speaker = l.presenter.ID
+		}
+		s.Screens = append(s.Screens, Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: speaker, Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
 	}
 	track := s.Soundtrack
 	if track == nil || s.Production.Mode != followAudio {

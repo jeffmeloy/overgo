@@ -141,6 +141,9 @@ type PresenterPreview struct {
 	speech               speechRequest
 	pictureKey, audioKey string
 	raw, asked           string
+	request              shotRequest
+	cues                 []PerformanceCue
+	other                *Presenter
 }
 
 const previewShot = "presenter/preview"
@@ -206,10 +209,10 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 	out.audioKey = "audition/" + hash
 	made := f.Made[out.audioKey]
 	out.Audio = made.File
-	return out, f.planTake(p, out, made, previewShot)
+	return out, f.planTake(p, out, made, previewShot, Performance{})
 }
 
-func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot string) error {
+func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot string, performance Performance) error {
 	var err error
 	switch {
 	case !out.Portrait.Valid():
@@ -221,9 +224,17 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 	case f.Production.Avatar == "":
 		out.Waits = "Choose an avatar video recipe in Project Settings."
 	default:
-		out.raw, err = digest(f.presenterRequest(p, out.Portrait, out.Audio))
+		out.other, err = f.listener(p, performance.Listener)
+		if err != nil {
+			out.Waits = err.Error()
+			return nil
+		}
+		out.request = f.presenterRequest(p, out.Portrait, out.Audio)
+		out.cues = performance.Cues
+		out.request.Prompt = performance.Prompt(p.Framing, 0, int(math.Round(made.Seconds*mixRate)), mixRate)
+		out.raw, err = digest(out.request)
 		if err == nil {
-			out.asked, err = p.placement(out.raw)
+			out.asked, err = p.placement(out.raw, out.other)
 		}
 		if take := f.previewTake(shot, out.raw); take != nil {
 			out.RawClip = take.Clip
@@ -235,7 +246,10 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 	return err
 }
 
-func (p *Presenter) placement(raw string) (string, error) {
+func (p *Presenter) placement(raw string, other *Presenter) (string, error) {
+	if other != nil {
+		return digest(raw, other.Portrait, other.ID < p.ID, p.Background.String())
+	}
 	if p.Layout == "pip" || p.Background.Valid() {
 		return digest(raw, p.Layout, p.Background.String())
 	}
@@ -250,30 +264,20 @@ func (f *Film) presenterRequest(p *Presenter, portrait, audio artifact.ID) shotR
 	request := videoRequest(f.Production.Avatar)
 	request.DrivingAudio = audio
 	request.Seed = f.seed(previewShot)
-	request.Prompt = "Steady front-facing " + p.Framing + " of the person in <Picture 1> speaking directly to camera."
 	request.Pictures = []reference{{Role: "character", Label: p.ID, SHA256: portrait.DigestHex()}}
 	return request
 }
 
-// presenterTake renders the performance alone. Keep it before placement so
-// changing backgrounds or switching layout does not run the model again.
-func (st *Studio) presenterTake(ctx context.Context, f *Film, p *Presenter, audio artifact.ID) (Take, error) {
-	portrait, _, _, err := f.presenterPicture(p)
-	if err != nil {
-		return Take{}, err
-	}
-	if !portrait.Valid() || !audio.Valid() || f.Production.Avatar == "" {
-		return Take{}, errors.New("choose a portrait, audio and an avatar recipe")
-	}
-	return st.film(ctx, f.presenterRequest(p, portrait, audio))
-}
-
-// The take sets the duration and is the sole audio source. A still or the
+// PlacePresenter frames one drawn take beside an optional listener. The
+// take sets the duration and is the sole audio source. A still or the
 // final frame of shorter footage holds through the end of the performance.
-func (st *Studio) placePresenter(ctx context.Context, take Take, p *Presenter) (Take, error) {
+func (st *Studio) PlacePresenter(ctx context.Context, take Take, p *Presenter, other *Presenter) (Take, error) {
 	files := []artifact.ID{take.Clip}
 	if p.Background.Valid() {
 		files = append(files, p.Background)
+	}
+	if other != nil {
+		files = append(files, other.Portrait)
 	}
 	err := st.stored(ctx, files, func(folder string) error {
 		l := limitsNow()
@@ -286,7 +290,16 @@ func (st *Studio) placePresenter(ctx context.Context, take Take, p *Presenter) (
 			base = fmt.Sprintf("[1:v]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=-1,fps=%d,scale=%s:force_original_aspect_ratio=increase,crop=%s,setsar=1", l.FramesPerSecond.count(), size, size)
 		}
 		position := "(W-w)/2:(H-h)/2"
-		if p.Layout == "pip" {
+		if other != nil {
+			args = append(args, "-i", other.Portrait.DigestHex())
+			size = fmt.Sprintf("%d:%d", w/2, h)
+			held := "(3*W/2-w)/2:(H-h)/2"
+			position = "(W/2-w)/2:(H-h)/2"
+			if other.ID < p.ID {
+				position, held = held, position
+			}
+			base += fmt.Sprintf("[scene];[%d:v]trim=end_frame=1,scale=%s:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[still];[scene][still]overlay=%s", len(files)-1, size, held)
+		} else if p.Layout == "pip" {
 			size = fmt.Sprintf("%d:%d", w/3, h/3)
 			position = "W-w:H-h"
 		} else {
@@ -394,9 +407,9 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			if raw == nil {
 				var take Take
 				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
-					take, err = st.longLine(ctx, f, *p, out.Audio, say)
+					take, err = st.longLine(ctx, f, *p, out.Audio, out.cues, say)
 				} else {
-					take, err = st.presenterTake(ctx, f, p, out.Audio)
+					take, err = st.film(ctx, out.request)
 				}
 				if err != nil {
 					return err
@@ -406,7 +419,7 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 				takes = append(takes, take)
 			}
 			if out.raw != out.asked {
-				placed, err := st.placePresenter(ctx, *raw, p)
+				placed, err := st.PlacePresenter(ctx, *raw, p, out.other)
 				if err != nil {
 					return err
 				}

@@ -394,21 +394,26 @@ func drawRef2VASample(t *testing.T, roots dataroot.Roots, options ...string) (st
 	return out, receipt
 }
 
-// TestH3DrivenSpeech moves the same spoken phrase thirty frames later under the same prompt,
-// seed and portrait. The two earlier draws (free audio and the phrase at the start) are pinned
-// so only the delayed clip needs the card. Ines is the generated character from the jetty film.
-// This tests a pause in a frontal shot, not phoneme alignment or arbitrary poses.
-func TestH3DrivenSpeech(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
-	portrait, line := filepath.Join(dir, "ines.png"), filepath.Join(dir, "late.wav")
-	early, control := filepath.Join(dir, "first", "clip.mp4"), filepath.Join(dir, "control", "clip.mp4")
+func inesFixtures(t *testing.T, dir string) (portrait, line, early, control string) {
+	t.Helper()
+	portrait, line = filepath.Join(dir, "ines.png"), filepath.Join(dir, "late.wav")
+	early, control = filepath.Join(dir, "first", "clip.mp4"), filepath.Join(dir, "control", "clip.mp4")
 	pinShotFixtures(t, map[string]string{
 		portrait: "a74bff24309f00c882a955ed30f34f4ea2b985988fc4dbf4dfb9cb9224ae6b4c",
 		line:     "3f761f5546c5a1b1782374ecda1f6e27b3c7e78eab8fb4d7ed0ce53280e0481c",
 		early:    "a635b63a0a076ed75463130e2c32522ad3bbca2de6e690a0bf37ac57c7a01a37",
 		control:  "b3847907163890f5f5b7285530ab83724cc789aaf1c7a8478004132eb30653a8",
 	})
+	return portrait, line, early, control
+}
+
+// TestH3DrivenSpeech moves the same spoken phrase thirty frames later under the same prompt,
+// seed and portrait. The two earlier draws (free audio and the phrase at the start) are pinned
+// so only the delayed clip needs the card. Ines is the generated character from the jetty film.
+// This tests a pause in a frontal shot, not phoneme alignment or arbitrary poses.
+func TestH3DrivenSpeech(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	portrait, line, early, control := inesFixtures(t, filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines"))
 	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
 	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
 	out := filepath.Join(t.TempDir(), "shot")
@@ -434,7 +439,12 @@ func TestH3DrivenSpeech(t *testing.T) {
 	wave := func(path string) []float32 {
 		return testcheck.Must(media.DecodeFloat32LE(decode(path, "-vn", "-f", "f32le")))(t)
 	}
-	got, want := wave(late), wave(line)
+	requireSourceAudio(t, wave, late, line)
+}
+
+func requireSourceAudio(t *testing.T, wave func(string) []float32, clip, line string) {
+	t.Helper()
+	got, want := wave(clip), wave(line)
 	if len(got) < len(want) || len(got)-len(want) >= 44100/24 {
 		t.Fatalf("decoded samples %d, want %d within one frame", len(got), len(want))
 	}

@@ -74,7 +74,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Before reading any sealed case, verify a pinned receipt covering all 35 spent cases outside the six history examples, at least four net audited gains over ordinary search within budget and no protected loss. A completed screen alone never qualifies. Either an instruction or adapter may qualify. Pin one winner before exposure. No tuning or screening on the 58. Reset L0 each case and pair against search and a length-matched placebo or rank/norm-matched random edit. Count wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss and no context-only gain. Keep sealed if none qualifies.",
+          "rationale": "Keep all 58 sealed unless one pinned instruction or adapter has a verified audit of all 35 non-history cases with at least four net gains over search within budget and no protected loss. Freeze before exposure. No tuning. Reset L0 per case. Pair against search and length-matched placebo or rank/norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss or context-only gain.",
           "depends_on": [
             "repair-advice/strategy",
             "repair-advice/solver-repair"

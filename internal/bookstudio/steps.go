@@ -52,6 +52,7 @@ type Step struct {
 // Steps lists what a film needs now, in the order it is made: all of it, or only what one shot needs. What a script or a
 // recording changes shows only once it is made, so the list grows on the way.
 func (f *Film) Steps(only string) ([]Step, error) {
+	defer f.listing()()
 	var steps []Step
 	listed := map[[4]string]bool{}
 	add := func(each ...Step) {
@@ -266,11 +267,19 @@ func (f *Film) recording(scene *Scene, n int) ([]Step, error) {
 
 // asked is the digest of how shot n of a scene is drawn. An error is what it waits for.
 func (f *Film) asked(scene *Scene, n int) (string, error) {
-	request, err := f.shotRequest(scene, n)
-	if err != nil {
-		return "", err
+	id := scene.Shots[n].ID
+	if known, ok := f.asks[id]; ok {
+		return known.digest, known.waits
 	}
-	return digest(request)
+	request, err := f.shotRequest(scene, n)
+	asked := ""
+	if err == nil {
+		asked, err = digest(request)
+	}
+	if f.asks != nil {
+		f.asks[id] = ask{asked, err}
+	}
+	return asked, err
 }
 
 // filming lists the take that shot n of a scene needs, or the checks of those it has. A take that a person chose is checked

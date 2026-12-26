@@ -41,6 +41,7 @@ type part struct {
 
 // timeline places every shot of the film and every recorded line. An error is what it waits for.
 func (f *Film) timeline() ([]part, error) {
+	defer f.listing()()
 	now := limitsNow()
 	inFrames := func(seconds limit) int { return int(math.Round(seconds.Value * now.FramesPerSecond.Value)) }
 	var parts []part

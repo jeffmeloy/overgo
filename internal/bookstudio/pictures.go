@@ -218,6 +218,14 @@ func (f *Film) clipFrames(scene *Scene, n int) (int, error) {
 // shotEngine is the server's name for H3 with reference pictures.
 const shotEngine = "minimax-h3-ref2va"
 
+// goesOn is why a shot waits that goes on from another: what the one waits for that all after it in the take wait on.
+type goesOn struct {
+	from string
+	error
+}
+
+func (w goesOn) Error() string { return "it goes on from " + w.from + ": " + w.error.Error() }
+
 // shotRequest is how shot n of a scene is drawn. One that goes on from the shot before it is drawn from the end of the take
 // that the film shows of that shot, so another take of that one has this one drawn again.
 func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
@@ -232,8 +240,11 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 		if err == nil && (!before.Tail.Valid() || before.Drift == nil) {
 			err = errors.New("the take that was chosen of it kept no end to go on from: choose another, or open this shot with a cut")
 		}
+		if _, further := errors.AsType[goesOn](err); further {
+			return request, err
+		}
 		if err != nil {
-			return request, fmt.Errorf("it goes on from %s: %w", sc.Shots[n-1].ID, err)
+			return request, goesOn{sc.Shots[n-1].ID, err}
 		}
 		request.Mode, request.Tail, request.Overlap, request.Drift = "continue", before.Tail, now.HeldFrames.count(), before.Drift
 	}

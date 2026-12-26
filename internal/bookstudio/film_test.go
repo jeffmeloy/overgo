@@ -807,6 +807,52 @@ func TestWhatIsAskedOfEachModel(t *testing.T) {
 	}
 }
 
+// A drawn take of 100 shots was listed in 2.3 seconds at every step, and the last of 200 that wait named the 199 before it.
+func TestALongTakeIsListedShotByShot(t *testing.T) {
+	file := testcheck.Must(artifact.ParseID("file:sha256:" + strings.Repeat("a", 64)))(t)
+	long := func(shots int) *Film {
+		film := &Film{Script: *crossing(), Made: map[string]Made{}, Takes: map[string][]Take{}, Models: Models{Film: "h3", Draw: "krea", Speak: "drama"}}
+		scene := &film.Script.Scenes[0]
+		next := scene.Shots[1]
+		next.Beats, next.Points, scene.Shots = next.Beats[:1], nil, nil
+		for n := range shots {
+			next.ID, next.Opens = fmt.Sprintf("s%03d", n), InTake
+			if n == 0 {
+				next.Opens = ByCut
+			}
+			scene.Shots = append(scene.Shots, next)
+		}
+		return film
+	}
+	waits := testcheck.Must(long(40).Steps(""))(t)
+	at := slices.IndexFunc(waits, func(s Step) bool { return s.Name == "s039" })
+	if first := waits[slices.IndexFunc(waits, func(s Step) bool { return s.Name == "s000" })]; at < 0 || waits[at].Waits != "it goes on from s000: "+first.Waits {
+		t.Fatalf("the last of 40 shots: %+v, and the first %+v", waits[max(at, 0)], first)
+	}
+	// Counted in allocations, which are the same on every machine.
+	cost := func(shots int) float64 {
+		film := long(shots)
+		scene := &film.Script.Scenes[0]
+		for n := range scene.Shots {
+			brief := testcheck.Must(film.Script.Brief(scene, n))(t)
+			for _, picture := range brief.Pictures {
+				film.Made[picture.key()] = Made{File: file}
+			}
+			for _, voice := range brief.Voices {
+				film.Made[voiceKey(voice)] = Made{File: file}
+			}
+			film.Takes[scene.Shots[n].ID] = []Take{{Clip: file, Asked: testcheck.Must(film.asked(scene, n))(t), Frames: 200, Tail: file, Drift: drift(1)}}
+		}
+		return testing.AllocsPerRun(1, func() {
+			testcheck.Must(film.Steps(""))(t)
+			testcheck.Must(film.timeline())(t)
+		})
+	}
+	if few, many := cost(20), cost(40); many > 2.2*few {
+		t.Errorf("20 drawn shots of a take are listed with %.0f allocations, and 40 with %.0f", few, many)
+	}
+}
+
 // A take of three shots: each is drawn from the end of the one before it, and all are held to the colours of the first.
 func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
 	m := newServed(t)

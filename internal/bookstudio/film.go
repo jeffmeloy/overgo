@@ -40,6 +40,23 @@ type Film struct {
 	Cut      *Cut              `json:"cut,omitzero"`     // the film as it was last put together
 	Before   artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
 	Changed  artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
+	asks     map[string]ask    // while the film is listed: how each shot is drawn, by shot (listing)
+}
+
+// ask is the digest of how a shot is drawn, or what it waits for.
+type ask struct {
+	digest string
+	waits  error
+}
+
+// listing has how each shot is drawn worked out once until the function it gives is called, in which time nobody changes
+// the film: how a shot is drawn holds the take before it, so without it every shot of a take works out all before it.
+func (f *Film) listing() (done func()) {
+	if f.asks != nil {
+		return func() {}
+	}
+	f.asks = map[string]ask{}
+	return func() { f.asks = nil }
 }
 
 // Models name what a film is made with, as the server lists them. A check whose model is not named is not made.

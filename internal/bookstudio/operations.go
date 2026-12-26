@@ -155,6 +155,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return nil, err
 	}
 	now := State{Film: *film, Found: film.Review(), Shown: map[string]Shown{}}
+	defer film.listing()()
 	if now.Needs, err = film.Steps(""); err != nil {
 		return nil, err
 	}

@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "bookstudio-integration",
-      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
-      "steps": [
-        {
-          "id": "long-take-cost",
-          "title": "List what a long take needs at a cost that grows with its shots and not with their square.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestALongTakeIsListedShotByShot$'",
-          "files": [
-            "internal/bookstudio/film.go",
-            "internal/bookstudio/film_test.go",
-            "internal/bookstudio/pictures.go",
-            "internal/bookstudio/steps.go",
-            "internal/bookstudio/timeline.go"
-          ],
-          "rationale": "Found while a take of twelve shots is filmed. A shot's request holds the take before it, so listing what a film needs works out each shot's request again for every shot after it: 0.6 s for a drawn take of 50 shots, 2.3 s for 100, at every step of a run and every look at the page. And a shot that waits names each shot before it, 0.5 MB of text for 200. Each request is worked out once a listing, and a wait names the shot that waits."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

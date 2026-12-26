@@ -101,7 +101,7 @@ func (c Ref2VAClips) decode(ctx context.Context, root string) (encoded EncodedVi
 			tracks.audio = func(context.Context) (media.DecodedAudio, error) { return *c.driving, nil }
 		}
 		tracks.preview = c.preview
-		encoded, err = o.mux(ctx, tracks)
+		encoded, err = c.playback.play(ctx, o, tracks, c.driving)
 		return err
 	})
 	return encoded, err

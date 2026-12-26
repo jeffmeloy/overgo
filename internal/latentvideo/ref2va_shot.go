@@ -445,11 +445,12 @@ func (shot Ref2VAShot) Validate() error {
 // Ref2VARuntime serves shots from one fileset. It keeps nothing on the card: each part of a shot opens what it reads
 // and closes it, passing its latents to the next through a directory of the request's own.
 type Ref2VARuntime struct {
-	root  string
-	store artifact.Reader
-	dir   string
-	last  *ref2vaPack
-	retry ref2vaRetry
+	playback *ref2vaPlayback
+	root     string
+	store    artifact.Reader
+	dir      string
+	last     *ref2vaPack
+	retry    ref2vaRetry
 }
 
 // LoadRef2VAShot binds a shot to the fileset under root: the recipe's profile is the one this code draws, and the
@@ -487,6 +488,7 @@ func (r *Ref2VARuntime) Close() error {
 // Ref2VAClips holds the first pass and, for final output, the upscaled and refined latents.
 // A saved tail contains the end of both passes and, on a first hop, the drift reference.
 type Ref2VAClips struct {
+	playback                       *ref2vaPlayback
 	driving                        *media.DecodedAudio
 	preview                        image.Point // only an explicit draft has a pixel resize target
 	First, Upscaled, Refined, Tail string
@@ -532,7 +534,7 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	draw.retry = r.retry
 	draw.Prompt, draw.PlatosKey = shot.Prompt, shot.PlatosKey
 	pictures, sounds, _ := shot.references()
-	draw.refs = ref2vaSources{pictures: pictures, sounds: sounds, last: r.last}
+	draw.refs = ref2vaSources{pictures: pictures, sounds: sounds, driving: shot.DrivingAudio, last: r.last}
 	for _, id := range pictures {
 		picture, _, err := readStoredPicture(ctx, r.store, id)
 		if err != nil {
@@ -618,6 +620,7 @@ func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (Ref2VAC
 // decode decodes the shot's clip and holds beside it the tail it saved, read before Close removes the request's
 // directory, with a first hop's drift numbers.
 func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedVideo, error) {
+	drawn.playback = r.playback
 	video, err := drawn.decode(ctx, r.root)
 	if err != nil {
 		return video, err

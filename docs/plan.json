@@ -12,19 +12,6 @@
       "title": "Improve long takes using ComfyUI-H3-Motion-Context 4f4771d as a conceptual reference only. Copy no GPL code, plugins, planner or UI. Use native Go and saved stages. Test only observed faults on matched inputs. Keep defaults on a tie, regression or unproven benefit. No v14 handoff is needed for independent H3 work.",
       "steps": [
         {
-          "id": "stage-reuse",
-          "title": "Reuse unchanged H3 stages across retries, decoding, sound edits and final composition.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3ChainStageReuse$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/server",
-            "internal/overgodb"
-          ],
-          "rationale": "Extend saved passes and OvergoDB identities. Bind model, recipe, precision, prompts, seeds, sources, prior tail, clocks and transform inputs per stage. Check first pass, upscale, refinement, picture decode, sound and mux independently. Compare warm and cold outputs, calls, time, storage and peak memory. Invalidate descendants on real changes. Reject stale or partial artifacts and honor cancellation."
-        },
-        {
           "id": "measure-long-take",
           "title": "Establish fixed-seed controls and locate drift, seam, motion and sound faults across 5–12 native hops.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3LongTakeSeamAndDriftBaseline$'",
@@ -33,10 +20,7 @@
             "cmd/evaluate",
             "internal/bookstudio"
           ],
-          "rationale": "Reuse saved stages. Pin controls before changing a draw. Pair static backgrounds and intentional light or camera changes. Compare the two passes, decoded overlap, first retained frame and final cut. Record L1, correlation, local luma and chroma, sharpness, motion, stereo lag, timing and peak memory. Measure repeat spread and set per-fault acceptance bounds. A missing fault closes only its measured comparison.",
-          "depends_on": [
-            "h3-chain/stage-reuse"
-          ]
+          "rationale": "Reuse saved stages. Pin controls before changing a draw. Pair static backgrounds and intentional light or camera changes. Compare the two passes, decoded overlap, first retained frame and final cut. Record L1, correlation, local luma and chroma, sharpness, motion, stereo lag, timing and peak memory. Measure repeat spread and set per-fault acceptance bounds. A missing fault closes only its measured comparison."
         },
         {
           "id": "color-drift",
@@ -135,7 +119,6 @@
           ],
           "rationale": "Use one Go implementation per operation. Test saved-tail reuse and recovery on /v1/videos/generations, movies and presenter exports. Keep Realita’s streaming clock and chunking. Share only applicable zero-lookahead operations after proving 24 fps, first-frame latency, sync, interruption and memory. Verify opt-out and original recordings.",
           "depends_on": [
-            "h3-chain/stage-reuse",
             "h3-chain/measure-long-take"
           ]
         }

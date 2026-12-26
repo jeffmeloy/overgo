@@ -17,13 +17,14 @@ import (
 )
 
 // Ref2VASession is leased exclusively for the prepare component. The selection binds model, recipe and policy.
-// Keep only the preceding shot's immutable conditioning on the host. No store, performance, tail, or card state
+// Keep the preceding conditioning and encoded clip on the host. No store, raw performance, tail or card state
 // crosses requests. The two canvases of avatar-ines held different states, identical across all three takes.
 type Ref2VASession struct {
 	root      string
 	selection artifact.ID
 	release   func() error
 	last      ref2vaPack
+	playback  ref2vaPlayback
 }
 
 func (s *Ref2VASession) Close() error {
@@ -57,6 +58,7 @@ func (s *Ref2VASession) Load(store artifact.Repository, root string, program rec
 		return nil, errors.Join(err, s.Close())
 	}
 	r.last = &s.last
+	r.playback = &s.playback
 	if identity, counted := inferencesurface.Execution(reflect.TypeFor[Ref2VARuntime]().PkgPath()); counted {
 		r.retry = ref2vaRetry{store: store, execution: identity, selection: selection}
 	}
@@ -67,6 +69,7 @@ func (s *Ref2VASession) Load(store artifact.Repository, root string, program rec
 // between its canvases but cannot read or publish another shot's encodings.
 type ref2vaSources struct {
 	pictures, sounds []artifact.ID
+	driving          artifact.ID
 	last             *ref2vaPack
 	frameLimit       int
 }
@@ -83,6 +86,8 @@ type ref2vaCondition struct {
 
 type ref2vaPack struct {
 	text, video, audio   artifact.ID
+	performance          artifact.ID
+	encoded              []float32
 	pictureIDs, soundIDs []artifact.ID
 	conditions           map[image.Point]*ref2vaCondition
 	sounds               []ref2vaSound
@@ -134,7 +139,7 @@ func (p Ref2VAPrompt) identities(root string, refs ref2vaSources) (pack ref2vaPa
 	if err == nil && len(refs.pictures) != 0 {
 		pack.video, err = heldfile.Session.Identity(files.VAE)
 	}
-	if err == nil && len(refs.sounds) != 0 {
+	if err == nil && (len(refs.sounds) != 0 || refs.driving.Valid()) {
 		pack.audio, err = heldfile.Session.Identity(FL2VAAudioPath(root))
 	}
 	return pack, err
@@ -279,17 +284,11 @@ func (p Ref2VAPrompt) encode(ctx context.Context, root string, requests []latent
 	return nil
 }
 
-// conditions keeps the performance outside the pack even if the same recording also fills a reference slot.
+// A driving recording and a reference sound use different encodings even
+// for identical source bytes. Keep the last guide separate from the slots.
 func (shot Ref2VADraw) conditions(ctx context.Context, root string) (ref2vaPack, []float32, error) {
 	if err := context.Cause(ctx); err != nil {
 		return ref2vaPack{}, nil, err
-	}
-	var driving []float32
-	var err error
-	if shot.DrivingAudio != nil {
-		if driving, err = encodePerformance(ctx, root, *shot.DrivingAudio, shot.Frames); err != nil {
-			return ref2vaPack{}, nil, err
-		}
 	}
 	canvases := shot.Canvases[:]
 	if shot.Draft {
@@ -297,5 +296,15 @@ func (shot Ref2VADraw) conditions(ctx context.Context, root string) (ref2vaPack,
 	}
 	shot.refs.frameLimit = shot.Frames
 	pack, err := shot.pack(ctx, root, canvases, shot.refs)
-	return pack, driving, err
+	if err != nil || shot.DrivingAudio == nil {
+		return pack, nil, err
+	}
+	last := shot.refs.last
+	pack.performance = shot.refs.driving
+	if last != nil && pack.performance.Valid() && pack.performance == last.performance && pack.audio == last.audio && len(last.encoded) == audioTicks(shot.Frames, refFPS)*audioStreams*audioChannels {
+		pack.encoded = last.encoded
+	} else {
+		pack.encoded, err = encodePerformance(ctx, root, *shot.DrivingAudio, shot.Frames)
+	}
+	return pack, pack.encoded, err
 }

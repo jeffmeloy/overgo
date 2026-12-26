@@ -188,13 +188,17 @@ func TestMiniMaxH3Ref2VAParity(t *testing.T) {
 
 	// The shot is drawn from its prompt and held to ComfyUI's recording of its length.
 	out, receipt := drawRef2VASample(t, roots, "-seed", "42", "-render-set", "width=960,height=544,frames=22,refine_width=1344,refine_height=768")
-	var parts []string
-	for _, part := range receipt.Stages {
-		parts = append(parts, part.Name)
+	// The first pass encodes both canvases. Refinement writes the cached
+	// condition on the host after the upscaler has released the card.
+	names := []string{"pass-one condition", "pass-one sample", "upscale", "refine condition", "refine sample", "decode"}
+	if len(receipt.Stages) != len(names) || receipt.Resident == 0 {
+		t.Fatalf("incomplete shot receipt %+v", receipt)
 	}
-	if !slices.Equal(parts, []string{"pass-one condition", "pass-one sample", "upscale", "refine condition", "refine sample", "decode"}) || receipt.Resident == 0 ||
-		slices.ContainsFunc(receipt.Stages, func(part processmeasure.Part) bool { return part.Wall <= 0 || part.PeakDeviceBytes == 0 }) {
-		t.Fatal("shot's receipt does not name what each of its parts took")
+	for i, part := range receipt.Stages {
+		device := names[i] != "refine condition"
+		if part.Name != names[i] || part.Times != 1 || part.Wall <= 0 || (part.PeakDeviceBytes > 0) != device {
+			t.Fatalf("want a single timed %q stage with device use %t, got %+v", names[i], device, part)
+		}
 	}
 	for _, pass := range []struct {
 		name, native, comfy, sibling string

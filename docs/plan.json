@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "verification",
-      "title": "Repair active verification failures without relaxing media or timing checks.",
-      "steps": [
-        {
-          "id": "shot-receipt",
-          "title": "Check the measured cost of the shared H3 conditions and both passes.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1039. The sweep on ddd8de761 stopped at the H3 stage check. Since e98a82060 the first pass encodes both canvases. Require zero GPU bytes when writing the cached refinement condition, positive peaks on all five GPU stages and one timed entry per stage. Keep the full seeded video and audio comparisons. Resume the broader run on the corrected tree."
-        }
-      ]
-    },
-    {
       "id": "avatar-quality",
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [

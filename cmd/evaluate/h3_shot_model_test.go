@@ -392,3 +392,92 @@ func drawRef2VASample(t *testing.T, roots dataroot.Roots, options ...string) (st
 	t.Logf("shot: %.2f GiB of host memory at most", float64(receipt.Resident)/(1<<30))
 	return out, receipt
 }
+
+// TestH3DrivenSpeech moves the same spoken phrase thirty frames later under the same prompt,
+// seed and portrait. The two earlier draws (free audio and the phrase at the start) are pinned
+// so only the delayed clip needs the card. Ines is the generated character from the jetty film.
+// This tests a pause in a frontal shot, not phoneme alignment or arbitrary poses.
+func TestH3DrivenSpeech(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
+	portrait, line := filepath.Join(dir, "ines.png"), filepath.Join(dir, "late.wav")
+	early, control := filepath.Join(dir, "first", "clip.mp4"), filepath.Join(dir, "control", "clip.mp4")
+	pinShotFixtures(t, map[string]string{
+		portrait: "a74bff24309f00c882a955ed30f34f4ea2b985988fc4dbf4dfb9cb9224ae6b4c",
+		line:     "3f761f5546c5a1b1782374ecda1f6e27b3c7e78eab8fb4d7ed0ce53280e0481c",
+		early:    "a635b63a0a076ed75463130e2c32522ad3bbca2de6e690a0bf37ac57c7a01a37",
+		control:  "b3847907163890f5f5b7285530ab83724cc789aaf1c7a8478004132eb30653a8",
+	})
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	out := filepath.Join(t.TempDir(), "shot")
+	testcheck.NoError(t, runEvaluationCommand("-render-ref2va", "A steady frontal close-up of the woman in <Picture 1>. She speaks clearly to camera, pausing silently with her lips closed. Her head remains still. Static camera.",
+		"-model-path", roots.References("bookstudio"), "-ref-image", portrait, "-driving-audio", line, "-text-encoder", "platos-key-4b", "-seed", "42", "-render-set", "width=320,height=384,frames=56,refine_width=480,refine_height=576", "-media-out", out))
+	late := filepath.Join(out, "clip.mp4")
+	tool := testcheck.Must(media.FFmpeg())(t)
+	decode := func(path string, args ...string) []byte {
+		args = append([]string{"-v", "error", "-i", path}, args...)
+		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: tool, Args: append(args, "pipe:1")}))(t)
+	}
+	// At the 144 by 172 thumbnail scale, register the eyes and nose across adjacent
+	// frames before judging the mouth. The search covers the head motion of the free draw.
+	for _, pair := range []struct {
+		clip     string
+		speaking [2]bool
+	}{
+		{control, [2]bool{true, true}}, {early, [2]bool{true, false}}, {late, [2]bool{false, true}},
+	} {
+		const plane = 144 * 172
+		pixels := decode(pair.clip, "-an", "-vf", "scale=144:172", "-pix_fmt", "gray", "-f", "rawvideo")
+		if len(pixels) != 56*plane {
+			t.Fatalf("unexpected video length %d", len(pixels))
+		}
+		for window, start := range []int{0, 30} {
+			var mouth, face int
+			for frame := start + 1; frame <= start+24; frame++ {
+				change := func(offset, top, left, width int) int {
+					total := 0
+					for y := top; y < top+28; y++ {
+						for x := left; x < left+width; x++ {
+							i := frame*plane + y*144 + x
+							delta := int(pixels[i]) - int(pixels[i-plane+offset])
+							total += max(delta, -delta)
+						}
+					}
+					return total
+				}
+				best, shift := math.MaxInt, 0
+				for y := -6; y <= 6; y++ {
+					for x := -6; x <= 6; x++ {
+						if d := change(y*144+x, 44, 38, 62); d < best {
+							best, shift = d, y*144+x
+						}
+					}
+				}
+				face += best
+				mouth += change(shift, 75, 43, 56)
+			}
+			t.Logf("%s frame %d mouth/face motion %.2f", pair.clip, start, float64(mouth*62)/float64(face*56))
+			if face == 0 || (mouth*62 > face*56) != pair.speaking[window] {
+				t.Errorf("mouth activity at frame %d in %s does not follow speech", start, pair.clip)
+			}
+		}
+	}
+	wave := func(path string) []float32 {
+		return testcheck.Must(media.DecodeFloat32LE(decode(path, "-vn", "-f", "f32le")))(t)
+	}
+	got, want := wave(late), wave(line)
+	if len(got) < len(want) || len(got)-len(want) >= 44100/24 {
+		t.Fatalf("decoded samples %d, want %d within one frame", len(got), len(want))
+	}
+	var signal, noise float64
+	for i, x := range want {
+		d := float64(x - got[i])
+		noise += d * d
+		signal += float64(x * x)
+	}
+	// The AAC error must be smaller than replacing the performance with silence.
+	if !(noise < signal) {
+		t.Fatalf("source audio lost: error %g, signal %g", noise, signal)
+	}
+}

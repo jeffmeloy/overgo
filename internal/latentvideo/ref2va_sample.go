@@ -76,6 +76,8 @@ type Ref2VASample struct {
 	// Opening, where given, is the clip's first latent frames, planar [24,frames,height,width], which the pass keeps
 	// as they are and draws the rest to follow (ref2vaOpenings).
 	Opening []float32
+	// DrivingAudio holds the encoded performance for both passes, never noised or stepped.
+	DrivingAudio []float32
 }
 
 // refFirstOffset is how far along the model's schedule ComfyUI 892d255e7's er_sde moves a first level of 1, where a
@@ -95,7 +97,7 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 		s.Sigmas != nil && len(s.Sigmas) != s.Steps+1 {
 		return errors.New("Ref2VA: invalid canvas, frames, steps, denoise, seed or levels")
 	}
-	r := latentimage.H3AVRequest{Width: s.Width / fl2vaStride, Height: s.Height / fl2vaStride, Frames: fl2vaLatentFrames(s.Frames), Ticks: audioTicks(s.Frames, refFPS), Seed: s.Seed}
+	r := latentimage.H3AVRequest{DrivingAudio: s.DrivingAudio, Width: s.Width / fl2vaStride, Height: s.Height / fl2vaStride, Frames: fl2vaLatentFrames(s.Frames), Ticks: audioTicks(s.Frames, refFPS), Seed: s.Seed}
 	if err := readRef2VACondition(s.Condition, &r); err != nil {
 		return err
 	}
@@ -147,12 +149,17 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 		return err
 	}
 	defer func() { err = errors.Join(err, model.Close()) }()
+	// Keep the same seeded video draw. Only synthesized sound belongs to the solver.
+	if s.DrivingAudio != nil {
+		latent = latent[:video]
+	}
 	if latent, err = ref2vaERSDE(ctx, model, levels, latent, video, s.Seed, s.Opening, pinned); err != nil {
 		return err
 	}
 	for i := video; i < len(latent); i++ {
 		latent[i] /= refCarry
 	}
+	latent = append(latent, s.DrivingAudio...)
 	if s.Drift != nil {
 		ref2vaDrift(latent[:video], r.Frames, r.Height*r.Width, *s.Drift)
 	}

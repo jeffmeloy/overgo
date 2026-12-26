@@ -79,6 +79,8 @@ type H3AVRequest struct {
 	// Pictures and Sounds are the references in the prompt's order, each sound planar [32,2,ticks].
 	Pictures []H3AVReference
 	Sounds   [][]float32
+	// DrivingAudio is the clean soundtrack on the clip grid, independent of prompt references.
+	DrivingAudio []float32
 	// Width and Height are latent cells, Frames latent frames and Ticks audio ticks of the clip being drawn.
 	Width, Height, Frames, Ticks int
 	// Seed is the sampler's, which restarts the noise mixed into each pinned picture.
@@ -138,6 +140,7 @@ type h3AVLayout struct {
 	h3Layout
 	sounds       []float32
 	audio, video int
+	driving      []float32
 	gridH, gridW int
 	// guideVideo and guideAudio are a guide's rows at the head of refs and sounds.
 	guideVideo, guideAudio int
@@ -264,7 +267,15 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 	if p.audio+p.video > maxRows-len(p.mod) {
 		return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
 	}
-	stereo(h3AudioClock*3+h3AudioModality, origin, r.Ticks)
+	clock := h3AudioClock
+	if r.DrivingAudio != nil {
+		if len(r.DrivingAudio) != p.audio*h3AudioChannels || !checked.AllFinite32(r.DrivingAudio) {
+			return p, errors.New("H3 AV: driving audio must cover the clip's stereo tick grid")
+		}
+		clock = h3SoundClock
+		p.driving = packH3Audio(r.DrivingAudio)
+	}
+	stereo(uint32(clock*3+h3AudioModality), origin, r.Ticks)
 	clip(r.Held, r.Frames)
 	return p, nil
 }
@@ -353,7 +364,9 @@ func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 		return b.Scale(g.round(dense("final_layer."+name, h, out)), -1)
 	}
 	start := g.sequence - uint64(p.audio+p.video)
-	g.audioOut = head("audio_out", start, uint64(p.audio), h3AudioClock, h3AudioChannels)
+	if p.driving == nil {
+		g.audioOut = head("audio_out", start, uint64(p.audio), h3AudioClock, h3AudioChannels)
+	}
 	g.output = head("video_out", start+uint64(p.audio), uint64(p.video), h3VideoClock, h3Features)
 	return g, b.Err()
 }
@@ -447,7 +460,13 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 		if g.sounds != nil {
 			static[g.sounds] = layout.sounds
 		}
-		program, err := g.load(ctx, session, "H3 AV transformer", path, source, static, g.output, g.audioOut)
+		outputs := []*tensor.Tensor{g.output}
+		if layout.driving != nil {
+			static[g.audio] = layout.driving
+		} else {
+			outputs = append(outputs, g.audioOut)
+		}
+		program, err := g.load(ctx, session, "H3 AV transformer", path, source, static, outputs...)
 		if err != nil {
 			return nil, err
 		}
@@ -479,9 +498,12 @@ func audioSigma(sigma float32) float32 {
 
 // Velocity predicts both streams' velocities at the sampler's sigma. video is planar [24,frames,height,width]. audio
 // is planar [32,2,ticks] as the sampler carries it, scaled by H3VideoShift/H3AudioShift onto the video schedule, and
-// its velocity is that carried value's.
+// its velocity is that carried value's. With DrivingAudio the waveform stays bound and both audio slices are empty.
 func (d *H3AV) Velocity(ctx context.Context, video, audio []float32, sigma float32) ([]float32, []float32, error) {
-	if !(sigma > 0 && sigma <= 1) || len(audio) != d.layout.audio*h3AudioChannels || !checked.AllFinite32(audio) {
+	if d.layout.driving != nil && len(audio) == 0 && sigma > 0 && sigma <= 1 {
+		return d.streams(ctx, video, nil, sigma)
+	}
+	if d.layout.driving != nil || !(sigma > 0 && sigma <= 1) || len(audio) != d.layout.audio*h3AudioChannels || !checked.AllFinite32(audio) {
 		return nil, nil, errors.New("H3 AV: invalid audio latent or noise level")
 	}
 	// The model reads sigma back from the sampler's timestep, and undoes the carried scale in BF16.
@@ -517,7 +539,7 @@ func (d *H3AV) streams(ctx context.Context, video, audio []float32, sigma float3
 		form = d.routed
 	}
 	g := form.graph
-	if len(video) != p.video*h3Features || len(audio) != p.audio*h3AudioChannels || !checked.AllFinite32(video) {
+	if len(video) != p.video*h3Features || !checked.AllFinite32(video) {
 		return nil, nil, errors.New("H3 AV: invalid video latent")
 	}
 	// Frames share the height axis: their boundaries fall on whole patches.
@@ -526,11 +548,14 @@ func (d *H3AV) streams(ctx context.Context, video, audio []float32, sigma float3
 		return nil, nil, err
 	}
 	tv, ta := 1-sigma, 1-audioSigma(sigma)
-	out, err := d.session.Execute(ctx, form.program, map[*tensor.Tensor]reference.Value{
+	inputs := map[*tensor.Tensor]reference.Value{
 		g.latent: {Shape: g.latent.Shape, Data: rows},
-		g.audio:  {Shape: g.audio.Shape, Data: packH3Audio(audio)},
 		g.time:   {Shape: g.time.Shape, Data: h3TimeRows(d.table, tv, ta, max(tv, h3Augment), max(ta, h3SoundTime))},
-	})
+	}
+	if p.driving == nil {
+		inputs[g.audio] = reference.Value{Shape: g.audio.Shape, Data: packH3Audio(audio)}
+	}
+	out, err := d.session.Execute(ctx, form.program, inputs)
 	if err != nil {
 		return nil, nil, err
 	}

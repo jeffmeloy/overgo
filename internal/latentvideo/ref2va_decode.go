@@ -78,13 +78,20 @@ func openRef2VADecode(ctx context.Context, root, clip, sound string) (o FL2VAOut
 	return o, tracks, nil
 }
 
-// decodeRef2VA decodes the clip a Ref2VA sampling left in latents to an MP4 at 24 frames a second with 32 kHz stereo,
+// decode muxes the original performance or decodes the first pass’s sound at 32 kHz
 // as the decode part of a shot (ref2vaPart).
-func decodeRef2VA(ctx context.Context, root, clip, sound string) (encoded EncodedVideo, err error) {
+func (c Ref2VAClips) decode(ctx context.Context, root string) (encoded EncodedVideo, err error) {
 	err = ref2vaPart(ctx, "decode", func(ctx context.Context) error {
+		clip, sound := c.Saved()
+		if c.driving != nil {
+			sound = ""
+		}
 		o, tracks, err := openRef2VADecode(ctx, root, clip, sound)
 		if err != nil {
 			return err
+		}
+		if c.driving != nil {
+			tracks.audio = func(context.Context) (media.DecodedAudio, error) { return *c.driving, nil }
 		}
 		encoded, err = o.mux(ctx, tracks)
 		return err
@@ -92,18 +99,15 @@ func decodeRef2VA(ctx context.Context, root, clip, sound string) (encoded Encode
 	return encoded, err
 }
 
-// DecodeRef2VA writes the clip a Ref2VA sampling left in latents as an MP4 at 24 frames a second with 32 kHz stereo:
-// the video latent of clip through the H3 video decoder and the audio latent of sound through the audio decoder, the
-// fileset's two under root's vae directory, each refused where its bytes are not the bound ones. BookStudio decodes a
-// refined clip's video with its first pass's audio, so sound may name another clip; empty, it is clip. The waveform
-// is cut to the video's length and scaled as ComfyUI's VAEDecodeAudio scales a loud one. No file it reads is modified.
-func DecodeRef2VA(ctx context.Context, root, clip, sound, output string) (err error) {
+// DecodeRef2VA writes the refined video with the original driving track, when present.
+// Otherwise it uses the first pass’s generated sound, or the clip’s own if there is no first pass.
+func (c Ref2VAClips) DecodeRef2VA(ctx context.Context, root, output string) (err error) {
 	if _, err := os.Lstat(output); err == nil {
 		return fmt.Errorf("%s: %w", output, os.ErrExist)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	encoded, err := decodeRef2VA(ctx, root, clip, sound)
+	encoded, err := c.decode(ctx, root)
 	if err != nil {
 		return err
 	}

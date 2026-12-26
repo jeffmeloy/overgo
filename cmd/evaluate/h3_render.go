@@ -175,6 +175,22 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds, PlatosKey: o.textEncoder != ""},
 		Seed:         seed, Canvases: canvases, Frames: frames, Continuation: o.ref2vaTail, SaveTail: o.saveTail,
 	}
+	if o.drivingAudio != "" {
+		raw, err := artifact.ReadContentFile(o.drivingAudio)
+		if err != nil {
+			return err
+		}
+		sound, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+		if err != nil {
+			return err
+		}
+		draw.DrivingAudio = &sound
+		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
+		if err != nil {
+			return err
+		}
+		inputs["driving_audio"] = id
+	}
 	for _, p := range []string{o.ref2vaTail, o.ref2vaDrift} {
 		if p == "" {
 			continue
@@ -210,8 +226,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 		saved = append(saved, reference)
 	}
-	clip, sound := clips.Saved()
-	if err := latentvideo.DecodeRef2VA(staged, o.modelPath, clip, sound, out); err != nil {
+	if err := clips.DecodeRef2VA(staged, o.modelPath, out); err != nil {
 		return err
 	}
 	stages, err := ledger.Parts()

@@ -467,3 +467,34 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 	}
 	return latent, []int{audioChannels, audioStreams, ticks}, nil
 }
+
+// encodePerformance fits the recording to the clip's 40 Hz clock. Resample channels independently
+// and pad at the end so the encoder never shifts the start. Delivery uses the untouched samples.
+func encodePerformance(ctx context.Context, root string, source media.DecodedAudio, frames int) ([]float32, error) {
+	rate, channels := int(source.Format.SampleRate), int(source.Format.Channels)
+	if rate <= 0 || channels < 1 || channels > audioStreams || len(source.Samples) == 0 || len(source.Samples)%channels != 0 {
+		return nil, errors.New("Ref2VA: expected a nonempty mono or stereo recording")
+	}
+	count := len(source.Samples) / channels
+	if count*refFPS > frames*rate || count*refFPS <= (frames-fl2vaKeep)*rate {
+		return nil, errors.New("Ref2VA: use the smallest frame grid covering the performance")
+	}
+	work := source
+	work.Format.SampleRate = audioRate
+	work.Samples = make([]float32, channels*audioHop*audioTicks(frames, refFPS))
+	mono := make([]float32, count)
+	for ch := range channels {
+		for i := range count {
+			mono[i] = source.Samples[i*channels+ch]
+		}
+		converted, err := media.ResampleTo(ctx, mono, rate, audioRate)
+		if err != nil {
+			return nil, err
+		}
+		for i, x := range converted[:min(len(converted), len(work.Samples)/channels)] {
+			work.Samples[i*channels+ch] = x
+		}
+	}
+	latent, _, err := EncodeRef2VAAudio(ctx, FL2VAAudioPath(root), work)
+	return latent, err
+}

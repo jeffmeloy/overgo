@@ -200,6 +200,8 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 // Continuation, where given, makes it a later hop whose first pass continues from the previous hop's saved tail, and
 // Drift pulls that pass toward hop 1's numbers; SaveTail saves the first pass's tail for the next hop.
 type Ref2VADraw struct {
+	// DrivingAudio is the performance to follow and deliver, distinct from reference voices.
+	DrivingAudio *media.DecodedAudio
 	Ref2VAPrompt
 	Seed         int64
 	Canvases     [2]image.Point
@@ -270,6 +272,8 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation, Opening: openings[0]},
 		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed, Opening: openings[1]},
 	}
+	clips.driving = shot.DrivingAudio
+	var driving []float32
 	var sounds []ref2vaSound
 	for i, name := range [2]string{"pass-one", "refine"} {
 		own := filepath.Join(dir, name)
@@ -280,6 +284,12 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		pass.Condition, pass.Start, pass.Width, pass.Height, pass.Frames = filepath.Join(own, "condition.safetensors"), clips.Upscaled, canvas.X, canvas.Y, shot.Frames
 		if err := ref2vaPart(ctx, name+" condition", func(ctx context.Context) (err error) {
 			if i == 0 {
+				if shot.DrivingAudio != nil {
+					driving, err = encodePerformance(ctx, root, *shot.DrivingAudio, shot.Frames)
+					if err != nil {
+						return err
+					}
+				}
 				if sounds, err = shot.encodeSounds(ctx, root); err != nil {
 					return err
 				}
@@ -290,6 +300,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 			return clips, err
 		}
 		clip := filepath.Join(own, "clip.safetensors")
+		pass.DrivingAudio = driving
 		if err := ref2vaPart(ctx, name+" sample", func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
 			return clips, err
 		}
@@ -459,6 +470,7 @@ func (r *Ref2VARuntime) Close() error {
 // Ref2VAClips are the latents a shot draws: its first pass, that pass resized to the second canvas, and the refined
 // clip; and, where the shot saves its tail, the end of both passes and, for a first hop, the drift reference it computed.
 type Ref2VAClips struct {
+	driving                        *media.DecodedAudio
 	First, Upscaled, Refined, Tail string
 	Reference                      *[2][fl2vaChannels]float32
 }
@@ -537,8 +549,7 @@ func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (Ref2VAC
 // decode decodes the shot's clip and holds beside it the tail it saved, read before Close removes the request's
 // directory, with a first hop's drift numbers.
 func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedVideo, error) {
-	clip, sound := drawn.Saved()
-	video, err := decodeRef2VA(ctx, r.root, clip, sound)
+	video, err := drawn.decode(ctx, r.root)
 	if err != nil {
 		return video, err
 	}

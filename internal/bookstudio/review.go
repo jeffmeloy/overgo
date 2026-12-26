@@ -242,17 +242,15 @@ func (s *Script) reviewBook(book Book) []Finding {
 	type word struct {
 		chapter, paragraph int
 		text, quote        string
-		speaker            *Character
+		speaker            string
 	}
+	names := s.speakerNames()
 	next, stop := iter.Pull(func(yield func(word) bool) {
 		for i, ch := range book.Chapters {
 			for _, p := range ch.Paragraphs {
 				for _, at := range p.quotes() {
 					q := p.Text[at[0]:at[1]]
-					var named *Character
-					if name := p.saidAs(at); name != "" {
-						named = s.namedSpeaker(name)
-					}
+					named := names[p.saidAs(at)]
 					for w := range strings.FieldsSeq(plainWords(spokenLine(q))) {
 						if !yield(word{i + 1, p.Number, w, q, named}) {
 							return
@@ -284,8 +282,8 @@ func (s *Script) reviewBook(book Book) []Finding {
 						f.Detail = fmt.Sprintf("The book's dialogue has ended before %q", beat.Line)
 					case want.chapter != sc.Chapter || want.text != w:
 						f.Detail = fmt.Sprintf("At %q in chapter %d, the book has %s in chapter %d, paragraph %d", beat.Line, sc.Chapter, want.quote, want.chapter, want.paragraph)
-					case want.speaker != nil && want.speaker.ID != who:
-						f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, want.speaker.Name, want.quote, s.name(who))
+					case want.speaker != "" && want.speaker != who:
+						f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, s.name(want.speaker), want.quote, s.name(who))
 					}
 					if f.Detail != "" {
 						return []Finding{f}
@@ -391,25 +389,11 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 	}
 }
 
-// A name shared by two characters cannot decide the speaker.
-func (s *Script) namedSpeaker(name string) *Character {
-	var named *Character
-	for i := range s.Characters {
-		c := &s.Characters[i]
-		if plainWords(c.Name) == name {
-			if named != nil {
-				return nil
-			}
-			named = c
-		}
-	}
-	return named
-}
-
 // reviewSpeaker checks a line against who says it in the book, where the book says so beside its quotation.
 func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 	line := " " + plainWords(beat.Line) + " "
-	var named *Character
+	var named string
+	var names map[string]string
 	for _, at := range quoted.FindAllStringIndex(shot.Source, -1) {
 		quote := " " + plainWords(shot.Source[at[0]:at[1]]) + " "
 		if !strings.Contains(quote, line) && (strings.Count(quote, " ") < 4 || !strings.Contains(line, quote)) {
@@ -427,14 +411,17 @@ func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 		if name == "" {
 			return
 		}
-		who := s.namedSpeaker(name)
-		if who == nil || named != nil && named != who {
+		if names == nil {
+			names = s.speakerNames()
+		}
+		who := names[name]
+		if who == "" || named != "" && named != who {
 			return
 		}
 		named = who
 	}
-	if named != nil && named.ID != beat.Who {
-		report("said_by_another", false, "Give it to "+named.Name+".", "%s says %q, and in the book %s does", s.name(beat.Who), beat.Line, named.Name)
+	if named != "" && named != beat.Who {
+		report("said_by_another", false, "Give it to "+s.name(named)+".", "%s says %q, and in the book %s does", s.name(beat.Who), beat.Line, s.name(named))
 	}
 }
 

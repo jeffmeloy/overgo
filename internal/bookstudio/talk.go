@@ -44,21 +44,47 @@ func (p Paragraph) quotes() [][]int {
 // saidAs is who says a quotation of the paragraph, by the name that the book puts beside it, empty where it puts none.
 func (p Paragraph) saidAs(quote []int) string { return plainWords(speaker(p.Text[quote[1]:])) }
 
+// speakerNames resolves an attribution the same way in the planner and
+// reviewer. A shared name stays undecided, regardless of casting order.
+func (s *Script) speakerNames() map[string]string {
+	named := map[string]string{}
+	add := func(name, id string) {
+		key := plainWords(name)
+		if key == "" {
+			return
+		}
+		if other, ok := named[key]; ok && other != id {
+			id = ""
+		}
+		named[key] = id
+	}
+	for i := range s.Characters {
+		c := &s.Characters[i]
+		first, last := c.shortNames()
+		add(c.Name, c.ID)
+		add(first, c.ID)
+		add(last, c.ID)
+	}
+	for _, v := range s.Voices {
+		if v.Of == "" && !v.Tells {
+			add(v.Name, v.ID)
+		}
+	}
+	return named
+}
+
 // hear finds out who says each quotation of a part of the book. The book often names them beside it; the model is asked
 // about the others.
 func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	s := o.script
 	var list strings.Builder
-	speakers, named := []string{""}, map[string]string{}
+	speakers, named := []string{""}, s.speakerNames()
 	for _, v := range s.Voices {
 		if c := s.character(v.Of); c != nil {
 			speakers = append(speakers, c.ID)
 			fmt.Fprintf(&list, "- %s: %s, %s\n", c.ID, c.Name, c.Description)
-			for _, name := range s.calls(c) {
-				named[plainWords(name)] = c.ID
-			}
 		} else if !v.Tells {
-			speakers, named[plainWords(v.Name)] = append(speakers, v.ID), v.ID
+			speakers = append(speakers, v.ID)
 			fmt.Fprintf(&list, "- %s: %s, who is not seen: %s\n", v.ID, v.Name, v.Profile)
 		}
 	}
@@ -67,7 +93,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	var open []quote
 	for i, p := range part {
 		for n, at := range p.quotes() {
-			if id := named[p.saidAs(at)]; id != "" {
+			if id := named[p.saidAs(at)]; id != "" && slices.Contains(speakers, id) {
 				who[quote{i, n}] = id
 			} else {
 				open = append(open, quote{i, n})

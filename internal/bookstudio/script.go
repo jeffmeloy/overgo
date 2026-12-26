@@ -279,6 +279,9 @@ func (s *Script) name(id string) string {
 	if p := s.prop(id); p != nil {
 		return p.Name
 	}
+	if v := s.voice(id); v != nil {
+		return v.Name
+	}
 	return id
 }
 

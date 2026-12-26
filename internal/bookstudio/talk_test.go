@@ -48,6 +48,14 @@ func TestTheBookSaysWhoSpeaks(t *testing.T) {
 	if len(m.asked) != 2 || !strings.Contains(m.asked[1], "quotation 2 has no entry") {
 		t.Errorf("an answer that leaves quotations out: %q", m.asked)
 	}
+	// A voice heard but never seen can share a name with a cast member.
+	// Neither casting order nor a shared surname decides the speaker.
+	o.script.Voices = append(o.script.Voices, Voice{ID: "radio", Name: "Stone"})
+	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"stone"}]}`}
+	testcheck.NoError(t, o.hear(t.Context(), []Paragraph{{7, `"Hello," said Stone.`}}))
+	if got := o.talk[7]; len(got) != 1 || got[0].Who != "stone" || len(m.asked) != 3 {
+		t.Errorf("ambiguous name bypassed speaker assignment: %v, questions %d", got, len(m.asked))
+	}
 }
 
 // saying is a stretch in which Ines and Tomas take turns with lines of so many words.
@@ -215,6 +223,8 @@ func TestReportedSpeechKeepsTheActionWithoutInventingWords(t *testing.T) {
 func TestReviewAssignedDialogue(t *testing.T) {
 	t.Parallel()
 	s := crossing()
+	s.character("tomas").Name = "Tomas Vale"
+	s.voice("speaker").Name = "Tomas Radio"
 	// The plan and the actors can agree and still contradict the book.
 	// An echo by a second speaker cannot be attributed by its words alone.
 	for _, tc := range []struct {
@@ -222,6 +232,9 @@ func TestReviewAssignedDialogue(t *testing.T) {
 		wrong  bool
 	}{
 		{`"Wait," said Tomas.`, true},
+		{`"Wait," said Vale.`, true},
+		{`"Wait," said Tomas Vale.`, true},
+		{`"Wait," said Tomas Radio.`, true},
 		{`“Wait.” Ines whispered.`, false},
 		{`"Wait," said Tomas. "Wait," said Ines.`, false},
 		{`"Wait," said Tomas. "Wait," he repeated.`, false},
@@ -237,6 +250,11 @@ func TestReviewAssignedDialogue(t *testing.T) {
 		if wrong != tc.wrong {
 			t.Errorf("speaker conflict for %s = %v, want %v", tc.source, wrong, tc.wrong)
 		}
+	}
+	s.character("ines").Name = "Ines Vale"
+	s.Scenes[0].Shots[0].Source = `"Wait," said Vale.`
+	if slices.ContainsFunc(s.Review(), func(f Finding) bool { return f.Code == "said_by_another" }) {
+		t.Error("shared surname decided the speaker")
 	}
 	s = crossing()
 	first := &s.Scenes[0].Shots[0]
@@ -293,12 +311,14 @@ func TestMovieDialogueAgainstStoredBook(t *testing.T) {
 		{[]Beat{tomas, ines}, []Beat{take, boat, ines}, "Wait"},
 		{[]Beat{tomas}, []Beat{take, boat}, "Wait"},
 		{[]Beat{ines, tomas}, []Beat{take, boat}, "Tomas"},
+		{[]Beat{ines, ines}, []Beat{take, boat}, "Tomas Vale"},
 		{[]Beat{tomas, ines, ines}, []Beat{take, boat}, "Wait"},
 		{[]Beat{tomas, ines}, []Beat{boat, take}, "Take"},
 		{[]Beat{tomas, ines}, nil, "Take"},
 		{[]Beat{tomas, ines, take}, []Beat{boat}, "Take"},
 	} {
 		f := river()
+		f.Script.character("tomas").Name = "Tomas Vale"
 		shots := f.Script.Scenes[0].Shots
 		shots[0].Beats = tc.first[:1]
 		shots[1].Beats = tc.first[1:]

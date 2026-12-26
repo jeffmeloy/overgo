@@ -380,15 +380,20 @@ func named(text, name string) bool {
 	})
 }
 
-// alone are the first word of a name and the last one where nobody else has them, and "" where somebody does or the first
-// is a title or says what they are like. With Captain Stone and Captain Reis in a cast, "Captain Reis nods" named them
-// both, and "Old newspapers lie on the table" named Old Tomas.
-func (s *Script) alone(c *Character) (first, last string) {
+func (c *Character) shortNames() (first, last string) {
 	first, rest, _ := strings.Cut(c.Name, " ")
 	first, last = onlyWords(first), onlyWords(rest[strings.LastIndex(rest, " ")+1:])
 	if title.MatchString(first) || describes.MatchString(first) {
 		first = ""
 	}
+	return first, last
+}
+
+// alone are the first word of a name and the last one where nobody else has them, and "" where somebody does or the first
+// is a title or says what they are like. With Captain Stone and Captain Reis in a cast, "Captain Reis nods" named them
+// both, and "Old newspapers lie on the table" named Old Tomas.
+func (s *Script) alone(c *Character) (first, last string) {
+	first, last = c.shortNames()
 	for _, other := range s.Characters {
 		if other.ID == c.ID {
 			continue

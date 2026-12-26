@@ -13,8 +13,8 @@ import (
 
 // stepFields are what a step of the live plan holds beside its id: its title, its check (verify), the live card work
 // its host check cannot show (card_work), the files a code step may write, a run step's command and output record,
-// its order (depends_on) and its reason (rationale).
-var stepFields = []string{"id", "title", "verify", "card_work", "files", "run", "record", "depends_on", "rationale"}
+// its qualification (requires_win), order (depends_on) and its reason (rationale).
+var stepFields = []string{"id", "title", "verify", "card_work", "requires_win", "files", "run", "record", "depends_on", "rationale"}
 
 // TestAStepHoldsOnlyItsFields holds every step of the live plan, as the plan reads it, to its id and fields
 // (stepFields), and every item to no owner and no status (single-source/step-fields): all 76 open steps held status

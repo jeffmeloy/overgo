@@ -181,6 +181,8 @@ type landing struct {
 	// carried plan states them (SQA-624).
 	planned   []byte
 	advanced  plan.Plan
+	results   map[ref]string
+	checkOnly bool
 	verifiers []string
 	// checkFiles are the files the steps a check judges list, by the check: the undo run restores the production the
 	// change wrote among them for that check alone (undo-every-check/per-step). A check one of whose steps lists no
@@ -943,6 +945,9 @@ func (l *landing) row(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if l.results, err = trialResults(l.Message, named); err != nil {
+		return err
+	}
 	if len(named) == 0 && len(l.paths) == 0 {
 		return fmt.Errorf("land: %s %s or %s", planOnlyUnchanged, plan.Path, findingsRegister)
 	}
@@ -965,7 +970,12 @@ func (l *landing) row(ctx context.Context) error {
 			return fmt.Errorf("land: %s is not a step of the plan this change carries", row)
 		}
 		l.judgeBy(step)
-		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step); err != nil {
+		// A named check may run before its prerequisites. It has no trial
+		// result and cannot publish a plan or satisfy a dependency.
+		if l.checkOnly {
+			continue
+		}
+		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step, l.results[row]); err != nil {
 			return fmt.Errorf("land: %s cannot leave the plan: %w", row, err)
 		}
 	}
@@ -1055,7 +1065,29 @@ func landedRows(ctx context.Context, repo string, rows []string, revisions ...st
 	return landed, nil
 }
 
-// ref names one plan step a landing completes.
+// trialResults reads only explicit, row-bound results. The check still
+// has to pass for any attempt to be published.
+func trialResults(message []byte, named []ref) (map[ref]string, error) {
+	results := map[ref]string{}
+	for line := range strings.Lines(string(message)) {
+		value, found := strings.CutPrefix(strings.TrimSpace(line), "Trial-Result:")
+		if !found {
+			continue
+		}
+		fields := strings.Fields(value)
+		if len(fields) != 2 {
+			return nil, fmt.Errorf("land: expected Trial-Result: item/step positive|negative|stop, got %q", value)
+		}
+		at := slices.IndexFunc(named, func(row ref) bool { return row.String() == fields[0] })
+		if at < 0 || results[named[at]] != "" {
+			return nil, fmt.Errorf("land: unknown or repeated trial row %q", fields[0])
+		}
+		results[named[at]] = fields[1]
+	}
+	return results, nil
+}
+
+// ref names one plan step a landing checks.
 type ref struct{ item, step string }
 
 // String is the step as a landing names it, item/step.
@@ -1750,7 +1782,11 @@ func (l *landing) message() string {
 	trailers := slices.Concat(l.trailers, l.changedTerms)
 	named, _ := rows(l.Ref)
 	for _, row := range named {
-		trailers = append(trailers, plan.LandedRowTrailer+": "+row.String())
+		key := plan.LandedRowTrailer
+		if _, open := plan.ExactStep(l.advanced, row.item, row.step); open {
+			key = plan.TrialRowTrailer
+		}
+		trailers = append(trailers, key+": "+row.String())
 	}
 	composed := l.composed
 	if len(l.unevidenced) > 0 {

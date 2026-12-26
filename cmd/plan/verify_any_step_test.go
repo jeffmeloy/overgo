@@ -33,11 +33,12 @@ func TestVerifyRunsANamedStepsCheck(t *testing.T) {
 			{
 				ID: "second", Title: "second item",
 				Steps: []plan.Step{{
-					ID:        "later",
-					Title:     "later step",
-					Verify:    "go test ./p -count=1 -run '^TestLater$'",
-					Files:     []string{"p"},
-					DependsOn: []string{"first/one"},
+					ID:          "later",
+					RequiresWin: true,
+					Title:       "later step",
+					Verify:      "go test ./p -count=1 -run '^TestLater$'",
+					Files:       []string{"p"},
+					DependsOn:   []string{"first/one"},
 				}},
 			},
 		},

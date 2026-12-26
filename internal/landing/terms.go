@@ -78,6 +78,9 @@ func preserveChecks(before, after plan.Plan) error {
 			}) {
 				continue
 			}
+			if prior.RequiresWin && !next.RequiresWin {
+				return fmt.Errorf("land: %s %s: restore requires_win", row, weakensACheck)
+			}
 			if prior.VerificationBatch != nil {
 				for _, check := range prior.VerificationBatch.Checkpoints {
 					if next.VerificationBatch == nil || !slices.ContainsFunc(next.VerificationBatch.Checkpoints, func(c plan.VerificationCheckpoint) bool { return c.ID == check.ID && c.Verify == check.Verify }) {

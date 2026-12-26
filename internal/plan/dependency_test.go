@@ -3,6 +3,8 @@ package plan
 import (
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func dependencyFixture() Plan {
@@ -121,5 +123,36 @@ func TestDependencySameItemEdges(t *testing.T) {
 	}
 	if err := Validate(mutual); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("mutually dependent siblings accepted: %v", err)
+	}
+}
+
+// A trial can complete without proving the result the next step needs.
+func TestDependencyTrialOutcome(t *testing.T) {
+	t.Parallel()
+	d := dependencyFixture()
+	d.Items[0].Steps[0].RequiresWin = true
+	d.Items[0].Steps = append(d.Items[0].Steps, Step{ID: "sibling", Verify: "true", DependsOn: []string{"root/do"}})
+	d.Items = append(d.Items, Item{ID: "other", Steps: []Step{{ID: "do", Verify: "true"}}})
+	for _, result := range []string{"", "tie"} {
+		if _, err := Advance(d, "root", "do", result); err == nil {
+			t.Errorf("accepted result %q", result)
+		}
+	}
+	for _, result := range []string{"negative", "stop"} {
+		next, err := Advance(d, "root", "do", result)
+		testcheck.NoError(t, err)
+		ready, err := ReadyFrontier(next)
+		if err != nil || len(ready) != 2 || ready[0].String() != "root/do" || ready[1].String() != "other/do" {
+			t.Fatalf("%s frontier: %v, %v", result, ready, err)
+		}
+		if _, err := Advance(next, "dependent", "do", ""); err == nil {
+			t.Errorf("%s allowed dependent in the same batch", result)
+		}
+	}
+	won, err := Advance(d, "root", "do", "positive")
+	testcheck.NoError(t, err)
+	ready, err := ReadyFrontier(won)
+	if err != nil || len(ready) != 3 || ready[0].String() != "root/sibling" || ready[1].String() != "dependent/do" {
+		t.Fatalf("positive frontier: %v, %v", ready, err)
 	}
 }

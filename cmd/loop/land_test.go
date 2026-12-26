@@ -165,7 +165,18 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 		t.Fatal("passing preflight published a change")
 	}
 	options.Preflight = false
+	original := options.Message
+	options.Message = append(slices.Clone(original), []byte("Trial-Result: first/do negative\n")...)
 	world := execRowWorld{ctx: ctx, reported: testcheck.Must(landing.Run(ctx, options))(t)}
+	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "first" {
+		t.Fatalf("trial commit %s, reported %s, next row %s", got, world.reported, next().Item)
+	}
+	gitFixture(t, clone, "fetch", "origin")
+	gitFixture(t, clone, "switch", "-q", "-c", "winner", world.reported)
+	options.From = clone + ":winner"
+	commit(`t.Log("qualified")`)
+	options.Message = append(slices.Clone(original), []byte("Trial-Result: first/do positive\n")...)
+	world.reported = testcheck.Must(landing.Run(ctx, options))(t)
 	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "second" {
 		t.Fatalf("Git confirms %s, reported %s, next row %s", got, world.reported, next().Item)
 	}

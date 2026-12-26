@@ -102,10 +102,10 @@ func TestAStepDecisionLeavesItsSiblingsRunnable(t *testing.T) {
 		t.Fatal("a landing of pair/held was admitted while the owner's decision holds it")
 	}
 	testcheck.NoError(t, admits(document, worklease.UnassignedRole, free))
-	if _, err := Advance(document, held.Item, held.Step); err == nil || !strings.Contains(err.Error(), "pair/held is held by decision scope") {
+	if _, err := Advance(document, held.Item, held.Step, ""); err == nil || !strings.Contains(err.Error(), "pair/held is held by decision scope") {
 		t.Fatalf("pair/held advanced under the owner's decision: %v", err)
 	}
-	alone := testcheck.Must(Advance(document, free.Item, free.Step))(t)
+	alone := testcheck.Must(Advance(document, free.Item, free.Step, ""))(t)
 	if dispatch := testcheck.Must(selectDispatch(alone, ""))(t); dispatch.Item != "" || !strings.Contains(dispatch.Waiting, "pair/held is held by decision scope") {
 		t.Fatalf("with only pair/held left, dispatch = %+v; want it reported held by name", dispatch)
 	}
@@ -146,7 +146,7 @@ func TestARowRunsOnlyUnderTheAnswerItWasWrittenFor(t *testing.T) {
 	if dispatch, err := selectDispatch(document, ""); err != nil || dispatch.Item != "second" {
 		t.Fatalf("answered another way, dispatch = %+v, %v; want second", dispatch, err)
 	}
-	if _, err := Advance(document, "first", "do"); err == nil {
+	if _, err := Advance(document, "first", "do", ""); err == nil {
 		t.Fatal("a row answered another way landed")
 	}
 	document.Items = document.Items[:1]
@@ -158,7 +158,7 @@ func TestARowRunsOnlyUnderTheAnswerItWasWrittenFor(t *testing.T) {
 	if dispatch, err := selectDispatch(document, ""); err != nil || dispatch.Item != "first" {
 		t.Fatalf("answered as written, dispatch = %+v, %v; want first", dispatch, err)
 	}
-	if _, err := Advance(document, "first", "do"); err != nil {
+	if _, err := Advance(document, "first", "do", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,12 +188,12 @@ func TestADoctrineDecisionIsNeverTakenByRecommendation(t *testing.T) {
 	if dispatch, err := selectDispatch(act, ""); err != nil || dispatch.Waiting == "" || len(dispatch.Answer) != 0 {
 		t.Fatalf("with an owner's act unanswered, dispatch = %+v, %v; want it waiting, named for no lead's answer", dispatch, err)
 	}
-	if _, err := Advance(document, "first", "do"); err == nil {
+	if _, err := Advance(document, "first", "do", ""); err == nil {
 		t.Fatal("a row a doctrine decision holds landed")
 	}
 	if ordinary := decisionFixture(); ordinary.Decisions[0].Doctrine {
 		t.Fatal("the fixture's decision is doctrine")
-	} else if _, err := Advance(ordinary, "first", "do"); err != nil {
+	} else if _, err := Advance(ordinary, "first", "do", ""); err != nil {
 		t.Fatalf("a row under an unanswered ordinary decision could not land: %v", err)
 	}
 	answered := testcheck.Must(Answer(document, "choose", "a"))(t)
@@ -270,7 +270,7 @@ func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
 	if dispatch.Item != "" || len(dispatch.Decided) != 0 || !strings.Contains(dispatch.Waiting, "an act only the owner takes") {
 		t.Fatalf("with only the owner's act's row open, dispatch = %+v; want it reported as waiting for the owner", dispatch)
 	}
-	if _, err := Advance(alone, "first", "do"); err == nil {
+	if _, err := Advance(alone, "first", "do", ""); err == nil {
 		t.Fatal("a row the owner's act holds landed")
 	}
 	answered := testcheck.Must(Answer(alone, "choose", "a"))(t)

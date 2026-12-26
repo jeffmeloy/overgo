@@ -308,7 +308,8 @@ func (w *execRowWorld) Landed(reference string) (string, error) {
 	commit, body, _ := strings.Cut(string(message), "\n")
 	if !landing.IsPlanOnlyRef(reference) {
 		for row := range strings.SplitSeq(reference, ",") {
-			if !strings.Contains(body, "\n"+plan.LandedRowTrailer+": "+strings.TrimSpace(row)+"\n") {
+			suffix := ": " + strings.TrimSpace(row) + "\n"
+			if !strings.Contains(body, "\n"+plan.LandedRowTrailer+suffix) && !strings.Contains(body, "\n"+plan.TrialRowTrailer+suffix) {
 				return "", fmt.Errorf("loop: the gate reported success but %.12s is not the landing of %s", commit, row)
 			}
 		}

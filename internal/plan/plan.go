@@ -42,6 +42,9 @@ type Step struct {
 	// host (it reads receipts the work recorded) while producing them takes the card. Dispatch orders it as card work
 	// (NeedsTheCard); where the check runs is still OnTheCard's.
 	CardWork bool `json:"card_work,omitzero"`
+	// RequiresWin keeps a qualification open until a verified trial wins.
+	// A negative result records the experiment without satisfying its users.
+	RequiresWin bool `json:"requires_win,omitzero"`
 	// Run, of a run step, is the command that does its work and Record the file it writes, which Verify reads: the
 	// driver runs it and lands the record with no worker.
 	Run    string `json:"run,omitzero"`
@@ -594,9 +597,27 @@ func normalizedRole(role string) string {
 // governing rows leaves with the last of them, and the close-out row leaves
 // only when no doctrine paragraph governs what it closes.
 // A row a decision holds cannot leave: the landing reads no dispatch.
-func Advance(d Plan, itemID, stepID string) (Plan, error) {
+func Advance(d Plan, itemID, stepID, result string) (Plan, error) {
 	if decision, held := holdingDecision(d, Ref{Item: itemID, Step: stepID}); held {
 		return Plan{}, fmt.Errorf("plan: %s/%s is held by decision %s: %s", itemID, stepID, decision.ID, decision.holds())
+	}
+	if step, ok := ExactStep(d, itemID, stepID); ok {
+		// Recheck against the plan as advanced so a stopped trial cannot
+		// release a later member of the same batch or a concurrent edit.
+		if !dependenciesSatisfied(d, step) {
+			return Plan{}, fmt.Errorf("plan: %s/%s still awaits prerequisite evidence", itemID, stepID)
+		}
+		switch result {
+		case "negative", "stop":
+			return d, Validate(d)
+		case "positive":
+		case "":
+			if step.RequiresWin {
+				return Plan{}, fmt.Errorf("plan: include Trial-Result: %s/%s positive, negative or stop in the landing message", itemID, stepID)
+			}
+		default:
+			return Plan{}, fmt.Errorf("plan: invalid trial result %q for %s/%s", result, itemID, stepID)
+		}
 	}
 	advanced, err := advancePlan(d, itemID, stepID, stepID == ".")
 	if err != nil {

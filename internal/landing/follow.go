@@ -70,7 +70,7 @@ func (l *landing) followedPlan(working, held []byte) (plan.Plan, error) {
 		if row(tip.Items, landed.item) < 0 {
 			continue
 		}
-		if document, err = plan.Advance(document, landed.item, landed.step); err != nil {
+		if document, err = plan.Advance(document, landed.item, landed.step, l.results[landed]); err != nil {
 			return plan.Plan{}, err
 		}
 	}

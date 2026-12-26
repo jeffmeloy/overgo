@@ -113,7 +113,7 @@ func TestMatchedControlIsALeadDecision(t *testing.T) {
 		!strings.Contains(got.Line, "the lead answers it now") || strings.Contains(got.Line, "owner") {
 		t.Fatalf("want an explicit lead answer without an owner hold or automatic approval, got %+v", got)
 	}
-	if _, err := Advance(document, "first", "do"); err == nil {
+	if _, err := Advance(document, "first", "do", ""); err == nil {
 		t.Fatal("a recommendation alone authorized the comparison")
 	}
 	answered := testcheck.Must(Answer(document, decision.ID, ReplaceThePin))(t)

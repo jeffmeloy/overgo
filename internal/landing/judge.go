@@ -71,7 +71,7 @@ func JudgeCheck(ctx context.Context, repo, ref string, passed map[string]time.Du
 		return err
 	}
 	defer os.RemoveAll(scratch)
-	l := &landing{Options: Options{Repo: repo, Ref: ref, Log: log}, scratch: scratch, details: map[string]string{}, passedWalls: passed}
+	l := &landing{Options: Options{Repo: repo, Ref: ref, Log: log}, scratch: scratch, details: map[string]string{}, passedWalls: passed, checkOnly: true}
 	if err := l.parents(ctx); err != nil {
 		return err
 	}

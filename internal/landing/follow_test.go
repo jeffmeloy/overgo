@@ -139,3 +139,50 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 		t.Fatalf("a follow that could not keep the lead's plan = %v with the plan changed %t, want it refused and the plan as the lead left it", err, holds(fixture, plan.Path) != kept)
 	}
 }
+
+// Exercise the actual commit and the lead's independently edited plan.
+func TestLandingTrialOutcome(t *testing.T) {
+	t.Parallel()
+	f := newRowFixture(t, map[string]string{"a.txt": "before\n", "internal/p/p.go": emptyPackage})
+	d := rowPlan([2]string{"qualify", "true"}, [2]string{"sealed", "true"})
+	d.Items[0].Steps[1].DependsOn = []string{"row/qualify"}
+	f.commitPlan(d)
+	options := Options{Repo: f.repo, Ref: "row/qualify", Log: io.Discard}
+	land := func(result string) (string, error) {
+		t.Helper()
+		options.Message = []byte("Test one candidate\n\nTrial-Result: row/qualify " + result + "\nPredicted effect: measure qualification.\n")
+		return Run(t.Context(), options)
+	}
+	f.write("a.txt", "attempt\n")
+	for _, invalid := range []string{"unknown", "stop extra", "stop\nTrial-Result: row/qualify positive", "stop\nTrial-Result: row/other positive"} {
+		if _, err := land(invalid); err == nil {
+			t.Fatalf("accepted trial result %q", invalid)
+		}
+	}
+	options.Ref = "row/qualify,row/sealed"
+	if _, err := land("negative"); err == nil || !strings.Contains(err.Error(), "prerequisite") {
+		t.Fatalf("batch advanced after loss: %v", err)
+	}
+	options.Ref = "row/qualify"
+	attempt := testcheck.Must(land("stop"))(t)
+	body := f.git("log", "-1", "--format=%B", attempt)
+	if !strings.Contains(body, "Trial-Row: row/qualify") || strings.Contains(body, "Landed-Row: row/qualify") {
+		t.Fatalf("trial credited as completion: %s", body)
+	}
+	if got := plan.DispatchOf(testcheck.Must(plan.Load(f.planPath()))(t)); got.Step != "qualify" {
+		t.Fatalf("dispatch after stop: %+v", got)
+	}
+	held := testcheck.Must(os.ReadFile(f.planPath()))(t)
+	l := landing{Options: options, head: attempt, candidate: attempt}
+	testcheck.NoError(t, l.row(t.Context()))
+	working := strings.Replace(string(held), "sealed", "later", 1)
+	followed := testcheck.Must(l.followedPlan([]byte(working), held))(t)
+	if got := plan.DispatchOf(followed); got.Step != "qualify" || followed.Items[0].Steps[1].ID != "later" {
+		t.Fatalf("follow lost trial or concurrent edit: %+v", followed.Items)
+	}
+	f.write("a.txt", "winner\n")
+	won := testcheck.Must(land("positive"))(t)
+	if !strings.Contains(f.git("log", "-1", "--format=%B", won), "Landed-Row: row/qualify") || plan.DispatchOf(testcheck.Must(plan.Load(f.planPath()))(t)).Step != "sealed" {
+		t.Fatal("positive trial did not release the next step")
+	}
+}

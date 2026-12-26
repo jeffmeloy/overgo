@@ -21,10 +21,10 @@ func TestAdvancePreservesHistoricalSchemaAndInput(t *testing.T) {
 		historical.Items[0].Steps[0].ID != "next" || historical.Items[0].Steps[0].DependsOn[0] != "legacy-item" {
 		t.Fatalf("historical literal step and dependency schema changed: %+v, %v", historical, err)
 	}
-	if _, err := Advance(document, "item", "."); err == nil || !strings.Contains(err.Error(), "has steps") {
+	if _, err := Advance(document, "item", ".", ""); err == nil || !strings.Contains(err.Error(), "has steps") {
 		t.Fatalf("live whole-item shortcut accepted an item with steps: %v", err)
 	}
-	if _, err := Advance(document, "item", "next"); err == nil {
+	if _, err := Advance(document, "item", "next", ""); err == nil {
 		t.Fatal("live advancement accepted historical dependency syntax")
 	}
 	if len(document.Items[0].Steps) != 2 || document.Items[0].Steps[0].ID != "." || document.Items[0].Steps[1].ID != "next" {
@@ -114,7 +114,7 @@ func TestAdvanceRemovesCompletedRows(t *testing.T) {
 			{ID: "ship", Steps: []Step{{ID: "do", Verify: "go test ./...", DependsOn: []string{"older/done", "build/do", "other/do"}}}},
 			{ID: "other", Steps: []Step{{ID: "do", Verify: "go test ./..."}}},
 		}}
-		next := testcheck.Must(Advance(document, "build", "do"))(t)
+		next := testcheck.Must(Advance(document, "build", "do", ""))(t)
 		if !reflect.DeepEqual(next.Items[0].Steps[0].DependsOn, []string{"older/done", "other/do"}) ||
 			!reflect.DeepEqual(document.Items[1].Steps[0].DependsOn, original) {
 			t.Fatalf("advance must remove only its own prerequisite and preserve the input: %+v -> %+v", document.Items, next.Items)
@@ -126,14 +126,14 @@ func TestAdvanceRemovesCompletedRows(t *testing.T) {
 			{ID: "second", Verify: "go test ./...", DependsOn: []string{"item/first"}},
 		},
 	}}}
-	advanced := testcheck.Must(Advance(document, "item", "first"))(t)
+	advanced := testcheck.Must(Advance(document, "item", "first", ""))(t)
 	if len(advanced.Items[0].Steps) != 1 || advanced.Items[0].Steps[0].ID != "second" || len(advanced.Items[0].Steps[0].DependsOn) != 0 {
 		t.Fatalf("first advance retained the completed step: %+v", advanced.Items[0])
 	}
 	if _, step, ok := Current(advanced); !ok || step.ID != "second" {
 		t.Fatalf("current after first advance = %s, open=%v", step.ID, ok)
 	}
-	advanced = testcheck.Must(Advance(advanced, "item", "second"))(t)
+	advanced = testcheck.Must(Advance(advanced, "item", "second", ""))(t)
 	if len(advanced.Items) != 0 {
 		t.Fatalf("final advance retained the completed item: %+v", advanced.Items)
 	}

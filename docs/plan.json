@@ -28,17 +28,6 @@
       "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
       "steps": [
         {
-          "id": "import",
-          "title": "Use a file, a clip soundtrack, a recorded take or synthesized speech as the project clock.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSoundtrackSources$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "Extend Soundtrack and AudioSource. Accept supported speech, interviews, audiobooks, songs, mixed sound, instrumental audio and silence without a transcript. Preserve originals, channel layout and offsets. Normalize working copies once with explicit time mapping. Check ordered files, 44.1 and 48 kHz, compressed audio delay, missing streams, corrupt input and a mismatched guide."
-        },
-        {
           "id": "perform",
           "title": "Drop any track onto a portrait and preview a chosen phrase with its original sound.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioPerformFromTrack$'",
@@ -46,10 +35,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload.",
-          "depends_on": [
-            "studio-audio/import"
-          ]
+          "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload."
         },
         {
           "id": "ranges",
@@ -467,10 +453,7 @@
             "internal/mediacapability",
             "internal/server"
           ],
-          "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights.",
-          "depends_on": [
-            "studio-audio/import"
-          ]
+          "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights."
         },
         {
           "id": "dub",

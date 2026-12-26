@@ -11,8 +11,107 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/speechsynth"
 	"overgo/internal/testcheck"
 )
+
+func TestStudioSoundtrackSources(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx, dir := t.Context(), t.TempDir()
+	save := func(name string, args ...string) artifact.ID {
+		testcheck.Must(ffmpeg(ctx, dir, append(args, name)...))(t)
+		return m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, name)))(t), media.MP4MediaType)
+	}
+	decode := func(id artifact.ID) media.DecodedAudio {
+		data, kind, err := m.file(ctx, id)
+		testcheck.NoError(t, err)
+		audio, _, err := media.DecodeAudio(ctx, data, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		if kind != media.WAVMediaType || id.Kind() != artifact.KindFile {
+			t.Fatalf("working audio %s is %s", id, kind)
+		}
+		return audio
+	}
+	// Compare with a direct, unsegmented stereo decode. This checks gain
+	// without assuming how much a lossy codec attenuates an impulse.
+	reference := func(input string) []float32 {
+		path := input + ".wav"
+		testcheck.Must(ffmpeg(ctx, dir, "-i", input, "-ar", "48000", "-ac", "2", "-c:a", "pcm_f32le", path))(t)
+		return decode(m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, path)))(t), media.WAVMediaType)).Samples
+	}
+	project := func(id artifact.ID) Film {
+		return Film{Script: Script{Title: "Track"}, Production: Production{Mode: followAudio, Recording: id}}
+	}
+	const picture = "color=s=16x16:r=25:d=0.3"
+	const pulse = "aevalsrc=if(eq(n\\,960)\\,0.75\\,0)|-if(eq(n\\,960)\\,0.75\\,0):s=48000:d=0.1"
+	// The audio begins a tenth of a second into the video. Its channels
+	// would cancel if import or a selection downmixed them.
+	video := save("offset.mp4", "-f", "lavfi", "-i", picture, "-itsoffset", "0.1", "-f", "lavfi", "-i", pulse, "-c:a", "alac")
+	film := m.film(m.create(project(video)).ID)
+	track := film.Soundtrack
+	if film.Production.Recording != video || track.Rate != 48000 || track.Samples != 9600 || len(track.Mix) != 1 {
+		t.Fatalf("lost the clip or its offset: %+v", track)
+	}
+	sound := decode(track.Mix[0].File)
+	if sound.Format.Channels != 2 || sound.Samples[5760*2] != .75 || sound.Samples[5760*2+1] != -.75 || slices.Max(track.Mix[0].Peaks) != 75 {
+		t.Fatal("the stereo pulse moved or vanished")
+	}
+	compressed := save("aac.mp4", "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", pulse, "-c:a", "aac")
+	aac := m.create(project(compressed)).Soundtrack
+	heard := decode(aac.Mix[0].File).Samples
+	if aac.Samples != 4800 || len(heard) != 9600 || !slices.Equal(heard, reference("aac.mp4")[:len(heard)]) || heard[960*2] <= 0 || heard[960*2] != slices.Max(heard) {
+		t.Fatalf("AAC priming or padding leaked into %d frames", aac.Samples)
+	}
+	pcm := make([]float32, 4410)
+	pcm[2205] = .5
+	spoken := testcheck.Must(speechsynth.WAVContent(speechsynth.Audio{PCM: pcm, SampleRate: 44100, Channels: 1}))(t)
+	testcheck.Must(artifact.Publish(ctx, m.Store, artifact.Batch{Key: "spoken", Contents: []artifact.Content{spoken}}))(t)
+	speech := spoken.Descriptor.ID
+	if got := decode(m.create(project(speech)).Soundtrack.Mix[0].File); !slices.Equal(got.Samples, pcm) {
+		t.Fatal("synthesized speech changed")
+	}
+	silence := m.keep(testcheck.Must(media.EncodeWAVPCM16(make([]float32, 4800), 48000))(t), media.WAVMediaType)
+	f := project(speech)
+	f.Production.Sources = []AudioSource{{"Speech", []artifact.ID{speech}}, {"Clip", []artifact.ID{video}}, {"Silence", []artifact.ID{silence}}}
+	guide := func(n int) []AudioSource {
+		file := m.keep(testcheck.Must(media.EncodeWAVPCM16(make([]float32, n), 44100))(t), media.WAVMediaType)
+		return []AudioSource{{"Guide", []artifact.ID{file}}}
+	}
+	f.Production.Stem = guide(17640)
+	mixed := m.film(m.create(f).ID)
+	track = mixed.Soundtrack
+	if mixed.Production.Sources[0].Parts[0] != speech || mixed.Production.Sources[1].Parts[0] != video ||
+		track.Rate != 48000 || track.Samples != 19200 || len(track.Mix) != 3 || track.Mix[2].File != silence ||
+		len(track.Guide) != 1 || track.Guide[0].To != track.Samples ||
+		!slices.Equal(track.Chapters, []AudioChapter{{0, "Speech"}, {4800, "Clip"}, {14400, "Silence"}}) {
+		t.Fatalf("ordered sources: %+v", track)
+	}
+	var mapping []struct {
+		Rate  int `json:"source_rate"`
+		Start int `json:"source_start"`
+	}
+	saved := testcheck.Must(m.do("film", askPart{Film: mixed.ID, At: []string{"soundtrack", "mix"}}))(t)
+	testcheck.NoError(t, json.Unmarshal([]byte(saved), &mapping))
+	if len(mapping) != 3 || mapping[0].Rate != 44100 || mapping[1].Rate != 48000 || mapping[1].Start != 9600 || mapping[2].Start != 14400 {
+		t.Fatalf("source clocks: %+v", mapping)
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "spoken.wav"), testcheck.Must(media.EncodeWAVPCM16(pcm, 44100))(t), 0600))
+	joined := decode(testcheck.Must(m.selection(ctx, track, 0, track.Samples, false))(t).File)
+	if joined.Format.SampleRate != 48000 || joined.Format.Channels != 2 || len(joined.Samples) != 38400 ||
+		!slices.Equal(joined.Samples[:4800*2], reference("spoken.wav")) || joined.Samples[2400*2] != slices.Max(joined.Samples[:4800*2]) || !slices.Equal(joined.Samples[4800*2:14400*2], sound.Samples) || slices.Max(joined.Samples[14400*2:]) != 0 {
+		t.Fatalf("mixed-rate selection lost audio, stereo separation or silence: %v, %d scalar samples", joined.Format, len(joined.Samples))
+	}
+	f.Production.Stem = guide(17639)
+	if _, err := m.Create(ctx, f, ""); err == nil || !strings.Contains(err.Error(), "must match") {
+		t.Fatalf("mismatched guide: %v", err)
+	}
+	for _, bad := range []artifact.ID{save("mute.mp4", "-f", "lavfi", "-i", picture), m.keep([]byte("broken"), "audio/mpeg")} {
+		if _, err := m.Create(ctx, project(bad), ""); err == nil {
+			t.Fatalf("accepted missing or corrupt audio in %s", bad)
+		}
+	}
+}
 
 // A chaptered book arrives in two attachment-sized pieces, then another
 // recording starts. A selection can straddle that file boundary.

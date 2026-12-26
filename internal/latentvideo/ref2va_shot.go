@@ -122,78 +122,35 @@ type ref2vaSound struct {
 	shape  []int
 }
 
-// encodeSounds encodes each reference waveform with the fileset's audio VAE.
-func (p Ref2VAPrompt) encodeSounds(ctx context.Context, root string) ([]ref2vaSound, error) {
-	sounds := make([]ref2vaSound, len(p.Sounds))
-	for i, sound := range p.Sounds {
-		var err error
-		if sounds[i].latent, sounds[i].shape, err = EncodeRef2VAAudio(ctx, FL2VAAudioPath(root), sound); err != nil {
-			return nil, err
-		}
-	}
-	return sounds, nil
-}
-
-// encode is the prompt's tokens, states and each token's modality from the encoder it names under root. No recipe binds
-// the Plato's Key files, so weights other than those TestMiniMaxH3PlatosKeyEncoder holds to ComfyUI are refused.
-func (p Ref2VAPrompt) encode(ctx context.Context, root string, request latentimage.Request) (tokens []int32, hidden []float32, tags []int32, err error) {
-	if !p.PlatosKey {
-		files, _ := Ref2VAFiles(root)
-		return latentimage.H3Ref2VACondition(ctx, files, request, p.Pictures, p.Labels)
-	}
-	files := latentimage.H3PlatosKeyFileset(root)
-	if err := boundFiles(map[string]string{
-		files.Key:  "87b74623938878cdeb1f8dfbc47fa1daf6b803e101eb7627f81a9a3ec771670e",
-		files.Sink: "164b7dff19ba643afe45664960770e197c39639c29a758d77d1e6df27736f285",
-		filepath.Join(files.Donor, "model.safetensors-00001-of-00002.safetensors"): "26a93f066e1916adb13453dae5a0c707c0fbc71299ed98779571a907b8e74c61",
-		filepath.Join(files.Donor, "model.safetensors-00002-of-00002.safetensors"): "cb544bd9bfae93dc59b0f22b292f5933573854a7f9b97835c67060d7d910e188",
-	}); err != nil {
-		return nil, nil, nil, err
-	}
-	key, err := latentimage.OpenH3PlatosKey(files)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	text, err := key.Encode(ctx, request, p.Pictures, p.Labels)
-	return text.Rows, text.Hidden, text.Tags, errors.Join(err, key.Close())
-}
-
-// write conditions the prompt on one canvas with the fileset under root and saves the file a sampling pass reads: the
-// states, each token's modality and the numbered reference latents.
-func (p Ref2VAPrompt) write(ctx context.Context, root, output string, canvas image.Point, sounds []ref2vaSound) (tokens, tags []int32, err error) {
-	request := latentimage.Request{Prompt: p.Prompt, Width: canvas.X, Height: canvas.Y}
-	tokens, hidden, tags, err := p.encode(ctx, root, request)
-	if err != nil {
-		return nil, nil, err
-	}
+// write saves one pass's states, modalities and references in the order the prompt numbers them.
+func (p ref2vaPack) write(output string, canvas image.Point) error {
+	c := p.conditions[canvas]
+	tokens, hidden, tags := c.tokens, c.hidden, c.tags
 	tensors := map[string][]float32{"conditioning": hidden, "tags": make([]float32, len(tags))}
 	shapes := map[string][]int{"conditioning": {1, len(tokens), len(hidden) / len(tokens)}, "tags": {len(tags)}}
 	for i, tag := range tags {
 		tensors["tags"][i] = float32(tag)
 	}
-	latents, err := latentimage.H3Ref2VAPictures(ctx, FL2VAVideoPath(root), request, p.Pictures)
-	if err != nil {
-		return nil, nil, err
-	}
-	for i, latent := range latents {
+	for i, latent := range c.pictures {
 		name := fmt.Sprintf("picture.%d", i+1)
 		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
 	}
-	for i, sound := range sounds {
+	for i, sound := range p.sounds {
 		name := fmt.Sprintf("audio.%d", i+1)
 		tensors[name], shapes[name] = sound.latent, sound.shape
 	}
-	return tokens, tags, safetensors.Save(output, tensors, shapes, nil)
+	return safetensors.Save(output, tensors, shapes, nil)
 }
 
 // WriteRef2VACondition conditions a prompt on one canvas with the fileset under root and writes the file
 // SampleRef2VA reads to output. It returns the prompt's tokens and each one's modality.
 func WriteRef2VACondition(ctx context.Context, root, output string, canvas image.Point, prompt Ref2VAPrompt) (tokens, tags []int32, err error) {
-	sounds, err := prompt.encodeSounds(ctx, root)
+	pack, err := prompt.pack(ctx, root, []image.Point{canvas}, ref2vaSources{})
 	if err != nil {
 		return nil, nil, err
 	}
-	return prompt.write(ctx, root, output, canvas, sounds)
+	c := pack.conditions[canvas]
+	return c.tokens, c.tags, pack.write(output, canvas)
 }
 
 // Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
@@ -209,6 +166,7 @@ type Ref2VADraw struct {
 	Continuation string
 	Drift        *[2][fl2vaChannels]float32
 	SaveTail     bool
+	refs         ref2vaSources
 }
 
 // Ref2VADrift is hop 1's drift numbers as BookStudio's drift file holds them, [[24 means],[24 deviations]], each
@@ -251,8 +209,8 @@ func ref2vaPart(ctx context.Context, name string, part func(context.Context) err
 
 // SampleRef2VAShot draws a shot's latents with the fileset under root into dir, an existing directory: each pass's
 // condition and clip in a directory of its own (pass-one, refine) and the first pass resized to the second canvas
-// between them. The reference sounds are encoded once for both passes, and the upscaler refuses bytes other than its
-// bound ones where it is opened.
+// between them. Pass one's condition time includes both encodes, since both canvases share the donor's blocks.
+// Each pass writes its own condition. The performance is always encoded for this shot alone.
 func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (clips Ref2VAClips, err error) {
 	p := Ref2VA()
 	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
@@ -274,7 +232,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	}
 	clips.driving = shot.DrivingAudio
 	var driving []float32
-	var sounds []ref2vaSound
+	var pack ref2vaPack
 	for i, name := range [2]string{"pass-one", "refine"} {
 		own := filepath.Join(dir, name)
 		if err := os.Mkdir(own, 0755); err != nil {
@@ -284,18 +242,11 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		pass.Condition, pass.Start, pass.Width, pass.Height, pass.Frames = filepath.Join(own, "condition.safetensors"), clips.Upscaled, canvas.X, canvas.Y, shot.Frames
 		if err := ref2vaPart(ctx, name+" condition", func(ctx context.Context) (err error) {
 			if i == 0 {
-				if shot.DrivingAudio != nil {
-					driving, err = encodePerformance(ctx, root, *shot.DrivingAudio, shot.Frames)
-					if err != nil {
-						return err
-					}
-				}
-				if sounds, err = shot.encodeSounds(ctx, root); err != nil {
+				if pack, driving, err = shot.conditions(ctx, root); err != nil {
 					return err
 				}
 			}
-			_, _, err = shot.write(ctx, root, pass.Condition, canvas, sounds)
-			return err
+			return pack.write(pass.Condition, canvas)
 		}); err != nil {
 			return clips, err
 		}
@@ -315,7 +266,16 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		}
 	}
 	if shot.SaveTail {
-		return clips.saveTail(dir, shot.Continuation != "")
+		clips, err = clips.saveTail(dir, shot.Continuation != "")
+	}
+	if err != nil {
+		return clips, err
+	}
+	if err := context.Cause(ctx); err != nil {
+		return clips, err
+	}
+	if shot.refs.last != nil {
+		*shot.refs.last = pack
 	}
 	return clips, nil
 }
@@ -437,6 +397,7 @@ type Ref2VARuntime struct {
 	root  string
 	store artifact.Reader
 	dir   string
+	last  *ref2vaPack
 }
 
 // LoadRef2VAShot binds a shot to the fileset under root: the recipe's profile is the one this code draws, and the
@@ -512,6 +473,7 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames), SaveTail: shot.SaveTail}
 	draw.Prompt, draw.PlatosKey = shot.Prompt, shot.PlatosKey
 	pictures, sounds, _ := shot.references()
+	draw.refs = ref2vaSources{pictures: pictures, sounds: sounds, last: r.last}
 	for _, id := range pictures {
 		picture, _, err := readStoredPicture(ctx, r.store, id)
 		if err != nil {

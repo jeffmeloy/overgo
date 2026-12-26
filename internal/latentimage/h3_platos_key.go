@@ -276,6 +276,44 @@ func (k *H3PlatosKey) Close() error { return k.donor.close() }
 // by the vision map. Row 0 is replaced by the sink where its root mean square is under h3SinkRMS. The prompt is read
 // as it is: no weighting syntax, no escapes.
 func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Image, audio int) (H3PlatosKeyText, error) {
+	encoded, err := k.EncodeCanvases(ctx, []Request{r}, pictures, audio)
+	if err != nil {
+		return H3PlatosKeyText{}, err
+	}
+	return encoded[0], nil
+}
+
+// EncodeCanvases runs each canvas's own tokens and rotary positions through each donor block before releasing
+// its weights. The prompts do not attend to one another. Only their hidden rows survive between blocks.
+func (k *H3PlatosKey) EncodeCanvases(ctx context.Context, requests []Request, pictures []image.Image, audio int) ([]H3PlatosKeyText, error) {
+	out := make([]H3PlatosKeyText, len(requests))
+	texts := make([]textInput, len(requests))
+	embeddings := make([][]float32, len(requests))
+	session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
+	if err != nil {
+		return nil, err
+	}
+	for i, r := range requests {
+		out[i], texts[i], embeddings[i], err = k.input(ctx, session, r, pictures, audio)
+		if err != nil {
+			return nil, errors.Join(err, session.Close())
+		}
+	}
+	tapped, err := k.donor.encodeEach(ctx, session, texts, embeddings, k.taps)
+	stats, statsErr := session.Stats()
+	if err = errors.Join(err, statsErr, session.Close()); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].CardPeak = stats.Device.PeakBytes
+		if err := k.mapRows(&out[i], embeddings[i], tapped[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (k *H3PlatosKey) input(ctx context.Context, session *graphruntime.ResidentSession, r Request, pictures []image.Image, audio int) (H3PlatosKeyText, textInput, []float32, error) {
 	var out H3PlatosKeyText
 	var donor []int
 	var matched []image.Image
@@ -287,7 +325,7 @@ func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Im
 		prompt, err = h3QwenTokens(nil, r.Prompt, matched, h3Presentation{ref2va: true, audio: audio, donor: k.donor.tokenizer})
 	}
 	if err != nil {
-		return out, err
+		return out, textInput{}, nil, err
 	}
 	text := textInput{IDs: donor, PromptRows: len(donor)}
 	if prompt != nil {
@@ -303,11 +341,7 @@ func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Im
 	}
 	embedding, err := k.donor.embedding(text)
 	if err != nil {
-		return out, err
-	}
-	session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
-	if err != nil {
-		return out, err
+		return out, textInput{}, nil, err
 	}
 	if prompt != nil {
 		stream := h3QwenStream{session: session, source: k.donor.source.Tensors, path: k.donor.root, adapters: k.donor.adapters, factors: k.donor.factors}
@@ -317,30 +351,26 @@ func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Im
 			embedding[i] = dtype.RoundBF16(v)
 		}
 	}
-	var tapped [][][]float32
-	if err == nil {
-		tapped, err = k.donor.encodeEach(ctx, session, []textInput{text}, [][]float32{embedding}, k.taps)
-	}
-	stats, statsErr := session.Stats()
-	if err = errors.Join(err, statsErr, session.Close()); err != nil {
-		return out, err
-	}
-	out.CardPeak = stats.Device.PeakBytes
+	return out, text, embedding, err
+}
+
+func (k *H3PlatosKey) mapRows(out *H3PlatosKeyText, embedding []float32, tapped [][]float32) error {
 	for _, from := range k.order {
 		if from < 0 {
 			out.Taps = append(out.Taps, embedding)
 		} else {
-			out.Taps = append(out.Taps, tapped[0][from])
+			out.Taps = append(out.Taps, tapped[from])
 		}
 	}
-	if prompt == nil {
+	if out.Tags == nil {
 		out.Tags = make([]int32, len(out.Rows))
 		for i := range out.Tags {
 			out.Tags[i] = 1
 		}
 	}
+	var err error
 	if out.Mapped, err = k.Map(out.Taps, out.Last, out.Tags); err != nil {
-		return out, err
+		return err
 	}
 	out.Hidden = slices.Clone(out.Mapped)
 	var energy float64
@@ -350,7 +380,7 @@ func (k *H3PlatosKey) Encode(ctx context.Context, r Request, pictures []image.Im
 	if len(out.Rows) > 1 && math.Sqrt(energy/h3QwenWidth) < h3SinkRMS {
 		copy(out.Hidden, k.sink)
 	}
-	return out, nil
+	return nil
 }
 
 // present tokenizes the prompt with the 32B's tokenizer into out.Rows, and returns the donor's tokens: each 32B token's

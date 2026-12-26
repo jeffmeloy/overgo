@@ -81,18 +81,26 @@ func packedVideoExecutor() capabilityruntime.Executor {
 // sessions give the card back. The turn is taken where a shot loads: a request that is refused, or that the store
 // already answers, waits on no shot being drawn, and a queued shot's load time counts its wait.
 func ref2vaShotExecutor() capabilityruntime.Executor {
-	turn := make(chan struct{}, imageSessionCapacity)
-	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
-		held := false
+	sessions, initErr := capabilityruntime.NewComponentSessionDirector[*latentvideo.Ref2VASession]("video-gen", imageDevice, imageSessionCapacity)
+	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (output any, err error) {
+		if initErr != nil {
+			return nil, initErr
+		}
+		var active *capabilityruntime.SessionLease[*latentvideo.Ref2VASession]
 		execute := capabilityruntime.JSONScalar[latentvideo.Ref2VAShot, *latentvideo.Ref2VARuntime, latentvideo.EncodedVideo](
 			"video-gen", latentvideo.Ref2VAShot.Validate,
 			func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, _ latentvideo.Ref2VAShot) (*latentvideo.Ref2VARuntime, error) {
-				select {
-				case turn <- struct{}{}:
-					held = true
-				case <-ctx.Done():
-					return nil, context.Cause(ctx)
+				// Lease before giving back idle sessions, so this shot keeps its predecessor's host tensors.
+				if len(selection.Resources.Components) == 0 {
+					return nil, errors.New("Ref2VA: missing prepare component")
 				}
+				lease, err := sessions.LeaseComponent(ctx, selection.Resources.Components[0], func(context.Context) (*latentvideo.Ref2VASession, error) {
+					return new(latentvideo.Ref2VASession), nil
+				})
+				if err != nil {
+					return nil, err
+				}
+				active = lease
 				// A request given up while it waited takes nothing from the models that are idle.
 				if err := context.Cause(ctx); err != nil {
 					return nil, err
@@ -100,11 +108,11 @@ func ref2vaShotExecutor() capabilityruntime.Executor {
 				if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
 					return nil, err
 				}
-				return latentvideo.LoadRef2VAShot(store, path, program)
+				return lease.Model().Load(store, path, program, selection.Identity)
 			}, latentvideo.RegisterRef2VAShot)
 		defer func() {
-			if held {
-				<-turn
+			if active != nil {
+				err = errors.Join(err, active.Release())
 			}
 		}()
 		return execute(ctx, store, path, selection, raw)

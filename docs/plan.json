@@ -13,13 +13,13 @@
       "steps": [
         {
           "id": "speech-projections",
-          "title": "Keep the audio encoder ahead of the portrait by batching its double-precision projections.",
+          "title": "Batch speech recognition and audio conditioning while preserving both precisions.",
           "verify": "go test -count=1 ./internal/hostmath -run '^TestProjectionRowOrder$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
           "files": [
             "internal/hostmath",
             "internal/latentvideo"
           ],
-          "rationale": "In the first live trial, the sampler waited 3.00 s for the encoder and missed eight audio deadlines. Linear layers and strided convolutions took 52.5% of host samples. Compare every projected row with the serial order and compare encoded windows with the same utterance on the old path."
+          "rationale": "A 300-frame live reply produced 26.41 fps but appeared at 3.21 s. Recognition took 561 ms, with 82% of voice replay CPU samples in FP32 projections. The first live trial also waited 3.00 s for audio conditioning. Check that both vector paths execute on AVX512F, preserve scalar bits and fall back elsewhere. Compare encoded windows against the old path."
         },
         {
           "id": "speech-route",

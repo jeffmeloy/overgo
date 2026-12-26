@@ -265,7 +265,7 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 		file:                                   "package latentimage\nfunc DrawH3() int {return 1}\n",
 		"internal/latentimage/z_model_test.go": "package latentimage\nfunc TestCPUOffloadStaysWithinVRAMAndMatchesResident() {}\nfunc TestZImageCappedCaptionChange() {}\n",
 		"internal/latentvideo/v_model_test.go": "package latentvideo\nfunc TestFL2VAStreamedVelocity() {}\n",
-		"cmd/evaluate/still_model_test.go":     "package main\nfunc TestLiveFlowDraws() {}\nfunc TestH3LiveDraw() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\nfunc TestEncoderStageShareAgainstBaseline() {}\nfunc TestVideoOffloadStaysWithinVRAMAndMatchesResident() {}\n",
+		"cmd/evaluate/still_model_test.go":     "package main\nfunc TestLiveFlowDraws() {}\nfunc TestH3LiveDraw() {}\nfunc TestAvatarSchedulingTradeoff() {}\nfunc TestAvatarEngineComparison() {}\nfunc TestH3StillNative() {}\nfunc TestPackedHeldoutQuality() {}\nfunc TestFlux2Klein4BReferenceAndQualityVerdict() {}\nfunc TestZImageTurboReferenceParity() {}\nfunc TestEncoderStageShareAgainstBaseline() {}\nfunc TestVideoOffloadStaysWithinVRAMAndMatchesResident() {}\n",
 	})
 	git("add", ".")
 	git("commit", "-qm", "draw")
@@ -275,7 +275,7 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 	pass := plan.TestResult{Commit: head, Lane: "models", Reads: map[string]string{}}
 	results := map[string]plan.TestResult{replay: pass, live: pass}
 	// A quality replay has no draw of its own and cannot borrow H3's.
-	archives := []string{"TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestZImageTurboReferenceParity", "TestEncoderStageShareAgainstBaseline", "TestVideoOffloadStaysWithinVRAMAndMatchesResident"}
+	archives := []string{"TestAvatarEngineComparison", "TestPackedHeldoutQuality", "TestFlux2Klein4BReferenceAndQualityVerdict", "TestZImageTurboReferenceParity", "TestEncoderStageShareAgainstBaseline", "TestVideoOffloadStaysWithinVRAMAndMatchesResident"}
 	for _, name := range archives {
 		key := plan.PassedTest(pkg, name)
 		results[key] = pass
@@ -307,6 +307,16 @@ func TestAReplayNeedsTheCurrentDraw(t *testing.T) {
 			key: {Commit: head, Machine: plan.MachineIdentity(), Functions: functions},
 		}))
 		current = testcheck.Must(CurrentPasses(t.Context(), root, trunk, results))(t)
+	}
+	const avatar = "overgo/cmd/evaluate TestAvatarSchedulingTradeoff"
+	const render = "internal/latentvideo/realita.go realitaConditioning.stream"
+	cover(avatar, render)
+	if current(pkg, "TestAvatarEngineComparison") {
+		t.Fatal("credited the saved avatar comparison without decoding any frames")
+	}
+	cover(avatar, render, "internal/latentvideo/realita_video.go RealitaVideoDecoder.Push")
+	if !current(pkg, "TestAvatarEngineComparison") {
+		t.Fatal("the native avatar stream and decoder should cover the comparison")
 	}
 	cover("overgo/cmd/evaluate TestLiveFlowDraws", "internal/latentimage/klein_draw.go KleinDenoiser.Draw", "internal/latentimage/zimage_draw.go turboSession.Draw")
 	if current(pkg, z) || !current(pkg, "TestEncoderStageShareAgainstBaseline") {

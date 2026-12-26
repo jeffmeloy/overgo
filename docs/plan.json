@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-live",
-      "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
-      "steps": [
-        {
-          "id": "alternate-engine",
-          "title": "Measure where Vidu S3 adds value over the best native H3 avatar recipe.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarEngineComparison$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/landing"
-          ],
-          "rationale": "Use a permitted Vidu S3 reference only for an unresolved live gap. Match source, size, audio, device and delivery. Include startup, first playable frame, throughput, sync, low-resolution drift, background stability and co-resident memory. Flag unmatched hardware. Compare locally before claiming speed. Pursue a native recipe only for repeatable advantage. Honor separate terms and keep external workers out."
-        }
-      ]
-    },
-    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [

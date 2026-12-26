@@ -2022,6 +2022,9 @@ var stillDraws = map[string]struct {
 		[]string{"internal/latentimage/zimage_draw.go turboSession.Draw"}, []string{"overgo/cmd/evaluate TestBookStudioTurboNative"}},
 	"overgo/cmd/evaluate TestBookStudioFluxDraws": {
 		[]string{"internal/latentimage/fluxdev_draw.go fluxDevSession.Draw", "internal/latentimage/klein_reference.go encodeFluxPictures"}, []string{"overgo/cmd/evaluate TestFluxDevParity"}},
+	"overgo/cmd/evaluate TestAvatarSchedulingTradeoff": {
+		[]string{"internal/latentvideo/realita.go realitaConditioning.stream", "internal/latentvideo/realita_video.go RealitaVideoDecoder.Push"},
+		[]string{"overgo/cmd/evaluate TestAvatarEngineComparison"}},
 	"overgo/cmd/evaluate TestH3LiveDraw": {
 		[]string{"internal/latentimage/h3_draw.go DrawH3", "internal/latentimage/h3_vae.go h3Encode"}, []string{"overgo/cmd/evaluate TestH3StillNative"}},
 	"overgo/internal/mediacapability TestFrozenKreaGeneration": {

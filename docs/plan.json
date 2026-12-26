@@ -12,16 +12,6 @@
       "title": "Bring what BookStudio's v14 films with to the port on trunk.",
       "steps": [
         {
-          "id": "shot-preset",
-          "title": "Say with a reference shot's clip which size and steps it ran, so that its time is kept.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestAShotSavesItsRefinedVideoWithItsFirstPassesSound$'",
-          "files": [
-            "internal/latentvideo/ref2va_shot.go",
-            "internal/latentvideo/ref2va_shot_test.go"
-          ],
-          "rationale": "H3's reference shots and Drama 3 are active and measured: 312 s a clip at the size a person asks for, 6.4 s a line. H3's cell at its verified size stays blank, 'its measured attempt recorded no preset', so every cycle measures both of its cells again, 6 minutes. A shot's clip says what it ran, as every other model's does."
-        },
-        {
           "id": "film-models",
           "title": "Activate the models BookStudio films with in the live store, so that a film can be made on this machine.",
           "verify": "go run ./cmd/validate -inventory references/bookstudio,models/Drama-3-GGUF",

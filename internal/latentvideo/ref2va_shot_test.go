@@ -11,12 +11,16 @@ import (
 )
 
 // A shot's decode takes its refined clip for the video and its first pass for the sound, as BookStudio's graph saves
-// them (LTXVSeparateAVLatent). The evaluate verb and the served route both decode what Saved names.
+// them (LTXVSeparateAVLatent). The evaluate verb and the served route both decode what Saved names. The clip says what
+// it was made at, the steps of both passes counted.
 func TestAShotSavesItsRefinedVideoWithItsFirstPassesSound(t *testing.T) {
 	t.Parallel()
 	clip, sound := Ref2VAClips{First: "first", Upscaled: "upscaled", Refined: "refined"}.Saved()
 	if clip != "refined" || sound != "first" {
 		t.Fatalf("a shot's decode takes %s for its video and %s for its sound, want the refined clip and the first pass", clip, sound)
+	}
+	if ran := Ref2VA().ran(EncodedVideo{Width: 1344, Height: 768, Frames: 294}).String(); ran != "1344 x 768, 294 frames, 8 steps, two-pass ER-SDE, shift 12" {
+		t.Errorf("a clip says it ran %s", ran)
 	}
 }
 

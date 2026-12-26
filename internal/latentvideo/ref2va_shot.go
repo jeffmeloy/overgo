@@ -55,6 +55,13 @@ func Ref2VA() Ref2VAProfile {
 	}
 }
 
+// ran is what a shot's clip was made at: its refined size, its frames and the steps of both passes. The scorecard left
+// the shot's time out without it and asked for it again in every cycle.
+func (p Ref2VAProfile) ran(clip EncodedVideo) media.Preset {
+	return media.Preset{Width: clip.Width, Height: clip.Height, Frames: clip.Frames, Steps: len(p.Sigmas) - 1 + p.RefineSteps,
+		Sampler: "two-pass ER-SDE", Shift: latentimage.H3VideoShift}
+}
+
 // checkClip refuses canvases off the size grid or past its widest side, a refinement no larger than its first pass
 // and frames off the decoder's grid. A clip of more rows than the transformer or the card takes is refused where it
 // is drawn.
@@ -532,8 +539,12 @@ func (r *Ref2VARuntime) integrate(ctx context.Context, draw Ref2VADraw) (Ref2VAC
 func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedVideo, error) {
 	clip, sound := drawn.Saved()
 	video, err := decodeRef2VA(ctx, r.root, clip, sound)
-	if err != nil || drawn.Tail == "" {
+	if err != nil {
 		return video, err
+	}
+	video.Preset = Ref2VA().ran(video)
+	if drawn.Tail == "" {
+		return video, nil
 	}
 	if drawn.Reference != nil {
 		video.drift = [][]float32{drawn.Reference[0][:], drawn.Reference[1][:]}

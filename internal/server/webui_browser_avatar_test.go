@@ -22,11 +22,22 @@ import (
 	"overgo/internal/speechsynth"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/webuilane"
 )
 
-// The first two draws remain open until Chromium disconnects. The others
+type avatarPage struct {
+	h                *Handler
+	browser          *webuilane.Browser
+	check, settle    func(string)
+	png, recording   []byte
+	draws, cancelled atomic.Int32
+	sound            artifact.ID
+}
+
+// Keep the initial draws open until Chromium disconnects. The rest
 // replay saved colours and the supplied recording on the real SSE clock.
-func TestWebUIBrowserAvatarTurns(t *testing.T) {
+func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
+	t.Helper()
 	// Serial: the studio fixture sets the data root for its software encoder.
 	requireWebUILane(t, "avatar turns use Chromium and saved host media")
 	const rate, samples = 16000, 16001
@@ -41,7 +52,7 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	ws.completion[recipe.TaskSpeech] = operation.Completion{Run: ws.completion[recipe.TaskSpeech].Run, Outputs: []artifact.ID{voice.Descriptor.ID}}
 	video := &ws.capabilities[len(ws.capabilities)-1]
 	bindAvatarFixture(t, base, video)
-	var draws, cancelled atomic.Int32
+	page := &avatarPage{png: png, recording: voice.Data, sound: voice.Descriptor.ID}
 	saved := make([][]float32, 2)
 	for i := range saved {
 		saved[i] = make([]float32, 288*384*3)
@@ -50,8 +61,8 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 		}
 	}
 	video.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
-		draw := draws.Add(1)
-		if draw == 5 {
+		draw := page.draws.Add(1)
+		if failPreview && draw == 5 {
 			if r.NextSpeech == nil {
 				t.Error("preview was not driven by the speech workflow")
 			}
@@ -61,10 +72,10 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if draw <= 2 {
+		if draw <= held {
 			defer func() {
 				if ctx.Err() != nil {
-					cancelled.Add(1)
+					page.cancelled.Add(1)
 				}
 			}()
 		}
@@ -73,7 +84,7 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 				return err
 			}
 		}
-		if draw <= 2 {
+		if draw <= held {
 			<-ctx.Done()
 			return ctx.Err()
 		}
@@ -118,9 +129,9 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	create := fmt.Sprintf(`{"title":"Live","production":{"mode":"avatar-script","reading":"Offline line.","speech":%q,"avatar":%q,"presenter":"Alex","presenters":[{"id":"Alex","portrait":%q,"likeness_consent":true,"framing":"headshot","layout":"full"}]}}`, ws.capabilities[1].Recipe, video.Recipe, portrait)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
 	server := httptest.NewServer(h)
-	defer server.Close()
-	ctx, browser, check, settle := openBrowserLeg(t, server.URL)
-	defer browser.Close()
+	t.Cleanup(server.Close)
+	_, browser, check, settle := openBrowserLeg(t, server.URL)
+	t.Cleanup(func() { browser.Close() })
 	settle(`!!document.querySelector('#panel-chat .composer textarea') && overgo.api.inFlight() === 0`)
 	check(`(() => {
   window.panel = document.querySelector('#panel-chat');
@@ -159,10 +170,18 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
   };
   return button('Live avatar')?.getAttribute('aria-pressed') === 'false';
 })()`)
+	page.h, page.browser, page.check, page.settle = h, browser, check, settle
+	return page
+}
+
+func TestWebUIBrowserAvatarTurns(t *testing.T) {
+	// Serial: the fixture changes the process data root.
+	page := openAvatarPage(t, 2, true)
+	ctx, browser, check, settle := t.Context(), page.browser, page.check, page.settle
 	say(t, ctx, browser, "Text alone")
 	settle(`!!document.querySelector('.msg.assistant .read-aloud') && !document.querySelector('.send-button').disabled`)
 	check(`probe.requests.length === 0 && probe.speech.length === 0 && probe.mic === 0`)
-	check(`(() => { get('Avatar portrait').click = () => {}; button('Live avatar').click(); attachStudio(panel, 'Avatar portrait','image/png','` + base64.StdEncoding.EncodeToString(png) + `'); return true; })()`)
+	check(`(() => { get('Avatar portrait').click = () => {}; button('Live avatar').click(); attachStudio(panel, 'Avatar portrait','image/png','` + base64.StdEncoding.EncodeToString(page.png) + `'); return true; })()`)
 	say(t, ctx, browser, "Show me")
 	settle(`probe.starts.length >= 2 && probe.pictures.length && !document.querySelector('.send-button').disabled`)
 	check(`(() => {
@@ -180,8 +199,8 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	check(`probe.requests.every(r => !r.body.record && r.body.width === 288 && r.body.height === 384) && probe.speech.map(s=>s.text).join('|') === 'Good morning.|Good morning.|Good morning.|Welcome!' &&
     probe.starts.slice(-25).every((s,i)=>s.n === (i===24?1:Math.floor((i+1)*16000/24)-Math.floor(i*16000/24)) && s.first === (Math.floor(i*16000/24)%64)/128) &&
     probe.videoUploads === 0 && probe.pictures.includes(255) && !overgo.errors.length`)
-	if cancelled.Load() != 2 {
-		t.Fatalf("server observed %d of two cancellations", cancelled.Load())
+	if page.cancelled.Load() != 2 {
+		t.Fatalf("server observed %d of two cancellations", page.cancelled.Load())
 	}
 	// A failed first picture falls back to exactly one speech buffer. Stop
 	// while it is playing, before the next phrase can take over.
@@ -194,9 +213,16 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
       probe.requests[4].body.width === 192 && probe.requests[4].body.height === 256 &&
       probe.starts.length === beforeFallback+1 && !probe.live && get("Live presenter").hidden;
   })()`)
-	if draws.Load() != 5 {
-		t.Fatalf("preview failed before the requested draw, saw %d draws", draws.Load())
+	if page.draws.Load() != 5 {
+		t.Fatalf("preview failed before the requested draw, saw %d draws", page.draws.Load())
 	}
+}
+
+func TestWebUIBrowserStudioLiveInsert(t *testing.T) {
+	// Serial: the fixture changes the process data root.
+	const rate = 16000
+	page := openAvatarPage(t, 1, false)
+	check, settle := page.check, page.settle
 	check(`(location.hash = "bookstudio",true)`)
 	settle(`!!document.querySelector("#panel-bookstudio [aria-label='Rehearsal status']")`)
 	check(`(() => {
@@ -205,11 +231,36 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
     get('Rehearsal status').closest('details').open = true;
     window.statusIs = text => get("Rehearsal status")?.textContent.includes(text);
     get('Rehearsal question').value = 'Say hello';
-    button('Rehearse reply').click();
+    window.micSource=navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException("Blocked","NotAllowedError")};
+    button("Record microphone").focus();
+    return document.activeElement === button("Record microphone");
+  })()`)
+	pressKey(t, t.Context(), page.browser, "Enter", 13)
+	settle(`statusIs("Microphone access denied") && !probe.mic && !probe.requests.length`)
+	check(`(() => {
+    navigator.mediaDevices.getUserMedia=micSource;
+    button("Review offline options").click();
+    if (document.activeElement!==button("Audition line")) return false;
+    button("Rehearse reply").click();
     return true;
   })()`)
+	settle(`probe.requests.length===1 && probe.live>0`)
+	check(`(button("Stop rehearsal").click(),probe.requests[0].signal.aborted && !probe.live)`)
+	settle(`statusIs("not recording")`)
+	check(`(button("Rehearse reply").click(),true)`)
 	settle(`statusIs("no take recorded")`)
 	check(`!probe.requests.at(-1).body.record && probe.videoUploads === 0 && !laneShown(button("Insert take"))`)
+	if page.cancelled.Load() != 1 {
+		t.Fatal("interrupted rehearsal kept its stream")
+	}
+	check(`(() => {
+    attachStudio(panel, "Recorded reply","audio/wav","` + base64.StdEncoding.EncodeToString(page.recording) + `");
+    button("Record from file").click();
+    return true;
+  })()`)
+	settle(`statusIs("take ready") && +get("End sample").value===16001`)
+	check(`(button("Discard take").click(), !probe.audioUploads && !probe.videoUploads && !probe.mic)`)
 	check(`(button("Record microphone").click(),true)`)
 	settle(`statusIs("recording · 1 s")`)
 	check(`(button("Stop rehearsal").click(), true)`)
@@ -222,7 +273,7 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	settle(`statusIs("take ready")`)
 	check(`(() => {
     if(probe.audioUploads || probe.videoUploads || !probe.requests.at(-1).body.record || +get("End sample").value !== 16001) return false;
-    get("First sample").value = 101; get("End sample").value = 15005; button("Insert take").click(); return true;
+    get("First sample").value = 101; get("End sample").value = 15005; button("Insert take").click(); button("Insert take").click(); return true;
   })()`)
 	settle(`!!get('Timeline shot') && get('Timeline sound')?.readyState > 0 && get("Original picture")?.readyState >= 2`)
 	// Sample 1000 lies inside the second picture, whose red channel is full.
@@ -242,12 +293,30 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
     return true;
   })()`)
 	check(`probe.videoUploads === 1 && probe.mic === 0 && !probe.live && !overgo.errors.length`)
-	state := testcheck.Must(h.studio.State(t.Context(), "live"))(t)
+	state := testcheck.Must(page.h.studio.State(t.Context(), "live"))(t)
 	if len(state.Screens) != 1 || state.Production.Reading != "Offline line." {
 		t.Fatalf("unexpected inserted take: %+v", state.Production)
 	}
 	s := state.Screens[0]
-	if !strings.HasPrefix(s.Shot, "rehearsal/") || s.Rate != 3*rate || s.Samples != 3*(15005-101) || s.Offset != 3*101 || s.SoundOffset != 3*101 || state.Output.Samples != s.Samples || s.Sound != ws.completion[recipe.TaskSpeech].Outputs[0] || s.Speaker != "Alex" {
+	if !strings.HasPrefix(s.Shot, "rehearsal/") || s.Rate != 3*rate || s.Samples != 3*(15005-101) || s.Offset != 3*101 || s.SoundOffset != 3*101 || state.Output.Samples != s.Samples || s.Sound != page.sound || s.Speaker != "Alex" {
 		t.Fatalf("shifted performance: %+v", s)
 	}
+	// Changing a presenter during capture must release the microphone.
+	check(`(get("Rehearsal status").closest("details").open=true, button("Record microphone").click(), true)`)
+	settle(`statusIs("Mic on") && probe.mic===1`)
+	check(`(() => {
+    const identity = get("Presenter ID");
+    identity.value = "Taylor";
+    identity.dispatchEvent(new Event("input", {bubbles:true}));
+    if (probe.mic || laneShown(get("Rehearsal status"))) return false;
+    overgo.capabilities().live_avatars=[];
+    button("Save presenter").click();
+    return true;
+  })()`)
+	settle(`!!get("Offline rehearsal") && !get("Rehearsal status") && get("Presenter").value==="Taylor"`)
+	after := testcheck.Must(page.h.studio.State(t.Context(), "live"))(t)
+	if len(after.Production.Rehearsals) != 1 || after.Production.Rehearsals[0].Speaker != "Alex" || after.Production.Presenter != "Taylor" {
+		t.Fatal("changing presenters rewrote the accepted take", after.Production)
+	}
+	check(`!!button("Review offline options") && !probe.mic && !probe.live && probe.videoUploads===1 && !overgo.errors.length`)
 }

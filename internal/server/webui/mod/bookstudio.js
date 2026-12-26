@@ -1058,7 +1058,12 @@ export const studio = (function () {
         }
         const form = card("Presenter", grid(named(scene), named(speaker)), editor, message, results);
         const live = current && rehearsal.card(id, saved, current, preview.portrait,
-          Array.isArray(media) && media.find(c => c.task === "speech" && !c.refusal && (!saved.speech || c.recipe === saved.speech)));
+          Array.isArray(media) && media.find(c => c.task === "speech" && !c.refusal && (!saved.speech || c.recipe === saved.speech)),
+          () => button("Review offline options", () => {
+            const target = results.querySelector("button:not(:disabled), audio, video") || speaker;
+            target.focus();
+            target.scrollIntoView({ block: "nearest" });
+          }));
         if (live) form.append(live);
         const pending = event => {
           if (live?.contains(event.target)) return;

@@ -9,10 +9,14 @@ export function rehearsals(overgo, act) {
   const reset = () => release();
   overgo.whileActive(() => reset);
   overgo.listen(window, "pagehide", reset);
-  function card(film, saved, presenter, portrait, speech) {
+  function card(film, saved, presenter, portrait, speech, offline) {
     reset();
     const caps = overgo.capabilities();
-    if (!portrait || !caps?.live_avatars?.includes(saved.avatar)) return null;
+    if (!portrait) return null;
+    if (!caps?.live_avatars?.includes(saved.avatar)) {
+      return el("p", { class: "note", role: "status", "aria-label": "Offline rehearsal",
+        text: "Live playback is unavailable for this presenter. " }, offline());
+    }
     const local = !caps.remote && caps.modes.some(m => m.id === "chat" && m.enabled);
     const prompt = overgo.controlInput({ type: "string", label: "Rehearsal question" });
     const reply = el("p", { "aria-label": "Rehearsal reply" });
@@ -22,6 +26,8 @@ export function rehearsals(overgo, act) {
     const mic = button("Record microphone", () => start("mic", true));
     const rehearse = button("Rehearse reply", () => start("reply", false));
     const record = button("Record reply", () => start("reply", true));
+    const recordedReply = overgo.controlInput({ label: "Recorded reply", attrs: { type: "file", accept: "audio/*" } });
+    const use = button("Record from file", () => start("file", true));
     const stop = button("Stop rehearsal", () => {
       if (recorder) {
         const capture = recorder; recorder = null;
@@ -55,7 +61,8 @@ export function rehearsals(overgo, act) {
     const review = el("div", {}, el("div", { class: "control-grid" }, field("First sample", from), field("End sample (exclusive)", to)),
       el("div", { class: "row" }, insert, retry, discard));
     const controls = el("div", {}, local && speech && field("Rehearsal question", prompt),
-      el("div", { class: "row" }, listen, mic, local && speech && rehearse, local && speech && record));
+      el("div", { class: "row" }, listen, mic, local && speech && rehearse, local && speech && record),
+      field("Recorded reply", recordedReply), el("div", { class: "row" }, use, offline()));
     const host = el("details", {}, el("summary", { text: "Rehearse with " + presenter.id }),
       controls, status, reply, monitor.canvas, stop, review);
     let active, recorder, finishMic, take, inserting;
@@ -76,11 +83,17 @@ export function rehearsals(overgo, act) {
     async function start(source, recording) {
       if (active) return;
       if (source === "reply" && !prompt.value.trim()) { prompt.focus(); sync("Enter a question first."); return; }
+      const file = recordedReply.files[0];
+      if (source === "file" && (!file?.size || file.size > caps.media.max_media_bytes)) {
+        sync("Choose a nonempty recorded reply within the media limit."); recordedReply.focus(); return;
+      }
       take = null; reply.textContent = ""; monitor.clear();
       const controller = active = new AbortController(), { signal } = controller;
       try {
         let sound;
-        if (source === "mic") {
+        if (source === "file") {
+          sound = file;
+        } else if (source === "mic") {
           sync("Opening microphone…");
           const state = recording ? "Mic on · recording" : "Mic on · rehearsal only";
           const capture = await overgo.soundRecorder({ maxBytes: caps.media.max_media_bytes,
@@ -89,7 +102,7 @@ export function rehearsals(overgo, act) {
           recorder = capture;
           sync(state + " · press Stop rehearsal to play");
           sound = await new Promise(resolve => { finishMic = resolve; });
-          finishMic = null;
+          if (active === controller) finishMic = null;
         } else {
           sync(recording ? "Mic off · recording reply" : "Mic off · rehearsing without recording");
           const result = await api.post("/v1/chat/completions", { model: caps.id, max_tokens: Math.min(caps.max_output_tokens, caps.context_length || Infinity), messages: [{ role: "user", content: prompt.value }] }, { signal });
@@ -115,7 +128,12 @@ export function rehearsals(overgo, act) {
         } else if (played) sync("Mic off · rehearsal finished · no take recorded");
         else sync(status.textContent);
       } catch (err) {
-        if (!signal.aborted) { cancel(); sync("Mic off · " + overgo.friendlyError(err)); }
+        if (!signal.aborted) {
+          cancel();
+          const denied = source === "mic" && err.name === "NotAllowedError";
+          sync(denied ? "Microphone access denied. Choose a recorded reply or render offline." :
+            "Mic off · " + overgo.friendlyError(err));
+        }
       }
     }
     sync("Mic off · not recording");

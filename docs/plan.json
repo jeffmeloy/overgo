@@ -234,16 +234,6 @@
           "depends_on": [
             "studio-production/timeline"
           ]
-        },
-        {
-          "id": "live",
-          "title": "Rehearse with a microphone or recorded reply, then insert the accepted take.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLiveInsert$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use."
         }
       ]
     },

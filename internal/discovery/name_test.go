@@ -20,6 +20,7 @@ func TestLocationNameNamesTheModelNotItsParts(t *testing.T) {
 		`C:\models\Wan2.1-Fun-1.3B-InP\diffusion_models\wan2.1_fun_inp_1.3B_bf16.safetensors`: "Wan2.1-Fun-1.3B-InP",
 		`C:\models\Wan2.1-Fun-1.3B-Control\clip_vision\clip_vision_h.safetensors`:             "Wan2.1-Fun-1.3B-Control",
 		`C:\models\Wan2.1-Fun-1.3B-Camera\vae\wan_2.1_vae.safetensors`:                        "Wan2.1-Fun-1.3B-Camera",
+		`C:\references\bookstudio\text_encoders\qwen3vl_32b.safetensors`:                      "bookstudio",
 		`C:\data\checkpoints\qwen25-05b-judged-proof`:                                         "qwen25-05b-judged-proof",
 	} {
 		if got := LocationName(location); got != want {

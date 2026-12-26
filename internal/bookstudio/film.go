@@ -719,3 +719,87 @@ func (st *Studio) framesOf(ctx context.Context, clip artifact.ID) (int, error) {
 	shape, err := media.DecodeMP4Shape(data)
 	return shape.Frames, err
 }
+
+type takeChoice struct {
+	Revision int         `json:"revision"`
+	Shot     string      `json:"shot"`
+	Clip     artifact.ID `json:"clip,omitzero" says:"Omit to let the film choose again."`
+}
+
+type takeImpact struct {
+	Reuse   []string `json:"reuse,omitzero"`
+	Redraw  []string `json:"redraw,omitzero"`
+	Joins   []string `json:"joins,omitzero"`
+	Reasons []string `json:"reasons,omitzero"`
+}
+
+// Compare the planner's actual input identities on two read-only snapshots.
+// A shared request cache would conceal changed predecessors. A later shot
+// can already have a matching take, even when its predecessor changed.
+func (f Film) takeImpact(choice takeChoice) (takeImpact, error) {
+	var change takeImpact
+	if f.Revision != choice.Revision {
+		return change, ErrChanged
+	}
+	if err := f.movieReady(); err != nil {
+		return change, err
+	}
+	if _, _, err := f.Script.Shot(choice.Shot); err != nil {
+		return change, err
+	}
+	next := f
+	next.Keep = maps.Clone(f.Keep)
+	if choice.Clip.Valid() {
+		next.Keep[choice.Shot] = choice.Clip.String()
+		if next.kept(choice.Shot) == nil {
+			return change, errors.New("choose a saved take of this shot")
+		}
+	} else {
+		delete(next.Keep, choice.Shot)
+	}
+	f.asks, next.asks = nil, nil
+	defer f.listing()()
+	defer next.listing()()
+	var prev string
+	var previousChanged bool
+	for i := range f.Script.Scenes {
+		scene := &f.Script.Scenes[i]
+		for n := range scene.Shots {
+			shot := &scene.Shots[n]
+			before, oldErr := f.asked(scene, n)
+			after, newErr := next.asked(scene, n)
+			a, b := f.take(shot, before), next.take(shot, after)
+			changed := a != b
+			if a == nil && b == nil {
+				changed = before != after || fmt.Sprint(oldErr) != fmt.Sprint(newErr)
+			}
+			if prev != "" && (previousChanged || changed) {
+				change.Joins = append(change.Joins, prev+" → "+shot.ID)
+			}
+			prev, previousChanged = shot.ID, changed
+			if !changed {
+				continue
+			}
+			why := "selected take"
+			if shot.ID != choice.Shot {
+				if scene.continues(n) {
+					why = "continuation from " + scene.Shots[n-1].ID
+				} else {
+					why = "location reference for " + scene.Place
+				}
+			}
+			if b != nil {
+				change.Reuse = append(change.Reuse, shot.ID)
+				why += " uses a saved clip"
+			} else {
+				change.Redraw = append(change.Redraw, shot.ID)
+				why += " needs a new draw and refinement"
+				if newErr != nil {
+					why += " (" + newErr.Error() + ")"
+				}
+			}
+			change.Reasons = append(change.Reasons, shot.ID+" · "+why)
+		}
+	}
+	return change, nil
+}

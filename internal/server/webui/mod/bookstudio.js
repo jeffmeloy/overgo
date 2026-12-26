@@ -254,9 +254,21 @@
             controls.append(el("p", { class: "note", text: "The film uses this take from frame " + take.from + " · " +
               usable + " usable frames · " + (usable / take.inputs.fps).toFixed(2) + " s" }));
           }
-          controls.append(row(taken.length > 1 && button("Compare takes", compare),
+          const impact = el("div", { role: "status", "aria-label": "Take changes", class: "note" });
+          const inspect = button("Preview changes", async () => {
+            inspect.disabled = true;
+            const choice = { revision, shot: id, clip: clip === kept ? undefined : clip };
+            try {
+              const query = new URLSearchParams({ film: project, choice: JSON.stringify(choice) });
+              const { reasons = [], joins = [], redraw = [] } = await api.get("/bookstudio/film?" + query, { signal: overgo.signal });
+              impact.replaceChildren(el("strong", { text: redraw.length ? "Redraw and refine · " + redraw.join(", ") : "No new shots to render" }),
+                ...reasons.map(text => el("div", { text })), ...(joins.length ? [el("div", { text: "Review joins · " + joins.join(", ") })] : []));
+            } catch (err) { impact.textContent = overgo.friendlyError(err); }
+            finally { inspect.disabled = false; }
+          });
+          controls.append(row(taken.length > 1 && button("Compare takes", compare), inspect,
             button("Select in this take", () => selection.open(clip)), clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null, kept)) : button("Keep this take", () => edit(["keep", id], clip, kept ?? null)),
-            ...ends(["takes", id, String(index)])));
+            ...ends(["takes", id, String(index)])), impact);
           if (take.inputs?.model) {
             const prompt = overgo.controlInput({ type: "prose", label: "Branch prompt", rows: 3 });
             prompt.value = take.inputs.prompt;

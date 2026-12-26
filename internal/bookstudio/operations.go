@@ -77,8 +77,9 @@ type (
 		Redo     bool   `json:"redo,omitzero" says:"Reapply the last change taken back."`
 	}
 	askPart struct {
-		Film string   `json:"film"`
-		At   []string `json:"at,omitzero" says:"The names that lead to one part of it, as in edit, when only that is wanted."`
+		Choice *takeChoice `json:"choice,omitzero" says:"Preview the effects of keeping a movie take without changing the project."`
+		Film   string      `json:"film"`
+		At     []string    `json:"at,omitzero" says:"The names that lead to one part of it, as in edit, when only that is wanted."`
 	}
 	askCreate struct {
 		Title      string     `json:"title"`
@@ -308,6 +309,16 @@ var Operations = sync.OnceValue(func() []Operation {
 			return listing, nil
 		}),
 		operation("film", "Reads a film: its script, what was made for it, what it still needs, and what the review of the script found.", true, func(ctx context.Context, st *Studio, asked askPart) (any, error) {
+			if choice := asked.Choice; choice != nil {
+				f, err := st.Film(ctx, asked.Film)
+				if err != nil {
+					return nil, err
+				}
+				if len(asked.At) != 0 {
+					return nil, errors.New("request a film field or a take preview separately")
+				}
+				return f.takeImpact(*choice)
+			}
 			now, err := st.State(ctx, asked.Film)
 			if err != nil || len(asked.At) == 0 {
 				return now, err

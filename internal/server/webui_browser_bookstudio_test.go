@@ -462,7 +462,9 @@ func TestWebUIBrowserStudioCompareTakes(t *testing.T) {
   return true;
 })()`)
 	settle(`pair().every(v=>!v.seeking && Math.abs(v.currentTime-v.duration/2)<.01)`)
-	check(`(press("Branch from B"),press("Keep this take"),true)`)
+	check(`(press("Branch from B"),press("Preview changes"),true)`)
+	settle(`get("Take changes")?.textContent.includes("a · selected take uses a saved clip")`)
+	check(`(!kept(2) && (press("Keep this take"),true))`)
 	settle(`kept(2)`)
 	check(`(get("Branch prompt").value="Sunrise on the river",press("Rewrite prompt"),true)`)
 	settle(`kept(1) && has("Take 3 · 39 frames")`)

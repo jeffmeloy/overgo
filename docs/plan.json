@@ -12,16 +12,6 @@
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [
         {
-          "id": "impact",
-          "title": "Preview which later shots, joins and refinements would change before selecting a take.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioTakeDependencyScope$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Derive the affected range from actual input dependencies and saved film steps. Show why each change is needed. Replace the middle of a native chain and check that dependencies stop at an independent cut unless a later shot explicitly reuses that result. Restore the old branch without recomputation. An export-only change must trigger zero model calls."
-        },
-        {
           "id": "join",
           "title": "Loop a join and compare the last and first frames with the sound aligned.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioJoinReview$'",
@@ -30,10 +20,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid.",
-          "depends_on": [
-            "studio-video/impact"
-          ]
+          "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid."
         },
         {
           "id": "chain",
@@ -62,10 +49,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available.",
-          "depends_on": [
-            "studio-video/impact"
-          ]
+          "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available."
         },
         {
           "id": "finish",

@@ -1068,3 +1068,72 @@ func TestBookScriptBeforeMedia(t *testing.T) {
 		t.Fatal("a corrected script cannot proceed to pictures")
 	}
 }
+
+// A choice changes only the requests that actually consume the new take.
+// Check the preview against the real planner, including its saved alternatives.
+func TestStudioTakeDependencyScope(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	f := river()
+	shots := slices.Concat(f.Script.Scenes[0].Shots, f.Script.Scenes[1].Shots)
+	shots[1].Opens, shots[2].Opens = InTake, InTake
+	cut := shots[2]
+	cut.ID, cut.Opens = "d", ByCut
+	f.Script.Scenes = []Scene{{ID: "first", Chapter: 1, Place: "jetty", Shots: shots}, {ID: "return", Chapter: 2, Place: "jetty", Shots: []Shot{cut}}}
+	id := m.create(f).ID
+	testcheck.NoError(t, m.run(id, Filming))
+	now := m.film(id)
+	// Export settings alone must never ask for a replacement shot.
+	testcheck.NoError(t, m.edit(id, []string{"titles"}, "null", "true"))
+	testcheck.NoError(t, m.run(id, Filming))
+	if len(m.asked) != 0 {
+		t.Fatalf("title-only edit ran %v", m.asked)
+	}
+	original := now.Takes["b"][0]
+	alt := original
+	alt.Clip = m.keep([]byte("another clip"), media.MP4MediaType)
+	alt.Tail = m.keep([]byte("another tail"), "application/octet-stream")
+	alt.Seed++
+	now = testcheck.Must(m.Change(t.Context(), id, func(f *Film) error {
+		f.Takes["b"] = append(f.Takes["b"], alt)
+		return nil
+	}))(t)
+	m.asked = nil
+	preview := func(f *Film, clip artifact.ID) string {
+		t.Helper()
+		return testcheck.Must(m.do("film", map[string]any{"film": id, "choice": map[string]any{"revision": f.Revision, "shot": "b", "clip": clip}}))(t)
+	}
+	change := preview(now, alt.Clip)
+	if !strings.Contains(change, `"redraw":["c","d"]`) || !strings.Contains(change, "location") || !strings.Contains(change, "continuation") || !strings.Contains(change, `"joins":["a → b","b → c","c → d"]`) {
+		t.Fatal(change)
+	}
+	if m.film(id).Revision != now.Revision || len(m.asked) != 0 {
+		t.Fatal("preview changed the film or called a model")
+	}
+	now.Keep["b"] = alt.Clip.String()
+	var redraw []string
+	for _, step := range testcheck.Must(now.Steps(""))(t) {
+		if step.Stage == Filming {
+			redraw = append(redraw, step.Name)
+		}
+	}
+	if !slices.Equal(redraw, []string{"c", "d"}) {
+		t.Fatalf("planner disagrees: %v", redraw)
+	}
+	// An independent ending breaks the chain. Only a join changes there.
+	now = testcheck.Must(m.Change(t.Context(), id, func(f *Film) error {
+		f.Script.Scenes[0].Shots = append(f.Script.Scenes[0].Shots, cut)
+		f.Script.Scenes = f.Script.Scenes[:1]
+		return nil
+	}))(t)
+	if impact := preview(now, alt.Clip); !strings.Contains(impact, `"redraw":["c"]`) {
+		t.Fatal(impact)
+	}
+	now = testcheck.Must(m.Change(t.Context(), id, func(f *Film) error {
+		f.Keep["b"] = alt.Clip.String()
+		return nil
+	}))(t)
+	if restored := preview(now, original.Clip); strings.Contains(restored, `"redraw"`) || !strings.Contains(restored, `"reuse":["b","c"]`) || len(m.asked) != 0 {
+		t.Fatal(restored)
+	}
+}

@@ -49,16 +49,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "strategy",
-          "title": "Screen one generated repair instruction on missed fixes before checking for regressions.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Reuse the scoped, cited and fixed controls. Keep the six history cases through rank 8 unchanged. Freeze one L1 instruction from earlier failures only. Of 35 later cases, try the 14 with target edits and no retained fix first. Stop if four rescues become impossible. After at least four rescues, check the ten retained fixes for losses. Only a contender completes the other eleven. Require at least four net audited gains over search within budget. Report cost per extra fix. Never credit unrun cases."
-        },
-        {
           "id": "solver-repair",
           "title": "Test a reversible Qwen3.8-27B edit on Qwen3.5-4B without compiling Go per attempt.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSmallSolverRepair$'",
@@ -71,6 +61,16 @@
             "internal/tensor"
           ],
           "rationale": "Use 20–30 real malformed calls, JSON or repetition failures, successes and ability anchors. Reuse Go LoRA for one rank-one MLP update. Bind base, shape and precision. Check rounded norm, finite values, direct projection, zero and nonzero logits, cache isolation and exact rollback. Reset L0 per trial. Beat base, best prompt or decoding fix and rank/norm-matched random edits on disjoint families at equal cost or stop edits and L2. Qualify winners on spent repairs against their own search baseline."
+        },
+        {
+          "id": "strategy",
+          "title": "Screen one generated repair instruction on missed fixes before checking for regressions.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "Reuse the scoped, cited and fixed controls. Keep the six history cases through rank 8 unchanged. Freeze one L1 instruction from earlier failures only. Of 35 later cases, try the 14 with target edits and no retained fix first. Stop if four rescues become impossible. After at least four rescues, check the ten retained fixes for losses. Only a contender completes the other eleven. Require at least four net audited gains over search within budget. Report cost per extra fix. Never credit unrun cases."
         },
         {
           "id": "confirm",
@@ -119,6 +119,22 @@
       ]
     },
     {
+      "id": "bookstudio-edits",
+      "title": "Use one viewer for imported and generated footage. Swap a person from a cast card or portrait with redubbing separate. Edit, replace or remove a tracked prop with text or an asset. Try a garment image or card and save named outfits independently of identity and voice. Check turns, hand occlusions and reappearance.",
+      "steps": [
+        {
+          "id": "performance-cues",
+          "title": "Direct gaze, gestures, expression and speaker changes from the script and timeline.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioCastCues$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots."
+        }
+      ]
+    },
+    {
       "id": "bookstudio-writer",
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
@@ -147,33 +163,17 @@
       ]
     },
     {
-      "id": "bookstudio-edits",
-      "title": "Use one viewer for imported and generated footage. Swap a person from a cast card or portrait with redubbing separate. Edit, replace or remove a tracked prop with text or an asset. Try a garment image or card and save named outfits independently of identity and voice. Check turns, hand occlusions and reappearance.",
-      "steps": [
-        {
-          "id": "performance-cues",
-          "title": "Direct gaze, gestures, expression and speaker changes from the script and timeline.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioCastCues$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
         {
           "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "title": "Compare SAM 3.1 foreground color inversion for single-subject replacement with full H3 clip rerendering.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "When SAM 3.1 is available, reuse the character edit and its full rerender control. Compare the inverted mask from YAW_H3_R2V_v0_51r_Replacement.json with manual selection on the same subject. Report untouched background pixels, seam stability and GPU cost separately. Existing shared-seed cards suffice for unedited identity and clothing. No matting requirement for ordinary shots."
+          "rationale": "Use the same speaker, listener, screen and recording as character-edit. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert RGB inside the detected foreground and supply that composite as ref_video_0. Compare per-frame SAM masks with manual selection and a fresh H3 draw. Report untouched background pixels, seams, re-entry and GPU cost including segmentation. Reuse the causal video encoder for h3-refmod. No matting requirement for ordinary shots."
         },
         {
           "id": "h3-refmod",

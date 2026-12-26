@@ -10,9 +10,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
@@ -45,6 +47,7 @@ func TestCausalAvatarWindows(t *testing.T) {
 	ref := testcheck.Must(media.ResizeLikeComfyUI(portrait, w, h))(t)
 	release := testcheck.Must(heldfile.Session.Own(root))(t)
 	defer func() { testcheck.NoError(t, release()) }()
+	renderer := RealitaRenderer()
 	var motion [2][2]float64
 	for take, name := range []string{"early.wav", "late.wav"} {
 		raw := read(name, []string{"d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85", "3f761f5546c5a1b1782374ecda1f6e27b3c7e78eab8fb4d7ed0ce53280e0481c"}[take])
@@ -62,7 +65,7 @@ func TestCausalAvatarWindows(t *testing.T) {
 		previous := make([]byte, 3*w*h)
 		current := make([]byte, len(previous))
 		seen := map[[32]byte]bool{}
-		err = StreamRealita(ctx, root, r, func(f RealitaFrame) error {
+		err = renderer.Stream(ctx, root, media.AvatarRequest(r), func(f RealitaFrame) error {
 			end := min((frames+1)*44100/24, len(line.Samples))
 			if f.Index != frames || f.SampleStart != samples || f.SampleEnd != end || samples >= end || len(f.RGB) != len(current) {
 				return fmt.Errorf("frame %d at [%d,%d), %d RGB values, want %d at [%d,%d)", f.Index, f.SampleStart, f.SampleEnd, len(f.RGB), frames, samples, end)
@@ -72,6 +75,9 @@ func TestCausalAvatarWindows(t *testing.T) {
 				// [15,17). The last two latents complete window three.
 				count := 0
 				for _, part := range testcheck.Must(stages.Parts())(t) {
+					if take > 0 && part.Name == "Realita conditioning" {
+						return fmt.Errorf("re-encoded an unchanged portrait and prompts")
+					}
 					if part.Name == "Realita sample" {
 						count = part.Times
 					}
@@ -122,6 +128,11 @@ func TestCausalAvatarWindows(t *testing.T) {
 			return nil
 		})
 		testcheck.NoError(t, err)
+		// Exercise eviction between takes. The visual inputs remain cached on
+		// the host even if another model needs the whole device.
+		if n := testcheck.Must(capabilityruntime.ReleaseIdleSessions(ctx))(t); n == 0 {
+			t.Fatal("no completed video session to evict")
+		}
 		if frames != 56 || samples != len(line.Samples) || driver.ProcessCurrentBytes() != deviceBefore {
 			t.Fatalf("%s delivered %d frames, %d/%d samples, device bytes before %d after %d", name, frames, samples, len(line.Samples), deviceBefore, driver.ProcessCurrentBytes())
 		}
@@ -163,4 +174,30 @@ func inesMotion(prev, now []byte) (int, int) {
 		}
 	}
 	return best, change(152, shift)
+}
+
+// The stereo path provides the original two independent encoder passes.
+func TestRealitaMonoMatchesDualMono(t *testing.T) {
+	root := testcheck.Must(dataroot.Resolve())(t).References("bookstudio")
+	const ticks = 8
+	var line media.DecodedAudio
+	line.Format.SampleRate = audioRate
+	encode := func(channels int) []float32 {
+		line.Format.Channels = uint32(channels)
+		line.Samples = make([]float32, channels*(ticks*audioHop+13))
+		for i := range line.Samples {
+			line.Samples[i] = float32((i/channels*37)%127-63) / 64
+		}
+		start := time.Now()
+		z, shape, err := EncodeRef2VAAudio(t.Context(), FL2VAAudioPath(root), line)
+		testcheck.NoError(t, err)
+		if !slices.Equal(shape, []int{audioChannels, audioStreams, ticks}) || len(z) != audioChannels*audioStreams*ticks {
+			t.Fatalf("unexpected encoded shape %v, %d values", shape, len(z))
+		}
+		t.Logf("%d input channels in %v", channels, time.Since(start))
+		return z
+	}
+	if !slices.Equal(encode(2), encode(1)) {
+		t.Fatal("mono encoding changed the stereo conditioning")
+	}
 }

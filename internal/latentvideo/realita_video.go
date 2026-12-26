@@ -19,6 +19,7 @@ type RealitaVideoDecoder struct {
 	width, height int
 	run           func([]float32) ([]float32, error)
 	release       func() error
+	codec         fl2vaDecoder
 	sink          VideoFrameSink
 
 	window, frame, tail         []float32
@@ -58,7 +59,7 @@ func OpenRealitaVideo(ctx context.Context, root string, width, height int, plan 
 		return nil, err
 	}
 	d := newRealitaVideo(ctx, width, height, plan, codec.runWindow(ctx), sink)
-	d.release = codec.session.Close
+	d.codec, d.release = codec, codec.session.Close
 	return d, nil
 }
 

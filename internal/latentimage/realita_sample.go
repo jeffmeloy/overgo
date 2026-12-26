@@ -9,14 +9,35 @@ import (
 	"overgo/internal/torchrng"
 )
 
+// Restart reuses a completed draw's three immutable prefixes for new speech.
+// Portrait augmentation depends on the original seed. The new generator
+// consumes those same draws before allocating the new turn's noise.
+func (d *Realita) Restart(ctx context.Context, frames, ticks int) error {
+	if d.source == nil || d.current != d.frames/h3RunLatents+1 || len(d.history) != 0 || !realitaDuration(frames, ticks) {
+		return errors.New("realita: restart needs a completed draw and valid speech grid")
+	}
+	if err := d.session.Do(ctx, d.noise.Close); err != nil {
+		return err
+	}
+	d.frames, d.ticks, d.current = frames, ticks, 0
+	return d.initNoise(ctx, nil, nil)
+}
+
 // OpenSenseNova/SenseNova-Realita a1441c2c15a4f2fae312bacb2f58ed23d1605ebc,
 // pipeline.py _noise_state. The portrait and initial video draws are planar.
 // Reserve the entire video as one draw but read only the current time range.
 // RefA2V still consumes every audio draw in the shared CUDA generator.
-func (d *Realita) initNoise(ctx context.Context, r H3AVRequest, refs []float32) error {
-	d.noise = torchrng.NewStream(r.Seed)
+func (d *Realita) initNoise(ctx context.Context, pictures []H3AVReference, refs []float32) error {
+	d.noise = torchrng.NewStream(d.seed)
 	return d.session.Do(ctx, func(state *device.State) error {
-		for _, pic := range r.Pictures {
+		for i, count := range d.pictureDraws {
+			if pictures == nil {
+				if _, err := d.noise.Reserve(state, count); err != nil {
+					return err
+				}
+				continue
+			}
+			pic := pictures[i]
 			noise := make([]float32, len(pic.Latent))
 			if err := d.noise.FillHost(state, noise); err != nil {
 				return err

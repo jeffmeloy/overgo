@@ -37,6 +37,14 @@ func MachineCommit() (Commit, error) {
 // sees: each is owned by its own worker.
 var processCurrentBytes, processPeakBytes atomic.Uint64
 
+var processUploads, processDownloads atomic.Uint64
+
+// ProcessTransferBytes counts successful host transfers across workers,
+// including copies made by sessions that have since closed.
+func ProcessTransferBytes() (uploaded, downloaded uint64) {
+	return processUploads.Load(), processDownloads.Load()
+}
+
 // stagePeakBytes is the high-water mark of processCurrentBytes since a part of
 // a request last began or ended: each part reads the most it held without
 // lowering the process's own peak, which an attempt is measured by.
@@ -989,6 +997,7 @@ func (l *Library) memcpyHtoD(proc *dynlib.Proc, destination DevicePtr, source []
 	}
 	l.hostToDeviceCopies.Add(1)
 	l.hostToDeviceBytes.Add(uint64(len(source)))
+	processUploads.Add(uint64(len(source)))
 	return nil
 }
 
@@ -1021,6 +1030,7 @@ func (l *Library) memcpyDtoH(proc *dynlib.Proc, destination []byte, source Devic
 	}
 	l.deviceToHostCopies.Add(1)
 	l.deviceToHostBytes.Add(uint64(len(destination)))
+	processDownloads.Add(uint64(len(destination)))
 	return nil
 }
 

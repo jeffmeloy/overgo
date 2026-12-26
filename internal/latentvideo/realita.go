@@ -2,11 +2,15 @@ package latentvideo
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
@@ -23,13 +27,14 @@ type RealitaFrame = media.AvatarFrame
 
 // RealitaRenderer binds the live video catalog to the MP4 renderer's frame source.
 func RealitaRenderer() media.AvatarRenderer {
+	prepared := realitaConditioning{live: true}
 	return media.AvatarRenderer{
 		Plan: func(r media.AvatarRequest) (media.AvatarClock, error) {
 			plan, err := RealitaRequest(r).plan()
 			return plan.AvatarClock, err
 		},
 		Stream: func(ctx context.Context, root string, r media.AvatarRequest, sink func(media.AvatarFrame) error) error {
-			return StreamRealita(ctx, root, RealitaRequest(r), sink)
+			return prepared.stream(ctx, root, RealitaRequest(r), sink)
 		},
 	}
 }
@@ -67,10 +72,84 @@ func realitaFiles(root string) (latentimage.PackedFiles, error) {
 	})
 }
 
-// StreamRealita delivers 24 fps from the first complete seven-latent
+// Remember only the most recent turn's immutable conditioning on the host.
+// realitaFiles checks the same pinned model bytes before every lookup.
+// Audio, sampling seed and generation history belong to the new turn.
+type realitaConditioning struct {
+	live bool
+	last atomic.Pointer[realitaPrepared]
+}
+
+type realitaKey struct {
+	portrait       [sha256.Size]byte
+	width, height  int
+	prompt, motion string
+}
+type realitaPrepared struct {
+	key    realitaKey
+	av     latentimage.H3AVRequest
+	motion []float32
+	tags   []int32
+}
+
+func (r RealitaRequest) conditionKey() realitaKey {
+	return realitaKey{media.PixelDigest(r.Portrait), r.Width, r.Height, r.Prompt, r.Motion}
+}
+
+func (p *realitaConditioning) prepare(ctx context.Context, files latentimage.PackedFiles, r RealitaRequest) (*realitaPrepared, error) {
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+	key := r.conditionKey()
+	if prev := p.last.Load(); prev != nil && prev.key == key {
+		return prev, nil
+	}
+	defer processmeasure.Stage(ctx, "Realita conditioning")()
+	request := latentimage.Request{Width: r.Width, Height: r.Height, Prompt: r.Prompt}
+	av, motion, tags, err := latentimage.ConditionRealita(ctx, files, request, r.Portrait, r.Motion, r.BudgetBytes)
+	if err != nil {
+		return nil, fmt.Errorf("realita conditioning: %w", err)
+	}
+	next := &realitaPrepared{key, av, motion, tags}
+	p.last.Store(next)
+	return next, nil
+}
+
+// Only a live renderer lends its completed transformer to the next turn.
+// Take it out of the idle slot before any work, so eviction never closes an
+// active draw. A different portrait must have the card free for its encoder.
+type realitaIdle struct {
+	prepared *realitaPrepared
+	path     string
+	seed     int64
+	model    *latentimage.Realita
+	codec    fl2vaDecoder
+	release  func() error
+}
+
+func (idle *realitaIdle) close() error {
+	return errors.Join(idle.codec.session.Close(), idle.model.Close(), idle.release())
+}
+
+var idleRealita atomic.Pointer[realitaIdle]
+var registerRealita = sync.OnceFunc(func() {
+	capabilityruntime.ReleasesIdle(func(context.Context) (int, error) {
+		if idle := idleRealita.Swap(nil); idle != nil {
+			return 1, idle.close()
+		}
+		return 0, nil
+	})
+})
+
+// StreamRealita delivers frames on a 24 Hz clock from the first complete seven-latent
 // window onward. A sink error or cancellation stops the next frame and
 // all future denoising. Only the original audio belongs in playback.
-func StreamRealita(ctx context.Context, root string, r RealitaRequest, sink func(RealitaFrame) error) (err error) {
+func StreamRealita(ctx context.Context, root string, r RealitaRequest, sink func(RealitaFrame) error) error {
+	var one realitaConditioning
+	return one.stream(ctx, root, r, sink)
+}
+
+func (p *realitaConditioning) stream(ctx context.Context, root string, r RealitaRequest, sink func(RealitaFrame) error) (err error) {
 	if err = context.Cause(ctx); err != nil {
 		return err
 	}
@@ -85,55 +164,106 @@ func StreamRealita(ctx context.Context, root string, r RealitaRequest, sink func
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() {
+		if release != nil {
+			err = errors.Join(err, release())
+		}
+	}()
 	files, err := realitaFiles(root)
 	if err != nil {
 		return err
 	}
-	request := latentimage.Request{Width: r.Width, Height: r.Height, Seed: r.Seed, Prompt: r.Prompt}
-	end := processmeasure.Stage(ctx, "Realita conditioning")
-	av, motion, tags, err := latentimage.ConditionRealita(ctx, files, request, r.Portrait, r.Motion, r.BudgetBytes)
-	end()
-	if err != nil {
-		return fmt.Errorf("realita conditioning: %w", err)
+	idle := idleRealita.Swap(nil)
+	live := p.live && r.BudgetBytes == 0
+	if idle != nil && (!live || idle.path != files.Transformer || idle.seed != r.Seed || idle.prepared != p.last.Load() || idle.prepared.key != r.conditionKey()) {
+		if err := idle.close(); err != nil {
+			return err
+		}
+		idle = nil
 	}
-	av.Frames, av.Ticks = plan.VideoLatents, plan.AudioLatents
-	end = processmeasure.Stage(ctx, "Realita prefill")
-	model, err := latentimage.OpenRealita(ctx, files.Transformer, av, motion, tags)
-	end()
-	if err != nil {
-		return fmt.Errorf("realita prefill: %w", err)
+	if idle == nil {
+		prepared, err := p.prepare(ctx, files, r)
+		if err != nil {
+			return err
+		}
+		idle = &realitaIdle{prepared: prepared, path: files.Transformer, seed: r.Seed}
+	} else if err := idle.release(); err != nil {
+		return errors.Join(err, idle.codec.session.Close(), idle.model.Close())
 	}
-	defer func() { err = errors.Join(err, model.Close()) }()
+	idle.release, release = release, nil
+	defer func() {
+		if live && err == nil && ctx.Err() == nil {
+			registerRealita()
+			if err = idle.codec.session.ReleaseStageMemory(); err == nil && idleRealita.CompareAndSwap(nil, idle) {
+				return
+			}
+		}
+		if idle.model == nil {
+			err = errors.Join(err, idle.release())
+		} else {
+			err = errors.Join(err, idle.close())
+		}
+	}()
+	prepared := idle.prepared
+	av := prepared.av
+	av.Seed, av.Frames, av.Ticks = r.Seed, plan.VideoLatents, plan.AudioLatents
 	source, err := safetensors.OpenFile(FL2VAAudioPath(root))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	encoder := audioDecoder{ctx: ctx, source: source}
-	decoder, err := OpenRealitaVideo(ctx, root, r.Width, r.Height, plan, r.BudgetBytes, func(i int, rgb []float32, h, w int) error {
-		return sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb})
-	})
+	audioCtx, cancel := context.WithCancel(ctx)
+	encoder := audioDecoder{ctx: audioCtx, source: source, streams: int(r.DrivingAudio.Format.Channels)}
+	audio := make(chan realitaAudioChunk)
+	go encoder.prepareAudio(plan, r.DrivingAudio, audio)
+	defer func() {
+		cancel()
+		// Join before closing the weights or returning the borrowed samples.
+		for range audio {
+		}
+	}()
+	end := processmeasure.Stage(ctx, "Realita prefill")
+	if idle.model != nil {
+		err = idle.model.Restart(ctx, av.Frames, av.Ticks)
+	} else {
+		idle.model, err = latentimage.OpenRealita(ctx, files.Transformer, av, prepared.motion, prepared.tags)
+	}
+	end()
 	if err != nil {
-		return err
+		return fmt.Errorf("realita prefill: %w", err)
+	}
+	deliver := func(i int, rgb []float32, h, w int) error {
+		return sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb})
+	}
+	// The decoder operates on seven latents regardless of turn length.
+	// Share only its weights at the same resolution. All window state,
+	// callback and cancellation belong to this request.
+	var decoder *RealitaVideoDecoder
+	if idle.codec.graph != nil {
+		decoder = newRealitaVideo(ctx, r.Width, r.Height, plan, idle.codec.runWindow(ctx), deliver)
+	} else {
+		decoder, err = OpenRealitaVideo(ctx, root, r.Width, r.Height, plan, r.BudgetBytes, deliver)
+		if err != nil {
+			return err
+		}
+		idle.codec, decoder.release = decoder.codec, nil
 	}
 	defer func() { err = errors.Join(err, decoder.Close()) }()
 	for i := range plan.Chunks {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
-		chunk, err := plan.Chunk(i)
-		if err != nil {
-			return err
-		}
-		end = processmeasure.Stage(ctx, "Realita audio")
-		audio, err := encoder.driving(r.DrivingAudio, chunk)
+		end = processmeasure.Stage(ctx, "Realita audio wait")
+		chunk, ok := <-audio
 		end()
-		if err != nil {
-			return fmt.Errorf("realita audio chunk %d: %w", i, err)
+		if !ok {
+			return context.Cause(ctx)
+		}
+		if chunk.err != nil {
+			return fmt.Errorf("realita audio chunk %d: %w", i, chunk.err)
 		}
 		end = processmeasure.Stage(ctx, "Realita sample")
-		rows, err := model.Sample(ctx, audio)
+		rows, err := idle.model.Sample(ctx, chunk.latent)
 		end()
 		if err != nil {
 			return fmt.Errorf("realita video chunk %d: %w", i, err)

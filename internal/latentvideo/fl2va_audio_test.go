@@ -25,11 +25,40 @@ func TestFL2VAAudioConvolutionStaysPlanar(t *testing.T) {
 		}
 		return x
 	}
-	d := audioDecoder{ctx: t.Context(), source: &safetensors.Source{Tensors: map[string]safetensors.Tensor{}}}
+	d := audioDecoder{ctx: t.Context(), streams: audioStreams, source: &safetensors.Source{Tensors: map[string]safetensors.Tensor{}}}
 	bind := func(name string, x []float32, shape ...uint64) {
 		var data bytes.Buffer
 		testcheck.NoError(t, binary.Write(&data, binary.LittleEndian, x))
 		d.source.Tensors[name] = testcheck.Must(safetensors.NewTensor(name, "F32", shape, bytes.NewReader(data.Bytes()), 0, int64(data.Len())))(t)
+	}
+	// Each phase of a stride shares its tap rows across output times.
+	// Compare both ears and both padded ends to the original scalar order.
+	for _, stride := range []int{2, 4, 5} {
+		const out = 2 * channels
+		taps, pad := 2*stride, (stride+1)/2
+		weights, bias := values(out*channels*taps), values(out)
+		bind("down.weight", weights, out, channels, uint64(taps))
+		bind("down.bias", bias, out)
+		const samples = 113
+		wave := values(audioStreams * channels * samples)
+		actual := d.down(wave, "down", channels, stride)
+		testcheck.NoError(t, d.err)
+		count := (samples+2*pad-taps)/stride + 1
+		for row := range audioStreams * out {
+			for at := range count {
+				want := float64(bias[row%out])
+				for k := range taps {
+					if i := at*stride - pad + k; i >= 0 && i < samples {
+						for c := range channels {
+							want += float64(weights[(row%out*channels+c)*taps+k]) * float64(wave[(row/out*channels+c)*samples+i])
+						}
+					}
+				}
+				if got := actual[row*count+at]; got != float32(want) {
+					t.Fatalf("stride %d row %d sample %d got %g want %g", stride, row, at, got, float32(want))
+				}
+			}
+		}
 	}
 	// A clipped tap can start at any alignment and end anywhere in
 	// the last vector. Guard both margins, including a sub-vector span.

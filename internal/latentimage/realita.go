@@ -81,12 +81,16 @@ func (d realitaGrid) media(chunk, current int, audioOnly bool) h3Layout {
 	return p
 }
 
+func realitaDuration(frames, ticks int) bool {
+	return frames >= h3HeadLatents && frames <= math.MaxInt/32 && (frames-h3HeadLatents)%h3RunLatents == 0 &&
+		ticks == ((frames/h3RunLatents*h3RunFrames+h3HeadFrames)*5+1)/3
+}
+
 func realitaConditions(r H3AVRequest, motion []float32, tags []int32, freq []float32) ([3]h3Layout, error) {
 	var blocks [3]h3Layout
 	area, ok := checked.MulInt(r.Width/h3Patch, r.Height/h3Patch)
 	if !ok || !checked.PositiveInts(r.Width, r.Height, r.Ticks) || r.Width%h3Patch != 0 || r.Height%h3Patch != 0 ||
-		r.Frames < h3HeadLatents || (r.Frames-h3HeadLatents)%h3RunLatents != 0 || r.Frames > math.MaxInt/32 ||
-		r.Ticks != ((r.Frames/h3RunLatents*h3RunFrames+h3HeadFrames)*5+1)/3 || area > realitaMaxRows/h3RunLatents ||
+		!realitaDuration(r.Frames, r.Ticks) || area > realitaMaxRows/h3RunLatents ||
 		len(r.Pictures) == 0 || len(r.Sounds) > 0 || r.Held != 0 || r.Guide != nil || r.DrivingAudio != nil ||
 		len(r.Tags)+len(r.Pictures) > realitaPromptOrigin || len(tags) > realitaMediaOrigin-realitaPromptOrigin {
 		return blocks, errors.New("realita: invalid RefA2V geometry, conditions or overlapping position ranges")
@@ -148,6 +152,8 @@ type Realita struct {
 	noisy, clean   h3AVProgram
 	noise          *torchrng.Stream
 	initial        torchrng.Draw
+	seed           int64
+	pictureDraws   []int
 }
 
 // OpenRealita prefills global text (Hidden, Tags), augments and prefills
@@ -157,7 +163,10 @@ func OpenRealita(ctx context.Context, path string, r H3AVRequest, motionHidden [
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d := &Realita{path: path}
+	d := &Realita{path: path, seed: r.Seed}
+	for _, pic := range r.Pictures {
+		d.pictureDraws = append(d.pictureDraws, len(pic.Latent))
+	}
 	d.source, err = safetensors.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -183,7 +192,7 @@ func OpenRealita(ctx context.Context, path string, r H3AVRequest, motionHidden [
 	if err != nil {
 		return nil, err
 	}
-	if err = d.initNoise(ctx, r, blocks[1].refs); err != nil {
+	if err = d.initNoise(ctx, r.Pictures, blocks[1].refs); err != nil {
 		return nil, err
 	}
 	// This checkpoint's two refiner blocks are plain BF16. Refine the two
@@ -376,11 +385,21 @@ func (d *Realita) velocity(ctx context.Context, video, audio []float32, sigma fl
 // Recompute clean KV at time one. Keep the sink and newest chunk
 // whole and detach audio from the previous chunk before releasing its video.
 func (d *Realita) commit(ctx context.Context, video, audio []float32) error {
+	// No subsequent attention can read the final chunk's clean KV.
+	if d.current == d.frames/h3RunLatents {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		if !checked.AllFinite32(video) {
+			return errors.New("realita: nonfinite final video")
+		}
+		return d.advance(realitaKV{})
+	}
 	_, entry, err := d.chunk(ctx, video, audio, 0)
 	if err != nil {
 		return err
 	}
-	if d.current < d.frames/h3RunLatents && len(d.history) > 1 {
+	if len(d.history) > 1 {
 		previous := &d.history[len(d.history)-1]
 		compact, copyErr := d.audioOnly(ctx, *previous)
 		if copyErr != nil {
@@ -394,7 +413,6 @@ func (d *Realita) commit(ctx context.Context, video, audio []float32) error {
 
 func (d *Realita) advance(entry realitaKV) error {
 	d.current++
-	d.history = append(d.history, entry)
 	var err error
 	if d.current > d.frames/h3RunLatents {
 		for _, e := range d.history {
@@ -403,6 +421,7 @@ func (d *Realita) advance(entry realitaKV) error {
 		d.history = nil
 		return err
 	}
+	d.history = append(d.history, entry)
 	if len(d.history) > 1+realitaAudioHistory {
 		err = d.history[1].held.Release()
 		d.history = slices.Delete(d.history, 1, 2)

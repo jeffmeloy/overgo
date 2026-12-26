@@ -211,6 +211,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 	}
 	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+	up, down := driver.ProcessTransferBytes()
 	clips, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, draw)
 	if err != nil {
 		return err
@@ -229,6 +230,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	if err := clips.DecodeRef2VA(staged, o.modelPath, out); err != nil {
 		return err
 	}
+	sent, received := driver.ProcessTransferBytes()
 	stages, err := ledger.Parts()
 	if err != nil {
 		return err
@@ -250,6 +252,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		files[name] = id
 	}
 	receipt := map[string]any{"prompt": o.h3Image, "text_encoder": o.textEncoder, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
+	receipt["device_upload_bytes"], receipt["device_download_bytes"] = sent-up, received-down
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err
 	}

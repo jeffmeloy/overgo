@@ -57,14 +57,11 @@ func ConditionRealita(ctx context.Context, files PackedFiles, req Request, portr
 	}
 	pics := []image.Image{pic}
 	format := h3Presentation{ref2va: true, realita: true}
-	_, r.Hidden, r.Tags, err = h3Condition(ctx, files.TextEncoder, files.Tokenizer, req.Prompt, pics, format)
-	if err != nil {
+	scene, action := h3QwenInput{text: req.Prompt, pictures: pics}, h3QwenInput{text: motion}
+	if err := h3Conditions(ctx, files.TextEncoder, files.Tokenizer, format, &scene, &action); err != nil {
 		return r, nil, nil, err
 	}
-	_, hidden, tags, err := h3Condition(ctx, files.TextEncoder, files.Tokenizer, motion, nil, format)
-	if err != nil {
-		return r, nil, nil, err
-	}
+	r.Hidden, r.Tags = scene.hidden, scene.Tags
 	moments, err := (H3VAEOptions{BudgetBytes: budget}).moments(ctx, files.VAE, pics, nil)
 	if err != nil {
 		return r, nil, nil, err
@@ -75,5 +72,5 @@ func ConditionRealita(ctx context.Context, files PackedFiles, req Request, portr
 	}
 	r.Pictures = []H3AVReference{{Latent: z, Width: pic.Bounds().Dx() / h3VAEStride, Height: pic.Bounds().Dy() / h3VAEStride}}
 	r.Width, r.Height, r.Seed = req.Width/h3VAEStride, req.Height/h3VAEStride, req.Seed
-	return r, hidden, tags, nil
+	return r, action.hidden, action.Tags, nil
 }

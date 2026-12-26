@@ -32,6 +32,7 @@ func audioTicks(frames, fps int) int {
 // direction of the codec. Its activations are [stream, channel, time] so no
 // padding can mix the two channels.
 type audioDecoder struct {
+	streams    int // independent input planes, always stereo on decode
 	ctx        context.Context
 	source     *safetensors.Source
 	err        error
@@ -66,21 +67,28 @@ func (d *audioDecoder) conv(x []float32, name string, in, out, kernel, dilation 
 	if d.err != nil {
 		return nil
 	}
-	n := len(x) / (audioStreams * in)
-	y := make([]float32, audioStreams*out*n)
-	hostmath.ParallelRangeF64(audioStreams*out, n*in*kernel, func(lo, hi int) {
+	n := len(x) / (d.streams * in)
+	// All taps overlap in the middle. Accumulate those together, still
+	// in checkpoint order. Only the two margins need clipped rows.
+	margin := kernel / 2 * dilation
+	offsets := make([]int, in*kernel)
+	for j := range offsets {
+		offsets[j] = j/kernel*n + margin + (j%kernel-kernel/2)*dilation
+	}
+	y := make([]float32, d.streams*out*n)
+	hostmath.ParallelRangeF64(d.streams*out, n*in*kernel, func(lo, hi int) {
 		for row := lo; row < hi; row++ {
 			dst := y[row*n:][:n]
 			weights := w[row%out*in*kernel:][:in*kernel]
-			for j, weight := range weights {
-				offset := (j%kernel - kernel/2) * dilation
-				start, end := max(0, -offset), min(n, n-offset)
-				if start >= end {
-					continue
+			signal := x[row/out*in*n:][:in*n]
+			if n > 2*margin {
+				hostmath.AccumulateTaps(dst[margin:n-margin], signal, offsets, weights)
+				if margin != 0 {
+					audioMargin(dst, signal, weights, kernel, dilation, 0, margin)
+					audioMargin(dst, signal, weights, kernel, dilation, n-margin, n)
 				}
-				base := (row/out*in+j/kernel)*n + offset
-				src := x[base+start : base+end]
-				hostmath.AccumulateScaled(dst[start:end], src, weight)
+			} else {
+				audioMargin(dst, signal, weights, kernel, dilation, 0, n)
 			}
 			if b != nil {
 				bias := b[row%out]
@@ -91,6 +99,18 @@ func (d *audioDecoder) conv(x []float32, name string, in, out, kernel, dilation 
 		}
 	})
 	return y
+}
+
+func audioMargin(dst, signal, weights []float32, kernel, dilation, lo, hi int) {
+	n := len(dst)
+	for j, weight := range weights {
+		offset := (j%kernel - kernel/2) * dilation
+		start, end := max(lo, -offset), min(hi, n-offset)
+		if start < end {
+			base := j/kernel*n + offset
+			hostmath.AccumulateScaled(dst[start:end], signal[base+start:base+end], weight)
+		}
+	}
 }
 
 // up trims both sides of a transposed convolution. A zero input tick
@@ -225,7 +245,7 @@ func (o FL2VAOutput) decodeAudio(ctx context.Context, latent []float32, frames, 
 	if !matched {
 		return audio, errors.New("FL2VA: audio VAE differs from bound weights")
 	}
-	d := audioDecoder{ctx: ctx, source: source}
+	d := audioDecoder{ctx: ctx, source: source, streams: audioStreams}
 	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
 	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
 		return audio, err
@@ -282,8 +302,8 @@ func (d *audioDecoder) snake1(x []float32, name string, channels int) []float32 
 	}
 	d.activation = slices.Grow(d.activation[:0], len(x))[:len(x)]
 	y := d.activation
-	n := len(x) / (channels * audioStreams)
-	hostmath.ParallelRangeF64(channels*audioStreams, n, func(lo, hi int) {
+	n := len(x) / (channels * d.streams)
+	hostmath.ParallelRangeF64(channels*d.streams, n, func(lo, hi int) {
 		for row := lo; row < hi; row++ {
 			a := alpha[row%channels]
 			inverse := 1 / (a + audioSnakeEpsilon)
@@ -305,22 +325,47 @@ func (d *audioDecoder) down(x []float32, name string, in, stride int) []float32 
 	if d.err != nil {
 		return nil
 	}
-	n := len(x) / (audioStreams * in)
+	n := len(x) / (d.streams * in)
 	m := (n+2*pad-kernel)/stride + 1
-	y := make([]float32, audioStreams*out*m)
-	hostmath.ParallelRangeF64(audioStreams*out, m*in*kernel, func(lo, hi int) {
+	// Each tap sees one phase of the stride. Pack that phase once,
+	// including its two padded ends. The second half of the kernel
+	// reads the same planes one position later. Accumulate adjacent
+	// times together, retaining the bias, tap, channel order exactly.
+	plane := m + 1
+	phases := make([]float32, d.streams*stride*in*plane)
+	hostmath.ParallelRangeF64(d.streams*in, n, func(lo, hi int) {
 		for row := lo; row < hi; row++ {
-			signal := x[row/out*in*n:][:in*n]
-			weights := w[row%out*in*kernel:][:in*kernel]
-			for t := range m {
-				first := t*stride - pad
-				sum := float64(b[row%out])
-				for k := max(0, -first); k < min(kernel, n-first); k++ {
-					for c := range in {
-						sum += float64(weights[c*kernel+k]) * float64(signal[c*n+first+k])
+			src := x[row*n:][:n]
+			for k := range stride {
+				dst := phases[((row/in*stride+k)*in+row%in)*plane:][:plane]
+				for t := range plane {
+					if pos := t*stride + k - pad; pos >= 0 && pos < n {
+						dst[t] = src[pos]
 					}
 				}
-				y[row*m+t] = float32(sum)
+			}
+		}
+	})
+	y := make([]float32, d.streams*out*m)
+	hostmath.ParallelRangeF64(d.streams*out, m*in*kernel, func(lo, hi int) {
+		sum := make([]float64, m)
+		for row := lo; row < hi; row++ {
+			weights := w[row%out*in*kernel:][:in*kernel]
+			for i := range sum {
+				sum[i] = float64(b[row%out])
+			}
+			for k := range kernel {
+				start := (row/out*stride+k%stride)*in*plane + k/stride
+				for c := range in {
+					scale := float64(weights[c*kernel+k])
+					signal := phases[start+c*plane:][:m]
+					for t, v := range signal {
+						sum[t] += scale * float64(v)
+					}
+				}
+			}
+			for i, v := range sum {
+				y[row*m+i] = float32(v)
 			}
 		}
 	})
@@ -357,7 +402,7 @@ func (d *audioDecoder) encoder(wave []float32) []float32 {
 // heads are averaged and their 256 channels pooled in eights.
 func (d *audioDecoder) posterior(x []float32, ticks int) []float32 {
 	const wide, narrow, head = audioLatentWidth, audioChannels, audioLatentWidth / audioHeads
-	rows := audioStreams * ticks
+	rows := d.streams * ticks
 	norm := func(x []float32, name string, width int) []float32 {
 		weight, bias := d.read(name+".weight", uint64(width)), d.read(name+".bias", uint64(width))
 		y := make([]float32, len(x))
@@ -375,7 +420,7 @@ func (d *audioDecoder) posterior(x []float32, ticks int) []float32 {
 		return hostmath.LinearF64New(x, weight, bias, len(x)/in, in, out)
 	}
 	tokens := make([]float32, rows*wide)
-	for stream := range audioStreams {
+	for stream := range d.streams {
 		for c := range wide {
 			for t, v := range x[(stream*wide+c)*ticks:][:ticks] {
 				tokens[(stream*ticks+t)*wide+c] = v
@@ -392,7 +437,7 @@ func (d *audioDecoder) posterior(x []float32, ticks int) []float32 {
 	q, k, v, mixed := make([]float32, ticks*wide), make([]float32, ticks*wide), make([]float32, ticks*wide), make([]float32, ticks*wide)
 	pooled := make([]float32, rows*narrow)
 	scale := float32(1 / math.Sqrt(head))
-	for stream := range audioStreams {
+	for stream := range d.streams {
 		for t := range ticks {
 			row := qkv[(stream*ticks+t)*3*wide:][:3*wide]
 			for i, value := range row[:wide] {
@@ -437,10 +482,11 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 	if ticks == 0 {
 		return nil, nil, errors.New("Ref2VA: the reference waveform is shorter than one audio tick")
 	}
-	wave := make([]float32, audioStreams*ticks*audioHop)
-	for stream := range audioStreams {
+	streams := min(channels, audioStreams)
+	wave := make([]float32, streams*ticks*audioHop)
+	for stream := range streams {
 		for i := range ticks * audioHop {
-			wave[stream*ticks*audioHop+i] = audio.Samples[(samples%audioHop/2+i)*channels+min(stream, channels-1)]
+			wave[stream*ticks*audioHop+i] = audio.Samples[(samples%audioHop/2+i)*channels+stream]
 		}
 	}
 	source, err := safetensors.OpenFile(path)
@@ -448,7 +494,7 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 		return nil, nil, err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	d := audioDecoder{ctx: ctx, source: source}
+	d := audioDecoder{ctx: ctx, source: source, streams: streams}
 	latent, err := d.encode(wave, ticks)
 	if err != nil {
 		return nil, nil, err
@@ -459,7 +505,7 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 // encode returns the last keep ticks of the normalized posterior mode,
 // planar [channel,stream,tick]. Earlier ticks condition the encoder only.
 func (d *audioDecoder) encode(wave []float32, keep int) ([]float32, error) {
-	ticks := len(wave) / (audioStreams * audioHop)
+	ticks := len(wave) / (d.streams * audioHop)
 	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
 	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
 		return nil, err
@@ -473,9 +519,12 @@ func (d *audioDecoder) encode(wave []float32, keep int) ([]float32, error) {
 		return nil, d.err
 	}
 	latent := make([]float32, audioChannels*audioStreams*keep)
+	// Both ears use identical weights and never mix. Duplicate mono here,
+	// after the expensive convolutions and attention.
 	for stream := range audioStreams {
+		input := min(stream, d.streams-1)
 		for i := range keep {
-			row := (stream+1)*ticks - keep + i
+			row := (input+1)*ticks - keep + i
 			for c := range audioChannels {
 				latent[(c*audioStreams+stream)*keep+i] = (z[row*audioChannels+c] - mean[c]) / std[c]
 			}

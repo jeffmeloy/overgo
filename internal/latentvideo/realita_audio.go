@@ -12,10 +12,43 @@ import (
 // prefix ending at this chunk. Never replace an already committed tick.
 const realitaAudioWindow = 15 * audioRate / audioHop
 
+type realitaAudioChunk struct {
+	latent []float32
+	err    error
+}
+
+// The unbuffered handoff keeps the host at most one chunk ahead of the
+// device. The first chunk runs during prefill, later ones during sampling.
+func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, out chan<- realitaAudioChunk) {
+	defer close(out)
+	for i := range plan.Chunks {
+		if d.ctx.Err() != nil {
+			return
+		}
+		chunk, err := plan.Chunk(i)
+		var z []float32
+		if err == nil {
+			z, err = d.driving(line, chunk)
+		}
+		if err != nil {
+			select {
+			case <-d.ctx.Done():
+			case out <- realitaAudioChunk{err: err}:
+			}
+			return
+		}
+		select {
+		case <-d.ctx.Done():
+			return
+		case out <- realitaAudioChunk{latent: z}:
+		}
+	}
+}
+
 func (d *audioDecoder) driving(source media.DecodedAudio, chunk RealitaChunk) ([]float32, error) {
 	start := max(0, chunk.AudioEnd-realitaAudioWindow)
 	n := (chunk.AudioEnd - start) * audioHop
-	wave := make([]float32, audioStreams*n)
+	wave := make([]float32, d.streams*n)
 	if err := realitaWave(d.ctx, wave, source, start*audioHop); err != nil {
 		return nil, err
 	}
@@ -24,11 +57,11 @@ func (d *audioDecoder) driving(source media.DecodedAudio, chunk RealitaChunk) ([
 
 // data.py _load_audio uses torchaudio 2.11.0 functional.resample, default
 // Hann sinc with six zero crossings and 0.99 rolloff. Evaluate only the
-// requested samples, with phase relative to the recording, then zero-pad
-// and duplicate mono like pipeline.py _normalize_target_audio.
+// requested samples, with phase relative to the recording, then zero-pad.
+// Mono is expanded to stereo at latent packing.
 func realitaWave(ctx context.Context, wave []float32, source media.DecodedAudio, start int) error {
 	rate, channels := int(source.Format.SampleRate), int(source.Format.Channels)
-	count, n := len(source.Samples)/channels, len(wave)/audioStreams
+	count, n := len(source.Samples)/channels, len(wave)/channels
 	limit := min(start+n, (count*audioRate+rate-1)/rate)
 	gcd, b := rate, audioRate
 	for b != 0 {
@@ -66,9 +99,6 @@ func realitaWave(ctx context.Context, wave []float32, source media.DecodedAudio,
 				wave[c*n+i-start] += source.Samples[j*channels+c] * tap
 			}
 		}
-	}
-	if channels == 1 {
-		copy(wave[n:], wave[:n])
 	}
 	return context.Cause(ctx)
 }

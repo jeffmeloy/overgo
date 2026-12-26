@@ -162,13 +162,15 @@ func TestRealitaHistory(t *testing.T) {
 	d := Realita{realitaGrid: realitaGrid{frames: 502}, fixed: []realitaKV{{chunk: -3}, {chunk: -2}, {chunk: -1}}}
 	last := d.frames / h3RunLatents
 	for i := range last + 1 {
-		testcheck.NoError(t, d.advance(realitaKV{chunk: i}))
 		if i == last {
+			// The final chunk drops history without executing a clean graph.
+			testcheck.NoError(t, d.commit(t.Context(), []float32{1}, nil))
 			if len(d.history) != 0 {
 				t.Fatal("history retained at end of draw")
 			}
 			break
 		}
+		testcheck.NoError(t, d.advance(realitaKV{chunk: i}))
 		for _, clean := range []bool{false, true} {
 			want := []int{-3, -2}
 			if !clean {

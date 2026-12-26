@@ -89,59 +89,95 @@ func h3MatchSize(size image.Point, width, height int) (int, int) {
 	return side(size.X), side(size.Y)
 }
 
-func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictures []image.Image, format h3Presentation) (tokens []int32, hidden []float32, tags []int32, err error) {
-	if err := ctx.Err(); err != nil {
+type h3QwenInput struct {
+	text     string
+	pictures []image.Image
+	*H3QwenPrompt
+	hidden []float32
+	deep   [3][]float32
+	rows   *executor.RetainedOutputs
+	output *tensor.Tensor
+}
+
+func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictures []image.Image, format h3Presentation) ([]int32, []float32, []int32, error) {
+	q := h3QwenInput{text: prompt, pictures: pictures}
+	if err := h3Conditions(ctx, path, tokenizerPath, format, &q); err != nil {
 		return nil, nil, nil, err
+	}
+	return q.IDs, q.hidden, q.Tags, nil
+}
+
+// Keep separate causal sequences and positions. Bind each decoder layer
+// once across the portrait and motion prompts, releasing it before the next.
+func h3Conditions(ctx context.Context, path, tokenizerPath string, format h3Presentation, inputs ...*h3QwenInput) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	// ComfyUI's minimax tokenizer adds these after the Qwen2.5 vocabulary.
 	vocab, err := h3QwenVocab(tokenizerPath, []string{"<d>", "</d>", "<|cutoff|>", "<|lyrics_start|>", "<|lyrics_end|>", "<|caption_start|>", "<|caption_end|>"})
 	if err != nil {
-		return nil, nil, nil, err
+		return err
 	}
-	p, err := h3QwenTokens(vocab, prompt, pictures, format)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if format.realita {
-		limit := realitaMediaOrigin - realitaPromptOrigin
-		if len(pictures) != 0 {
-			limit = realitaPromptOrigin - len(pictures)
+	for _, q := range inputs {
+		q.H3QwenPrompt, err = h3QwenTokens(vocab, q.text, q.pictures, format)
+		if err != nil {
+			return err
 		}
-		if len(p.IDs) > limit {
-			return nil, nil, nil, errors.New("realita: prompt overlaps the next position range")
+		if format.realita {
+			limit := realitaMediaOrigin - realitaPromptOrigin
+			if len(q.pictures) != 0 {
+				limit = realitaPromptOrigin - len(q.pictures)
+			}
+			if len(q.IDs) > limit {
+				return errors.New("realita: prompt overlaps the next position range")
+			}
 		}
 	}
 	source, err := safetensors.OpenFile(path)
 	if err != nil {
-		return nil, nil, nil, err
+		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	embedding, err := p.Embedding(source, "model.embed_tokens.weight", h3QwenWidth, func(row []float32, buf []byte, scale float32) {
-		for j, v := range buf {
-			row[j] = dtype.RoundBF16(float32(int8(v)) * scale)
-		}
-	})
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	session, err := graphruntime.NewResidentSession(0)
 	if err != nil {
-		return nil, nil, nil, err
+		return err
 	}
 	defer func() { err = errors.Join(err, session.Close()) }()
 	stream := h3QwenStream{session: session, source: source, path: path}
-	var deep [3][]float32
-	if err := stream.vision(ctx, pictures, p.images, embedding, &deep, h3ImageVision); err != nil {
-		return nil, nil, nil, err
+	for _, q := range inputs {
+		q.hidden, err = q.Embedding(source, "model.embed_tokens.weight", h3QwenWidth, func(row []float32, buf []byte, scale float32) {
+			for j, v := range buf {
+				row[j] = dtype.RoundBF16(float32(int8(v)) * scale)
+			}
+		})
+		if err != nil {
+			return err
+		}
+		if err := stream.vision(ctx, q.pictures, q.images, q.hidden, &q.deep, h3ImageVision); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, q.rows.Release()) }()
 	}
-	hidden, err = stream.language(ctx, p, embedding, deep)
-	if err != nil {
-		return nil, nil, nil, err
+	layers := countBlocks(source, "model.layers.")
+	if layers != h3QwenLayers {
+		return fmt.Errorf("H3: expected %d Qwen layers, found %d", h3QwenLayers, layers)
 	}
-	if !checked.AllFinite32(hidden) {
-		return nil, nil, nil, errors.New("H3: nonfinite Qwen3-VL conditioning")
+	for index := range layers {
+		if err := stream.languageLayer(ctx, index, inputs); err != nil {
+			return err
+		}
 	}
-	return p.IDs, hidden, p.Tags, nil
+	for _, q := range inputs {
+		result, err := q.rows.CopyToHost(ctx, q.output)
+		if err != nil {
+			return err
+		}
+		if !checked.AllFinite32(result.Data) {
+			return errors.New("H3: nonfinite Qwen3-VL conditioning")
+		}
+		q.hidden = result.Data
+	}
+	return nil
 }
 
 // Embedding reads only the non-patch rows, decoding each with the checkpoint's row transform.
@@ -284,46 +320,41 @@ func (p *H3QwenPrompt) Block(w tensor.WeightInputs, prefix string, input *tensor
 	return b.Add(residual, linear(b.Multiply(b.SiLUNative(gate), up), "mlp.down_proj", ff, width))
 }
 
-// language retains only the residual rows between layers. Layer 50 has no final norm.
-func (s *h3QwenStream) language(ctx context.Context, p *H3QwenPrompt, embedding []float32, deep [3][]float32) (_ []float32, err error) {
-	var rows *executor.RetainedOutputs
-	var output *tensor.Tensor
-	defer func() { err = errors.Join(err, rows.Release()) }()
-	layers := countBlocks(s.source, "model.layers.")
-	if layers != h3QwenLayers {
-		return nil, fmt.Errorf("H3: expected %d Qwen layers, found %d", h3QwenLayers, layers)
-	}
-	for index := range layers {
+// languageLayer retains only the residual rows between layers. Layer 50 has no final norm.
+func (s *h3QwenStream) languageLayer(ctx context.Context, index int, inputs []*h3QwenInput) (err error) {
+	programs := make([]*graphruntime.ResidentProgram, 0, len(inputs))
+	defer func() { err = errors.Join(err, s.session.Release(programs...)) }()
+	for _, q := range inputs {
 		var extra []float32
-		if index < len(deep) {
-			extra = deep[index]
+		if index < len(q.deep) {
+			extra = q.deep[index]
 		}
-		g, err := p.layer(index, extra)
+		g, err := q.layer(index, extra)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var dynamic []*tensor.Tensor
 		var pointers []driver.DevicePtr
-		if rows == nil {
-			g.feeds[g.input] = reference.Value{Shape: g.input.Shape, Data: embedding}
+		if q.rows == nil {
+			g.feeds[g.input] = reference.Value{Shape: g.input.Shape, Data: q.hidden}
 		} else {
-			previous, ok := rows.Value(output)
+			previous, ok := q.rows.Value(q.output)
 			if !ok {
-				return nil, errors.New("H3: Qwen3-VL layer lost its residual")
+				return errors.New("H3: Qwen3-VL layer lost its residual")
 			}
 			dynamic, pointers = []*tensor.Tensor{g.input}, []driver.DevicePtr{previous.Pointer}
 		}
 		program, err := s.bind(ctx, g.weights, dynamic, g.output)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		programs = append(programs, program)
 		next, runErr := s.session.Retain(ctx, program, g.feeds, pointers)
-		err = errors.Join(runErr, s.session.Release(program), rows.Release())
-		rows, output = next, g.output
+		err = errors.Join(runErr, q.rows.Release())
+		q.rows, q.output = next, g.output
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	result, err := rows.CopyToHost(ctx, output)
-	return result.Data, err
+	return nil
 }

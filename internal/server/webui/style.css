@@ -865,6 +865,8 @@ table.grid th::first-letter { text-transform:uppercase; }
 .studio-still { display:flex; align-items:start; gap:var(--s3); }
 .studio-still > * { flex:1; min-width:0; overflow:hidden; }
 .studio-still .studio-monitor > * { height:100%; object-fit:fill; }
+.studio-pixels { max-height:60dvh; overflow:auto; }
+.studio-pixels img { display:block; aspect-ratio:auto; margin:0; border-radius:0; width:auto; height:auto; max-width:none; max-height:none; }
 #panel-bookstudio input:is([type=range], [type=number], [type=file]) { min-height: 32px; }
 
 .live-avatar { display:block; width:auto; max-width:100%; height:min(240px, 28dvh); border-radius:var(--radius-m); }

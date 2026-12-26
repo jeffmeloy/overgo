@@ -115,7 +115,7 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 	if err := st.checkCuts(ctx, p.Cuts, before.Cuts); err != nil {
 		return err
 	}
-	if err := st.checkAlternates(ctx, f, before.Alternates); err != nil {
+	if err := st.checkAlternates(ctx, f, before); err != nil {
 		return err
 	}
 	if err := st.checkSelections(ctx, p.Selections, before.Selections); err != nil {
@@ -617,7 +617,7 @@ func (f *Film) files() []artifact.ID {
 	for _, a := range f.Production.Alternates {
 		files = append(files, a.Source, a.Picture)
 		if i := a.Inputs; i != nil {
-			files = append(files, i.Request.Candidate, i.Portrait)
+			files = append(files, i.Request.Candidate, i.Portrait, i.Mask.Reference)
 			if o := i.Request.Object; o != nil {
 				files = append(files, o.Recipe, o.Replacement)
 			}

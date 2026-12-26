@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-canvas",
-      "title": "Create, edit and animate stills without leaving the project.",
-      "steps": [
-        {
-          "id": "finish",
-          "title": "Promote a reviewed still to a reusable reference, finished image or first frame.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/mediacapability"
-          ],
-          "rationale": "Show before and after at actual pixels. Use available restyle and upscale recipes and retain the original crop, mask, prompt and version. Verify the browser submits the correct masked input, uses the approved result as a character or opening frame and preserves the prior take after reopening. Export a standalone still without creating a movie."
-        }
-      ]
-    },
-    {
       "id": "studio-video",
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [
@@ -441,7 +424,6 @@
           "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control.",
           "depends_on": [
             "studio-release/access",
-            "studio-canvas/finish",
             "studio-production/export",
             "studio-edits/replace"
           ]

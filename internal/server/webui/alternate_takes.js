@@ -1,16 +1,27 @@
 import { performanceEdit } from "./performance_edit.js";
+import { compareStills } from "./still_finish.js";
 
 // Aligned takes and local edits share one masked comparison. Only
 // accepting the result changes the film.
 export function alternateTakes(overgo, { card, grid, pick, button, edit, editors },
-  { selection, canvas, picture, options, shots, alternates, film, revision, portraits, paintMask, save }) {
+  { selection, canvas, picture, options, shots, production, film, revision, portraits, paintMask, save }) {
   const { el, field, controlInput, api } = overgo;
   const { source, still, label, from, to } = selection;
   const { duration } = picture;
   const row = (...items) => el("div", { class: "row my-s2" }, ...items);
   const note = text => el("p", { class: "note", text });
   const menu = (label, items, empty) => controlInput({ label, ...pick(items, empty) });
-  const kind = menu("Alternate kind", [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]]);
+  const { alternates = [] } = production;
+  const kinds = canvas ? [["object", selection.keys ? "Selection or edges" : "Extend canvas"]] :
+    [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]];
+  const canEnlarge = r => r.pixels > picture.naturalWidth * picture.naturalHeight;
+  if (canvas && editors.still.length) {
+    kinds.push(["restyle", "Restyle whole image"]);
+    if (editors.still.some(canEnlarge)) kinds.push(["upscale", "Upscale whole image"]);
+  }
+  if (canvas && selection.keys) kinds.push(["person", "Person"], ["wardrobe", "Wardrobe"]);
+  const kind = menu("Alternate kind", kinds);
+  const finish = () => kind.value === "restyle" || kind.value === "upscale" ? kind.value : undefined;
   const name = controlInput({ label: "Alternate name", type: "string", placeholder: "Name this edit" });
   const recipes = still ? editors.still : [...editors.clip, ...editors.still.map(r => ({
     ...r, color: true, choice: [r.choice[0], "Transfer hue · " + r.choice[1]]
@@ -25,8 +36,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   });
   const margins = canvas && grid(...edges.map(({ side, input }) => field("Extend " + side + " (px)", input)));
   if (canvas) {
-    kind.value = "object";
-    editor.value = (recipes.find(r => selection.reference && r.replacement) || recipes[0]).choice[0];
+    editor.value = (recipes.find(r => selection.reference && r.replacement) || recipes[0])?.choice[0] || "";
     region.onchange = showMethod;
   }
   const method = recipes.length ? field("Object editor", editor) : note("No compatible local editor for this source.");
@@ -60,8 +70,10 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
   const erase = controlInput({ label: "Guide removal", attrs: { type: "checkbox" } });
   const removal = field("Guide removal", erase);
-  const local = el("div", {}, canvas && field("Canvas edit", region), margins, grid(field("Instruction", instruction), field("Edit seed", seed)),
-    removal, still && note("Generated composite · Studio uses pixels from a full image drawn by the editor. This operation doesn’t use native inpainting."),
+  const area = canvas && field("Canvas edit", region);
+  const composite = still && note("Generated composite · Studio uses pixels from a full image drawn by the editor. This operation doesn’t use native inpainting.");
+  const local = el("div", {}, area, margins, grid(field("Instruction", instruction), field("Edit seed", seed)),
+    removal, composite,
     guidance, replacement.fields);
   const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
     { selection, picture, boxed, portraits, paintMask });
@@ -70,9 +82,9 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const placement = note("");
   const destinations = el("div", {}, grid(field("Use in", target), shots.length > 1 && field("Apply to all matching shots", all)), placement);
   const targets = () => all.checked ? shots : [target.value];
-  const saved = alternates.filter(a => a.source === source);
+  const saved = alternates.filter(a => a.source === source && (a.kind !== "still" || canvas));
   function describe() {
-    const replacing = saved.filter(a => targets().includes(a.shot || "")).map(a => a.name);
+    const replacing = saved.filter(a => a.kind !== "still" && targets().includes(a.shot || "")).map(a => a.name);
     placement.textContent = (target.value ? "Affected shots · " + targets().join(", ") : "Library only · No shots change.") +
       (replacing.length ? " · Replaces " + [...new Set(replacing)].join(", ") : "");
   }
@@ -96,12 +108,13 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     status.textContent = "";
   }
   function compare(picture, title, previous, request) {
-    const extended = request?.object?.extend;
+    const objectEdit = (request || previous?.inputs?.request)?.object;
+    const resized = objectEdit?.extend ? "Extended image" : objectEdit?.finish === "upscale" ? "Upscaled image" : "";
     clear();
     const change = button(previous ? (previous.shot ? "Restore original in " + previous.shot : "Remove from library") : "Accept alternate", async () => {
       const affected = targets();
       const next = previous ? alternates.filter(a => a !== previous) :
-        alternates.filter(a => a.source !== source || !affected.includes(a.shot || ""));
+        alternates.filter(a => a.kind === "still" || a.source !== source || !affected.includes(a.shot || ""));
       if (!previous) for (const shot of affected) {
         next.push({ source, picture, kind: kind.value, name: name.value.trim() || title, shot: shot || undefined, inputs: { request } });
       }
@@ -110,21 +123,22 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       if (await edit(["production", "alternates"], next.length ? next : null, alternates.length ? alternates : null)) clear();
       else change.disabled = false;
     }, previous || canvas ? "secondary" : "primary");
-    const use = canvas && !previous && button("Use as project image", async () => {
+    const use = canvas && !previous && picture !== source && button("Use as project image", async () => {
       use.disabled = true;
-      if (await edit(["production", "still"], picture, source)) clear();
+      const version = { source, picture, kind: "still", name: name.value.trim() || title, inputs: { request } };
+      if (await edit(["production"], { ...production, still: picture, alternates: [...alternates, version] }, production)) clear();
       else use.disabled = false;
     }, "primary");
-    comparison.append(note("A · Original " + label + "   /   B · " + title),
-      extended ? grid(...[source, picture].map((id, i) => el("img", { class: "workbench-output", src: overgo.contentURL(id),
-        "aria-label": i ? "Extended image" : "Original image", alt: i ? title : label }))) :
-        overgo.compareResults(source, picture, still ? "image" : "video", previous?.inputs?.mask.from ?? from),
-      row(use, !extended && change, button(previous ? "Close comparison" : "Discard alternate", clear)));
+    comparison.append(note(picture === source ? "The result is identical to the original." : "A · Original " + label + "   /   B · " + title),
+      still ? compareStills(overgo, { grid, button }, source, picture, resized) :
+        overgo.compareResults(source, picture, "video", previous?.inputs?.mask.from ?? from),
+      row(use, picture !== source && !resized && !objectEdit?.finish && previous?.kind !== "still" && change,
+        button(previous ? "Close comparison" : "Discard alternate", clear)));
     if (!previous?.inputs) return;
     const { mask, request: { object, candidate } } = previous.inputs;
     comparison.append(overgo.fold("Saved edit inputs", false,
       el("div", { class: "preview-text", text: JSON.stringify(previous.inputs, null, 2) })));
-    if (JSON.stringify(mask) !== JSON.stringify(selection)) {
+    if (mask && JSON.stringify(mask) !== JSON.stringify(selection)) {
       comparison.append(button("Restore saved mask", () => save(mask)));
     } else if (candidate || object) {
       comparison.append(button("Use saved edit inputs", () => {
@@ -132,12 +146,15 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
           status.textContent = "The saved editor is unavailable.";
           return;
         }
-        kind.value = previous.kind;
+        kind.value = object?.finish || (previous.kind === "still" ? "object" : previous.kind);
         editor.value = object?.recipe || "";
         instruction.value = object?.instruction || "";
         seed.value = object?.seed || 0;
         erase.checked = !!object?.remove;
-        if (canvas) region.value = object?.remove ? "remove" : "replace";
+        if (canvas) {
+          region.value = object?.extend ? "extend" : object?.remove ? "remove" : "replace";
+          for (const { side, input } of edges) input.value = object?.extend?.[side] || 0;
+        }
         const input = candidate ? take : replacement, asset = candidate || object.replacement;
         input.file.value = "";
         if (asset && ![...input.saved.options].some(o => o.value === asset)) {
@@ -159,7 +176,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const ask = { film, revision, source };
     let extend;
-    if (canvas && recipe && region.value === "extend") {
+    if (canvas && recipe && !finish() && region.value === "extend") {
       extend = Object.fromEntries(edges.map(({ side, input }) => [side, input.valueAsNumber]));
       if (edges.some(({ input }) => !input.value || !input.validity.valid) || !Object.values(extend).some(Boolean)) {
         status.textContent = "Add whole pixels to one or more edges."; return;
@@ -181,7 +198,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
       if (recipe) ask.object = { recipe, seed: seed.valueAsNumber, color_only: recipes.find(r => r.choice[0] === recipe)?.color,
-        remove: (canvas ? region.value === "remove" : !removal.hidden && erase.checked) || undefined, extend,
+        remove: (canvas ? !finish() && region.value === "remove" : !removal.hidden && erase.checked) || undefined, extend, finish: finish(),
         instruction: text, replacement: asset || undefined };
       else if (ask.wardrobe) ask.wardrobe.garment = asset;
       else if (!ask.character) ask.candidate = asset;
@@ -197,8 +214,15 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   seed.oninput = seed.onchange = instruction.oninput = instruction.onchange = clear;
   function showMethod() {
     clear();
-    method.hidden = kind.value !== "object";
+    method.hidden = kind.value !== "object" && !finish();
     if (method.hidden) editor.value = "";
+    if (canvas) {
+      for (const option of editor.options) {
+        const recipe = recipes.find(r => r.choice[0] === option.value);
+        option.disabled = !!finish() && (!recipe || kind.value === "upscale" && !canEnlarge(recipe));
+      }
+      if (editor.selectedOptions[0]?.disabled) editor.value = [...editor.options].find(o => !o.disabled).value;
+    }
     const selected = recipes.find(r => r.choice[0] === editor.value);
     const native = performance?.show(kind.value);
     manual.hidden = !!selected || !!native;
@@ -206,6 +230,13 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     destinations.hidden = false;
     if (canvas && selected) {
       removal.hidden = true;
+      area.hidden = composite.hidden = !!finish();
+      if (finish()) {
+        margins.hidden = destinations.hidden = replacement.fields.hidden = true;
+        guidance.textContent = kind.value === "upscale" ? "Redraw on the editor’s larger canvas. Fine details may change." :
+          "Redraw the full image at its original size. The saved mask stays with the original.";
+        return;
+      }
       margins.hidden = region.value !== "extend";
       destinations.hidden = !margins.hidden;
       replacement.fields.hidden = region.value !== "replace" || !selected.replacement;
@@ -229,8 +260,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card(canvas ? "Canvas · Edit image" : "Timeline · Alternate takes",
     note(label + " · " + range + (canvas ? " · Preview before applying." : " · Only the saved mask changes.")),
-    grid(selection.keys && field("Edit", kind), selection.keys && field("Name", name), method, performance?.methods), manual, local, performance?.host,
+    grid(field("Edit", kind), field("Name", name), method, performance?.methods), manual, local, performance?.host,
     destinations, row(preview, cancel), status, comparison,
-    saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.shot || "Library"), () => compare(a.picture, a.name, a)))));
+    saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.kind === "still" ? "Version" : a.shot || "Library"), () => compare(a.picture, a.name, a)))));
   return { host, clear };
 }

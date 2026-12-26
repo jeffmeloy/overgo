@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,41 @@ type askAlternate struct {
 	Wardrobe  *wardrobeEdit  `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Erase hands and foreground from the selection."`
 }
 
+func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
+	s := find(p.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
+	choices := 0
+	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil} {
+		if supplied {
+			choices++
+		}
+	}
+	whole := ask.Object.wholeImage()
+	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !whole) {
+		return nil, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
+	}
+	if whole {
+		e := ask.Object
+		if ask.Source != p.Still || e.Remove || e.Replacement.Valid() || e.ColorOnly ||
+			e.Finish != "" && (e.Extend != nil || e.Finish != "restyle" && e.Finish != "upscale") {
+			return nil, errors.New("choose one of extend, restyle or upscale for the project image")
+		}
+	} else if err := s.check(); err != nil {
+		return nil, err
+	}
+	if e := ask.Object; e != nil && e.Remove && (e.ColorOnly || e.Replacement.Valid()) {
+		return nil, errors.New("guided removal takes an editor without a replacement picture")
+	}
+	if whole || s.Still {
+		if ask.Character != nil || ask.Wardrobe != nil {
+			return nil, errors.New("choose a video performance for character or wardrobe replacement")
+		}
+		if ask.Object != nil && ask.Object.ColorOnly {
+			return nil, errors.New("color transfer takes a tracked clip")
+		}
+	}
+	return s, nil
+}
+
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
 	f, err := st.Film(ctx, ask.Film)
 	if err != nil {
@@ -40,22 +76,8 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	if f.Revision != ask.Revision {
 		return artifact.ID{}, ErrChanged
 	}
-	s := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
-	choices := 0
-	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil} {
-		if supplied {
-			choices++
-		}
-	}
-	extend := ask.Object != nil && ask.Object.Extend != nil
-	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !extend) {
-		return artifact.ID{}, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
-	}
-	if extend {
-		if ask.Source != f.Production.Still || ask.Object.Remove || ask.Object.Replacement.Valid() || ask.Object.ColorOnly {
-			return artifact.ID{}, errors.New("extend the project image without another edit or replacement")
-		}
-	} else if err := s.check(); err != nil {
+	s, err := ask.selection(f.Production)
+	if err != nil {
 		return artifact.ID{}, err
 	}
 	original, _, err := st.file(ctx, ask.Source)
@@ -64,22 +86,13 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	}
 	var edited []byte
 	var kind string
-	if e := ask.Object; e != nil && e.Remove && (e.ColorOnly || e.Replacement.Valid()) {
-		return artifact.ID{}, errors.New("guided removal takes an editor without a replacement picture")
-	}
 	if ask.Candidate.Valid() {
 		edited, kind, err = st.file(ctx, ask.Candidate)
 		if err != nil {
 			return artifact.ID{}, err
 		}
 	}
-	if extend || s.Still {
-		if ask.Character != nil || ask.Wardrobe != nil {
-			return artifact.ID{}, errors.New("choose a video performance for character or wardrobe replacement")
-		}
-		if ask.Object != nil && ask.Object.ColorOnly {
-			return artifact.ID{}, errors.New("color transfer takes a tracked clip")
-		}
+	if ask.Object.wholeImage() || s.Still {
 		return st.stillAlternate(ctx, original, edited, s, ask.Object)
 	}
 	shape, err := media.MP4FrameGrid(original)
@@ -261,7 +274,7 @@ type Alternate struct {
 	Inputs  *alternateInputs `json:"inputs,omitzero"`
 	Source  artifact.ID      `json:"source"`
 	Picture artifact.ID      `json:"picture"`
-	Kind    string           `json:"kind" says:"Person, object or wardrobe."`
+	Kind    string           `json:"kind" says:"Person, object or wardrobe for a masked take, still for a reviewed project image."`
 	Name    string           `json:"name"`
 	Shot    string           `json:"shot,omitzero"`
 }
@@ -280,7 +293,9 @@ type pictureUse struct {
 func (p Production) picturesByUse() map[pictureUse]artifact.ID {
 	byUse := make(map[pictureUse]artifact.ID, len(p.Alternates))
 	for _, a := range p.Alternates {
-		byUse[pictureUse{a.Shot, a.Source}] = a.Picture
+		if a.Shot != "" {
+			byUse[pictureUse{a.Shot, a.Source}] = a.Picture
+		}
 	}
 	return byUse
 }
@@ -305,7 +320,8 @@ func (s *State) applyPictures() {
 	}
 }
 
-func (st *Studio) checkAlternates(ctx context.Context, f *Film, before []Alternate) error {
+func (st *Studio) checkAlternates(ctx context.Context, f *Film, prior Production) error {
+	before := prior.Alternates
 	edits := f.Production.Alternates
 	if reflect.DeepEqual(edits, before) {
 		return nil
@@ -313,25 +329,48 @@ func (st *Studio) checkAlternates(ctx context.Context, f *Film, before []Alterna
 	seen := map[pictureUse]bool{}
 	known := map[artifact.ID]artifact.ID{}
 	for _, a := range before {
-		known[a.Picture] = a.Source
+		if a.Kind != "still" {
+			known[a.Picture] = a.Source
+		}
 	}
 	for _, a := range edits {
-		k := pictureUse{a.Shot, a.Source}
-		if seen[k] || !a.Picture.Valid() || !a.Source.Valid() || a.Picture == a.Source || strings.TrimSpace(a.Name) == "" || (a.Kind != "object" && a.Kind != "person" && a.Kind != "wardrobe") {
-			return errors.New("choose one named person, object or wardrobe alternate per source and shot")
+		if !a.Picture.Valid() || !a.Source.Valid() || a.Picture == a.Source || strings.TrimSpace(a.Name) == "" {
+			return errors.New("choose a named alternate different from the source")
 		}
-		seen[k] = true
-		if inputs := a.Inputs; inputs != nil && find(before, func(old *Alternate) bool {
-			return old.Picture == a.Picture && old.Source == a.Source && reflect.DeepEqual(old.Inputs, inputs)
-		}) == nil {
-			// The saved selection can change after acceptance. Snapshot the one
-			// reviewed by the editor, even for a result used in several shots.
+		// Project versions can branch from the same crop and change size.
+		// They never replace aligned alternates on the timeline.
+		version := a.Kind == "still"
+		if version {
+			if slices.ContainsFunc(before, func(old Alternate) bool { return reflect.DeepEqual(old, a) }) {
+				continue
+			}
+			if a.Shot != "" || a.Inputs == nil || a.Source != prior.Still || a.Picture != f.Production.Still {
+				return errors.New("approve a project image from the current still")
+			}
+		} else {
+			k := pictureUse{a.Shot, a.Source}
+			if seen[k] || (a.Kind != "object" && a.Kind != "person" && a.Kind != "wardrobe") {
+				return errors.New("choose one named person, object or wardrobe alternate per source and shot")
+			}
+			seen[k] = true
+		}
+		if inputs := a.Inputs; inputs != nil && (version || find(before, func(old *Alternate) bool {
+			return old.Kind != "still" && old.Picture == a.Picture && old.Source == a.Source && reflect.DeepEqual(old.Inputs, inputs)
+		}) == nil) {
+			// Snapshot the reviewed source before this change. The selection
+			// may change later, and full-image edits can have no mask.
 			ask := inputs.Request
-			mask := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == a.Source })
-			if mask == nil || ask.Source != a.Source || ask.Film != f.ID || ask.Revision != f.Revision {
+			if ask.Source != a.Source || ask.Film != f.ID || ask.Revision != f.Revision || !version && ask.Object.wholeImage() {
 				return ErrChanged
 			}
-			inputs.Mask = *mask
+			mask, err := ask.selection(prior)
+			if err != nil {
+				return err
+			}
+			inputs.Mask = TrackedSelection{}
+			if mask != nil {
+				inputs.Mask = *mask
+			}
 			if ask.Character != nil {
 				portrait, err := f.characterPortrait(*ask.Character)
 				if err != nil {
@@ -339,6 +378,10 @@ func (st *Studio) checkAlternates(ctx context.Context, f *Film, before []Alterna
 				}
 				inputs.Portrait = portrait
 			}
+		}
+		// checkProduction validates the new project image itself.
+		if version {
+			continue
 		}
 		if known[a.Picture] == a.Source {
 			continue

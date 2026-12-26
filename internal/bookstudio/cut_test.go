@@ -109,6 +109,10 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	// the 14.4 frames in which the picture goes into black. Joined without the dissolve it would be 13 frames late. Each is
 	// held to within what the sound falls in one frame: a dissolve that is a frame off is not told from the loudness
 	// FFmpeg evens the film to, and one that is two frames off is.
+	// Measure the lossless chapter before the final AAC encode too. A silent
+	// denominator otherwise yields NaN and passes a difference-only check.
+	chapters := testcheck.Must(film.timeline())(t)
+	chapterSound := m.loudness(id, testcheck.Must(chapters[0].name())(t))
 	const closing = 14.4
 	ends := b + 60
 	for name, at := range map[string]struct {
@@ -118,8 +122,11 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 		"a, before the dissolve": {b - 1, b - shared, shared, shared}, "a, early in the dissolve": {b + 2, b - shared, shared - 2.5, shared},
 		"a, half through the dissolve": {b + 6, b - shared, shared - 6.5, shared}, "b, half into black": {ends - 8, ends - 16, 7.5, closing},
 	} {
-		if got, want := loud(at.frame)/loud(at.full), at.left/at.of; math.Abs(got-want) > 1/at.of {
-			t.Errorf("%s, at frame %d, the sound is %.2f of what it was at %d, want %.2f", name, at.frame, got, at.full, want)
+		for stage, level := range map[string]func(int) float64{"chapter": chapterSound, "film": loud} {
+			full, heard, want := level(at.full), level(at.frame), at.left/at.of
+			if full == 0 || math.Abs(heard/full-want) > 1/at.of {
+				t.Errorf("%s %s, frame %d level %g, frame %d level %g, want ratio %.2f", stage, name, at.frame, heard, at.full, full, want)
+			}
 		}
 	}
 	text := string(testcheck.Must(os.ReadFile(filepath.Join(home, film.Cut.Subtitles)))(t))

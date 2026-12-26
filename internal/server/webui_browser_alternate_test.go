@@ -85,16 +85,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	defer server.Close()
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
 	defer browser.Close()
-	open := func() {
-		t.Helper()
-		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Selection mask"]')`)
-		check(`(() => {
-  window.panel = document.querySelector('#panel-bookstudio');
-` + projectControls + `
-  window.get = label => inputOf(panel,label);
-  window.set = (label,value) => choose(get(label),value);
-  window.press = name => pressStudio(panel,name);
-  window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
+	open := selectionPage(t, check, settle, `
   window.asset = name => [...get("Cutaway source").options].find(o => o.text.includes(name));
   window.pair = () => [get("A clip"),get("B clip")];
   window.ready = () => pair().every(v => v?.readyState>=2 && !v.seeking);
@@ -111,8 +102,8 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
     return true;
   };
   return true;
-})()`)
-	}
+`)
+
 	open()
 	check(`laneShown(get("Alternate kind")) && get("Use alternate in").value==="a" &&
   !get("Apply to all matching shots").checked && !has("Accept alternate")`)
@@ -405,4 +396,20 @@ func TestWebUIBrowserBookStudioPerformanceEdits(t *testing.T) {
 	settle(`!!get("Alternate kind") && !get("Scrub selection")`)
 	check(`(!get("Person editor") && (set("Alternate kind","wardrobe"),!get("Wardrobe editor")) &&
   laneShown(get("Edited file")) && !overgo.errors.length)`)
+}
+
+func selectionPage(t *testing.T, check, settle func(string), controls string) func() {
+	t.Helper()
+	return func() {
+		t.Helper()
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Selection mask"]')`)
+		check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = label => inputOf(panel,label);
+  window.set = (label,value) => choose(get(label),value);
+  window.press = name => pressStudio(panel,name);
+  window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
+` + controls + `})()`)
+	}
 }

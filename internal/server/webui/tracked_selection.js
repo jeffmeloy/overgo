@@ -1,5 +1,6 @@
 import { alternateTakes } from "./alternate_takes.js";
 import { stillMask } from "./still_mask.js";
+import { finishStill } from "./still_finish.js";
 
 // A mask belongs to the source, even when a take is trimmed, moved or
 // replaced. The editor works in milliseconds. Only the saved record uses
@@ -10,7 +11,7 @@ export function trackedSelection(overgo, controls) {
   let project, primary, current, open, revision, preview;
   const reset = () => preview?.clear();
   overgo.whileActive(() => reset);
-  const section = part((id, sources, production, uses, portraits = {}, reviewed) => {
+  const section = part((id, sources, production, uses, portraits = {}, reviewed, characters) => {
     const { selections: saved = [], alternates = [], still } = production;
     if (project !== id || primary !== still) { project = id; current = primary = still; }
     const options = new Map();
@@ -47,17 +48,18 @@ export function trackedSelection(overgo, controls) {
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
         if (!source.isConnected) return;
-        const canvas = s.still && key === still && controls.editors.still.length > 0;
+        if (key === still) alternate.append(finishStill(overgo, controls, id, production, characters));
+        const canvas = s.still && key === still && (!!s.keys || controls.editors.still.length > 0);
         if (s.keys || canvas) {
           preview = alternateTakes(overgo, controls, {
             selection: s, canvas, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-            alternates, film: id, revision: reviewed, portraits, save,
+            production, film: id, revision: reviewed, portraits, save,
             paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });
           alternate.append(preview.host);
         } else {
           for (const a of alternates) {
-            if (a.source === key && a.inputs) alternate.append(button("Restore mask from " + a.name, () => save(a.inputs.mask)));
+            if (a.source === key && a.inputs?.mask) alternate.append(button("Restore mask from " + a.name, () => save(a.inputs.mask)));
           }
         }
         maskEditor(s, source, display, editor, status, save, alternate);
@@ -91,8 +93,8 @@ export function trackedSelection(overgo, controls) {
       const { selections, alternates } = film.production;
       for (const a of alternates || []) {
         const original = selections?.find(s => s.source === a.source) || a.inputs?.mask;
-        if (a.inputs) sources.push({ source: a.source, label: original.label, still: original.still });
-        if (original) sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original.still });
+        if (a.inputs) sources.push({ source: a.source, label: original?.label || "Original", still: original?.still ?? true });
+        if (original || a.kind === "still") sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original?.still ?? true });
       }
       if (film.production.still) sources.push({ source: film.production.still, label: "Project image", still: true });
       if (film.production.footage) sources.push({ source: film.production.footage, label: "Project footage" });
@@ -107,7 +109,10 @@ export function trackedSelection(overgo, controls) {
       for (const [key, made] of Object.entries(film.made || {})) {
         if (key.startsWith("picture/")) sources.push({ source: made.file, label: key, still: true });
       }
-      section.show(film.id, sources, film.production, uses, film.portraits, revision);
+      const characters = (film.script.characters || []).flatMap(who => who.outfits?.length ?
+        who.outfits.map(o => [controls.outfitKey(who.id, o.name), who.name + " · " + o.name]) :
+        [[controls.outfitKey(who.id), who.name]]);
+      section.show(film.id, sources, film.production, uses, film.portraits, revision, characters);
     }
   };
 

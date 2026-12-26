@@ -230,7 +230,9 @@ func clip(t *testing.T, frames, shade, from int) []byte {
 	testcheck.Must(ffmpeg(context.Background(), folder,
 		"-f", "lavfi", "-i", fmt.Sprintf("color=c=black:s=%dx%d:r=24,drawbox=c=gray@0.%02d:t=fill:enable='gte(n,%d)',noise=alls=12:allf=t", clipWidth, clipHeight, shade, from),
 		"-f", "lavfi", "-i", fmt.Sprintf("sine=f=500:r=48000,volume=0:enable='lt(t,%d/24)'", from),
-		"-frames:v", fmt.Sprint(frames), "-t", fmt.Sprint(float64(frames)/24), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "clip.mp4"))(t)
+		// End the test sources independently. A video frame limit must
+		// never stop the audio encoder before the last fade samples.
+		"-vf", fmt.Sprintf("trim=end_frame=%d", frames), "-af", fmt.Sprintf("atrim=end_sample=%d", frames*48000/24), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "clip.mp4"))(t)
 	data := testcheck.Must(os.ReadFile(filepath.Join(folder, "clip.mp4")))(t)
 	clipFixtures.Store(key, bytes.Clone(data))
 	return data

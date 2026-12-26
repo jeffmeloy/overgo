@@ -24,6 +24,7 @@ import (
 )
 
 type objectEdit struct {
+	Finish      string                 `json:"finish,omitzero" says:"Restyle the entire project image at its original size (restyle) or keep a larger reference editor canvas (upscale)."`
 	Extend      *media.CanvasExtension `json:"extend,omitzero" says:"Add pixels outside the project image, protecting the whole original instead of using its selection."`
 	Remove      bool                   `json:"remove,omitzero" says:"Clear the selection to the surrounding surface color before generation."`
 	ColorOnly   bool                   `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
@@ -31,6 +32,10 @@ type objectEdit struct {
 	Instruction string                 `json:"instruction" says:"Describe the change, replacement or removal."`
 	Replacement artifact.ID            `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box before video editing."`
 	Seed        int                    `json:"seed,omitzero"`
+}
+
+func (e *objectEdit) wholeImage() bool {
+	return e != nil && (e.Extend != nil || e.Finish != "")
 }
 
 // Use the same recipe ID for the shape lookup and the actual draw. A
@@ -88,6 +93,13 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 	var extend *media.CanvasExtension
 	if edit != nil {
 		extend = edit.Extend
+		if edit.Finish != "" {
+			out, err := st.editPicture(ctx, *edit, before)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			return st.keepPicture(ctx, out)
+		}
 	}
 	if extend == nil {
 		size := before.Bounds().Size()
@@ -115,6 +127,10 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 	if err != nil {
 		return artifact.ID{}, err
 	}
+	return st.keepPicture(ctx, out)
+}
+
+func (st *Studio) keepPicture(ctx context.Context, out image.Image) (artifact.ID, error) {
 	data, err := pngPicture(out)
 	if err != nil {
 		return artifact.ID{}, err
@@ -142,6 +158,9 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 	if width > artifact.MaxContentBytes/4/height {
 		return nil, errors.New("reference canvas is too large")
 	}
+	if e.Finish == "upscale" && (width <= size.X || height <= size.Y) {
+		return nil, errors.New("choose an editor with a larger canvas to upscale this picture")
+	}
 	req := pictureRequest{Model: e.Recipe.String(), Prompt: e.Instruction, Width: width, Height: height, Seed: int64(e.Seed)}
 	add := func(pic image.Image, label string) error {
 		data, err := pngPicture(pic)
@@ -155,7 +174,10 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 		req.From = append(req.From, reference{Role: "identity_ref", Label: label, SHA256: id.DigestHex()})
 		return nil
 	}
-	if err := add(media.ResizeBicubic(source, width, height), "source"); err != nil {
+	if size != image.Pt(width, height) {
+		source = media.ResizeBicubic(source, width, height)
+	}
+	if err := add(source, "source"); err != nil {
 		return nil, err
 	}
 	if e.Replacement.Valid() {
@@ -182,6 +204,9 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 	out, err := editImage(data)
 	if err != nil || out.Bounds().Size() != image.Pt(width, height) {
 		return nil, errors.Join(err, errors.New("editor changed the image canvas"))
+	}
+	if e.Finish == "upscale" || size == out.Bounds().Size() {
+		return out, nil
 	}
 	return media.ResizeBicubic(out, size.X, size.Y), nil
 }

@@ -294,8 +294,8 @@
       const { rehearsals } = await import("/rehearsal.js");
       const rehearsal = rehearsals(overgo, act);
       const { trackedSelection } = await import("/tracked_selection.js");
-      const editors = { still: [], clip: [] };
-      const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors });
+      const editors = { still: [], clip: [], frames: [] };
+      const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors, outfitKey });
       const { performanceEditor, onCamera } = await import("/performance.js");
       const direct = performanceEditor(overgo, { grid, pick, button, supported: id =>
         Array.isArray(media) && media.some(r => r.recipe === id && !r.refusal && r.controls?.some(c => c.name === "prompt")) });
@@ -1074,6 +1074,8 @@
       const listed = overgo.quiet(api.get("/v1/models", { signal: overgo.signal }), "the form offers no model that writes");
       const recipes = overgo.quiet(api.get("/generation/capabilities", { signal: overgo.signal }), "the form offers no model that draws or speaks");
       const [served, media] = await Promise.all([listed, recipes]);
+      editors.frames = overgo.mediaSlots(Array.isArray(media) ? media : [], "image").filter(s =>
+        s.capability.task === "video-gen" && s.parent === s.control && s.control.name === "start_image");
       for (const each of Array.isArray(media) ? media : []) {
         if (each.refusal || !each.recipe) continue;
         const controls = Object.fromEntries((each.controls || []).map(c => [c.name, c]));
@@ -1101,7 +1103,7 @@
             const w = controls.width.bounds, h = controls.height.bounds;
             if (accepts("prompt", "width", "height", "seed", "reference_1") && slot("reference_1", "image") &&
                 w?.default > 0 && h?.default > 0 && w.step > 0 && w.step === h.step) {
-              editors.still.push({ choice, replacement: slot("reference_2", "image") });
+              editors.still.push({ choice, replacement: slot("reference_2", "image"), pixels: w.default * h.default });
             }
           }
         } else if (each.task !== "speech" || has("text", "seed")) offer(each.task);

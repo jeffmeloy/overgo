@@ -1,0 +1,176 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/recipe"
+	"overgo/internal/testcheck"
+	"overgo/internal/webuilane"
+)
+
+// The presenter follows a selection in the second file, after more silence
+// than a voice reference can contain. Only the complete original mix is heard.
+func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "the recording editor uses Chromium through cmd/webui-lane")
+	png, wav, clip := avatarClipFixture(t)
+	h, _, output := avatarStudioFixture(t, png, wav, clip)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	const rate = 44100
+	const start = 28 * rate
+	quiet := testcheck.Must(media.EncodeWAVPCM16(make([]float32, start), rate))(t)
+	sound, _, err := media.DecodeAudio(t.Context(), wav, artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	for i, v := range sound.Samples {
+		sound.Samples[i] = -v
+	}
+	guide := testcheck.Must(media.EncodeWAVPCM16(sound.Samples, rate))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	open := func() {
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Production mode"]')`)
+		check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = label => inputOf(panel,label);
+  window.press = name => pressStudio(panel,name);
+  window.has = text => [...panel.querySelectorAll("button")].some(b => b.textContent === text);
+  window.selectRange = () => press('reader · 28.000 s – 30.250 s');
+  return true;
+})()`)
+	}
+	open()
+	check(`(() => {
+  const form = [...panel.querySelectorAll('details')].find(d => d.firstChild.textContent === 'New Project');
+  choose(modeOf(form), 'avatar-audio');
+  inputOf(form, 'Title').value = 'Crossing';
+  const bytes = data => Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  const quiet = new Uint8Array(` + fmt.Sprint(len(quiet)) + `);
+  quiet.set(bytes('` + base64.StdEncoding.EncodeToString(quiet[:44]) + `'));
+  function attach(name, second) {
+    const files = new DataTransfer(), input = inputOf(form, name);
+    files.items.add(new File([quiet], 'Opening.wav', {type:'audio/wav'}));
+    files.items.add(new File([bytes(second)], 'River.wav', {type:'audio/wav'}));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+    return input.multiple;
+  }
+  if (!attach('Recording','` + base64.StdEncoding.EncodeToString(wav) + `') || !attach('Speech stem','` + base64.StdEncoding.EncodeToString(guide) + `')) return false;
+  pressStudio(form, 'Create project');
+  return true;
+})()`)
+	settle(`get('Source recording')?.duration === 28 && has('River.wav · 28.000 s')`)
+	check(`(() => {
+  const wave = get('Recording waveform'), c = wave.getContext('2d');
+  if (!laneShown(wave) || c.getImageData(50,43,1,1).data.join() === c.getImageData(wave.width-15,43,1,1).data.join()) return false;
+  choose(get('Presenter ID'),'reader');
+  choose(get('Portrait source'),'upload');
+  attachStudio(panel,'Portrait','image/png','` + base64.StdEncoding.EncodeToString(png) + `');
+  get('Permission to use this portrait').click();
+  press('Save presenter');
+  return true;
+})()`)
+	settle(`get('Range speaker')?.value === 'reader'`)
+	check(`(press('River.wav · 28.000 s'),get('Start sample').valueAsNumber===1234800 && get('End sample').valueAsNumber===1334026)`)
+	settle(`get('Source recording').duration > 2 && get('Source recording').duration < 3`)
+	check(`(() => {
+  const handle = get('Start handle');
+  handle.valueAsNumber++;
+  handle.dispatchEvent(new Event('input'));
+  get('Range transcript').value = 'A crossing.';
+  press('Save range');
+  return get('Start sample').valueAsNumber === 1234801;
+})()`)
+	settle(`has('reader · 28.000 s – 30.250 s')`)
+	check(`(selectRange(), get('Start sample').valueAsNumber===1234801 && get('Range transcript').value==='A crossing.')`)
+	check(`(get('Start sample').valueAsNumber++, press('Save range'), true)`)
+	settle(`get('Start sample')?.valueAsNumber === 0`)
+	check(`(press('Animate speakers'),true)`)
+	settle(`statusOfFilm()==='Everything is made.'`)
+	if len(ws.inputs) != 1 || ws.executed[0] != recipe.TaskVideoGen {
+		t.Fatalf("wanted one video request, got %v", ws.executed)
+	}
+	var shot struct {
+		Picture artifact.ID `json:"reference_1"`
+		Audio   artifact.ID `json:"driving_audio"`
+	}
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[0], &shot))
+	selection := testcheck.Must(media.EncodeWAVPCM16(sound.Samples[2:], rate))(t)
+	if shot.Audio != shotAttachment(t, h, media.WAVMediaType, selection) || shot.Picture != shotAttachment(t, h, media.PNGMediaType, png) {
+		t.Fatalf("wrong driving range or portrait: %s", ws.inputs[0])
+	}
+	// The page gives the native player opaque blob URLs. Compare the bytes
+	// backing those URLs against the stored mix and the saved video.
+	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `(() => {
+  const create = URL.createObjectURL;
+  window.played = new Map();
+  URL.createObjectURL = body => { const url = create(body); played.set(url,body); return url; };
+})()`}, nil))
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	settle(`has('reader · 28.000 s – 30.250 s') && get('Recorded performance')?.readyState > 0`)
+	check(`get('Recorded performance').paused && get('Recorded performance').currentTime === 0`)
+	check(`(selectRange(),get('Start sample').valueAsNumber===1234802 && get('Range speaker').value==='reader' && get('Range transcript').value==='A crossing.')`)
+	settle(`get('Source recording')?.readyState > 0 && get('Source recording').duration < 3`)
+	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `press('Play range')`, "userGesture": true}, nil))
+	settle(`get('Source recording').currentTime>0 && !get('Source recording').paused && !get('Recorded performance').paused`)
+	check(`(async () => {
+  const matches = async (label, id) => {
+    const body = await played.get(get(label).src).arrayBuffer();
+    const expected = await (await overgo.api.blob(overgo.contentURL(id))).arrayBuffer();
+    const bytes = new Uint8Array(expected);
+    return body.byteLength === expected.byteLength && new Uint8Array(body).every((v,i) => v === bytes[i]);
+  };
+  return get('Recorded performance').muted && !get('Source recording').muted &&
+    await matches('Recorded performance','` + output.String() + `') &&
+    await matches('Source recording','` + shotAttachment(t, h, media.WAVMediaType, wav).String() + `') &&
+    get('Current transcript').textContent === 'A crossing.' && !window.overgo.errors.length;
+})()`)
+	var reopened struct {
+		Recorded   []struct{ Raw, Clip artifact.ID }
+		Soundtrack struct{ Rate, Samples int }
+	}
+	readState := func() {
+		reply := serveTestRequest(h, http.MethodGet, "/bookstudio/film?film=crossing", "")
+		requireStatus(t, reply, http.StatusOK)
+		testcheck.NoError(t, json.Unmarshal(reply.Body.Bytes(), &reopened))
+	}
+	readState()
+	if len(reopened.Recorded) != 1 || reopened.Recorded[0].Clip != output || reopened.Recorded[0].Raw != output || reopened.Soundtrack.Rate != rate || reopened.Soundtrack.Samples != start+len(sound.Samples) || len(ws.inputs) != 1 {
+		t.Fatal("reopen changed the selected take, clock or model requests")
+	}
+	download := serveTestRequest(h, http.MethodGet, "/bookstudio/file?film=crossing&part=export", "")
+	requireStatus(t, download, http.StatusOK)
+	archive := testcheck.Must(zip.NewReader(bytes.NewReader(download.Body.Bytes()), int64(download.Body.Len())))(t)
+	read := func(name string) []byte {
+		file := testcheck.Must(archive.Open(name))(t)
+		defer file.Close()
+		return testcheck.Must(io.ReadAll(file))(t)
+	}
+	xml := string(read("timeline.xml"))
+	_, audio, _ := strings.Cut(xml, "<audio>")
+	if !bytes.Equal(read("recordings/mix-1.wav"), quiet) || !bytes.Equal(read("recordings/mix-2.wav"), wav) || strings.Contains(audio, ".mp4") || strings.Count(audio, "<clipitem") != 2 || !strings.Contains(string(read("subtitles.srt")), "00:00:28,000 --> 00:00:30,250\nA crossing.") {
+		t.Fatal("editor export lost or doubled the mix or moved the transcript")
+	}
+	check(`(get('Source recording').pause(), choose(get('Layout'),'pip'), press('Save presenter'), true)`)
+	settle(`statusOfFilm().includes('shots 1')`)
+	check(`(press('Animate speakers'),true)`)
+	settle(`statusOfFilm()==='Everything is made.'`)
+	readState()
+	if len(ws.inputs) != 1 || len(reopened.Recorded) != 1 || reopened.Recorded[0].Raw != output || !reopened.Recorded[0].Clip.Valid() || reopened.Recorded[0].Clip == output {
+		t.Fatalf("layout change did not reuse the raw take: %+v", reopened.Recorded)
+	}
+}

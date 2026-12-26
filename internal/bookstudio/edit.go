@@ -63,7 +63,7 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 		*film = changed
 		switch edit.At[0] {
 		case "production":
-			return st.checkProduction(ctx, film.Production, before.Production)
+			return st.checkProduction(ctx, film, before.Production)
 		case "book":
 			if before.Book.Valid() || len(before.Script.Scenes) > 0 {
 				return errors.New("this movie already has a book or a storyboard")

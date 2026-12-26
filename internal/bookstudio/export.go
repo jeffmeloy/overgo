@@ -90,9 +90,12 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 	if err != nil {
 		return err
 	}
-	parts, err := film.timeline()
-	if err != nil {
-		return err
+	var parts []part
+	if film.Production.Mode != followAudio {
+		parts, err = film.timeline()
+		if err != nil {
+			return err
+		}
 	}
 	now := limitsNow()
 	rate := editRate{Timebase: now.FramesPerSecond.count(), NTSC: "FALSE"}
@@ -138,12 +141,41 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		}
 		start += each.runs
 	}
+	shown := cues(parts)
+	if film.Production.Mode == followAudio {
+		// Put the mix on one continuous track. A generated clip can contain
+		// guide audio of its own, so only its picture goes on the timeline.
+		track := film.Soundtrack
+		frame := func(sample int) int { return (sample*rate.Timebase + track.Rate - 1) / track.Rate }
+		start = frame(track.Samples)
+		for i, p := range track.Mix {
+			if err := add(fmt.Sprintf("recordings/mix-%d.wav", i+1), p.File, frame(p.From), 0, frame(p.To)-frame(p.From), &list.Audio[0]); err != nil {
+				return err
+			}
+		}
+		shots, _, err := film.recorded()
+		if err != nil {
+			return err
+		}
+		for _, shot := range shots {
+			if shot.Clip.Valid() {
+				if err := add(fmt.Sprintf("clips/reader-%d.mp4", shot.From), shot.Clip, frame(shot.From), 0, frame(shot.To)-frame(shot.From), &list.Video[0]); err != nil {
+					return err
+				}
+			}
+		}
+		for _, r := range film.Production.Ranges {
+			if r.Text != "" {
+				shown = append(shown, cue{float64(r.From) / float64(track.Rate), float64(r.To) / float64(track.Rate), r.Text})
+			}
+		}
+	}
 	list.Duration = start
 	timeline, err := xml.MarshalIndent(list, "", " ")
 	if err != nil {
 		return err
 	}
-	for name, text := range map[string]string{"timeline.xml": xml.Header + "<!DOCTYPE xmeml>\n" + string(timeline), "subtitles.srt": subtitles(cues(parts))} {
+	for name, text := range map[string]string{"timeline.xml": xml.Header + "<!DOCTYPE xmeml>\n" + string(timeline), "subtitles.srt": subtitles(shown)} {
 		into, err := archive.Create(name)
 		if err != nil {
 			return err

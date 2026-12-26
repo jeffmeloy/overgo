@@ -12,16 +12,6 @@
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
-          "id": "audio-reader",
-          "title": "Import an audiobook or audio track, map its speakers and animate to the original performance.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioRecordedPerformance$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Import a long recording or ordered files, including chaptered audiobooks. Show a waveform, chapter markers, trim handles and optional transcript or subtitle alignment. Assign speakers and adjust boundaries manually. Keep the source as the timeline clock and export audio. A speech stem may guide lips over a separate mix. Preserve silence and non-speech sections as holds or cutaways. Verify playback without TTS, a voice-sample limit or duplicate sound."
-        },
-        {
           "id": "mixed-timeline",
           "title": "Cut between movie scenes, on-camera readers, picture-in-picture and narrated cutaways on a single timeline.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioMixedTimeline$'",
@@ -41,7 +31,6 @@
           ],
           "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets. Carry sound through the 22-frame overlap before trimming. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
           "depends_on": [
-            "bookstudio-gui/audio-reader",
             "bookstudio-gui/mixed-timeline"
           ]
         }

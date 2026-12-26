@@ -64,6 +64,10 @@ func (f *Film) movieReady() error {
 // Steps lists what a film needs now, in the order it is made: all of it, or only what one shot needs. What a script or a
 // recording changes shows only once it is made, so the list grows on the way.
 func (f *Film) Steps(only string) ([]Step, error) {
+	if f.Production.Mode == followAudio && only == "" {
+		_, steps, err := f.recorded()
+		return steps, err
+	}
 	if err := f.movieReady(); err != nil {
 		return []Step{{Stage: Planning, Name: f.Script.Title, Waits: err.Error()}}, nil
 	}

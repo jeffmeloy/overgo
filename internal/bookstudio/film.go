@@ -28,6 +28,7 @@ type Film struct {
 	ID         string            `json:"id"`
 	Revision   int               `json:"revision"` // counts its changes
 	Production Production        `json:"production,omitzero"`
+	Soundtrack *Soundtrack       `json:"soundtrack,omitzero"`
 	Book       artifact.ID       `json:"book,omitzero"`  // the text it was written from
 	Shots      int               `json:"shots,omitzero"` // about how many shots a person wants of the book, zero for as many as it needs
 	Script     Script            `json:"script"`         // before it is planned only its title, its look and its notes
@@ -52,6 +53,9 @@ type Production struct {
 	Split      string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
 	Directions []LineDirection     `json:"directions,omitzero"`
 	Recording  artifact.ID         `json:"recording,omitzero" says:"Stored recording to follow."`
+	Sources    []AudioSource       `json:"sources,omitzero" says:"Ordered source files, starting with recording."`
+	Stem       []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
+	Ranges     []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
 	Footage    artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
 	Speech     string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
 	Avatar     string              `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
@@ -69,7 +73,8 @@ const (
 
 var modes = []string{movie, readScript, followAudio}
 
-func (st *Studio) checkProduction(ctx context.Context, p, before Production) error {
+func (st *Studio) checkProduction(ctx context.Context, f *Film, before Production) error {
+	p := f.Production
 	switch p.Mode {
 	case movie:
 	case readScript:
@@ -83,17 +88,8 @@ func (st *Studio) checkProduction(ctx context.Context, p, before Production) err
 	default:
 		return fmt.Errorf("unknown production mode %q", p.Mode)
 	}
-	if p.Recording.Valid() && p.Recording != before.Recording {
-		data, kind, err := st.file(ctx, p.Recording)
-		if err != nil {
-			return err
-		}
-		if !strings.HasPrefix(kind, "audio/") {
-			return fmt.Errorf("the recording must be audio, got %s", kind)
-		}
-		if _, err := seconds(ctx, data); err != nil {
-			return fmt.Errorf("recording: %w", err)
-		}
+	if err := st.checkRecording(ctx, f, before); err != nil {
+		return err
 	}
 	if p.Footage.Valid() && p.Footage != before.Footage {
 		data, kind, err := st.file(ctx, p.Footage)
@@ -335,6 +331,11 @@ func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, erro
 		return nil, at, err
 	}
 	film.fill()
+	if film.Production.Recording.Valid() && film.Soundtrack == nil {
+		if err := st.checkRecording(ctx, &film, Production{}); err != nil {
+			return nil, at, err
+		}
+	}
 	// A record of before cuts were held to their clips can hold a take that is not. It is shown whole.
 	for _, takes := range film.Takes {
 		for i := range takes {
@@ -384,7 +385,7 @@ func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, er
 		return nil, errors.New("the film has no title")
 	}
 	film.fill()
-	if err := st.checkProduction(ctx, film.Production, Production{}); err != nil {
+	if err := st.checkProduction(ctx, &film, Production{}); err != nil {
 		return nil, err
 	}
 	if film.Production.Mode == movie && len(film.Script.Scenes) == 0 && strings.TrimSpace(book) == "" &&
@@ -563,6 +564,18 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
 	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
+	for _, sources := range [][]AudioSource{f.Production.Sources, f.Production.Stem} {
+		for _, src := range sources {
+			files = append(files, src.Parts...)
+		}
+	}
+	if f.Soundtrack != nil {
+		for _, pieces := range [][]AudioPiece{f.Soundtrack.Mix, f.Soundtrack.Guide} {
+			for _, piece := range pieces {
+				files = append(files, piece.File)
+			}
+		}
+	}
 	for _, presenter := range f.Production.Presenters {
 		files = append(files, presenter.Portrait, presenter.Sample, presenter.Background)
 	}

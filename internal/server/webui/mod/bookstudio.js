@@ -123,8 +123,8 @@
         return [
           el("p", { class: "note", text: modeNames[mode] }),
           el("div", { class: "row my-s2" },
-            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: "Make the film", disabled: !needs.length || !!blocked, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
-            run.running || blocked ? null : overgo.field("Make it up to", until),
+            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: mode === "avatar-audio" ? "Animate speakers" : "Make the film", disabled: !needs.length || !!blocked, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
+            run.running || blocked || mode === "avatar-audio" ? null : overgo.field("Make it up to", until),
             first ? null : button("Undo the last change", () => ask("/bookstudio/undo", { film: film.id }))),
           el("p", { class: "note", role: "status", "aria-label": "how the film goes", text: run.running ? "Being made: " + ((run.said || [])[0] || "started") :
             blocked || (needs.length ? "Still to be made: " + Object.entries(count).map(([stage, n]) => stage + " " + n).join(", ") : "Everything is made.") }),
@@ -217,12 +217,16 @@
       const projectTitle = part(() => field("Title", ["script", "title"]));
       const settings = part(projectForm);
       const presenter = part(presenterForm);
+      const sources = part((production, id, track, shots) => {
+        const { mode, reading, recording, footage } = production;
+        return [
+          mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
+          mode === "avatar-audio" && track && audioReader(id, production, track, shots),
+          mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
+          footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))];
+      });
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
-      const sources = part(({ mode, reading, recording, footage }) => [
-        mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
-        mode !== "avatar-script" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(recording) })),
-        footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))]);
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
       overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
@@ -241,14 +245,14 @@
         needed.show(film.needs || []);
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
-        sources.show(film.production, film.id);
+        sources.show(film.production, film.id, film.soundtrack, film.recorded);
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
+        finished.host.hidden = film.production.mode === "avatar-audio" || storyboard.hidden && !film.cut;
         reader.host.hidden = !film.lines?.length;
         if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,
           speechControls(film.production).some(c => c.name === "reference_text"));
-        finished.host.hidden = storyboard.hidden && !film.cut;
         finished.show(film.cut || null, film.id);
         follow();
         if (storyboard.hidden) return;
@@ -310,10 +314,151 @@
         const name = el("span", { class: "note", text: saved[key] ? "Saved " + key : "" });
         const allowed = overgo.capabilities()?.media?.intake_accept;
         const blocked = allowed && !accept.split(",").some(type => allowed.includes(type));
-        input.addEventListener("change", () => { name.textContent = input.files[0]?.name || ""; });
+        input.addEventListener("change", () => { name.textContent = [...input.files].map(file => file.name).join(" → "); });
         const host = el("div", { class: "row my-s2" }, input, action("secondary", { text: (saved[key] ? "Replace " : "Choose ") + label.toLowerCase(),
           disabled: blocked, onclick: () => input.click() }), name, blocked && overgo.refused("This server does not accept " + accept + " files."));
         return { host, input, key, accept };
+      }
+
+      async function uploadRecording(files, signal) {
+        const limit = overgo.capabilities()?.media?.max_media_bytes, sources = [];
+        if (!limit) throw new Error("The server has no recording upload limit configured.");
+        for (const file of files) {
+          const ext = file.name.split(".").pop().toLowerCase();
+          const mediaType = ({ wav: "audio/wav", m4b: "audio/mp4", m4a: "audio/mp4", mp3: "audio/mpeg", flac: "audio/flac" })[ext] || file.type;
+          const parts = [];
+          for (let start = 0; start < file.size; start += limit) {
+            const part = await api.upload("/artifacts/intake?recording", file.slice(start, start + limit), { signal, mediaType });
+            parts.push(part.id);
+          }
+          if (!parts.length) throw new Error(file.name + " is empty.");
+          sources.push({ title: file.name, parts });
+        }
+        return sources;
+      }
+
+      // A single audio element plays the mix in file order. The picture follows
+      // its clock and holds through gaps. A guide is never a playback source.
+      function audioReader(id, production, track, shots = []) {
+        const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
+        const seconds = sample => (sample / rate).toFixed(3) + " s";
+        const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
+        const context = canvas.getContext("2d"), pixel = at => canvas.width * at / samples;
+        const caption = el("p", { class: "note", "aria-label": "Current transcript" });
+        const player = el("div"), screen = el("div"), first = shots.find(s => s.clip);
+        const playhead = el("progress", { class: "recording-position", "aria-label": "Position in recording", max: samples, value: 0 });
+        let piece, audio, picture, video, tick, stop = samples, index = -1;
+        // Collapse a whole book to the canvas once. Dragging a handle redraws at most one column per pixel.
+        const peaks = new Uint8Array(canvas.width);
+        for (const part of mix) {
+          const width = pixel(part.to - part.from) / part.peaks.length;
+          part.peaks.forEach((peak, i) => {
+            const x = Math.floor(pixel(part.from) + i * width);
+            peaks[x] = Math.max(peaks[x], peak);
+          });
+        }
+        const speaker = overgo.controlInput({ label: "Range speaker", ...pick((production.presenters || []).map(p => p.id), "Hold picture") });
+        const words = overgo.controlInput({ label: "Range transcript", ...prose });
+        const status = el("p", { class: "note", role: "status", "aria-label": "Selected range" });
+        function boundary(label) {
+          const input = type => overgo.controlInput({ label: label + (type === "range" ? " handle" : " sample"), attrs: { class: "text", type, min: 0, max: samples, step: 1 } });
+          const slider = input("range"), number = input("number");
+          const update = value => { slider.value = number.value = value; };
+          slider.oninput = () => { number.value = slider.value; draw(); };
+          number.oninput = () => { slider.value = number.value; draw(); };
+          return { update, value: () => number.valueAsNumber, field: overgo.field(label + " sample", number), slider };
+        }
+        const from = boundary("Start"), to = boundary("End");
+        const save = button("Save range", () => {
+          const next = ranges.slice();
+          next[index < 0 ? next.length : index] = { from: from.value(), to: to.value(), speaker: speaker.value, text: words.value };
+          audio.pause();
+          edit(["production", "ranges"], next, production.ranges ?? null);
+        });
+        const remove = button("Remove range", () => edit(["production", "ranges"], ranges.filter((_, i) => i !== index), ranges));
+        function draw() {
+          const start = from.value(), end = to.value();
+          save.disabled = !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= samples);
+          status.textContent = save.disabled ? "Choose a start before the end, within the recording." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
+          const style = getComputedStyle(panel);
+          context.clearRect(0, 0, canvas.width, canvas.height);
+          context.fillStyle = style.getPropertyValue("--acc-soft");
+          context.fillRect(pixel(start), 0, pixel(end - start), canvas.height);
+          context.fillStyle = style.getPropertyValue("--acc");
+          peaks.forEach((peak, x) => {
+            const h = Math.max(1, Math.round(peak * canvas.height / 100));
+            context.fillRect(x, (canvas.height - h) / 2, 1, h);
+          });
+          context.fillStyle = style.getPropertyValue("--ink");
+          for (const c of chapters) context.fillRect(pixel(c.at), 0, 2, canvas.height);
+        }
+        function sync() {
+          cancelAnimationFrame(tick);
+          if (!audio.paused && audio.isConnected) tick = requestAnimationFrame(sync);
+          const at = piece.from + Math.round(audio.currentTime * rate);
+          playhead.value = at;
+          if (at >= stop && stop < piece.to && !audio.paused) { audio.pause(); stop = samples; }
+          const text = ranges.find(r => r.from <= at && at < r.to)?.text || "";
+          if (caption.textContent !== text) caption.textContent = text;
+          const shot = shots.findLast(r => r.from <= at && r.clip) || first;
+          if (picture !== shot) {
+            picture = shot;
+            video = shot && el("video", { class: "workbench-output", "aria-label": "Recorded performance", src: contentURL(shot.clip) });
+            if (video) { video.muted = true; video.onloadedmetadata = sync; }
+            screen.replaceChildren(...(video ? [video] : []));
+          }
+          if (!video?.readyState) return;
+          const hold = audio.paused || at < shot.from || at >= shot.to;
+          const time = Math.max(0, (Math.min(at, shot.to) - shot.from) / rate);
+          if (hold) video.pause();
+          if (Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = Math.min(time, video.duration);
+          if (!hold && video.paused && !video.ended) video.play().catch(error => { status.textContent = error.message; });
+        }
+        function seek(at, play, until = samples) {
+          const next = mix.find(p => p.from <= at && at < p.to);
+          if (!next) return;
+          stop = until;
+          if (next !== piece) {
+            if (audio) audio.pause();
+            piece = next;
+            audio = el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(next.file) });
+            player.replaceChildren(audio);
+            audio.onplay = audio.onpause = audio.onseeked = audio.ontimeupdate = sync;
+            audio.onended = () => { if (current === audio && piece.to < stop) seek(piece.to, true, stop); };
+          }
+          const current = audio;
+          const ready = () => {
+            if (current !== audio) return;
+            audio.currentTime = (at - piece.from) / rate;
+            if (play) audio.play().catch(error => { status.textContent = error.message; });
+          };
+          if (audio.readyState) ready();
+          else audio.onloadedmetadata = ready;
+        }
+        function select(start, end, n = -1) {
+          index = n;
+          remove.hidden = n < 0;
+          from.update(start);
+          to.update(end);
+          speaker.value = n < 0 ? production.presenter || "" : ranges[n].speaker || "";
+          words.value = ranges[n]?.text || "";
+          draw();
+          audio?.pause();
+          seek(start, false);
+        }
+        canvas.onclick = event => seek(Math.floor(samples * event.offsetX / canvas.clientWidth), false);
+        const chapter = (c, i) => select(c.at, chapters[i + 1]?.at ?? samples);
+        chapter(chapters[0], 0);
+        return card("Recorded performance",
+          el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
+          screen, caption, player, canvas, playhead,
+          el("div", { class: "row" }, ...chapters.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, i)))),
+          from.slider, to.slider, grid(from.field, to.field, overgo.field("Range speaker", speaker)), status,
+          overgo.field("Range transcript", words), importText("Import transcript for range", words),
+          el("div", { class: "row" }, button("Play range", () => seek(from.value(), true, to.value())), save, remove,
+            button("New range", () => select(0, samples)), el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
+          el("p", { class: "note", text: "Only assigned speakers animate. The picture holds through silence and unassigned sections." }),
+          el("div", { class: "row" }, ...ranges.map((r, i) => button((r.speaker || "Hold") + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)))));
       }
 
       function speechControls(saved) {
@@ -501,7 +646,13 @@
         const script = el("div", {}, overgo.field("Reading script", reading), importText("Read the script from a file", reading), speech.host,
           !models.speech && overgo.refused("No active speech recipe can read the script."));
         const reader = el("div", {}, avatar.host, !models.avatar && overgo.refused("No active video recipe accepts both a portrait and driving audio."));
-        const recording = source(saved, "recording", "Recording", "audio/wav"), footage = source(saved, "footage", "Footage", "video/mp4");
+        const formats = "audio/wav,audio/flac,audio/mpeg,audio/mp4,.m4b,.m4a";
+        const stem = source(saved, "stem", "Speech stem", formats);
+        const removeStem = overgo.controlInput({ type: "check", attrs: { type: "checkbox" }, label: "Remove speech stem" });
+        const speechGuide = el("div", {}, stem.host, saved.stem && overgo.field("Remove speech stem", removeStem),
+          el("p", { class: "note", text: "Files play in selection order. Choose WAV, FLAC, MP3 or M4B at one sample rate. An optional speech stem must match the mix in length and rate." }));
+        const recording = source(saved, "recording", "Recording", formats), footage = source(saved, "footage", "Footage", "video/mp4");
+        recording.input.multiple = stem.input.multiple = true;
         const switchMovie = el("p", { class: "note", text: "Save to return to the movie editor and set up the book, cast and shots." });
         const movieFields = movie ? movie.host : saved.mode === "movie" ? el("div", {}, addBook.host, movieSettings.host) : switchMovie;
         const show = () => {
@@ -511,6 +662,7 @@
           script.hidden = mode.value !== "avatar-script";
           reader.hidden = isMovie;
           recording.host.hidden = mode.value !== "avatar-audio" && !(isMovie && (id || from.value === "recording"));
+          speechGuide.hidden = mode.value !== "avatar-audio";
           footage.host.hidden = !isMovie || (!id && from.value !== "footage");
         };
         mode.addEventListener("change", show);
@@ -522,12 +674,19 @@
           if (!script.hidden) { production.reading = reading.value; production.speech = speech.input.value; }
           if (!reader.hidden) production.avatar = avatar.input.value;
           const request = { title: title.value, production, ...(movie && !movie.host.hidden ? movie.value() : {}) };
-          const uploads = [recording, footage].filter(s => !s.host.hidden && s.input.files[0]);
+
           save.disabled = true;
           const result = await act(async signal => {
-            for (const { key, input, accept } of uploads) {
-              const kept = await api.upload("/artifacts/intake", input.files[0], { signal, mediaType: accept });
-              production[key] = kept.id;
+            if (!recording.host.hidden && recording.input.files.length) {
+              production.sources = await uploadRecording(recording.input.files, signal);
+              production.recording = production.sources[0].parts[0];
+              delete production.stem;
+              delete production.ranges;
+            }
+            if (!speechGuide.hidden && stem.input.files.length) production.stem = await uploadRecording(stem.input.files, signal);
+            if (!speechGuide.hidden && removeStem.checked) delete production.stem;
+            if (!footage.host.hidden && footage.input.files.length) {
+              production.footage = (await api.upload("/artifacts/intake", footage.input.files[0], { signal, mediaType: footage.accept })).id;
             }
             if (!id) {
               const created = await api.post("/bookstudio/create", request, { signal });
@@ -544,7 +703,7 @@
           }
         }, id ? "secondary" : "primary");
         const form = el("div", {}, grid(id ? projectTitle.host : overgo.field("Title", title), overgo.field("Production mode", mode), startWith),
-          movieFields, script, reader, recording.host, footage.host, el("div", { class: "row my-s2" }, save));
+          movieFields, script, reader, recording.host, speechGuide, footage.host, el("div", { class: "row my-s2" }, save));
         return form;
       }
 

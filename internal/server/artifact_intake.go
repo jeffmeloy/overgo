@@ -40,7 +40,9 @@ func (h *Handler) artifactIntake(response http.ResponseWriter, request *http.Req
 		writeInvalidRequest(response, fmt.Errorf("attachment media type: %w", err))
 		return
 	}
-	if !slices.Contains(h.acceptedMedia(true, true, true), mediaType) {
+	// A BookStudio recording is decoded after all its bounded parts arrive.
+	recording := h.studio != nil && request.URL.Query().Has("recording") && slices.Contains([]string{"audio/mp4", "audio/mpeg", "audio/flac"}, mediaType)
+	if !recording && !slices.Contains(h.acceptedMedia(true, true, true), mediaType) {
 		writeError(response, http.StatusUnsupportedMediaType, "media_unsupported", "the server does not decode "+mediaType)
 		return
 	}

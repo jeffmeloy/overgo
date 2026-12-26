@@ -120,45 +120,13 @@ func (f *Film) presenterSpeech(p *Presenter, text string) speechRequest {
 
 // The recording is sliced on its own sample clock. Neither a voice-sample
 // duration limit nor speech synthesis applies to this performance.
-func (st *Studio) previewRange(ctx context.Context, p Production) (Made, error) {
-	data, _, err := st.file(ctx, p.Recording)
-	if err != nil {
-		return Made{}, err
+func (st *Studio) previewRange(ctx context.Context, f *Film) (Made, error) {
+	sel, track := f.Production.Preview, f.Soundtrack
+	from, to := int(math.Round(sel.From*float64(track.Rate))), track.Samples
+	if sel.To != 0 {
+		to = int(math.Round(sel.To * float64(track.Rate)))
 	}
-	sound, _, err := media.DecodeAudio(ctx, data, artifact.MaxContentBytes)
-	if err != nil {
-		return Made{}, err
-	}
-	rate, channels := int(sound.Format.SampleRate), int(sound.Format.Channels)
-	length := len(sound.Samples) / channels
-	start, end := int(math.Round(p.Preview.From*float64(rate))), length
-	if p.Preview.To != 0 {
-		end = int(math.Round(p.Preview.To * float64(rate)))
-	}
-	if start < 0 || end <= start || end > length || float64(end-start) > limitsNow().room(false)*float64(rate) {
-		return Made{}, fmt.Errorf("select a range within the recording up to %.2f seconds", limitsNow().room(false))
-	}
-	made := Made{File: p.Recording, Seconds: float64(end-start) / float64(rate)}
-	if start == 0 && end == length {
-		return made, nil
-	}
-	part := sound.Samples[start*channels : end*channels]
-	if channels > 1 {
-		for i := range end - start {
-			var sum float32
-			for _, v := range part[i*channels : (i+1)*channels] {
-				sum += v
-			}
-			part[i] = sum / float32(channels)
-		}
-		part = part[:end-start]
-	}
-	wav, err := media.EncodeWAVPCM16(part, rate)
-	if err != nil {
-		return Made{}, err
-	}
-	made.File, err = st.keepFile(ctx, wav, media.WAVMediaType)
-	return made, err
+	return st.selection(ctx, track, from, to, false)
 }
 
 // A preview only exposes files that still match the selected inputs. Each
@@ -230,7 +198,7 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 		out.speech = f.presenterSpeech(p, strings.TrimSuffix(lines[sel.Line-1], "\r"))
 		hash, err = digest(out.speech)
 	} else {
-		hash, err = digest(prod.Recording, sel.From, sel.To)
+		hash, err = digest(prod.Recording, prod.Sources, sel.From, sel.To)
 	}
 	if err != nil {
 		return nil, err
@@ -254,9 +222,8 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		out.Waits = "Choose an avatar video recipe in Project Settings."
 	default:
 		out.raw, err = digest(f.presenterRequest(p, out.Portrait, out.Audio))
-		out.asked = out.raw
-		if err == nil && (p.Layout == "pip" || p.Background.Valid()) {
-			out.asked, err = digest(out.raw, p.Layout, p.Background.String())
+		if err == nil {
+			out.asked, err = p.placement(out.raw)
 		}
 		if take := f.previewTake(shot, out.raw); take != nil {
 			out.RawClip = take.Clip
@@ -266,6 +233,13 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		}
 	}
 	return err
+}
+
+func (p *Presenter) placement(raw string) (string, error) {
+	if p.Layout == "pip" || p.Background.Valid() {
+		return digest(raw, p.Layout, p.Background.String())
+	}
+	return raw, nil
 }
 
 func (f *Film) previewTake(shot, asked string) *Take {
@@ -410,7 +384,7 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			if f.Production.Mode == readScript {
 				made, err = st.speak(ctx, out.speech)
 			} else {
-				made, err = st.previewRange(ctx, f.Production)
+				made, err = st.previewRange(ctx, f)
 			}
 		case Filming:
 			if out.Clip.Valid() {

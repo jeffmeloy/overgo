@@ -276,7 +276,7 @@ const idleScript = `(() => {
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||
     [...document.images].some((picture) => picture.src && !picture.complete) ||
     [...document.querySelectorAll("video, audio")].some((media) => !media.error &&
-      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && media.readyState < 1)) ||
+      (media.srcObject ? media.readyState < 2 && media.srcObject.active : !!media.currentSrc && (media.seeking || media.readyState < 1))) ||
     // An animation that ends is still changing what the page shows until it does; one that runs for ever never ends.
     document.getAnimations().some((animation) => (animation.playState === "running" || animation.pending) &&
       Number.isFinite(animation.effect?.getComputedTiming().endTime));

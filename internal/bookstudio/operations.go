@@ -136,12 +136,13 @@ type Saved struct {
 // State is a film with what follows from it.
 type State struct {
 	Film
-	Preview *PresenterPreview `json:"preview,omitzero"`
-	Lines   []ReadingLine     `json:"lines,omitzero"`
-	Needs   []Step            `json:"needs"` // what is missing, in the order it is made
-	Found   []Finding         `json:"found"` // what the review of its script says
-	Shown   map[string]Shown  `json:"shown"` // by shot
-	Run     Progress          `json:"run"`   // with the last line of the newest run
+	Recorded []RecordedShot    `json:"recorded,omitzero"`
+	Preview  *PresenterPreview `json:"preview,omitzero"`
+	Needs    []Step            `json:"needs"` // what is missing, in the order it is made
+	Found    []Finding         `json:"found"` // what the review of its script says
+	Shown    map[string]Shown  `json:"shown"` // by shot
+	Run      Progress          `json:"run"`   // with the last line of the newest run
+	Lines    []ReadingLine     `json:"lines,omitzero"`
 }
 
 // Shown is what the film has of a shot.
@@ -162,7 +163,12 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()
-	if now.Needs, err = film.Steps(""); err != nil {
+	if film.Production.Mode == followAudio {
+		now.Recorded, now.Needs, err = film.recorded()
+	} else {
+		now.Needs, err = film.Steps("")
+	}
+	if err != nil {
 		return nil, err
 	}
 	if film.Production.Mode != movie {

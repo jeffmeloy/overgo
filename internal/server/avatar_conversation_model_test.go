@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechsynth"
 	"overgo/internal/testcheck"
@@ -96,17 +98,24 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 // setup. Headless playback measures Web Audio output and canvas presentation.
 func TestLocalAvatarConversation(t *testing.T) {
 	// Serial: process peaks cover all four models on card zero.
-	checkAvatarConversation(t, false)
+	checkAvatarConversation(t, false, 0)
 }
 
 // TestLocalAvatarPreview measures throughput with a completed waveform.
 // Speech-to-picture latency includes the entire synthesis and is reported separately.
 func TestLocalAvatarPreview(t *testing.T) {
 	// Serial: process peaks cover all four models on card zero.
-	checkAvatarConversation(t, true)
+	checkAvatarConversation(t, true, 0)
 }
 
-func checkAvatarConversation(t *testing.T, preview bool) {
+func TestLocalAvatarLiveSpeech(t *testing.T) {
+	// Serial: process peaks cover all four models on card zero.
+	// SQA-1040 requires visible output within the three-second read-ahead budget.
+	checkAvatarConversation(t, true, 3*time.Second)
+}
+
+func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Duration) {
+	live := liveDeadline > 0
 	ctx := t.Context()
 	lib := testcheck.Must(driver.Open())(t)
 	defer lib.Close()
@@ -141,6 +150,10 @@ func checkAvatarConversation(t *testing.T, preview bool) {
 	raw := read("early.wav", "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85")
 	input, _, err := media.DecodeAudio(ctx, raw, uint64(len(raw)))
 	testcheck.NoError(t, err)
+	var speech artifact.ID
+	if live {
+		speech = activated.Capability(t, h.repository, filepath.Join(roots.Models, "pocket-tts"), recipe.TaskSpeech).ID
+	}
 	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait, preview)
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
 		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
@@ -217,18 +230,30 @@ func checkAvatarConversation(t *testing.T, preview bool) {
 		}
 		history = append(history, reply)
 		speechStart := time.Now()
-		voice := speak(reply.Content, "alba")
-		wave := testcheck.Must(speechsynth.WAVContent(voice))(t)
-		sound := shotAttachment(t, h, media.WAVMediaType, wave.Data)
-		t.Logf("%s ASR=%s %q chat first token=%s whole=%s %q speech=%s (%d samples at %d Hz)",
-			turn.name, chatStart.Sub(asrStart), transcript, firstToken.Sub(chatStart), speechStart.Sub(chatStart),
-			reply.Content, time.Since(speechStart), len(voice.PCM), voice.SampleRate)
-		p := play(sound, turn.interrupt)
+		var p playedAvatar
+		var wave artifact.Content
+		if live && !turn.interrupt {
+			data := testcheck.Must(json.Marshal(map[string]any{"text": reply.Content, "voice": "alba", "seed": 7, "temperature": 0.5}))(t)
+			t.Logf("%s ASR=%s %q chat first token=%s whole=%s %q", turn.name, chatStart.Sub(asrStart), transcript, firstToken.Sub(chatStart), speechStart.Sub(chatStart), reply.Content)
+			p = play(avatarSpeechInput{Recipe: speech, Input: data}, false)
+		} else {
+			voice := speak(reply.Content, "alba")
+			wave = testcheck.Must(speechsynth.WAVContent(voice))(t)
+			sound := shotAttachment(t, h, media.WAVMediaType, wave.Data)
+			t.Logf("%s ASR=%s %q chat first token=%s whole=%s %q speech=%s (%d samples at %d Hz)",
+				turn.name, chatStart.Sub(asrStart), transcript, firstToken.Sub(chatStart), speechStart.Sub(chatStart),
+				reply.Content, time.Since(speechStart), len(voice.PCM), voice.SampleRate)
+			p = play(sound, turn.interrupt)
+		}
 		draw := <-draws
 		if turn.name == "cold" && !draw.prefilled {
 			t.Fatal("missing cold transformer prefill")
 		}
 		whole := time.Since(start)
+		if live && !turn.interrupt {
+			// Independently synthesize the comparison only after playback.
+			wave = testcheck.Must(speechsynth.WAVContent(speak(reply.Content, "alba")))(t)
+		}
 		line, _, err := media.DecodeAudio(ctx, wave.Data, uint64(len(wave.Data)))
 		testcheck.NoError(t, err)
 		stats, err := p.measure(line, turn.interrupt)
@@ -262,6 +287,9 @@ func checkAvatarConversation(t *testing.T, preview bool) {
 				t.Error("interruption did not stop the live render")
 			}
 			continue
+		}
+		if live && turn.name != "cold" && visible.Sub(start) > liveDeadline {
+			t.Errorf("%s first visible after %s, over %s", turn.name, visible.Sub(start), liveDeadline)
 		}
 		if turn.name == "warm" {
 			t.Logf("uploads before interruption %d, after restart %d", interruptedUpload, draw.uploaded)

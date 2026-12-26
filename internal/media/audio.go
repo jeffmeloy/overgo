@@ -99,14 +99,14 @@ func EncodeWAVPCM16(samples []float32, sampleRate int) ([]byte, error) {
 	binary.LittleEndian.PutUint32(out[dataStart+4:dataStart+8], uint32(dataBytes))
 	payload := out[dataStart+wavChunkHeaderBytes:]
 	for index, sample := range samples {
-		value := math.Round(float64(sample) * pcm16Magnitude)
-		if value > pcm16Magnitude-1 {
-			value = pcm16Magnitude - 1
-		}
-		if value < -pcm16Magnitude {
-			value = -pcm16Magnitude
-		}
-		binary.LittleEndian.PutUint16(payload[index*pcm16Bytes:], uint16(int16(value)))
+		binary.LittleEndian.PutUint16(payload[index*pcm16Bytes:], uint16(pcm16(sample)))
 	}
 	return out, nil
 }
+
+func pcm16(sample float32) int16 {
+	return int16(max(-pcm16Magnitude, min(pcm16Magnitude-1, math.Round(float64(sample)*pcm16Magnitude))))
+}
+
+// StoredPCM16 returns the exact level heard after a WAV round trip.
+func StoredPCM16(sample float32) float32 { return float32(pcm16(sample)) / pcm16Magnitude }

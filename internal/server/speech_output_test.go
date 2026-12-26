@@ -303,3 +303,71 @@ func TestSpeechOutputStream(t *testing.T) {
 		})
 	}
 }
+
+// The first block reaches the portrait before synthesis can finish. Only
+// the complete published WAV permits the reader to signal the final sample.
+func TestAvatarSpeech(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"complete", "abort", "failure", "different recording"} {
+		t.Run(mode, func(t *testing.T) {
+			h, fixture := newSpeechOutputFixture(t)
+			gate := make(chan struct{})
+			fixture.gate = gate
+			fixture.fail = mode == "failure"
+			if mode == "different recording" {
+				fixture.content = testcheck.Must(speechsynth.WAVContent(speechFixtureChunk(0)))(t)
+			}
+			for _, replay := range []bool{false, true} {
+				input := avatarSpeechInput{Recipe: fixture.capability.Recipe, Input: json.RawMessage(`{"text":"hello"}`)}
+				reader, stop, err := h.startAvatarSpeech(t.Context(), input)
+				testcheck.NoError(t, err)
+				defer stop()
+				first, err := reader.read(t.Context())
+				testcheck.NoError(t, err)
+				if !replay {
+					if fixture.produced.Load() != 1 || !slices.Equal(first.Samples, decodedSpeechBlock(t, 0)) {
+						t.Fatal("did not deliver first block before completion")
+					}
+					if mode == "abort" {
+						stop()
+						select {
+						case <-fixture.cancelled:
+						default:
+							t.Fatal("producer left running")
+						}
+						return
+					}
+					close(gate)
+				}
+				all := slices.Clone(first.Samples)
+				for {
+					block, err := reader.read(t.Context())
+					if err != nil {
+						if mode == "failure" && strings.Contains(err.Error(), "speech fixture failed") || mode == "different recording" && strings.Contains(err.Error(), "differed") {
+							return
+						}
+						t.Fatal(err)
+					}
+					if block.Samples == nil {
+						break
+					}
+					all = append(all, block.Samples...)
+				}
+				stop()
+				audio, _, err := media.DecodeAudio(t.Context(), fixture.content.Data, 4*uint64(len(fixture.content.Data)))
+				testcheck.NoError(t, err)
+				if mode != "complete" || reader.sound != fixture.content.Descriptor.ID || !slices.Equal(all, audio.Samples) || fixture.produced.Load() != 6 || replay && len(first.Samples) != len(all) {
+					t.Fatalf("incorrect completion or replay, replay %t, %d samples", replay, len(all))
+				}
+			}
+		})
+	}
+}
+
+func decodedSpeechBlock(t *testing.T, index int) []float32 {
+	t.Helper()
+	content := testcheck.Must(speechsynth.WAVContent(speechFixtureChunk(index)))(t)
+	audio, _, err := media.DecodeAudio(t.Context(), content.Data, 4*uint64(len(content.Data)))
+	testcheck.NoError(t, err)
+	return audio.Samples
+}

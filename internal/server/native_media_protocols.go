@@ -351,8 +351,12 @@ func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c Workflo
 	if err == nil {
 		err = strictjson.DecodeBytes(raw, &input)
 	}
-	if err != nil || strings.TrimSpace(input.Session) == "" || !input.Portrait.Valid() || input.Audio.Valid() == (len(input.Microphone) > 0) {
-		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and either driving_audio or microphone_wav")))
+	validSource := input.Audio.Valid() != (len(input.Microphone) > 0)
+	if input.Speech != nil {
+		validSource = !input.Audio.Valid() && len(input.Microphone) == 0 && !input.Record && input.Speech.Recipe.Valid()
+	}
+	if err != nil || strings.TrimSpace(input.Session) == "" || !input.Portrait.Valid() || !validSource {
+		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and one of driving_audio, microphone_wav or unrecorded speech")))
 		return
 	}
 	ctx, release := h.avatars.begin(r.Context(), input.Session, h.config.MaxConcurrent)
@@ -363,6 +367,15 @@ func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c Workflo
 	defer release()
 	if ctx.Err() != nil {
 		return
+	}
+	if input.Speech != nil {
+		speech, stop, err := h.startAvatarSpeech(ctx, *input.Speech)
+		if err != nil {
+			writeInvalidRequest(w, err)
+			return
+		}
+		defer stop()
+		input.live = speech
 	}
 	turn, err := input.prepare(ctx, h.repository, c.avatar)
 	if err != nil {
@@ -397,4 +410,110 @@ func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c Workflo
 		return
 	}
 	turn.stream.named(string(status.State), status)
+}
+
+// Invoke the same admitted speech workflow as the composer. Keep its
+// operation independent so an aborted draw can also stop a blocked producer.
+type avatarSpeechInput struct {
+	Recipe artifact.ID     `json:"recipe"`
+	Input  json.RawMessage `json:"input"`
+}
+
+type avatarSpeech struct {
+	blocks    chan media.DecodedAudio
+	done      chan struct{}
+	recording []float32
+	sound     artifact.ID
+	err       error
+}
+
+func (s *avatarSpeech) read(ctx context.Context) (media.DecodedAudio, error) {
+	select {
+	case <-ctx.Done():
+		return media.DecodedAudio{}, context.Cause(ctx)
+	case block, ok := <-s.blocks:
+		if !ok {
+			return media.DecodedAudio{}, s.err
+		}
+		return block, nil
+	}
+}
+
+func (h *Handler) startAvatarSpeech(parent context.Context, input avatarSpeechInput) (*avatarSpeech, func(), error) {
+	listed, err := h.config.Workflows.WorkflowCapabilities(parent, workflowGeneration)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := selectWorkflowCapability(listed, recipe.TaskSpeech, input.Recipe)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := validateWorkflowInput(c.Controls, input.Input); err != nil {
+		return nil, nil, err
+	}
+	s := &avatarSpeech{blocks: make(chan media.DecodedAudio, 8), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(parent)
+	var emitted media.DecodedAudio
+	producer := media.WithAudioOutput(ctx, func(exec context.Context, a media.DecodedAudio) error {
+		if a.Format.Channels != 1 || a.Format.SampleRate < 7350 || a.Format.SampleRate > 96000 || len(emitted.Samples) > 0 && a.Format != emitted.Format || len(a.Samples) > media.AvatarSpeechSeconds*int(a.Format.SampleRate)-len(emitted.Samples) {
+			return errors.New("avatar: expected consistent mono speech of at most one minute")
+		}
+		emitted.Format = a.Format
+		start := len(emitted.Samples)
+		for _, x := range a.Samples {
+			emitted.Samples = append(emitted.Samples, media.StoredPCM16(x))
+		}
+		a.Samples = emitted.Samples[start:len(emitted.Samples):len(emitted.Samples)]
+		select {
+		case <-exec.Done():
+			return context.Cause(exec)
+		case s.blocks <- a:
+			return nil
+		}
+	})
+	id, err := h.submitWorkflow(producer, workflowGeneration, c, input.Input, nil)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	go func() {
+		defer close(s.blocks)
+		defer close(s.done)
+		status, err := h.operations.Wait(context.WithoutCancel(ctx), id)
+		if err != nil {
+			s.err = err
+			return
+		}
+		if status.State != operation.StateCompleted || len(status.Outputs) != 1 {
+			s.err = errors.New("avatar: speech did not complete: " + status.Failure)
+			return
+		}
+		s.sound = status.Outputs[0]
+		content, err := artifact.RequireTypedContent(ctx, h.repository, s.sound)
+		if err != nil {
+			s.err = err
+			return
+		}
+		if len(content.Data) > maxMediaBytes || content.Descriptor.MediaType != media.WAVMediaType {
+			s.err = errors.New("avatar: invalid speech recording")
+			return
+		}
+		audio, _, err := media.DecodeAudio(ctx, content.Data, 4*uint64(len(content.Data)))
+		if err != nil {
+			s.err = err
+			return
+		}
+		s.recording = audio.Samples
+		if len(emitted.Samples) == 0 {
+			// A replay supplies only the stored recording.
+			select {
+			case s.blocks <- audio:
+			case <-ctx.Done():
+				s.err = context.Cause(ctx)
+			}
+		} else if audio.Format.SampleRate != emitted.Format.SampleRate || audio.Format.Channels != emitted.Format.Channels || !slices.Equal(emitted.Samples, audio.Samples) {
+			s.err = errors.New("avatar: speech differed from the published waveform")
+		}
+	}()
+	return s, func() { cancel(); <-s.done }, nil
 }

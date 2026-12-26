@@ -52,6 +52,9 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	video.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
 		draw := draws.Add(1)
 		if draw == 5 {
+			if r.NextSpeech == nil {
+				t.Error("preview was not driven by the speech workflow")
+			}
 			return fmt.Errorf("video is unavailable")
 		}
 		clock, err := video.avatar.Plan(r)
@@ -187,9 +190,13 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	settle(`panel.textContent.includes("playing speech only") && probe.live === 1`)
 	check(`(() => {
     button('Stop avatar').click();
-    return probe.requests[4].body.width === 192 && probe.requests[4].body.height === 256 &&
+    return probe.requests[4].body.speech.input.text === "Good morning." && !probe.requests[4].body.driving_audio &&
+      probe.requests[4].body.width === 192 && probe.requests[4].body.height === 256 &&
       probe.starts.length === beforeFallback+1 && !probe.live && get("Live presenter").hidden;
   })()`)
+	if draws.Load() != 5 {
+		t.Fatalf("preview failed before the requested draw, saw %d draws", draws.Load())
+	}
 	check(`(location.hash = "bookstudio",true)`)
 	settle(`!!document.querySelector("#panel-bookstudio [aria-label='Rehearsal status']")`)
 	check(`(() => {

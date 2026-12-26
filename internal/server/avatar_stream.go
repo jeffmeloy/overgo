@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -71,6 +72,8 @@ func (s *avatarSessions) begin(parent context.Context, session string, limit int
 }
 
 type avatarInput struct {
+	Speech     *avatarSpeechInput `json:"speech"`
+	live       *avatarSpeech
 	Session    string      `json:"session_id"`
 	Record     bool        `json:"record"`
 	Portrait   artifact.ID `json:"reference_1"`
@@ -88,6 +91,7 @@ type avatarEncoder interface {
 }
 
 type avatarTurn struct {
+	live    *avatarSpeech
 	record  bool
 	request media.AvatarRequest
 	plan    media.AvatarClock
@@ -117,16 +121,27 @@ func (in avatarInput) prepare(ctx context.Context, store artifact.Reader, render
 	if len(data) > maxMediaBytes {
 		return nil, errors.New("driving_audio exceeds the media limit")
 	}
-	audio, _, err := media.DecodeAudio(ctx, data, 4*uint64(len(data)))
+	var audio media.DecodedAudio
+	if in.live != nil {
+		audio, err = in.live.read(ctx)
+	} else {
+		audio, _, err = media.DecodeAudio(ctx, data, 4*uint64(len(data)))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("driving_audio: %w", err)
 	}
 	request := media.AvatarRequest{Portrait: images[0], DrivingAudio: audio, Prompt: in.Prompt, Motion: in.Motion, Width: in.Width, Height: in.Height, Seed: in.Seed}
+	if in.live != nil {
+		request.NextSpeech = func(ctx context.Context) ([]float32, error) {
+			block, err := in.live.read(ctx)
+			return block.Samples, err
+		}
+	}
 	plan, err := renderer.Plan(request)
 	if err != nil {
 		return nil, err
 	}
-	return &avatarTurn{record: in.Record, request: request, plan: plan, sources: sources}, nil
+	return &avatarTurn{live: in.live, record: in.Record, request: request, plan: plan, sources: sources}, nil
 }
 
 // The created event declares the clock. Each frame carries a single RGB24
@@ -156,7 +171,11 @@ func (t *avatarTurn) serve(ctx context.Context, w http.ResponseWriter, id artifa
 	t.stream = newSSEEmitter(ctx, w, flusher)
 	r, p := t.request, t.plan
 	clock := avatarTimeline{id, r.Width, r.Height, p.FPS, p.VisibleFrames, p.SampleRate, int(r.DrivingAudio.Format.Channels), p.Samples}
-	t.stream.named("created", clock)
+	if t.live != nil {
+		t.stream.named("pending", clock)
+	} else {
+		t.stream.named("created", clock)
+	}
 	if err := t.stream.stopped(); err != nil {
 		return operation.Completion{}, err
 	}
@@ -165,6 +184,11 @@ func (t *avatarTurn) serve(ctx context.Context, w http.ResponseWriter, id artifa
 	if err == nil {
 		err = ctx.Err()
 	}
+	if err == nil && t.live != nil {
+		err = errors.New("live video ended before speech completion")
+	}
+	p = t.plan
+	clock.Samples, clock.Frames = p.Samples, p.VisibleFrames
 	if err == nil && frames.next != p.VisibleFrames {
 		err = fmt.Errorf("live video ended after %d of %d frames", frames.next, p.VisibleFrames)
 	}
@@ -212,6 +236,38 @@ func (f *avatarFrames) send(frame media.AvatarFrame) error {
 	t := f.turn
 	if err := t.stream.stopped(); err != nil {
 		return err
+	}
+	if t.live != nil {
+		if len(frame.Speech)%f.channels != 0 || len(frame.Speech) < len(t.request.DrivingAudio.Samples) || len(frame.Speech)/f.channels > t.plan.Samples {
+			return errors.New("live video: invalid speech prefix")
+		}
+		t.request.DrivingAudio.Samples = frame.Speech
+		if frame.Final {
+			// Check the actual handoff, including the last partial block, before
+			// crediting the stored waveform as the source of the finished turn.
+			select {
+			case <-t.live.done:
+				if t.live.err != nil {
+					return t.live.err
+				}
+				if !slices.Equal(frame.Speech, t.live.recording) {
+					return errors.New("live video: wrong final speech")
+				}
+			default:
+				return errors.New("live video: premature speech completion")
+			}
+			t.sources = append(t.sources, t.live.sound)
+			t.live = nil
+			t.plan.Samples = len(frame.Speech) / f.channels
+			t.plan.VisibleFrames = (t.plan.Samples*t.plan.FPS + t.plan.SampleRate - 1) / t.plan.SampleRate
+			t.stream.named("duration", struct {
+				Samples int `json:"samples"`
+				Frames  int `json:"frames"`
+			}{t.plan.Samples, t.plan.VisibleFrames})
+		}
+	}
+	if frame.SampleEnd > len(t.request.DrivingAudio.Samples)/f.channels {
+		return errors.New("live video: frame exceeded speech prefix")
 	}
 	if frame.Index != f.next || f.next >= t.plan.VisibleFrames || frame.SampleStart != t.plan.SampleAt(f.next) || frame.SampleEnd != t.plan.SampleAt(f.next+1) {
 		return fmt.Errorf("live video: invalid frame %d at samples [%d,%d), expected frame %d at [%d,%d)", frame.Index, frame.SampleStart, frame.SampleEnd, f.next, t.plan.SampleAt(f.next), t.plan.SampleAt(f.next+1))

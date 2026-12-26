@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"math"
@@ -34,7 +35,8 @@ const observeAvatarPlayback = `(async () => {
   const events = overgo.sseEvents;
   overgo.sseEvents = async function* (response) {
     for await (const item of events(response)) {
-      if (item.event === "created" && item.data.turn_id) active.timeline = item.data;
+      if ((item.event === "created" || item.event === "pending") && item.data.turn_id) active.timeline = item.data;
+      if (item.event === "duration") Object.assign(active.timeline, item.data);
       if (item.event === "frame") {
         active.arrived = item.data.index + 1;
         active.received ??= now();
@@ -139,7 +141,7 @@ type playedAvatar struct {
 	Hidden, Closed                                                  bool
 }
 
-func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool) func(artifact.ID, bool) playedAvatar {
+func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool) func(any, bool) playedAvatar {
 	t.Helper()
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
@@ -148,10 +150,10 @@ func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, 
 	settle(`!!window.overgo?.speechPlayer && !!overgo.sseEvents`)
 	pressKey(t, ctx, browser, "a", 65)
 	check(observeAvatarPlayback)
-	return func(sound artifact.ID, interrupt bool) playedAvatar {
+	return func(sound any, interrupt bool) playedAvatar {
 		t.Helper()
 		var p playedAvatar
-		testcheck.NoError(t, browser.Evaluate(ctx, fmt.Sprintf("playTurn(%q,%q,%q,%t,%t)", recipe, portrait, sound, interrupt, preview), &p))
+		testcheck.NoError(t, browser.Evaluate(ctx, fmt.Sprintf("playTurn(%q,%q,%s,%t,%t)", recipe, portrait, testcheck.Must(json.Marshal(sound))(t), interrupt, preview), &p))
 		p.preview = preview
 		state := testcheck.Must(h.operations.Wait(ctx, p.Timeline.Turn))(t)
 		if interrupt && (state.State != operation.StateCancelled || len(state.Outputs) != 0) || !interrupt && state.State != operation.StateCompleted {

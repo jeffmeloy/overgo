@@ -1390,8 +1390,9 @@
   overgo.streams = { reply, media, responses, replay };
   overgo.decodeBase64 = decodeBase64;
   overgo.speechPlayer = speechPlayer;
+  overgo.speechInput = (capability, text, voice) => ({ [overgo.bodyControl(capability.controls)?.name || "input"]: spokenText(text), ...voice });
   overgo.synthesize = async (capability, text, signal, voice) => {
-    const input = { [overgo.bodyControl(capability.controls)?.name || "input"]: spokenText(text), ...voice };
+    const input = overgo.speechInput(capability, text, voice);
     const result = await runSpeech(capability, input, signal, [], { deferPlayback: true });
     return artifactOf(result.data[0].url);
   };

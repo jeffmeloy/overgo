@@ -12,15 +12,6 @@
       "title": "Improve long takes using ComfyUI-H3-Motion-Context 4f4771d as a conceptual reference only. Copy no GPL code, plugins, planner or UI. Use native Go and saved stages. Test only observed faults on matched inputs. Keep defaults on a tie, regression or unproven benefit. No v14 handoff is needed for independent H3 work.",
       "steps": [
         {
-          "id": "recorded-take",
-          "title": "Replay the five recorded H3 hops and measure the four visible joins without drawing.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3RecordedTake$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Pin the original MP4s under experiments/h3-video/recorded-take. Check the 24 fps clock, 22-frame trim, retained saturation and luma, edge jumps, motion over the last 17 frames and 32 kHz audio endpoints. Distinguish a short stream from audible lag. Keep this playback baseline separate from fixed-seed evidence."
-        },
-        {
           "id": "audio-endpoint",
           "title": "Fit generated H3 sound to the exact video endpoint without changing the source recording or model grid.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
@@ -28,10 +19,7 @@
             "internal/latentvideo",
             "internal/media"
           ],
-          "rationale": "Four 107-frame clips end 8.33 ms short. Keep the 40 Hz model input, stereo phase and decoded prefix intact. Check both rounding directions and exact grid hits through MP4 and WebM. Preserve silent clips, original driving audio and Realita. Measure container timestamps separately from decoded padding.",
-          "depends_on": [
-            "h3-chain/recorded-take"
-          ]
+          "rationale": "Four 107-frame clips end 8.33 ms short. Keep the 40 Hz model input, stereo phase and decoded prefix intact. Check both rounding directions and exact grid hits through MP4 and WebM. Preserve silent clips, original driving audio and Realita. Measure container timestamps separately from decoded padding."
         },
         {
           "id": "audio-rate-and-grid",
@@ -43,10 +31,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Derive trims from cumulative positions at 24 fps and 40 ticks/s. Carry fractional phase across 22-frame overlaps and variable hops. Check lag with impulses, actual speech and end markers through export. Inspect stream rates and reject incompatible audio copy or convert once. Preserve the 48 kHz mix, original driving PCM, Drama 3 and post-mixed music. Check the existing clean sound hold.",
-          "depends_on": [
-            "h3-chain/recorded-take"
-          ]
+          "rationale": "Derive trims from cumulative positions at 24 fps and 40 ticks/s. Carry fractional phase across 22-frame overlaps and variable hops. Check lag with impulses, actual speech and end markers through export. Inspect stream rates and reject incompatible audio copy or convert once. Preserve the 48 kHz mix, original driving PCM, Drama 3 and post-mixed music. Check the existing clean sound hold."
         },
         {
           "id": "stage-reuse",
@@ -72,8 +57,7 @@
           ],
           "rationale": "Reuse saved stages. Pin controls before changing a draw. Pair static backgrounds and intentional light or camera changes. Compare the two passes, decoded overlap, first retained frame and final cut. Record L1, correlation, local luma and chroma, sharpness, motion, stereo lag, timing and peak memory. Measure repeat spread and set per-fault acceptance bounds. A missing fault closes only its measured comparison.",
           "depends_on": [
-            "h3-chain/stage-reuse",
-            "h3-chain/recorded-take"
+            "h3-chain/stage-reuse"
           ]
         },
         {

@@ -1,5 +1,5 @@
 {
-  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Keep all unfinished scope in priority order, including partial results. Reuse current evidence. Require native capability and matched quality, cold and warm timing, memory and failure bounds. Record pinned comparator rejections as unsupported and proven supply limits as inapplicable only for the affected test. Preserve prior controls, budget and audit isolation. Report real losses. No credit for a report or a smoke alone. Start with the smallest check of changed output. Expand only for missing evidence, measured loss or a close call. Move blocked work down the queue and continue independent work without waiting. Check GPU availability before a draw.",
+  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Keep all unfinished work in priority order. Move blocked work lower and continue independent Go work while the GPU is busy. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone.",
   "baseline": {
     "commit": "c6cc70b98",
     "production": 2801053,
@@ -8,9 +8,721 @@
   },
   "items": [
     {
-      "id": "targeted-studies",
-      "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
+      "id": "avatar-dialogue",
+      "title": "Make the installed H3 shot follow an exact line. Use existing Go stage timings for loads, conditioning, sampling, upscale, decode and mux. Retain both passes’ latents, sound and inputs for speed checks. Share one renderer across movies and avatars.",
       "steps": [
+        {
+          "id": "fixed-speech",
+          "title": "Drive one H3 shot with recorded speech while keeping the original soundtrack.",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/media",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3DrivenSpeech$'",
+          "rationale": "Try local PRISM first. Use EncodeRef2VAAudio on a 32 kHz working copy. Test pinning clean speech at audio time 1 in both passes, updating video only and muxing the source once. Hold portrait, words and seed fixed against ordinary Ref2VA. Shift a pause and require mouth motion to follow it with identity intact. If PRISM fails try a documented RefA2V checkpoint on the same pair. Shared VAE hashes alone prove nothing. Preserve this pair for speed checks."
+        },
+        {
+          "id": "served-clip",
+          "title": "Offer a discoverable speech-driven video recipe on /v1/videos/generations.",
+          "depends_on": [
+            "avatar-dialogue/fixed-speech"
+          ],
+          "files": [
+            "internal/server",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/modelrecipe",
+            "internal/media"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestServedAvatarClip$'",
+          "rationale": "Expose portrait and driving_audio artifact IDs, prompt and seed via the existing capability catalog and video route. Keep reference_audio for voice or style and old requests unchanged. Refuse incompatible selections before allocation. Derive frames from samples, pad to the model grid and trim without cutting words. Verify onset and end within one frame, source IDs and replay without drawing. Use the changed-pause case for the served proof when possible."
+        },
+        {
+          "id": "client-performance",
+          "title": "Replay BookStudio and Fantasi requests against the same served clip without loading a model.",
+          "depends_on": [
+            "avatar-dialogue/served-clip"
+          ],
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/mediacapability",
+            "internal/media"
+          ],
+          "verify": "go test -count=1 ./internal/server -run '^TestAvatarClientRoundTrip$'",
+          "rationale": "Use real client payloads with a saved portrait, WAV and accepted Drama 3 line. BookStudio drives on-screen speech from that line and mixes it once. Keep voice samples and offscreen narration separate. Fantasi animates a saved still and recovers the clip after reload. Check timestamps, media and source IDs from the served fixture. Share it with the editor tests."
+        }
+      ]
+    },
+    {
+      "id": "avatar-speed",
+      "title": "Optimize the costliest measured stage first. Compare one change at a time. Profile Go hot paths with pprof and -benchmem on saved inputs. Reuse bounded buffers and avoid frame copies and disk round trips. Keep only end-to-end wins. Expose preview and final presets. Never silently downgrade export.",
+      "steps": [
+        {
+          "id": "refpacks",
+          "title": "Reuse unchanged character cards, voice and loaded stages across two lines in a bounded session.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/latentimage",
+            "internal/graphruntime",
+            "internal/server"
+          ],
+          "rationale": "Ref2VA shares audio across passes already. Cache invariant Picture and Audio tensors as safetensors by source, model, encoder, adapter, policy and canvas. Keep prepared voice and hot stages only if headroom and reload cost warrant it. Isolate changed speech, text and history. Check identity changes, eviction, cancellation and close. Compare second-line time and output to uncached within existing bounds. Charge encode, writes, reads, reload, latency and retained VRAM. Keep only net savings.",
+          "depends_on": [
+            "avatar-dialogue/served-clip"
+          ]
+        },
+        {
+          "id": "decoder",
+          "title": "Compare first-pass preview, fast decoding and temporal upscale at equal delivered size.",
+          "depends_on": [
+            "avatar-dialogue/fixed-speech"
+          ],
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "cmd/evaluate",
+            "internal/media",
+            "internal/server"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAvatarDecoderTradeoff$'",
+          "rationale": "Replay saved first-pass and refined latents with full H3 and compatible Sol-H3 24L or FastH3 8L. For drafts test omitting refinement. If pixels dominate compare lower-resolution generation plus NanoVSR to native delivery. Charge transfers, decode, upscale, playback and peak memory. Check lips, eyes, teeth, seams, identity and shimmer. Confirm first playable frame and total cost once for the winner. Keep full export if detail suffers. Optional weights cannot block the first-pass preview."
+        }
+      ]
+    },
+    {
+      "id": "host-evidence",
+      "title": "Reuse existing records while the GPU is occupied. Use table-driven Go cases over saved inputs, one focused uncached check per change and the normal gate. Reuse matching lane results.",
+      "steps": [
+        {
+          "id": "baseline",
+          "title": "Replay the scoped repair results and locate losses after the worker reaches the right code.",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditorBaseline$'",
+          "rationale": "Read repair_scope.json, repair_search.go and audit receipts in Go without inference. Of 41 scoped Qwen4-35B-A3B reproductions, 38 read and 29 edited the target line. Of 13 verified, ranks 26 and 41 lost credit. Reconcile 11 retained fixes by case. Separate revisions, build errors, assertion misses and budget exits. Test that 50 gains and 57 losses lose. Set a worthwhile gain and cost per audited fix before tuning. Reserve disjoint later families by time before selection."
+        },
+        {
+          "id": "timing-spread",
+          "title": "Keep changes in performance from being counted as timing noise.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAnImprovementDoesNotWidenTheLossAllowance$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-1035. Replay published readings once on the host. Compare variation within matching revisions with the current estimate, including sparse windows. Use one calibrated rule for reachesLimit and judging. A faster version must not hide a later decline. Check Flash Next’s six reported loads, then 38,050 ms should call for confirmation and a confirmed median of 38,050 ms should flag loss. Keep stable cells at one reading. No new catalog run."
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-gui",
+      "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
+      "steps": [
+        {
+          "id": "production-mode",
+          "title": "Choose Movie, Avatar Reads Script or Avatar Follows Audio in New Project and Project Settings.",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioProductionModes$'",
+          "rationale": "Extend Overgo’s existing BookStudio tab and film record. Default older films to Movie with book adaptation, cast and storyboard. Ask only for inputs of the selected mode. Allow recording or footage without a book. Show compatible recipes and reasons for disabled actions. Switch, save and reopen without losing assets, edits or approved takes. Use existing script, card, timeline and output views."
+        },
+        {
+          "id": "presenter",
+          "title": "Choose a character, portrait, voice, framing and background, then preview a short take.",
+          "depends_on": [
+            "bookstudio-gui/production-mode",
+            "avatar-dialogue/client-performance"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioPresenterPreview$'",
+          "rationale": "Reuse a cast card, upload a portrait or generate one. Choose a preset or consented voice sample only for synthesis. Keep appearance and voice independently editable. Offer headshot or bust framing, full screen or picture-in-picture, with a still or video background. Preview a selected passage or audio range before rendering. Persist presenter settings by ID and allow a scene override."
+        },
+        {
+          "id": "script-reader",
+          "title": "Read a pasted or imported script verbatim with one presenter or assigned speakers.",
+          "depends_on": [
+            "bookstudio-gui/presenter"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioScriptReader$'",
+          "rationale": "In Script Studio split by chapter, paragraph or speaker. Preserve the words without automatic screenplay adaptation. Let users assign voices, mark stage directions, edit pauses, pace and expression, and audition a line using Drama 3. Drive each avatar from the accepted line. Offscreen narration stays off camera. Change one sentence and show that unaffected lines, voice choices and approved takes survive."
+        },
+        {
+          "id": "audio-reader",
+          "title": "Import an audiobook or audio track, map its speakers and animate to the original performance.",
+          "depends_on": [
+            "bookstudio-gui/presenter"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioRecordedPerformance$'",
+          "rationale": "Import a long recording or ordered files, including chaptered audiobooks. Show a waveform, chapter markers, trim handles and optional transcript or subtitle alignment. Assign speakers and adjust boundaries manually. Keep the source as the timeline clock and export audio. A speech stem may guide lips over a separate mix. Preserve silence and non-speech sections as holds or cutaways. Verify playback without TTS, a voice-sample limit or duplicate sound."
+        },
+        {
+          "id": "mixed-timeline",
+          "title": "Cut between movie scenes, on-camera readers, picture-in-picture and narrated cutaways on a single timeline.",
+          "depends_on": [
+            "bookstudio-gui/production-mode"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioMixedTimeline$'",
+          "rationale": "Override a chapter, shot or range. Show speaker, waveform, captions and pictures. Cut to movie or stills over narration, resize or hide the presenter and return at the matching word. Scrub, undo and reopen. A visual edit changes only affected pictures and dependent continuations. Preserve the audio. Benchmark Go timeline edits on longer saved takes to catch repeated scans and allocations."
+        },
+        {
+          "id": "chapter-export",
+          "title": "Preview a selection, resume an interrupted render and export a clip, chapter or complete production.",
+          "depends_on": [
+            "bookstudio-gui/script-reader",
+            "bookstudio-gui/audio-reader",
+            "bookstudio-gui/mixed-timeline",
+            "avatar-dialogue/client-performance"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestBookStudioAvatarChapterExport$'",
+          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets through overlap and trim. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges."
+        }
+      ]
+    },
+    {
+      "id": "repair-advice",
+      "title": "Test cheaper R³ advice before editing weights. An editor (L1) advises a fixed solver (L0). Use one Go scorer for cited, fixed and generated advice. Keep answers and judges outside candidate control. Report GPU time per additional audited fix when positive.",
+      "steps": [
+        {
+          "id": "strategy",
+          "title": "Try one generated repair strategy on the same spent cases after pricing fixed advice.",
+          "depends_on": [
+            "repair-memory/retrieval-wave1"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
+          "rationale": "Reuse cited results and available traces. An editor sees only earlier admitted failures and fixes and proposes one change to instructions, retrieval or tool order for the largest recoverable loss. Evaluate later spent cases chronologically, hiding answers. Match worker, judge, tools, scope, context, seeds and total cost to search and cited arms. Charge advice, timeouts and invalid attempts. Stop a losing screen when even all remaining wins cannot justify it."
+        },
+        {
+          "id": "confirm",
+          "title": "Select by audited gains minus lost solves and confirm the best strategy once on independent repairs.",
+          "depends_on": [
+            "repair-advice/strategy"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
+          "rationale": "Freeze one promising strategy before opening separate later families reserved at baseline. Exclude the 58 sealed retrieval cases and compounding panels. Compare once to search, best fixed advice and length-matched unrelated advice at equal total cost. Count gains, lost solves, ties and withdrawals. Require paired two-sided exact sign p\u003c0.05 against each control and no protected loss or context-only gain. Reuse the single-arm scorer. Retain the incumbent on uncertainty."
+        },
+        {
+          "id": "live-candidate",
+          "title": "Price one confirmed strategy or adapter in the existing live-cycle shadow evaluation.",
+          "depends_on": [
+            "repair-advice/confirm"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/inference",
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
+          "rationale": "Require a confirmed strategy or adapter, each eligible independently. Share live-cycle’s Go evaluator and matching episodes without waiting for memory gains. Shadow the incumbent on the proven task with fixed permissions and independent checks. Verify rollback and restart. Count net wins, review time, cost per success and break-even uses including failed searches. Stop on loss or breach. Keep defaults pending separate activation."
+        }
+      ]
+    },
+    {
+      "id": "avatar-direction",
+      "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
+      "steps": [
+        {
+          "id": "directed-cast",
+          "title": "Control expression, gaze and gestures over time and keep multiple speakers distinct.",
+          "depends_on": [
+            "avatar-dialogue/client-performance"
+          ],
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/server",
+            "internal/mediacapability",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarDirectedDialogue$'",
+          "rationale": "Use timed prompt segments and stable cast IDs. Start with one speaker, then alternate two with separate tracks. Check active mouth, silent listener, cue timing, identity after a cut and an unchanged line after an edit. Compose shots without simultaneous control. For returning locations reuse the joint reference study when applicable."
+        },
+        {
+          "id": "character-edit",
+          "title": "Replace a character in an existing take while retaining performance and background.",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability",
+            "internal/server",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarCharacterReplacement$'",
+          "rationale": "Compare a masked person swap to rerendering. Accept user masks first and reuse the SAM 3.1 comparison if available. Test Loxi-Edit only for a remaining gap. Serve the winning recipe. Match the selected portrait and retain pose, performance, occlusions, bystanders, background, timing and sound. Pass through frames without the subject when safe. Charge detection and check re-entry. A benchmark alone cannot deliver the edit."
+        },
+        {
+          "id": "object-edit",
+          "title": "Edit, replace or remove a selected object in a still or moving shot.",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/server",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTrackedObjectEdit$'",
+          "rationale": "Extend shared masked image and video editing with a source, time span, tracked mask, text instruction and optional replacement image. Use an ordinary prop crossing behind a hand. Require persistence across occlusion, correct reappearance or clean removal, intact foreground and stable unselected pixels. Preserve timing and audio. Expose only supported operations. Treat general object editing as an Overgo extension beyond character swap."
+        },
+        {
+          "id": "wardrobe",
+          "title": "Change a character's wardrobe without remaking the performance.",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability",
+            "internal/server",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarWardrobeContinuity$'",
+          "rationale": "Compare the existing edit route with upstream WearAct on a garment image and moving subject. Expose supported try-on recipes through the shared media route. Check fit through a turn, hands crossing clothing, face and background stability, soundtrack and render cost. Keep a specialist recipe only for a demonstrated gain."
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-edits",
+      "title": "Use one viewer for imported and generated footage. Swap a person from a cast card or portrait with redubbing separate. Edit, replace or remove a tracked prop with text or an asset. Try a garment image or card and save named outfits independently of identity and voice. Check turns, hand occlusions and reappearance.",
+      "steps": [
+        {
+          "id": "performance-cues",
+          "title": "Direct gaze, gestures, expression and speaker changes from the script and timeline.",
+          "depends_on": [
+            "bookstudio-gui/script-reader",
+            "bookstudio-gui/mixed-timeline",
+            "avatar-direction/directed-cast"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioCastCues$'",
+          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots."
+        },
+        {
+          "id": "selection",
+          "title": "Track a person or object through a selected range of an imported or generated take.",
+          "depends_on": [
+            "bookstudio-gui/production-mode"
+          ],
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioTrackedSelection$'",
+          "rationale": "Open an uploaded still, video or existing take directly in Cards or Timeline. Set in and out points. Click a subject, draw a box or paint a mask. Show a moving overlay and allow brush corrections and keyframes. Pause for correction on uncertain tracking or scene cuts. Save selection and range without rendering. Reopen a fixture after an occlusion and check that the selection stays on the chosen subject."
+        },
+        {
+          "id": "alternate-takes",
+          "title": "Preview, compare and undo person, object and wardrobe changes with one editor for alternate takes.",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "depends_on": [
+            "bookstudio-edits/selection"
+          ],
+          "rationale": "Use saved outputs for all three actions. Offer only operations the recipe supports. Show references, placement, cost and affected shots. Default to one range. Require explicit propagation. Compare at the same instant, accept or discard, undo and reopen. Preserve audio, bystanders and unselected frames. Verify each real route against the same contract as it lands.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioAlternateTakes$'"
+        }
+      ]
+    },
+    {
+      "id": "avatar-live",
+      "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
+      "steps": [
+        {
+          "id": "causal-video",
+          "title": "Emit the first playable speech-driven frames before the full reply has rendered.",
+          "depends_on": [
+            "avatar-dialogue/fixed-speech"
+          ],
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/graphruntime",
+            "internal/media",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestCausalAvatarWindows$'",
+          "rationale": "Use a documented causal recipe such as SenseNova-Realita. Prefill once, carry bounded attention keys and values and overlap context at valid chunk boundaries. Try 17-frame windows only if compatible. Compare with upstream across multiple windows. Verify playable output before completion, consecutive frames and samples, no duplicated motion, stable identity and bounded memory as length grows. Windowed decode of a full draw alone cannot qualify."
+        },
+        {
+          "id": "timed-stream",
+          "title": "Serve one cancellable stream of timestamped video and speech to local clients.",
+          "depends_on": [
+            "avatar-live/causal-video"
+          ],
+          "files": [
+            "internal/server",
+            "internal/media",
+            "internal/httpstream",
+            "internal/operation",
+            "internal/latentvideo"
+          ],
+          "verify": "go test -count=1 ./internal/server -run '^TestAvatarStreamTimeline$'",
+          "rationale": "Use the sample clock, monotonic frame timestamps and turn IDs. Share the file renderer. Bound Go queues and buffer ownership, propagate cancellation on disconnect and release the operation. Replay saved chunks with a slow consumer, partial tail and interruption. No stale frames or sound after a new turn. Keep drift within one frame. Check backpressure and allocation growth on the host."
+        },
+        {
+          "id": "voice-turns",
+          "title": "Interrupt a synchronized reply in Chat and keep a rehearsal take in BookStudio.",
+          "depends_on": [
+            "avatar-live/timed-stream",
+            "avatar-speed/refpacks",
+            "bookstudio-gui/presenter",
+            "bookstudio-gui/mixed-timeline"
+          ],
+          "files": [
+            "internal/server",
+            "internal/speechactivity",
+            "internal/speechrecognition",
+            "internal/speechsynth",
+            "internal/mediacapability",
+            "internal/bookstudio"
+          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",
+          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available."
+        },
+        {
+          "id": "overlap-and-precision",
+          "title": "Overlap video decode with the next chunk only where this improves playback alongside chat and speech.",
+          "depends_on": [
+            "avatar-live/causal-video"
+          ],
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/graphruntime",
+            "internal/cuda",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarSchedulingTradeoff$'",
+          "rationale": "Profile Ada first. Try low-priority decode during the next denoise chunk with bounded buffers and CUDA events. For measured transfer stalls try hot device weights then double-buffer pinned uploads only for overflow. Test existing INT8 before W4A8 on SM89. Compare one change at a time with reference outputs, sync, identity and cancellation intact. Charge first chunk, transfers, peak memory and chat latency. Confirm winners in the shared conversation trial."
+        },
+        {
+          "id": "single-gpu",
+          "title": "Sustain an interruptible 24 fps local conversation on the 48 GiB RTX 4090 D.",
+          "depends_on": [
+            "avatar-live/voice-turns"
+          ],
+          "files": [
+            "internal/server",
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/graphruntime",
+            "internal/inference",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
+          "rationale": "Run local ASR, chat, TTS and video together at 288 by 384, 24 fps. Measure cold and warm speech-end to audible and visible reply, buffer depth, sync, interruption delay and peak VRAM and RAM. Require first playback before render ends, 24 unique frames/s without stalls or accumulating delay across turns, sync within one frame and no stale media after interrupt. Report first chunk and whole turn separately. If short, retry only the measured bottleneck."
+        },
+        {
+          "id": "alternate-engine",
+          "title": "Measure where Vidu S3 adds value over the best native H3 avatar recipe.",
+          "depends_on": [
+            "avatar-dialogue/fixed-speech"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarEngineComparison$'",
+          "rationale": "Use a permitted Vidu S3 reference only for an unresolved live gap. Match source, size, audio, device and delivery. Include startup, first playable frame, throughput, sync, low-resolution drift, background stability and co-resident memory. Flag unmatched hardware. Compare locally before claiming speed. Pursue a native recipe only for repeatable advantage. Honor separate terms and keep external workers out."
+        }
+      ]
+    },
+    {
+      "id": "repair-memory",
+      "title": "Use the existing repair panels for retrieval, feedback and compounding. Preserve frozen budgets, controls and independent checks. Spend each panel only on a qualifying receipt. Reuse the same live and portability evaluations for R³ where they match.",
+      "steps": [
+        {
+          "id": "retrieval-wave1",
+          "title": "Price cited lessons on the 41 spent repairs against the existing audited search.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestACitedLessonIsPricedOnWaveOne$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the scoped worker, file reach, budget and cited window. Reuse matching search attempts. Exclude each target and future fixes from its lessons. Count audited gains minus losses including withdrawals. Run a length-matched unrelated placebo only at four or more net credits over search. Otherwise record the null and keep all 58 fresh cases sealed. Reuse each matching attempt and check the export on the host. Draft in overgo_plans/parked/retrieval-wave1-arms.patch.",
+          "depends_on": [
+            "host-evidence/baseline"
+          ],
+          "card_work": true
+        },
+        {
+          "id": "retrieval",
+          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "Read the spent-panel receipt first. Only at four or more net audited credits for cited over search, freeze the index, rule and export. On the 58 sealed repairs under the check’s packages compare search, cited and unrelated length-matched panel 1 lessons at equal budgets. Record gained, lost and tied solves and cost per fix. Require exclusive wins over both controls by two-sided exact sign p\u003c0.05. Separate the 18 local-credit lessons (SQA-998). Repeat search as specified.",
+          "depends_on": [
+            "repair-memory/retrieval-wave1"
+          ]
+        },
+        {
+          "id": "prefix-feedback-text",
+          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
+          "depends_on": [
+            "host-evidence/baseline"
+          ]
+        },
+        {
+          "id": "single-arm-screens",
+          "title": "Screen and ablate each T3 mechanism separately against the panel 2 incumbent on the same 58 scorable repairs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage2SingleArmScreens$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/landing"
+          ],
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "depends_on": [
+            "repair-memory/retrieval"
+          ]
+        },
+        {
+          "id": "freeze-and-compound",
+          "title": "Freeze about 92 new post-cb757d371 repairs by the same first-parent undo assertion rule. Separate compounding from static memory across panels 3 and 4.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "depends_on": [
+            "repair-memory/single-arm-screens"
+          ]
+        },
+        {
+          "id": "live-cycle",
+          "title": "Verify bounded local propose-test-land episodes for strong frozen or compounding memory gains.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage4LiveEnvelope$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/landing",
+            "cmd/loop",
+            "internal/inference"
+          ],
+          "rationale": "Use the shared shadow check with independently authored tests and judge, rollback and restart replay. Pin worker, memory and envelope. Enforce files, retries and card budget. Compare local proposals to ordinary work on protected measures, wall, GPU, refusals and review. Abort and report any scope breach, false credit or unexpected protected loss. Queue model-bound interactions and corrections separately only with real opt-in use. Keep the incumbent.",
+          "depends_on": [
+            "repair-memory/freeze-and-compound"
+          ]
+        },
+        {
+          "id": "base-portability",
+          "title": "Measure the net value of earlier repair tables on a newer base over 92 unseen repairs at matched effort.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/evaluation",
+            "internal/inference"
+          ],
+          "rationale": "Independent of live use. Freeze the cut after panel 2 or 3 for the following panel. Compare the newer base with and without tables against the old base. Bind model, serving policy and prior snapshot. Reject same-panel leakage and stale base_commit or model_digest. Revalidate changed facts and keep valid lessons. Reuse eligible comparisons with editor transfer.",
+          "depends_on": [
+            "repair-memory/freeze-and-compound"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r3-weights",
+      "title": "Only after a cheaper repair method has a confirmed gain and a measured residual failure. Test a small reversible adapter before recursive search. Reuse the Go LoRA path, isolate caches and leave base weights and defaults unchanged.",
+      "steps": [
+        {
+          "id": "bounded-edit",
+          "title": "Represent a proposed projection edit as a removable adapter against an immutable base.",
+          "depends_on": [
+            "repair-advice/confirm"
+          ],
+          "files": [
+            "internal/model",
+            "internal/tensor",
+            "internal/inference",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 ./internal/model -run '^TestBoundedProjectionEdit$'",
+          "rationale": "Reuse LoRA loading and tensor.ValidLowRankUpdate. Accept structured factors or deterministic factor recipes only. Bind the base digest, target, shape, rank, scale and precision. Start with one rank-one MLP output update where supported. Enforce a predeclared relative norm cap after rounding, including cumulative drift. Reject wrong bases, nonfinite, oversized, duplicate and ineffective edits before scoring. Verify the resulting projection against direct multiplication."
+        },
+        {
+          "id": "served-effect",
+          "title": "Establish that a proposed edit changes the intended computation on the installed quantized model.",
+          "depends_on": [
+            "r3-weights/bounded-edit"
+          ],
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/tensor",
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestServedProjectionEdit$'",
+          "rationale": "Try local Qwen3.5-4B or 9B with a supported projection. Match prompt, seed, batching and cache state for base, zero delta, known nonzero adapter and restored base. Compare activation or logit changes with a reference calculation and verify clean reload. Resolve zero-delta verdict changes or cross-session leakage before selection. Store reversible factors and parent IDs in OvergoDB. No checkpoint rewrite."
+        },
+        {
+          "id": "solver-repair",
+          "title": "Measure whether a local 27B editor repairs a fresh smaller solver better than cheaper alternatives.",
+          "depends_on": [
+            "r3-weights/served-effect"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference",
+            "internal/loratrain"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSmallSolverRepair$'",
+          "rationale": "Use a local editor such as Qwen3.8-27B. Target one non-truncated issue such as repetition or malformed calls. Inspect diagnostic activations only. Reset the smaller solver per proposal. Include successes and general ability anchors. Screen against untouched, best prompt or decode fix and rank/norm-matched random edits. Try trained LoRA only for a plausible win. Freeze the finalist and require net gains after losses on disjoint executable tasks at equal total cost."
+        }
+      ]
+    },
+    {
+      "id": "r3-recursion",
+      "title": "Keep solver (L0), editor (L1) and improver (L2) separate even on shared weights. Require a confirmed gain from each prerequisite. Limit attempts, tokens and GPU time up front from measured cost. Charge failures and stop on futility, saturation, overrun or protected loss.",
+      "steps": [
+        {
+          "id": "editor-selection",
+          "title": "Choose an editor by the gains its proposed edits deliver on reset solvers.",
+          "depends_on": [
+            "r3-weights/solver-repair"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorSelectionOnFreshSolvers$'",
+          "rationale": "Only after a useful solver edit. Let L2 inspect failed development edits and propose bounded adapters to copies of L1. Each candidate edits the same fresh L0 on paired cases. Keep L0 patches with evidence. Carry forward only the winning editor adapter. Score direct answers separately. Before ranking, cap distinct proposals, trials, tokens and GPU time. Stop when remaining wins cannot beat the parent or pay for search. Log rejected attempts and their cost."
+        },
+        {
+          "id": "improver-test",
+          "title": "Can the selected editor produce a better successor when given the ancestor's original weights?",
+          "depends_on": [
+            "r3-recursion/editor-selection"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
+          "rationale": "Adapt the paper's one-step comparison after an editor win. Give the original and selected proposers identical starting editor weights, diagnostic failures and budgets. Include unchanged and constraint-matched random successors. Have each successor edit clean solvers. Compare on untouched task families and fresh seeds in pairs. Report uncertainty by task, the selection-to-confirmation gap and direct accuracy. A seed change on familiar tasks alone cannot establish transfer."
+        },
+        {
+          "id": "compound",
+          "title": "Separate recursive improvement from inherited edits, accumulated examples and extra search.",
+          "depends_on": [
+            "r3-recursion/improver-test"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference",
+            "internal/agentloop"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRecursiveEditorCompounding$'",
+          "rationale": "After confirmed one-step gain, compare evolving versus frozen proposers with equal evidence and total budgets over successive rounds. Include a fixed editor with growing memory via freeze-and-compound. Reset L0 each time. Try all roles on one Qwen3.8-27B base with isolated adapters if it fits. Require repeated net wins over frozen on disjoint later tasks. Retire exposed panels. Stop at saturation or exhausted budget. Report one-off gains separately."
+        },
+        {
+          "id": "new-base",
+          "title": "Check whether the editor can repair a different solver without carrying incompatible weights.",
+          "depends_on": [
+            "r3-recursion/editor-selection"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference",
+            "internal/agentloop"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorBaseTransfer$'",
+          "rationale": "Share controls and receipts with repair-memory/base-portability. Freeze the editor and change the target model or quantization. Re-derive a legal edit on the new base from new diagnostic failures. Compare against its own unedited score and the original editor at equal effort. Reject stale adapter bindings. Record negative transfer and limit any gain to the tested model and task."
+        },
+        {
+          "id": "domain-transfer",
+          "title": "Test one editor on an independently scored Overgo task outside its selection domain.",
+          "depends_on": [
+            "r3-recursion/editor-selection"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/agentloop",
+            "internal/mediacapability"
+          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorDomainTransfer$'",
+          "rationale": "First try code or tool repair from a math-selected editor, or BookStudio shot planning with held-out scripts and frozen executable continuity and timing checks. Compare the frozen editor with the ancestor and a task specialist. Measure downstream success, protected losses and end-to-end cost. Extend to speech, stills, motion, avatar sync or serving recipes only with a reliable independent measure. Report recipe gains separately from weight gains."
+        }
+      ]
+    },
+    {
+      "id": "targeted-studies",
+      "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
+      "steps": [
+        {
+          "id": "sam31-replacement",
+          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "When SAM 3.1 is available, reuse the character edit and its full rerender control. Compare the inverted mask from YAW_H3_R2V_v0_51r_Replacement.json with manual selection on the same subject. Report untouched background pixels, seam stability and GPU cost separately. Existing shared-seed cards suffice for unedited identity and clothing. No matting requirement for ordinary shots."
+        },
+        {
+          "id": "h3-refmod",
+          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Start when a staged film marks several returns. The v14 example uses this on only one of 25 hops. Match its first hop at a previously used location without a music-bed condition. Record the reference in place with MiniMaxH3Mod 54f93eb (MIT). Implement the missing causal multi-frame H3 VAE encoder in Go for the Overgo film path. Reuse matching inputs from the avatar work."
+        },
         {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
@@ -22,34 +734,15 @@
           "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
         },
         {
-          "id": "refpacks",
-          "title": "Measure H3 RefPack reload, encoding, VRAM and latency savings at unchanged output tolerance.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "id": "test-stage-reach",
+          "title": "Reduce repeated Go gate work when measured test time grows, preserving coverage.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
           "files": [
-            "internal/latentvideo",
-            "internal/mediacapability"
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/validate"
           ],
-          "rationale": "Deferred by the owner (12-24): shared-seed Z-Image-Turbo single-subject cards already hold character and wardrobe identity without matting. Only after H3 Ref2VA. Encode recurring Picture and Audio cards once as digest-keyed safetensors. Compare the cached path to uncached Ref2VA under identical output bounds. Keep this benchmark separate from base parity and subject replacement."
-        },
-        {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 inverted-mask single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Deferred by the owner (12-24): shared-seed Z-Image-Turbo single-subject cards already hold character and wardrobe identity without matting. Only after H3 Ref2VA. Use the YAW_H3_R2V_v0_51r_Replacement.json workflow as reference. Report untouched background pixels, seam stability and GPU time against a complete rerender in a separate verdict."
-        },
-        {
-          "id": "h3-refmod",
-          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Deferred by count (12-25): v14 attaches the reference only to a scene's first hop at a location an earlier scene used (no music-bed test), 1 of 25 hops in the one staged v14 film; no staged hop is stamped and no render here used it. Building needs the MiniMaxH3Mod node pack (54f93eb, MIT) run in place for a recording and a causal multi-frame H3 VAE encoder trunk lacks. Build when a staged v14 film stamps several returning hops."
+          "rationale": "Use gate logs to compare the test stage with 17–37 s in 31–149 s gates. If growing, use GODEBUG=gocachetest=1 to isolate misses including OVERGO_TREE_IDENTITY. Remove needless invalidation first. If needed share executed lane reach with host checks and delete the duplicate path. Compare a changed assertion, changed fixture, unrelated edit and unknown reach. Keep a safe fallback. Measure warm gate wall time before and after."
         },
         {
           "id": "consolidate-route",
@@ -61,17 +754,6 @@
             "internal/inference"
           ],
           "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
-        },
-        {
-          "id": "test-stage-reach",
-          "title": "Hold the gate's test stage by executed reach, as the lanes already are.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheTestStageRunsWhatTheChangeReaches$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol",
-            "cmd/validate"
-          ],
-          "rationale": "Start only if the stage grows: 17 to 37 s of gates of 31 to 149 s over five landings on 12-25. It reruns go test ./... on go's byte-keyed cache, and OVERGO_TREE_IDENTITY drops every whole-module test's result on each commit, while lanes hold results by function-level executed reach. Two mechanisms for one question: hold the test stage by the lanes' reach and delete the byte path."
         },
         {
           "id": "post-ref-wan-attention",
@@ -116,99 +798,6 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
-        }
-      ]
-    },
-    {
-      "id": "repair-memory",
-      "title": "Judge whether verified repairs compound into later ones. Distill lessons, judge cited retrieval and feedback against search on the sealed wave, then screen, compound and run live cycles. Keep repair-learning's frozen budgets, hidden answers and charged costs.",
-      "steps": [
-        {
-          "id": "retrieval-wave1",
-          "title": "Price a cited lesson on wave 1's scoped run before the sealed wave is spent on it.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestACitedLessonIsPricedOnWaveOne$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Wave 1's scoped run edits the known repair's line in 29 of 41 attempts and verifies 13: the loss comes after the place is found, where only a lesson's fix can pay. 58 sealed repairs can show only a gain near six with no loss. Run the cited arm on the same 41 first, and the length-matched placebo only if cited gains four credits more than it loses against the kept run. Short of that, keep the null and leave wave 2 sealed. Draft arms: overgo_plans/parked/retrieval-wave1-arms.patch."
-        },
-        {
-          "id": "retrieval",
-          "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Its command reads wave 1's receipt and refuses the sealed wave unless cited gained four more than it lost. Three arms on the 58 sealed repairs under the check's packages: search, cited, a length-matched unrelated wave 1 lesson. Needs a wave 2 plan, rule and export. Frozen index, matched budgets. Record gained, lost and tied solves and cost per fix. Exclusive wins against both controls by two-sided exact sign test p\u003c0.05. Report the 18 local-credit lessons (SQA-998) apart. Repeat the search.",
-          "depends_on": [
-            "repair-memory/retrieval-wave1"
-          ]
-        },
-        {
-          "id": "prefix-feedback-text",
-          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
-        },
-        {
-          "id": "single-arm-screens",
-          "title": "Screen and ablate each T3 mechanism separately against the panel 2 incumbent on the same 58 scorable repairs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage2SingleArmScreens$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/landing"
-          ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
-          "depends_on": [
-            "repair-memory/retrieval"
-          ]
-        },
-        {
-          "id": "freeze-and-compound",
-          "title": "Freeze about 92 new post-cb757d371 repairs by the same first-parent undo assertion rule. Separate compounding from static memory across panels 3 and 4.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
-          "depends_on": [
-            "repair-memory/single-arm-screens"
-          ]
-        },
-        {
-          "id": "live-cycle",
-          "title": "Verify bounded local propose-test-land episodes with separately authored checks, an independent judge, rollback and restart replay.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage4LiveEnvelope$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Require compounding or strong frozen gain. Enforce files, retries, card budget and rollback. Compare wall, GPU, refusals and review cost to ordinary work. Abort, retain incumbent and file any scope breach, unexpected protected loss or false credit. Only with real use and opt-in, queue model-bound interactions and corrections separately for independent checks. Pin envelope, worker and memory. Require local proposals and protected measures.",
-          "depends_on": [
-            "repair-memory/freeze-and-compound"
-          ]
-        },
-        {
-          "id": "base-portability",
-          "title": "Measure the net value of earlier repair tables on a newer base over 92 unseen repairs at matched effort.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Requires an installed newer base, independent of live trials. Compare new base with and without the table against old base. Cut after panel 2 for panel 3 or after panel 3 for panel 4. Reject same-panel leakage and stale base_commit or model_digest bindings. Revalidate changed knowledge and preserve valid lessons. Key by model, serving policy and prior snapshot.",
-          "depends_on": [
-            "repair-memory/freeze-and-compound"
-          ]
         }
       ]
     }

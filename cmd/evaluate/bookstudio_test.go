@@ -308,3 +308,42 @@ func TestBookStudioRangeSplice(t *testing.T) {
 		t.Fatal("accepted different frame clocks")
 	}
 }
+
+// splices.json records an independent FFmpeg atrim by PTS at each
+// decoded master cut, including the 43-frame card between scenes.
+func TestBookStudioMasterCuts(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "bookstudio", "ch1-2a72373b")
+	raw := testcheck.Must(os.ReadFile(filepath.Join(base, "splices.json")))(t)
+	if artifact.SHA256Hex(raw) != "4f7c2bdbdaa78780c7c6d140fafd805283e6259a2e90c471204da1fec6102067" {
+		t.Fatal("changed independent master cuts")
+	}
+	var want []struct {
+		ID     string `json:"id"`
+		Frame  int    `json:"master_frame"`
+		Hash   string `json:"master_frame_sha256"`
+		Sample int    `json:"expected_first_pcm_pts_96000"`
+		Extra  int    `json:"excess_pcm_samples"`
+	}
+	testcheck.NoError(t, json.Unmarshal(raw, &want))
+	report := testcheck.Must(readBookStudio(t.Context(), filepath.Join(base, "release"), "2a72373bcf1d98062c11b680bcae289c5705ebfefb522f34a1f218614de6894b", nil))(t)
+	var master struct {
+		Cuts []struct {
+			Shot, FrameSHA256               string
+			Frame, Sample, Missing, Overlap int
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(report.Clips[len(report.Clips)-1]))(t), &master))
+	if len(master.Cuts) != len(want) {
+		t.Fatalf("master has %d measured cuts, expected %d", len(master.Cuts), len(want))
+	}
+	for i, w := range want {
+		got := master.Cuts[i]
+		if w.ID == "intertitle" {
+			w.ID = ""
+		}
+		if got.Shot != w.ID || got.Frame != w.Frame || got.FrameSHA256 != w.Hash || got.Sample != w.Sample || got.Missing != 0 || got.Overlap != w.Extra {
+			t.Fatalf("cut %d: got %+v, wanted %+v", i, got, w)
+		}
+	}
+}

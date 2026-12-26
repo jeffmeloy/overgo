@@ -12,15 +12,6 @@
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
         {
-          "id": "master-cuts",
-          "title": "Verify aligned shot boundaries against decoded master frames and report PCM gaps and overlaps at each cut.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioMasterCuts$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "The pinned Chapter 1 alignment records all 13 selected takes. Replay currently discards it and lists clock events without identifying the affected cuts. Bind the aligned shot ranges and hashes to the decoded master, use the actual display timestamps, and reproduce the two overlapping windows (64 and 1024 samples) from the recorded PCM clock in one decode. Keep approval and unaligned releases separate."
-        },
-        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",

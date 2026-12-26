@@ -81,7 +81,18 @@ type bookAudit struct {
 	}
 }
 
+type bookAlignment struct {
+	Shot  string `json:"shot_id"`
+	Video string `json:"video_sha256"`
+	Start int    `json:"master_frame_start"`
+	End   int    `json:"master_frame_end_exclusive"`
+	Gap   int    `json:"gap_before"`
+	First string `json:"master_first_sha256"`
+	Last  string `json:"master_last_sha256"`
+}
+
 type bookReplay struct {
+	alignment                                    []bookAlignment
 	manifest, project                            []byte
 	Release, Project, Provenance, ManifestSHA256 string
 	Decoder                                      artifact.ID
@@ -90,11 +101,19 @@ type bookReplay struct {
 	Subtitles                                    []bookSubtitles `json:",omitempty"`
 }
 
+// A blank Shot marks the start of an intervening card or unassigned range.
+// Sample is on the decoded master clock, not an offset into packed PCM.
+type masterCut struct {
+	Shot, FrameSHA256               string
+	Frame, Sample, Missing, Overlap int
+}
+
 type bookClip struct {
-	VideoHolds                                                       []bookHold `json:",omitempty"`
-	Tail                                                             *bookCut   `json:",omitempty"`
-	VideoTimescale                                                   int        `json:",omitempty"`
-	VideoStartPTS                                                    int        `json:",omitempty"`
+	Cuts                                                             []masterCut `json:",omitempty"`
+	VideoHolds                                                       []bookHold  `json:",omitempty"`
+	Tail                                                             *bookCut    `json:",omitempty"`
+	VideoTimescale                                                   int         `json:",omitempty"`
+	VideoStartPTS                                                    int         `json:",omitempty"`
 	Fixture, Chapter, Scene, Take, PromptSHA256                      string
 	Seed                                                             int64
 	StartFrame, StartSample, Frames, VideoTicks, SampleRate, Samples int
@@ -235,7 +254,7 @@ func readBookStudio(ctx context.Context, directory, pin string, subtitles io.Wri
 		}
 		var doc bytes.Buffer
 		var dst io.Writer = io.Discard
-		if f.ID == "screenplay:project" || f.ID == "review:audit_report.json" {
+		if f.ID == "screenplay:project" || f.ID == "review:audit_report.json" || subtitles == nil && f.ID == "review:alignment.json" {
 			dst = &doc
 		} else if subtitles != nil {
 			continue
@@ -249,6 +268,11 @@ func readBookStudio(ctx context.Context, directory, pin string, subtitles io.Wri
 			err = json.Unmarshal(report.project, &project)
 		case "review:audit_report.json":
 			err = json.Unmarshal(doc.Bytes(), &audit)
+		case "review:alignment.json":
+			err = json.Unmarshal(doc.Bytes(), &report.alignment)
+			if err == nil && len(report.alignment) == 0 {
+				return nil, errors.New("empty BookStudio master alignment")
+			}
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.ID, err)
@@ -486,7 +510,60 @@ func (r *bookReplay) decode(ctx context.Context, tool string, root *os.Root, f b
 	return r.checkFrames(c, data, end-c.StartSample)
 }
 
+type masterFrame struct {
+	pts, duration int
+	hash          string
+}
+
+// Check both ends of each supplied range against the pictures decoded
+// during replay. Use the actual display clock, including held frames.
+// PCM packets can straddle a boundary. Count only the part of each jump
+// inside this first displayed frame and keep gaps separate from overlaps.
+func (r *bookReplay) checkCuts(c *bookClip, frames []masterFrame, scale, audioEnd int) error {
+	if len(r.alignment)+1 != len(r.Clips) {
+		return errors.New("master alignment does not cover every shot")
+	}
+	sample := func(pts int) int { return (pts*c.SampleRate + scale/2) / scale }
+	add := func(shot string, index int) {
+		frame := frames[index]
+		start, end := sample(frame.pts), sample(frame.pts+frame.duration)
+		cut := masterCut{Shot: shot, Frame: index, FrameSHA256: frame.hash, Sample: start, Missing: max(0, end-max(start, audioEnd))}
+		for _, jump := range c.PCMDiscontinuities {
+			a, b := jump.PTS-jump.Delta, jump.PTS
+			n := max(0, min(end, max(a, b))-max(start, min(a, b)))
+			if a > b {
+				cut.Overlap += n
+			} else {
+				cut.Missing += n
+			}
+		}
+		c.Cuts = append(c.Cuts, cut)
+	}
+	prev := 0
+	for i, a := range r.alignment {
+		clip := &r.Clips[i]
+		end := clip.Frames
+		if clip.Tail != nil {
+			end = clip.Tail.Frame + 1
+		}
+		if clip.Fixture != "video:"+a.Shot || clip.VideoSHA256 != a.Video || a.Start < prev || a.End <= a.Start || a.End > len(frames) || a.Start-prev != a.Gap || a.End-a.Start != end-clip.StartFrame ||
+			frames[a.Start].hash != a.First || frames[a.End-1].hash != a.Last {
+			return fmt.Errorf("master alignment differs at %s", clip.Fixture)
+		}
+		if prev < a.Start {
+			add("", prev)
+		}
+		add(a.Shot, a.Start)
+		prev = a.End
+	}
+	if prev < len(frames) {
+		add("", prev)
+	}
+	return nil
+}
+
 func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
+	var displayed []masterFrame
 	header := map[string]string{}
 	frames, audioEnd, rawSamples := 0, 0, 0
 	video := sha256.New()
@@ -510,6 +587,9 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 		case 0:
 			if pts != c.VideoStartPTS+c.VideoTicks || (c.Take != "" && duration != 1) || (c.VideoTimescale != 0 && duration < scale/r.FPS) {
 				return fmt.Errorf("non-contiguous video at frame %d (tick %d, expected %d, duration %d)", frames, pts, c.VideoStartPTS+c.VideoTicks, duration)
+			}
+			if c.Take == "" && len(r.alignment) > 0 {
+				displayed = append(displayed, masterFrame{pts, duration, digest})
 			}
 			io.WriteString(video, digest)
 			if duration > scale/r.FPS {
@@ -585,6 +665,11 @@ func (r *bookReplay) checkFrames(c *bookClip, data []byte, splice int) error {
 	}
 	if c.FrameSHA256 == "" || c.SplicePCMSHA256 == "" || c.Samples == 0 || c.Frames != 0 && frames != c.Frames {
 		return fmt.Errorf("incomplete MP4: %d frames, expected %d, %d samples", frames, c.Frames, c.Samples)
+	}
+	if len(displayed) > 0 {
+		if err := r.checkCuts(c, displayed, scale, audioEnd); err != nil {
+			return err
+		}
 	}
 	c.Frames = frames
 	c.VideoSHA256 = fmt.Sprintf("%x", video.Sum(nil))

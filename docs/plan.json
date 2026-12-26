@@ -12,17 +12,6 @@
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [
         {
-          "id": "finish",
-          "title": "Draft quickly and refine only selected takes before assembly.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSelectiveRefinement$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/latentvideo",
-            "internal/media"
-          ],
-          "rationale": "Skip valid stages by digest. Keep each take’s draft, final, optional upscale, frame interpolation and sharpening distinct where supported. Honor overlap and original timebase at joins. Compare full and resumed exports using pinned media. A caption change touches zero generation stages. A failed upscale leaves the selected draft and earlier completed work usable."
-        },
-        {
           "id": "cost",
           "title": "Measure the preview and retry paths with real weights before enabling faster defaults.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPreviewAndRetryCost$'",
@@ -31,10 +20,7 @@
             "internal/bookstudio",
             "internal/latentvideo"
           ],
-          "rationale": "Pin recipe, source, seeds, device and budget. Compare existing and proposed first preview, one changed shot and resumed final render. Record cold and warm times, peak VRAM, memory, failures and reused stages. Try bounded Go pipelines, shared GPU stages and cancellation only where traces justify them. Require a repeatable gain with intact sync, identity and protected frames for a default change.",
-          "depends_on": [
-            "studio-render/finish"
-          ]
+          "rationale": "Pin recipe, source, seeds, device and budget. Compare existing and proposed first preview, one changed shot and resumed final render. Record cold and warm times, peak VRAM, memory, failures and reused stages. Try bounded Go pipelines, shared GPU stages and cancellation only where traces justify them. Require a repeatable gain with intact sync, identity and protected frames for a default change."
         }
       ]
     },
@@ -90,8 +76,7 @@
           ],
           "rationale": "Exercise the real page with approved saved shots spanning chapters. Offer preview, final MP4, captions and supported editor interchange. Surface missing approvals before work. Interrupt mid-export, resume, decode chapter joins and verify titles, sound, captions, durations and reused outputs. Keep a human-approved golden reference and the live plain-text writer trial separate.",
           "depends_on": [
-            "studio-production/timeline",
-            "studio-render/finish"
+            "studio-production/timeline"
           ]
         }
       ]

@@ -84,8 +84,9 @@ func studioFixture(t *testing.T) (*Handler, string) {
 	}
 	workspace.answer = func(capability WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
 		var asked struct {
-			Frames int   `json:"frames"`
-			Seed   int64 `json:"seed"`
+			Frames int    `json:"frames"`
+			Seed   int64  `json:"seed"`
+			Preset string `json:"preset"`
 		}
 		testcheck.NoError(t, json.Unmarshal(input, &asked))
 		switch capability.Task {
@@ -100,9 +101,14 @@ func studioFixture(t *testing.T) (*Handler, string) {
 			testcheck.NoError(t, speechsynth.ValidateSynthesisRequest(line))
 			return keep(audio, "audio/wav"), true
 		}
+		// Draft and final use the same seed, but produce distinct frames.
+		colour := "gray"
+		if asked.Preset == "draft" {
+			colour = "silver"
+		}
 		file := filepath.Join(t.TempDir(), "clip.mp4")
 		said, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: []string{
-			"-f", "lavfi", "-i", "color=c=gray:s=224x128:r=24,noise=alls=12:allf=t:all_seed=" + fmt.Sprint(asked.Seed%1000), "-f", "lavfi", "-i", "sine=f=500:r=48000",
+			"-f", "lavfi", "-i", "color=c=" + colour + ":s=224x128:r=24,noise=alls=12:allf=t:all_seed=" + fmt.Sprint(asked.Seed%1000), "-f", "lavfi", "-i", "sine=f=500:r=48000",
 			// End the test sources independently. A video frame limit must
 			// never stop the audio encoder before the last fade samples.
 			"-vf", fmt.Sprintf("trim=end_frame=%d", asked.Frames), "-af", fmt.Sprintf("atrim=end_sample=%d", asked.Frames*48000/24), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", file,

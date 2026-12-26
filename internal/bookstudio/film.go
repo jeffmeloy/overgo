@@ -719,6 +719,9 @@ func (st *Studio) framesOf(ctx context.Context, clip artifact.ID) (int, error) {
 		return 0, err
 	}
 	shape, err := media.DecodeMP4Shape(data)
+	if err == nil && shape.FPS != limitsNow().FramesPerSecond.count() {
+		return 0, fmt.Errorf("clip runs at %d fps instead of the film rate", shape.FPS)
+	}
 	return shape.Frames, err
 }
 

@@ -1137,3 +1137,71 @@ func TestStudioTakeDependencyScope(t *testing.T) {
 		t.Fatal(restored)
 	}
 }
+
+func TestStudioSelectiveRefinement(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx := t.Context()
+	f := river()
+	f.Script.Scenes = f.Script.Scenes[1:]
+	id := m.create(f).ID
+	r := videoRequest("h3")
+	r.Preset, r.Seed, r.Prompt, r.Frames = "draft", 19, "The ferry crosses.", limitsNow().ShortestClipFrames.count()
+	draft := Take{Inputs: &r, Seed: r.Seed, Frames: r.Frames, Prompt: r.Prompt, From: 2, To: r.Frames - 1,
+		Clip: m.keep(clip(t, r.Frames, 5, 0), media.MP4MediaType)}
+	const shot = "c"
+	testcheck.Must(m.Change(ctx, id, func(f *Film) error {
+		f.Takes[shot] = []Take{draft}
+		f.Keep[shot] = draft.Clip.String()
+		return nil
+	}))(t)
+	refine := func() string {
+		t.Helper()
+		branch := map[string]any{"refine": true, "take": 1, "revision": m.film(id).Revision}
+		testcheck.Must(m.do("make", map[string]any{"film": id, "shot": shot, "branch": branch}))(t)
+		m.making.Wait()
+		p, _ := m.progress(id, 0)
+		return p.Left
+	}
+	m.refuse = func(path, body string) bool { return path == "/v1/videos/generations" }
+	if refine() == "" || len(m.film(id).Takes[shot]) != 1 || m.film(id).kept(shot).Clip != draft.Clip {
+		t.Fatal("a failed final replaced the selected draft")
+	}
+	m.refuse = nil
+	if failed := refine(); failed != "" {
+		t.Fatal(failed)
+	}
+	now := m.film(id)
+	takes := now.Takes[shot]
+	if len(takes) != 2 || now.kept(shot).Clip != draft.Clip || !reflect.DeepEqual(takes[0], draft) {
+		t.Fatalf("lost the draft: %+v", takes)
+	}
+	final := takes[1]
+	want := r
+	want.Preset, want.SaveTail = "final", true
+	if !reflect.DeepEqual(*final.Inputs, want) || final.Parent != draft.Clip || final.From != draft.From || final.To != draft.To || !final.Tail.Valid() || final.Clip == draft.Clip {
+		t.Fatalf("refinement changed prepared inputs or lost the cut: %+v %+v", final, final.Inputs)
+	}
+	now = testcheck.Must(m.Change(ctx, id, func(f *Film) error {
+		f.Keep[shot] = final.Clip.String()
+		f.Script.Scenes[0].Shots[0].Readable = []string{"Last ferry"}
+		return nil
+	}))(t)
+	m.asked = nil
+	if failed := refine(); failed != "" || len(m.asked) != 0 || len(m.film(id).Takes[shot]) != 2 {
+		t.Fatalf("reopened final after caption edit ran %v: %s", m.asked, failed)
+	}
+	parts := testcheck.Must(now.timeline())(t)
+	if parts[0].runs != draft.To-draft.From || parts[0].shots[0].from != draft.From || parts[0].shots[0].clip != final.Clip {
+		t.Fatal("the timeline moved the selected take")
+	}
+	export := func() []byte {
+		t.Helper()
+		cut := testcheck.Must(m.cut(ctx, now, parts))(t)
+		return testcheck.Must(os.ReadFile(filepath.Join(m.Folder, id, cut.Film)))(t)
+	}
+	first := export()
+	if !bytes.Equal(first, export()) || testcheck.Must(media.DecodeMP4Shape(first))(t).Frames != draft.To-draft.From {
+		t.Fatal("resuming the export changed the movie or its duration")
+	}
+}

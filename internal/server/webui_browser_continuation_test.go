@@ -141,6 +141,16 @@ func TestWebUIBrowserStudioContinuation(t *testing.T) {
 		shot.Continuation.Valid() || shot.Overlap != 0 || shot.DriftStats != nil || final.Production.Footage != source || final.Screens[2].Offset != 0 {
 		t.Fatalf("draft restart inherited a continuation or lost the original: %+v", shot)
 	}
+
+	check(`(pressStudio(panel,"Refine this draft"),true)`)
+	settle(`panel.textContent.includes("Take 2 · 124 frames · final") && !statusOfFilm().includes("Being made")`)
+	finished := state()
+	draft := final.Takes["shot-3"][0]
+	refined := finished.Takes["shot-3"][1]
+	if len(ws.inputs) != 5 || read(4).Seed != read(3).Seed || read(4).Prompt != read(3).Prompt || read(4).Video != read(3).Video ||
+		!read(4).SaveTail || refined.Parent != draft.Clip || refined.Clip == draft.Clip || finished.Screens[2].Clip != draft.Clip {
+		t.Fatal("finishing changed the chosen draft, seed or reference")
+	}
 }
 
 func TestWebUIBrowserStudioApprovedChain(t *testing.T) {

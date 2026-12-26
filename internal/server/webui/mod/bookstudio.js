@@ -306,9 +306,12 @@ export const studio = (function () {
             ...ends(["takes", id, String(index)])), impact);
           if (take.inputs?.model) {
             const parent = taken.find(each => each.clip === take.parent);
-            const branch = (prompt, locked) => ask("/bookstudio/make", { film: project, shot: id, branch: { revision, take: index + 1, prompt, locked } });
+            const branch = (prompt, locked, refine) => ask("/bookstudio/make", { film: project, shot: id, branch: { revision, take: index + 1, prompt, locked, refine } });
+            const draft = take.inputs.preset === "draft";
             controls.append(card(label(take) + (parent ? " from " + label(parent) : "") + " · Seed " + take.seed,
               branchEditor(overgo, button, take.inputs.prompt, branch),
+              draft && button("Refine this draft", () => branch(undefined, undefined, true)),
+              draft && el("p", { class: "note", text: "Finish the saved prompt and seed at full quality. Compare the result before choosing which take to keep." }),
               el("p", { class: "note", text: "Another seed uses the saved prompt. Rewrite prompt keeps the seed. Choose Keep this take to change the film." }),
               overgo.fold("Saved inputs", false, el("div", { class: "preview-text", text: JSON.stringify(take.inputs, null, 2) }))));
           } else controls.append(el("p", { class: "note", text: "This take has no saved generation inputs or recipe. Select an area to edit it." }));
@@ -317,7 +320,7 @@ export const studio = (function () {
         }
         return [
           monitor,
-          row(...taken.map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
+          row(...taken.map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.inputs?.preset ? " · " + each.inputs.preset : "") + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
             "aria-pressed": String(each === take), onclick: () => watch(each) }))),
           controls,
           row(!take?.inputs && button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: project, revision, shot: id }))),

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -413,6 +414,7 @@ func (st *Studio) drawTake(ctx context.Context, request shotRequest) (Take, erro
 
 type takeBranch struct {
 	Locked   []int   `json:"locked,omitzero" says:"One-based prompt lines to preserve at their current positions during this rewrite."`
+	Refine   bool    `json:"refine,omitzero" says:"Finish this draft with its original seed and prepared inputs, leaving the draft available."`
 	Revision int     `json:"revision"`
 	Take     int     `json:"take" says:"Take number in the shot, starting at 1."`
 	Prompt   *string `json:"prompt,omitzero" says:"Replace the prompt at the same seed. Omit to change only the seed."`
@@ -440,12 +442,28 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 		return errors.New("this take has no saved generation inputs or recipe")
 	}
 	request, asked := *parent.Inputs, parent.Asked
-	if b.Prompt == nil {
-		for _, take := range takes {
-			request.Seed = max(request.Seed, take.Seed)
+	var invalidFinal error
+	if b.Refine {
+		if b.Prompt != nil || request.Engine != shotEngine || request.Preset != "draft" || request.Tail.Valid() || request.Overlap != 0 ||
+			request.Frames != parent.Frames || request.FPS != limitsNow().FramesPerSecond.count() || !parent.within() {
+			return errors.New("choose a complete H3 draft without changing its prompt or frame clock")
 		}
-		request.Seed++
-	} else {
+		// The native recipe checks each latent stage against the resolved
+		// model and its inputs. A saved final can skip the whole request.
+		request.Preset, request.SaveTail = "final", true
+		for _, done := range takes {
+			if done.Parent == parent.Clip && done.Frames == request.Frames && reflect.DeepEqual(done.Inputs, &request) {
+				if count, err := st.framesOf(ctx, done.Clip); err != nil {
+					if ctx.Err() != nil {
+						return err
+					}
+					invalidFinal = err
+				} else if count == done.Frames {
+					return nil
+				}
+			}
+		}
+	} else if b.Prompt != nil {
 		if strings.TrimSpace(*b.Prompt) == "" || *b.Prompt == request.Prompt {
 			return errors.New("enter a different prompt to keep the same seed")
 		}
@@ -455,14 +473,25 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 				return fmt.Errorf("restore locked prompt line %d", line)
 			}
 		}
-		request.Prompt, request.Seed = *b.Prompt, 0
+		request.Prompt = *b.Prompt
+	}
+	if b.Refine || b.Prompt != nil {
+		request.Seed = 0
 		asked, err = digest(request)
 		if err != nil {
 			return err
 		}
 		request.Seed = parent.Seed
+	} else {
+		for _, take := range takes {
+			request.Seed = max(request.Seed, take.Seed)
+		}
+		request.Seed++
 	}
 	return st.start(ctx, ask, f.Revision, func(ctx context.Context, say func(string)) error {
+		if invalidFinal != nil {
+			say(fmt.Sprintf("Rebuilding an unreadable final take: %v", invalidFinal))
+		}
 		if err := st.prepareRender(ctx, request.work(request.Frames)); err != nil {
 			return err
 		}
@@ -470,6 +499,12 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 		take, err := st.drawTake(ctx, request)
 		if err != nil {
 			return err
+		}
+		if b.Refine {
+			if take.Frames != parent.Frames || take.Inputs.Model != request.Model {
+				return errors.New("the finished take changed the recipe or frame count")
+			}
+			take.From, take.To = parent.From, parent.To
 		}
 		take.Asked, take.Parent, take.Says = asked, parent.Clip, parent.Says
 		return st.record(ctx, ask.Film, func(now *Film) error {

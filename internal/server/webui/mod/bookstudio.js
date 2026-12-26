@@ -137,6 +137,14 @@
         const file = (of) => "/bookstudio/file?film=" + encodeURIComponent(film.id) + "&part=" + of + "&cut=" + cut.asked;
         const link = (of, name, text) => el("a", { href: file(of), download: name, text });
         const player = el("div");
+        if (cut.output) {
+          const o = cut.output;
+          return card("Last render · " + o.quality + " · " + o.scope + " · " + o.height + "p",
+            el("video", { class: "workbench-output", controls: true, src: file("film"), "aria-label": "Rendered output" }),
+            el("div", { class: "row" }, el("span", { class: "note", text: overgo.fmt.duration(cut.seconds * 1000) }),
+              link("film", film.id + "-" + o.scope + ".mp4", "Save MP4"),
+              cut.subtitles && link("subtitles", film.id + "-" + o.scope + ".srt", "Save captions")));
+        }
         return [player, el("div", { class: "row my-s2" },
           button("Play the film", () => player.replaceChildren(el("video", { class: "workbench-output", controls: true, src: file("film"), "aria-label": film.script.title }))),
           el("span", { class: "note", text: overgo.fmt.duration(cut.seconds * 1000) }), link("film", cut.film, "Save the film"), link("subtitles", cut.subtitles, "Save its subtitles"),
@@ -225,13 +233,15 @@
           mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
           footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))];
       });
+      const { readerOutput } = await import("/reader_output.js");
+      const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
       const { mixedTimeline } = await import("/mixed_timeline.js");
-      const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act });
+      const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output });
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -253,11 +263,13 @@
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
-        finished.host.hidden = film.production.mode === "avatar-audio" || storyboard.hidden && !film.cut;
+        output.host.hidden = !film.output;
+        if (film.output) output.show(film.id, film.revision, film.output, film.pending, film.cut?.output, film.run);
+        finished.host.hidden = storyboard.hidden && !film.cut?.output;
         reader.host.hidden = !film.lines?.length;
         if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,
           speechControls(film.production).some(c => c.name === "reference_text"));
-        finished.show(film.cut || null, film.id);
+        finished.show(storyboard.hidden === !!film.cut?.output ? film.cut || null : null, film.id);
         follow();
         if (storyboard.hidden) return;
         movieSettings.show({ notes: script.notes, look: script.look, retakes: film.retakes, titles: film.titles }, film.models || {}, models, film.id);
@@ -413,7 +425,7 @@
           }
           if (!video?.readyState) return;
           const hold = audio.paused || at < shot.from || at >= shot.to;
-          const time = Math.max(0, (Math.min(at, shot.to) - shot.from) / rate);
+          const time = Math.max(0, (Math.min(at, shot.to) - shot.from + (shot.skip || 0)) / rate);
           if (hold) video.pause();
           if (Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = Math.min(time, video.duration);
           if (!hold && video.paused && !video.ended) video.play().catch(error => { status.textContent = error.message; });
@@ -453,13 +465,27 @@
         canvas.onclick = event => seek(Math.floor(samples * event.offsetX / canvas.clientWidth), false);
         const chapter = (c, i) => select(c.at, chapters[i + 1]?.at ?? samples);
         chapter(chapters[0], 0);
+        const ready = shots.filter(s => s.clip);
+        const take = overgo.controlInput({ label: "Recorded take", ...pick(ready.map((s, i) =>
+          [String(i), seconds(s.from) + " – " + seconds(s.to) + (s.approved ? " · Approved" : " · Review")])) });
+        const approve = button("Approve recorded take", () => {
+          audio.pause();
+          const s = ready[Number(take.value)];
+          edit(["keep", s.take_key], s.clip);
+        });
+        take.onchange = () => { approve.disabled = !!ready[Number(take.value)]?.approved; };
+        take.selectedIndex = Math.max(0, ready.findIndex(s => !s.approved));
+        take.onchange();
         return card("Recorded performance",
           el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
           screen, caption, player, canvas, playhead,
+          ready.length > 0 && el("div", { class: "row" }, overgo.field("Recorded take", take),
+            button("Review take", () => { const s = ready[Number(take.value)]; seek(s.from, true, s.to); }), approve),
           el("div", { class: "row" }, ...chapters.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, i)))),
           from.slider, to.slider, grid(from.field, to.field, overgo.field("Range speaker", speaker)), status,
           overgo.field("Range transcript", words), importText("Import transcript for range", words),
-          el("div", { class: "row" }, button("Play range", () => seek(from.value(), true, to.value())), save, remove,
+          el("div", { class: "row" }, button("Play range", () => seek(from.value(), true, to.value())),
+            button("Send range to output", () => output.select(from.value(), to.value())), save, remove,
             button("New range", () => select(0, samples)), el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           el("p", { class: "note", text: "Only assigned speakers animate. The picture holds through silence and unassigned sections." }),
           el("div", { class: "row" }, ...ranges.map((r, i) => button((r.speaker || "Hold") + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)))));

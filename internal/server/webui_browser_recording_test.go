@@ -173,4 +173,16 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	if len(ws.inputs) != 1 || len(reopened.Recorded) != 1 || reopened.Recorded[0].Raw != output || !reopened.Recorded[0].Clip.Valid() || reopened.Recorded[0].Clip == output {
 		t.Fatalf("layout change did not reuse the raw take: %+v", reopened.Recorded)
 	}
+	check(`(press("Approve recorded take"),true)`)
+	settle(`get("Recorded take")?.selectedOptions[0].text.includes("Approved")`)
+	check(`(selectRange(),press("Send range to output"),get("Output range").value==="selection" &&
+  get("Output start sample").valueAsNumber===1234802 && get("Output end sample").valueAsNumber===1334026)`)
+	check(`(press("Render preview"),true)`)
+	settle(`get("Rendered output")?.videoHeight===544 && panel.textContent.includes("Save captions")`)
+	check(`(choose(get("Output range"),"chapter"),choose(get("Output chapter"),"2"),
+  choose(get("Output quality"),"final"),choose(get("Resolution"),"768"),get("Captions").click(),press("Export MP4"),true)`)
+	settle(`get("Rendered output")?.videoHeight===768 && !panel.textContent.includes("Save captions")`)
+	if len(ws.inputs) != 1 {
+		t.Fatal("export ran a model")
+	}
 }

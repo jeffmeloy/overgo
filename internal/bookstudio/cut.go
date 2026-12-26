@@ -22,10 +22,11 @@ import (
 
 // Cut is the finished film.
 type Cut struct {
-	Asked     string  `json:"asked"` // the digest of what it was put together from
-	Film      string  `json:"film"`  // its file, and that of its subtitles, in the film's folder
-	Subtitles string  `json:"subtitles"`
-	Seconds   float64 `json:"seconds"`
+	Output    *OutputRequest `json:"output,omitzero"`
+	Asked     string         `json:"asked"` // the digest of what it was put together from
+	Film      string         `json:"film"`  // its file, and that of its subtitles, in the film's folder
+	Subtitles string         `json:"subtitles"`
+	Seconds   float64        `json:"seconds"`
 }
 
 //go:embed effects.json

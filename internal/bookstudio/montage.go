@@ -57,6 +57,7 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 // regardless of the number of visual edits. Each cut seeks within the
 // performance instead of starting the speaker over at the return.
 type Screen struct {
+	approved    bool         // a hold may extend this picture beyond its own interval
 	Shot        string       `json:"shot"`
 	Chapter     string       `json:"chapter,omitzero"`
 	Speaker     string       `json:"speaker,omitzero"`
@@ -126,7 +127,7 @@ func (s *State) readerScreens() {
 		if l.Start == nil || l.Samples == 0 {
 			continue
 		}
-		s.Screens = append(s.Screens, Screen{Shot: l.ID, Chapter: l.Group, Speaker: cmp.Or(l.Speaker, l.Presenter, s.Production.Presenter), Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
+		s.Screens = append(s.Screens, Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: cmp.Or(l.Speaker, l.Presenter, s.Production.Presenter), Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
 	}
 	track := s.Soundtrack
 	if track == nil || s.Production.Mode != followAudio {
@@ -158,7 +159,8 @@ func (s *State) readerScreens() {
 			}
 			if shot < len(s.Recorded) && at >= s.Recorded[shot].From {
 				take := s.Recorded[shot]
-				screen.Clip, screen.Offset = take.Clip, at-take.From
+				screen.approved = take.Approved
+				screen.Clip, screen.Offset = take.Clip, at-take.From+take.Skip
 				end = min(end, take.To)
 			}
 			screen.Samples = end - at

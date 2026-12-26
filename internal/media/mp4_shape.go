@@ -114,7 +114,7 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 		if err := track.boxes(body); err != nil {
 			return err
 		}
-		if track.handler == "soun" {
+		if track.handler != "" && track.handler != "vide" {
 			return nil
 		}
 		track.tracks = w.tracks + 1
@@ -127,6 +127,11 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 	case "moov", "mdia", "minf", "stbl", "mvex", "moof", "traf":
 		return w.boxes(body)
 	case "stts":
+		// Timed text can end with a zero-duration sample to clear the
+		// last cue. Only video sample deltas describe the frame clock.
+		if w.handler != "" && w.handler != "vide" {
+			return nil
+		}
 		return w.sampleTimes(body)
 	case "tkhd":
 		if len(body) < mp4WideField {

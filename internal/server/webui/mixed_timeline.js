@@ -1,6 +1,6 @@
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
-export function mixedTimeline(overgo, { part, card, grid, pick, button, act }) {
+export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output }) {
   const { el, api, contentURL, field, controlInput } = overgo;
   let current = "", project = "";
   return part((id, screens, saved) => {
@@ -113,6 +113,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act }) {
         grid(field("Cutaway source", take), field("Cutaway file", source)),
         el("div", { class: "row" }, button("Set in", () => { from.value = Number(seek.value) / s.rate; }),
           button("Set out", () => { to.value = (Number(seek.value) + 1) / s.rate; }),
+          saved.mode !== "movie" && button("Send selection to output", () =>
+            output.select(s.at + Math.round(Number(from.value) * s.rate), s.at + Math.round(Number(to.value) * s.rate))),
           button("Place picture", () => change(false)), button("Restore original picture", () => change(true))));
       show();
     }

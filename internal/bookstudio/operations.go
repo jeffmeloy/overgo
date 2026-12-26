@@ -92,10 +92,11 @@ type (
 		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
 	}
 	askMake struct {
-		Film    string `json:"film"`
-		Shot    string `json:"shot,omitzero" says:"The only shot to make."`
-		Until   string `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
-		Preview int    `json:"preview,omitzero" says:"For an avatar project, the revision reviewed. Make only the selected portrait (pictures), audition (lines), or take with the accepted audio (shots)."`
+		Output  *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
+		Film    string         `json:"film"`
+		Shot    string         `json:"shot,omitzero" says:"The only shot to make."`
+		Until   string         `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
+		Preview int            `json:"preview,omitzero" says:"For an avatar project, the revision reviewed. Make only the selected portrait (pictures), audition (lines), or take with the accepted audio (shots)."`
 	}
 	askProgress struct {
 		Film  string `json:"film"`
@@ -135,7 +136,8 @@ type Saved struct {
 
 // State is a film with what follows from it.
 type State struct {
-	Screens []Screen `json:"screens,omitzero"`
+	Output  *OutputTimeline `json:"output,omitzero"`
+	Screens []Screen        `json:"screens,omitzero"`
 	Film
 	Recorded []RecordedShot    `json:"recorded,omitzero"`
 	Preview  *PresenterPreview `json:"preview,omitzero"`
@@ -161,6 +163,10 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return nil, err
 	}
 	now := State{Film: *film, Shown: map[string]Shown{}}
+	if now.Pending != nil && now.Pending.Revision+1 != now.Revision {
+		// A later edit needs fresh bounds and approval before rendering.
+		now.Pending = nil
+	}
 	defer func() { attachPictures(now.Screens, film.Production.Cuts) }()
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
@@ -179,6 +185,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 			now.Lines, err = film.readingLines()
 		}
 		now.readerScreens()
+		now.Output = now.outputTimeline()
 		return &now, err
 	}
 	now.Found = film.Review()
@@ -274,7 +281,9 @@ var Operations = sync.OnceValue(func() []Operation {
 		}),
 		operation("make", "Starts to make what a film needs, in the background. Ask progress how it goes.", false, func(ctx context.Context, st *Studio, asked askMake) (any, error) {
 			var err error
-			if asked.Preview != 0 {
+			if asked.Output != nil {
+				err = st.startOutput(ctx, asked)
+			} else if asked.Preview != 0 {
 				err = st.startPreview(ctx, asked)
 			} else {
 				err = st.Start(ctx, asked.Film, asked.Shot, asked.Until)

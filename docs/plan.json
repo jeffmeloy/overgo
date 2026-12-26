@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "bookstudio-gui",
-      "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
-      "steps": [
-        {
-          "id": "chapter-export",
-          "title": "Preview a selection, resume an interrupted render and export a clip, chapter or complete production.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestBookStudioAvatarChapterExport$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets. Carry sound through the 22-frame overlap before trimming. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges."
-        }
-      ]
-    },
-    {
       "id": "repair-advice",
       "title": "Test cheaper R³ advice before editing weights. An editor (L1) advises a fixed solver (L0). Use one Go scorer for cited, fixed and generated advice. Keep answers and judges outside candidate control. Report GPU time per additional audited fix when positive.",
       "steps": [

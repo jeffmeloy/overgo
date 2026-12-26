@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"overgo/internal/artifact"
 )
@@ -232,9 +231,8 @@ func cues(parts []part) []cue {
 func subtitles(cues []cue) string {
 	var out strings.Builder
 	at := func(seconds float64) string {
-		ms := time.Duration(math.Round(seconds * float64(time.Second/time.Millisecond)))
-		clock := time.Time{}.Add(ms * time.Millisecond)
-		return strings.Replace(clock.Format("15:04:05.000"), ".", ",", 1)
+		ms := int64(math.Round(seconds * 1000))
+		return fmt.Sprintf("%02d:%02d:%02d,%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 	}
 	for i, c := range cues {
 		fmt.Fprintf(&out, "%d\n%s --> %s\n%s\n\n", i+1, at(c.from), at(c.to), c.text)

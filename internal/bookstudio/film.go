@@ -25,6 +25,7 @@ import (
 
 // Film is a script, what was made for it, and what a person chose.
 type Film struct {
+	Pending    *OutputRequest    `json:"pending,omitzero"`
 	ID         string            `json:"id"`
 	Revision   int               `json:"revision"` // counts its changes
 	Production Production        `json:"production,omitzero"`

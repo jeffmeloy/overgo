@@ -124,6 +124,15 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.filmed = append(m.filmed, shot)
 		// The model holds a shot to its own rules, and the server a continuation to its mode.
 		var rules latentvideo.Ref2VAShot
+		if shot.DrivingAudio.Valid() {
+			rules.Picture1 = testcheck.Must(artifact.ParseID("file:sha256:" + shot.Pictures[0].SHA256))(m.t)
+			data, _, err := m.file(m.t.Context(), shot.DrivingAudio)
+			testcheck.NoError(m.t, err)
+			wave, _, err := media.DecodeAudio(m.t.Context(), data, artifact.MaxContentBytes)
+			testcheck.NoError(m.t, err)
+			rate := int(wave.Format.SampleRate)
+			shot.Frames = (len(wave.Samples)/int(wave.Format.Channels)*shot.FPS + rate - 1) / rate
+		}
 		if err := errors.Join(json.Unmarshal([]byte(body), &rules), rules.Validate()); err != nil || shot.Mode == "continue" != rules.Continuation.Valid() {
 			http.Error(w, fmt.Sprintf("a shot of mode %s: %v", shot.Mode, err), http.StatusBadRequest)
 			return

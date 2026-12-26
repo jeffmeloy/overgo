@@ -216,7 +216,7 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		out.Waits = "Choose a portrait or generate one from a description."
 	case !out.Audio.Valid():
 		out.Waits = "Audition the selection first."
-	case made.Seconds > limitsNow().room(false):
+	case shot == previewShot && made.Seconds > limitsNow().room(false):
 		out.Waits = "Shorten the passage to fit one take."
 	case f.Production.Avatar == "":
 		out.Waits = "Choose an avatar video recipe in Project Settings."
@@ -392,7 +392,12 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			}
 			raw := f.previewTake(ask.Shot, out.raw)
 			if raw == nil {
-				take, err := st.presenterTake(ctx, f, p, out.Audio)
+				var take Take
+				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
+					take, err = st.longLine(ctx, f, *p, out.Audio, say)
+				} else {
+					take, err = st.presenterTake(ctx, f, p, out.Audio)
+				}
 				if err != nil {
 					return err
 				}

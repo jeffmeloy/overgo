@@ -395,8 +395,8 @@ func (shot Ref2VAShot) Validate() error {
 		return errors.New("Ref2VA: output_format must be mp4")
 	}
 	pictures, sounds, ordered := shot.references()
-	if shot.DrivingAudio.Valid() && (len(pictures) != 1 || len(sounds) != 0 || shot.Silent || shot.Continuation.Valid() || shot.SaveTail || shot.Frames != 0) {
-		return errors.New("Ref2VA: driving audio needs one portrait and determines the duration. Omit reference sounds, silent mode, frames and continuation controls")
+	if shot.DrivingAudio.Valid() && (len(pictures) != 1 || len(sounds) != 0 || shot.Silent || shot.Frames != 0) {
+		return errors.New("Ref2VA: driving audio needs one portrait and determines the duration. Omit reference sounds, silent mode and frames")
 	}
 	if !ordered {
 		return errors.New("Ref2VA: reference slots are filled in order")
@@ -535,9 +535,13 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 		if err != nil {
 			return draw, err
 		}
-		_, draw.Frames, err = performanceGrid(source)
+		var visible int
+		visible, draw.Frames, err = performanceGrid(source)
 		if err != nil {
 			return draw, err
+		}
+		if visible <= shot.Overlap || shot.SaveTail && (visible != draw.Frames || visible < ref2vaContext) {
+			return draw, errors.New("Ref2VA: a continued line must extend past the repeated frames and a saved tail must end on the decoder grid")
 		}
 		draw.DrivingAudio = &source
 	}

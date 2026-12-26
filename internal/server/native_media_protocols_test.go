@@ -583,6 +583,21 @@ func testBookStudioShots(t *testing.T) {
 			t.Fatal(input, ws.sources)
 		}
 	}
+	// A final, speech-driven take can save its tail for a continuation.
+	// Give the route the same outputs as the renderer, including drift.
+	saved := testcheck.Must(h3TailContract.OwnedContentBytes([]byte("reader tail")))(t)
+	drift := testcheck.Must(artifact.JSONContent(h3DriftContract, [2][24]float32{}))(t)
+	testcheck.Must(h.repository.Commit(t.Context(), artifact.Batch{Key: "reader/continuation", Contents: []artifact.Content{saved, drift}}))(t)
+	done := ws.completion[recipe.TaskVideoGen]
+	done.Outputs = append(done.Outputs, saved.Descriptor.ID, drift.Descriptor.ID)
+	ws.completion[recipe.TaskVideoGen] = done
+	if input := send(driven+`,"save_tail":true`, 200); input["save_tail"] != true || input["driving_audio"] != audio.String() {
+		t.Fatal(input)
+	}
+	next := strings.Replace(driven, `"t2v"`, `"continue","continuation_latent_id":"`+saved.Descriptor.ID.String()+`","overlap_frames":22,"drift_stats":`+string(drift.Data), 1)
+	if input := send(next, 200); input["overlap_frames"] != 22.0 || input["continuation_latent_id"] != saved.Descriptor.ID.String() || input["driving_audio"] != audio.String() {
+		t.Fatal(input)
+	}
 	for _, bad := range []string{
 		driven + `,"preset":"fast"`, sounds + `,"preset":"draft","save_tail":true`,
 		strings.Replace(driven, portrait+",", "", 1),
@@ -593,7 +608,7 @@ func testBookStudioShots(t *testing.T) {
 		strings.Replace(ids, audio.String(), pic.String(), 1),
 		driven + `,"reference_2":"` + prop.String() + `"`,
 		driven + `,"reference_audios":[` + ref("reference_audio", audio) + "]",
-		driven + `,"silent_shot":true`, driven + `,"save_tail":true`, driven + `,"frames":56`, driven + `,"frames":0`,
+		driven + `,"silent_shot":true`, driven + `,"preset":"draft","save_tail":true`, driven + `,"frames":56`, driven + `,"frames":0`,
 		strings.Replace(driven, `"t2v"`, `"continue","continuation_latent_id":"`+latent.String()+`","overlap_frames":22`, 1),
 		sounds + `,"silent_shot":true`, slotted + `,"silent_shot":true`,
 		strings.Replace(sounds, `"steps":5`, `"steps":6`, 1),

@@ -51,6 +51,7 @@ func (p Production) checkReading() error {
 // ReadingLine is a sentence in source order. Its identity excludes its
 // position and delivery so edits and regrouping leave other takes alone.
 type ReadingLine struct {
+	chapter string
 	LineDirection
 	PresenterPreview
 	Group     string `json:"group"`
@@ -118,7 +119,7 @@ func (p Production) scriptLines() []ReadingLine {
 			if d.Kind == "" && p.Split == "speaker" && strings.EqualFold(speaker, "Narrator") {
 				d.Kind = "narration"
 			}
-			lines = append(lines, ReadingLine{LineDirection: d, Group: group, Speaker: speaker, Source: label + words})
+			lines = append(lines, ReadingLine{chapter: chapter, LineDirection: d, Group: group, Speaker: speaker, Source: label + words})
 			label = ""
 		}
 		start, word := 0, 0

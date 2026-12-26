@@ -67,3 +67,44 @@ func TestRecordedBookChaptersAndNativeSelection(t *testing.T) {
 		t.Fatal("selection did not cross the files on the source sample clock")
 	}
 }
+
+// A long guide repeats the same samples under the held frames. Neither the
+// original mix nor the displayed section includes that overlap a second time.
+func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
+	m := smallScreen(t)
+	const rate = 44100
+	l := limitsNow()
+	quiet := (l.LongestClipFrames.count() - l.ClipFramesStep.count()) * rate / l.FramesPerSecond.count()
+	pcm := tone(21)
+	clear(pcm[quiet-rate/8 : quiet+rate/8])
+	mix := m.keep(testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t), media.WAVMediaType)
+	portrait := m.keep([]byte("portrait"), media.PNGMediaType)
+	f := river()
+	f.Production = Production{Mode: followAudio, Avatar: "avatar", Recording: mix, Presenters: []Presenter{{ID: "a", Portrait: portrait, LikenessConsent: true, Framing: "headshot", Layout: "full"}}, Ranges: []AudioRange{{From: 0, To: len(pcm), Speaker: "a"}}}
+	id := m.create(f).ID
+	testcheck.NoError(t, m.run(id, Filming))
+	st := testcheck.Must(m.State(t.Context(), id))(t)
+	if len(st.Recorded) != 2 || len(m.filmed) != 2 || len(st.Screens) != 2 {
+		t.Fatalf("recording %+v, requests %d", st.Recorded, len(m.filmed))
+	}
+	a, b := st.Recorded[0], st.Recorded[1]
+	skip := 22 * rate / 24
+	if !m.filmed[0].SaveTail || !m.filmed[1].Tail.Valid() || m.filmed[1].Overlap != 22 || m.filmed[1].SaveTail || a.To != quiet || b.From != a.To || b.To != len(pcm) || b.Skip != skip || st.Screens[1].Offset != skip || st.Screens[1].SoundOffset != a.To {
+		t.Fatalf("boundary %d: %+v", quiet, st.Recorded)
+	}
+	decode := func(file artifact.ID) []float32 {
+		data, _, err := m.file(t.Context(), file)
+		testcheck.NoError(t, err)
+		wave, _, err := media.DecodeAudio(t.Context(), data, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		return wave.Samples
+	}
+	src := decode(mix)
+	if !slices.Equal(decode(m.filmed[0].DrivingAudio), src[:quiet]) || !slices.Equal(decode(m.filmed[1].DrivingAudio), src[quiet-skip:]) {
+		t.Fatal("the second request should hear the overlap exactly once")
+	}
+	testcheck.NoError(t, m.run(id, Filming))
+	if len(m.filmed) != 0 {
+		t.Fatal("resuming redrew finished shots")
+	}
+}

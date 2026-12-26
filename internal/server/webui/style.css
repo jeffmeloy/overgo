@@ -860,3 +860,4 @@ table.grid th::first-letter { text-transform:uppercase; }
 .studio-monitor { position: relative; aspect-ratio: 16 / 9; background: black; max-width: 48rem; }
 .studio-monitor > * { position: absolute; inset: auto 0 0 auto; width: 100%; max-height: 100%; object-fit: contain; }
 .studio-monitor ~ canvas, .studio-monitor ~ input[type=range] { display: block; width: 100%; max-width: 48rem; }
+.studio-monitor ~ input[type=range] { min-height: 32px; }

@@ -335,10 +335,44 @@ func (st *Studio) selection(ctx context.Context, track *Soundtrack, from, to int
 // RecordedShot points into the mix, including when a separate stem drives
 // the lips. Editing the caption or moving another range cannot invalidate it.
 type RecordedShot struct {
-	From int         `json:"from"`
-	To   int         `json:"to"`
-	Raw  artifact.ID `json:"raw,omitzero"`
-	Clip artifact.ID `json:"clip,omitzero"`
+	TakeKey  string      `json:"take_key,omitzero"`
+	Approved bool        `json:"approved"`
+	From     int         `json:"from"`
+	To       int         `json:"to"`
+	Raw      artifact.ID `json:"raw,omitzero"`
+	Clip     artifact.ID `json:"clip,omitzero"`
+	Skip     int         `json:"skip,omitzero"` // samples repeated at the front of this clip
+}
+
+// End every non-final take on an exact decoder boundary. Of the
+// boundaries that need the same number of remaining draws, prefer the
+// quietest point in the mix. All offsets count samples in the source.
+func (track *Soundtrack) takeEnd(begin, end int) int {
+	l := limitsNow()
+	fps := l.FramesPerSecond.count()
+	longest := l.LongestClipFrames.count()
+	last := begin + longest*track.Rate/fps
+	if end <= last {
+		return end
+	}
+	next := (longest - l.HeldFrames.count()) * track.Rate / fps
+	draws := (end - last + next - 1) / next
+	best, level := last, math.MaxInt
+	for frames := longest; frames >= l.ShortestClipFrames.count(); frames -= l.ClipFramesStep.count() {
+		at := begin + frames*track.Rate/fps
+		if end-at > draws*next {
+			break
+		}
+		pieces := track.pieces(at, at+1, false)
+		if len(pieces) == 0 || len(pieces[0].Peaks) == 0 {
+			continue
+		}
+		p := pieces[0]
+		if peak := p.Peaks[(at-p.From)*len(p.Peaks)/(p.To-p.From)]; peak < level {
+			best, level = at, peak
+		}
+	}
+	return best
 }
 
 func (f *Film) recorded() ([]RecordedShot, []Step, error) {
@@ -358,20 +392,33 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: "Choose a portrait and an avatar video recipe for " + r.Speaker + "."})
 			continue
 		}
-		limit := int(limitsNow().room(false) * float64(track.Rate))
-		for from := r.From; from < r.To; from += limit {
-			to := min(from+limit, r.To)
+		var previous *Take
+		for next := r.From; next < r.To; {
+			from := next
+			request := f.presenterRequest(p, portrait, artifact.ID{})
+			skip := 0
+			if previous != nil {
+				if !previous.Tail.Valid() || previous.Drift == nil {
+					return nil, nil, errors.New("the previous shot did not save its continuation")
+				}
+				request.Mode, request.Overlap, request.Tail, request.Drift = "continue", limitsNow().HeldFrames.count(), previous.Tail, previous.Drift
+				skip = request.Overlap * track.Rate / request.FPS
+			}
+			begin := from - skip
+			to := track.takeEnd(begin, r.To)
+			next = to
+			request.SaveTail = to < r.To
 			var files []artifact.ID
-			pieces := track.pieces(from, to, true)
+			pieces := track.pieces(begin, to, true)
 			for _, piece := range pieces {
 				files = append(files, piece.File)
 			}
-			rawKey, err := digest(files, from-pieces[0].From, to-from, f.presenterRequest(p, portrait, artifact.ID{}))
+			rawKey, err := digest(files, begin-pieces[0].From, to-begin, request)
 			if err != nil {
 				return nil, nil, err
 			}
 			key := fmt.Sprintf("recording/%d", from)
-			shot := RecordedShot{From: from, To: to}
+			shot := RecordedShot{From: from, To: to, Skip: skip}
 			asked := rawKey
 			raw := find(f.Takes[key], func(t *Take) bool { return t.Asked == rawKey })
 			if raw != nil {
@@ -384,6 +431,8 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 					shot.Clip = placed.Clip
 				}
 			}
+			shot.TakeKey = key + "/" + asked
+			shot.Approved = shot.Clip.Valid() && f.Keep[shot.TakeKey] == shot.Clip.String()
 			shots = append(shots, shot)
 			if !shot.Clip.Valid() {
 				step := Step{Stage: Filming, Name: fmt.Sprintf("%s · samples %d–%d", r.Speaker, from, to), key: key + asked}
@@ -393,11 +442,12 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 					if raw != nil {
 						take, err = st.placePresenter(ctx, *raw, p)
 					} else {
-						audio, e := st.selection(ctx, track, from, to, true)
+						audio, e := st.selection(ctx, track, begin, to, true)
 						if e != nil {
 							return nil, e
 						}
-						take, err = st.presenterTake(ctx, film, p, audio.File)
+						request.DrivingAudio = audio.File
+						take, err = st.film(ctx, request)
 					}
 					if err != nil {
 						return nil, err
@@ -410,10 +460,100 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 				}
 				steps = append(steps, step)
 			}
+			if raw == nil {
+				break
+			} // the next shot's key includes this take's actual tail
+			previous = raw
 		}
 	}
 	if len(shots) == 0 && len(steps) == 0 {
 		steps = append(steps, Step{Stage: Filming, Name: f.Script.Title, Waits: "Assign a speaker to a range to animate the recording."})
 	}
 	return shots, steps, nil
+}
+
+// longLine uses the accepted audition as a recording. Keep each completed
+// draw in the film so interruption or a layout change costs no redraw.
+// Only the joined performance gets a background and an approval.
+func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio artifact.ID, say func(string)) (Take, error) {
+	data, _, err := st.file(ctx, audio)
+	if err != nil {
+		return Take{}, err
+	}
+	track := new(Soundtrack)
+	if err := track.append(ctx, audio, data, true); err != nil {
+		return Take{}, err
+	}
+	line := *f
+	line.Soundtrack = track
+	p.Layout, p.Background = "full", artifact.ID{}
+	line.Production.Presenters = []Presenter{p}
+	line.Production.Ranges = []AudioRange{{Speaker: p.ID, To: track.Samples}}
+	for {
+		shots, steps, err := line.recorded()
+		if err != nil {
+			return Take{}, err
+		}
+		if len(steps) == 0 {
+			return st.joinLine(ctx, audio, shots, track)
+		}
+		step := steps[0]
+		if step.Waits != "" {
+			return Take{}, errors.New(step.Waits)
+		}
+		say(step.Name)
+		save, err := step.do(ctx, st, &line, say)
+		if err != nil {
+			return Take{}, err
+		}
+		saved, err := st.change(ctx, f.ID, func(now *Film) error {
+			if now.Revision != f.Revision {
+				return ErrChanged
+			}
+			return save(now)
+		}, (*Film).follows)
+		if err != nil {
+			return Take{}, err
+		}
+		line.Takes, f.Revision = saved.Takes, saved.Revision
+	}
+}
+
+func (st *Studio) joinLine(ctx context.Context, audio artifact.ID, shots []RecordedShot, track *Soundtrack) (Take, error) {
+	files := []artifact.ID{audio}
+	args := []string{"-i", audio.DigestHex()}
+	var graph, inputs strings.Builder
+	fps := limitsNow().FramesPerSecond.count()
+	for i, shot := range shots {
+		files = append(files, shot.Clip)
+		args = append(args, "-i", shot.Clip.DigestHex())
+		first := (shot.Skip*fps + track.Rate - 1) / track.Rate
+		fmt.Fprintf(&graph, "[%d:v]trim=start_frame=%d,setpts=PTS-STARTPTS[v%d];", i+1, first, i)
+		fmt.Fprintf(&inputs, "[v%d]", i)
+	}
+	// Round once on the original clock. A decoder boundary between two
+	// samples can make separately rounded clips one frame too long.
+	take := Take{Frames: (track.Samples*fps + track.Rate - 1) / track.Rate}
+	fmt.Fprintf(&graph, "%sconcat=n=%d:v=1:a=0,trim=end_frame=%d[v]", inputs.String(), len(shots), take.Frames)
+	args = append(args, "-filter_complex", graph.String(), "-map", "[v]", "-map", "0:a:0", "-c:a", "aac")
+	args = append(args, strings.Fields(encode)...)
+	err := st.stored(ctx, files, func(dir string) error {
+		if _, err := ffmpeg(ctx, dir, append(args, "line.mp4")...); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "line.mp4"))
+		if err != nil {
+			return err
+		}
+		shape, err := media.DecodeMP4Shape(data)
+		if err != nil {
+			return err
+		}
+		if shape.Frames != take.Frames {
+			return fmt.Errorf("continued line has %d frames, want %d", shape.Frames, take.Frames)
+		}
+		take.Clip, err = st.keepFile(ctx, data, media.MP4MediaType)
+		return err
+	})
+	return take, err
 }

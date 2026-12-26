@@ -76,7 +76,7 @@ func (st *Studio) Give(ctx context.Context, id, part string, use func(path strin
 		return fmt.Errorf("%s is not put together yet", id)
 	}
 	name, given := map[string]string{"film": film.Cut.Film, "subtitles": film.Cut.Subtitles}[part]
-	if !given {
+	if !given || name == "" {
 		return fmt.Errorf("a film gives its film, its subtitles or its export, not %q", part)
 	}
 	use(filepath.Join(st.Folder, id, name))
@@ -159,7 +159,7 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		}
 		for _, shot := range shots {
 			if shot.Clip.Valid() {
-				if err := add(fmt.Sprintf("clips/reader-%d.mp4", shot.From), shot.Clip, frame(shot.From), 0, frame(shot.To)-frame(shot.From), &list.Video[0]); err != nil {
+				if err := add(fmt.Sprintf("clips/reader-%d.mp4", shot.From), shot.Clip, frame(shot.From), frame(shot.Skip), frame(shot.To)-frame(shot.From), &list.Video[0]); err != nil {
 					return err
 				}
 			}

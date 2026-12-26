@@ -251,6 +251,10 @@
         let capabilities;
         try { capabilities = definition.capabilities || await api.get("/" + definition.scope + "/capabilities"); }
         catch (err) { status.replaceChildren(overgo.failure(err)); run.disabled = true; return; }
+        // Publish the choices and their controls together. The selector must
+        // not accept a change while the shot composer is still loading.
+        const shots = definition.media && capabilities.some(c => c.task === "video-gen" && !c.refusal)
+          ? (await import("/shot_inputs.js")).shotComposer(overgo) : null;
         // A task is served by every model activated for it: the recipe is the
         // identity, the model's name the label, and a refused one says why.
         for (const capability of capabilities) {
@@ -265,8 +269,6 @@
             !model.controls.some(c => c.required && c.type === "artifact")) || models[0];
           if (first) capabilitySelect.value = first.recipe;
         }
-        const shots = definition.media && capabilities.some(c => c.task === "video-gen" && !c.refusal)
-          ? (await import("/shot_inputs.js")).shotComposer(overgo) : null;
         let fields = new Map(), rendered, reviewShot;
         const drafts = new Map();
         function selected() { return capabilities.find((item) => item.recipe === capabilitySelect.value); }

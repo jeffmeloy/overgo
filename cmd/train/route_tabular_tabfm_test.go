@@ -4,8 +4,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
-	"hash/fnv"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,7 +15,6 @@ import (
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
-	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
 )
@@ -31,13 +28,6 @@ const (
 	// datasets, whose held-out half made 26 requests, too few to tell the
 	// head's gain of 0.0769 from the 0.0991 they could (tabfm-cases/do).
 	tabfmRows = "credit_g_requests_context"
-	// tabfmPools is how many groups the customers fall into by their row: a
-	// split by group keeps every held-out request's rows off the training ones.
-	tabfmPools = 8
-	// tabfmContextRows and tabfmQueryRows shape each request: the rows whose
-	// classes the head reads, then the rows it answers.
-	tabfmContextRows = 8
-	tabfmQueryRows   = 4
 	// tabfmSteps is how many decoder updates the objective trains.
 	tabfmSteps = 40
 )
@@ -84,63 +74,9 @@ func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
 	}
 	t.Logf("TabFM label accuracy on the held-out requests' query rows (%d requests split in all): %.4f -> %.4f, a gain of %.4f over %d cases against the %.4f they can tell from noise (verdict %s)",
 		len(tables), verdict.BaselineValue, verdict.CandidateValue, result.Gain.Gain, result.Gain.Cases, result.Gain.Detectable, result.Verdict)
+	t.Logf("Independent groups: %+v", result.Gain.Signs)
 	if !result.Passed {
 		t.Fatalf("the trained TabFM head's held-out gain was not approved: gain %.4f over %d cases against the %.4f these cases can tell from noise (supported %t)",
 			result.Gain.Gain, result.Gain.Cases, result.Gain.Detectable, result.Gain.Supported)
 	}
-}
-
-// tabfmRequests reads each of the table's rows once from the request files in
-// directory and turns the rows of each pool into classification requests:
-// every rotation of the pool's rows by the query rows is one request, with
-// the table's columns, categorical columns and class ids. A row's pool is its
-// values' hash; groups names each request's pool.
-func tabfmRequests(t *testing.T, directory string) ([]tabularicl.Request, []string) {
-	t.Helper()
-	type row struct {
-		features []float32
-		label    float32
-	}
-	pools := make([][]row, tabfmPools)
-	seen := map[string]bool{}
-	var table tabularicl.Request
-	for _, file := range testcheck.Must(filepath.Glob(filepath.Join(directory, "*.json")))(t) {
-		var read tabularicl.Request
-		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(file))(t), &read))
-		if table.Cols == 0 {
-			table = read
-		}
-		if read.Cols != table.Cols || !slices.Equal(read.CatCols, table.CatCols) {
-			t.Fatalf("%s holds %d columns, categorical %v, where the table's first request held %d, %v", file, read.Cols, read.CatCols, table.Cols, table.CatCols)
-		}
-		for index := range read.Rows {
-			features := read.X[index*read.Cols : (index+1)*read.Cols]
-			key := fmt.Sprint(features)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			hash := fnv.New32a()
-			hash.Write([]byte(key))
-			pool := hash.Sum32() % tabfmPools
-			pools[pool] = append(pools[pool], row{features: features, label: read.Y[index]})
-		}
-	}
-	rowsPerRequest := tabfmContextRows + tabfmQueryRows
-	var tables []tabularicl.Request
-	var groups []string
-	for pool, members := range pools {
-		for start := 0; len(members) >= rowsPerRequest && start < len(members); start += tabfmQueryRows {
-			request := tabularicl.Request{
-				Task: tabularicl.TaskClassification, Rows: rowsPerRequest, Cols: table.Cols, TrainRows: tabfmContextRows, CatCols: table.CatCols,
-			}
-			for offset := range rowsPerRequest {
-				member := members[(start+offset)%len(members)]
-				request.X = append(request.X, member.features...)
-				request.Y = append(request.Y, member.label)
-			}
-			tables, groups = append(tables, request), append(groups, fmt.Sprintf("pool-%d", pool))
-		}
-	}
-	return tables, groups
 }

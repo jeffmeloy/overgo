@@ -63,7 +63,7 @@ func TestSimpleGenerationJourney(t *testing.T) {
 	server := httptest.NewServer(f.handler)
 	defer server.Close()
 	defer f.handler.Close()
-	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#generation")
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#chat")
 	defer browser.Close()
 	testcheck.NoError(t, browser.SetViewport(ctx, 1360, 850))
 	const ready = `!!document.querySelector('#panel-generation.active [aria-label="capability"] option')`
@@ -80,7 +80,21 @@ func TestSimpleGenerationJourney(t *testing.T) {
 	  window.pictureReady = () => !button('Run').disabled && !!findInPage('.workbench-output');
 	  return true;
 	})()`
+	// Observe the first turn in which a user can pick a model. A dynamic
+	// import between populating the selector and attaching controls used to
+	// leave a visible but unresponsive form until the module arrived.
+	check(`(() => {
+	  const first = new MutationObserver(() => {
+	    if (!(` + ready + `)) return;
+	    first.disconnect();
+	    window.formReadyAtChoice = !!document.querySelector('#panel-generation .advanced-controls');
+	  });
+	  first.observe(document.body, {childList:true, subtree:true});
+	  location.hash = 'generation';
+	  return true;
+	})()`)
 	settle(ready)
+	check(`window.formReadyAtChoice === true`)
 	check(helpers)
 	check(`!drawer().open && field('prompt').checkVisibility() && !field('negative_prompt').checkVisibility()`)
 	check(`(() => {

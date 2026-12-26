@@ -78,7 +78,7 @@ func (runtime *inferenceGraphRuntime) layerWithHost(
 		}
 		hostLayer = &loaded
 	}
-	weights, feeds, err := hostLayer.GraphInputs(runtime.builder, prefix)
+	weights, feeds, err := hostLayer.GraphInputs(runtime.builder, &layer)
 	if err == nil {
 		runtime.feeds.AddHost(feeds)
 	}

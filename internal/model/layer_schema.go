@@ -3,9 +3,7 @@ package model
 import (
 	"context"
 	"reflect"
-	"strings"
 	"sync"
-	"unicode"
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
@@ -237,9 +235,8 @@ type LayerGraphWeights = layerTensorSchema[tensor.Tensor]
 
 // LayerBindingSlot is one compiled catalog slot shared by all schema views.
 type LayerBindingSlot struct {
-	name      string
-	inputName string
-	index     int
+	name  string
+	index int
 }
 
 // layerRuntimeOnlySlots never enter the weight-catalog binding: they are
@@ -269,24 +266,10 @@ func compileLayerBindingSchema() []LayerBindingSlot {
 			continue
 		}
 		slots = append(slots, LayerBindingSlot{
-			name: field.Name, inputName: graphInputName(field.Name), index: index,
+			name: field.Name, index: index,
 		})
 	}
 	return slots
-}
-
-func graphInputName(name string) string {
-	items := []rune(name)
-	var output strings.Builder
-	for index, item := range items {
-		if unicode.IsUpper(item) && index > 0 &&
-			(unicode.IsLower(items[index-1]) ||
-				(index+1 < len(items) && unicode.IsLower(items[index+1]))) {
-			output.WriteByte('_')
-		}
-		output.WriteRune(unicode.ToLower(item))
-	}
-	return output.String()
 }
 
 type hostTensorLoader func(context.Context, *gguf.File, gguf.TensorInfo) (reference.Value, error)
@@ -323,15 +306,13 @@ func loadHostLayerGraphFieldsWith(
 	return nil
 }
 
-func bindLayerGraphFields[T any](
-	source *layerTensorSchema[T],
-	result *LayerGraphWeights,
-	bind func(LayerBindingSlot, *T) (*tensor.Tensor, error),
-) error {
+// BindLayerGraphInventory binds every present weight by its catalog identity,
+// shared by the host and device layer graphs.
+func BindLayerGraphInventory(source *LayerWeights, result *LayerGraphWeights, bind func(LayerBindingSlot, *gguf.TensorInfo) (*tensor.Tensor, error)) error {
 	sourceValue := reflect.ValueOf(source).Elem()
 	graphValue := reflect.ValueOf(result).Elem()
 	for _, slot := range layerBindingSchema() {
-		value := sourceValue.Field(slot.index).Interface().(*T)
+		value := sourceValue.Field(slot.index).Interface().(*gguf.TensorInfo)
 		if value == nil {
 			continue
 		}
@@ -342,11 +323,4 @@ func bindLayerGraphFields[T any](
 		graphValue.Field(slot.index).Set(reflect.ValueOf(node))
 	}
 	return nil
-}
-
-// BindLayerGraphInventory binds every present inventory slot of a layer into
-// the graph view through bind; the device binder in modeldevice builds on
-// it, so this package links no device runtime.
-func BindLayerGraphInventory(info *LayerWeights, result *LayerGraphWeights, bind func(LayerBindingSlot, *gguf.TensorInfo) (*tensor.Tensor, error)) error {
-	return bindLayerGraphFields(info, result, bind)
 }

@@ -23,18 +23,18 @@ func TestHostLayerGraphInputsAliasLoadedTensors(t *testing.T) {
 
 	data := hostTensorFixture(t, "weight", 4)
 	file := testcheck.Must(gguf.Parse(bytes.NewReader(data), uint64(len(data)), gguf.DefaultOptions()))(t)
-	info := file.Tensors[0]
+	named := func(name string) *gguf.TensorInfo { info := file.Tensors[0]; info.Name = name; return &info }
 	layer := LayerWeights{
-		AttentionQ:     &info,
-		AttentionQNorm: &info, FeedForwardRouterBias: &info,
-		SSMQueryConv: &info, TimeMixW1: &info, ShortConvKernel: &info,
+		AttentionQ: named("blk.0.attn_q.weight"), AttentionQNorm: named("blk.0.attn_q_norm.weight"),
+		FeedForwardRouterBias: named("blk.0.ffn_gate_inp.bias"), SSMQueryConv: named("blk.0.ssm_conv1d_q.weight"),
+		TimeMixW1: named("blk.0.time_mix_w1.weight"), ShortConvKernel: named("blk.0.shortconv.conv.weight"),
 	}
 	host := testcheck.Must(LoadHostLayer(t.Context(), file, layer))(t)
 	if host.AttentionQ == nil || len(host.AttentionQ.Data) != 4 || host.AttentionK != nil {
 		t.Fatalf("host layer loaded %+v", host.AttentionQ)
 	}
 	builder := tensor.NewBuilder()
-	graph, feeds, err := host.GraphInputs(builder, "blk.0.")
+	graph, feeds, err := host.GraphInputs(builder, &layer)
 	testcheck.NoError(t, err)
 	if len(feeds) != 6 || graph.AttentionK != nil {
 		t.Fatalf("bound %d graph inputs, want 6", len(feeds))
@@ -43,12 +43,12 @@ func TestHostLayerGraphInputsAliasLoadedTensors(t *testing.T) {
 		host []float32
 		node *tensor.Tensor
 	}{
-		"blk.0.attention_q":              {host.AttentionQ.Data, graph.AttentionQ},
-		"blk.0.attention_q_norm":         {host.AttentionQNorm.Data, graph.AttentionQNorm},
-		"blk.0.feed_forward_router_bias": {host.FeedForwardRouterBias.Data, graph.FeedForwardRouterBias},
-		"blk.0.ssm_query_conv":           {host.SSMQueryConv.Data, graph.SSMQueryConv},
-		"blk.0.time_mix_w1":              {host.TimeMixW1.Data, graph.TimeMixW1},
-		"blk.0.short_conv_kernel":        {host.ShortConvKernel.Data, graph.ShortConvKernel},
+		"blk.0.attn_q.weight":         {host.AttentionQ.Data, graph.AttentionQ},
+		"blk.0.attn_q_norm.weight":    {host.AttentionQNorm.Data, graph.AttentionQNorm},
+		"blk.0.ffn_gate_inp.bias":     {host.FeedForwardRouterBias.Data, graph.FeedForwardRouterBias},
+		"blk.0.ssm_conv1d_q.weight":   {host.SSMQueryConv.Data, graph.SSMQueryConv},
+		"blk.0.time_mix_w1.weight":    {host.TimeMixW1.Data, graph.TimeMixW1},
+		"blk.0.shortconv.conv.weight": {host.ShortConvKernel.Data, graph.ShortConvKernel},
 	} {
 		if pair.node == nil || pair.node.Name != name {
 			t.Errorf("%s graph node = %+v", name, pair.node)

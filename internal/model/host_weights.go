@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 
 	"overgo/internal/gguf"
 	"overgo/internal/quant"
@@ -127,9 +128,9 @@ func LoadHostLayer(
 // GraphInputs builds zero-copy graph feeds.
 func (layer *HostLayer) GraphInputs(
 	builder *tensor.Builder,
-	prefix string,
+	inventory *LayerWeights,
 ) (LayerGraphWeights, tensor.InputBindings[reference.Value], error) {
-	if layer == nil {
+	if layer == nil || inventory == nil {
 		return LayerGraphWeights{}, nil, errors.New("host layer is nil")
 	}
 	if builder == nil {
@@ -137,8 +138,13 @@ func (layer *HostLayer) GraphInputs(
 	}
 	var feeds tensor.InputBindings[reference.Value]
 	result := LayerGraphWeights{}
-	err := bindLayerGraphFields((*layerTensorSchema[reference.Value])(layer), &result, func(slot LayerBindingSlot, host *reference.Value) (*tensor.Tensor, error) {
-		node := builder.Input(prefix+slot.inputName, dtype.F32, host.Shape)
+	values := reflect.ValueOf(layer).Elem()
+	err := BindLayerGraphInventory(inventory, &result, func(slot LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
+		host := values.Field(slot.index).Interface().(*reference.Value)
+		if host == nil {
+			return nil, fmt.Errorf("missing host tensor %q", info.Name)
+		}
+		node := builder.Input(info.Name, dtype.F32, host.Shape)
 		feeds.Add(node, *host)
 		return node, nil
 	})

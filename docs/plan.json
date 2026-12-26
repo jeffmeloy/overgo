@@ -12,20 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "solver-repair",
-          "title": "Test a reversible Qwen3.8-27B edit on Qwen3.5-4B without compiling Go per attempt.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSmallSolverRepair$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/loratrain",
-            "internal/model",
-            "internal/tensor"
-          ],
-          "rationale": "Use 20–30 real malformed calls, JSON or repetition failures, successes and ability anchors. Reuse Go LoRA for one rank-one MLP update. Bind base, shape and precision. Check rounded norm, finite values, direct projection, zero and nonzero logits, cache isolation and exact rollback. Reset L0 per trial. Beat base, best prompt or decoding fix and rank/norm-matched random edits on disjoint families at equal cost or stop edits and L2. Qualify winners on spent repairs against their own search baseline."
-        },
-        {
           "id": "strategy",
           "title": "Screen one generated repair instruction on missed fixes before checking for regressions.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
@@ -45,8 +31,7 @@
           ],
           "rationale": "Keep all 58 sealed unless one pinned instruction or adapter has a verified audit of all 35 non-history cases with at least four net gains over search within budget and no protected loss. Freeze before exposure. No tuning. Reset L0 per case. Pair against search and length-matched placebo or rank/norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss or context-only gain.",
           "depends_on": [
-            "repair-advice/strategy",
-            "repair-advice/solver-repair"
+            "repair-advice/strategy"
           ]
         },
         {
@@ -58,10 +43,7 @@
             "internal/evaluation",
             "internal/inference"
           ],
-          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
-          "depends_on": [
-            "repair-advice/solver-repair"
-          ]
+          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation."
         },
         {
           "id": "live-candidate",

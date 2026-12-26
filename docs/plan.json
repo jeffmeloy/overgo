@@ -22,18 +22,6 @@
           "rationale": "Compare a full temporal chunk and a partial one against the pinned ComfyUI CPU encode of the avatar. Verify all normalized means, the cut at frame 17, spatial tiling, cancellation and aligned source audio. Preserve single-picture encoding."
         },
         {
-          "id": "device-encoder",
-          "title": "Bound the cost of encoding a full motion reference on the GPU.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestH3VideoDeviceEncoder$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "A host encode on just 22 frames at 64 by 64 plus audio took 34.76 s. Reuse the causal residual stack and native device operations. Check measured error on the ComfyUI fixture, peak memory, cleanup and throughput before using the faster path on full references.",
-          "depends_on": [
-            "h3-reference/causal-encoder"
-          ]
-        },
-        {
           "id": "joint-conditioning",
           "title": "Condition an H3 shot on a reference video and its optional soundtrack.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VAJointReference$'",
@@ -44,6 +32,31 @@
           "rationale": "Keep a reference separate from a refinement start and a continuation. Sample the trimmed clip at 2 fps for Qwen, place its paired sound before the video on the same clock and preserve standalone sounds. Verify serialized conditions, order, time spans and output against the reference path. Reuse the video across both passes.",
           "depends_on": [
             "h3-reference/causal-encoder"
+          ]
+        },
+        {
+          "id": "device-encoder",
+          "title": "Bound the cost of encoding a full motion reference on the GPU.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^(TestH3VideoDeviceEncoder|TestRef2VAJointReference)$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "A host encode on just 22 frames at 64 by 64 plus audio took 34.76 s. Reuse the causal residual stack and native device operations. Check measured error on the ComfyUI fixture, peak memory, cleanup and throughput before using the faster path on full references.",
+          "depends_on": [
+            "h3-reference/joint-conditioning"
+          ]
+        },
+        {
+          "id": "video-command",
+          "title": "Accept a motion reference and optional paired sound in the H3 evaluation command.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Send a real clip through the same validated joint reference path as the native sampler. Check timing, optional audio and incompatible requests before model load.",
+          "depends_on": [
+            "h3-reference/joint-conditioning"
           ]
         }
       ]

@@ -60,6 +60,94 @@
       ]
     },
     {
+      "id": "verification",
+      "title": "Keep verification current under sustained development and close confirmed runtime and evidence gaps.",
+      "steps": [
+        {
+          "id": "yield",
+          "title": "Run a skipped slow test on the next sweep even when master moves again.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestARunYieldsBetweenTests$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop",
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "SQA-1047. Persist one skip per test across runner restart. A forced run proves only its tested revision. Preserve later debt when a newer change reaches it. Exercise rapid commits, failure, cancellation and retry."
+        },
+        {
+          "id": "isolation",
+          "title": "Run the cheapest due checks first and preserve results outside a failing package.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestLaneFailureIsLocalToPackage$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan"
+          ],
+          "rationale": "SQA-1047. Use recorded wall times and deterministic ties. Keep model runs serial. Report the original failure and all unrun checks. Prove unrelated packages finish without crediting skipped siblings."
+        },
+        {
+          "id": "duplex",
+          "title": "Keep active duplex uploads alive and time out stalled peers.",
+          "verify": "go test -count=1 ./cmd/server -run '^TestServerTimeoutsUseDeclaredPolicy$'",
+          "files": [
+            "cmd/server",
+            "internal/httpstream",
+            "internal/server"
+          ],
+          "rationale": "SQA-1046. Derive a sliding idle read deadline from the server policy. Keep ordinary request and header deadlines. Prove progress beyond the original deadline, stalls, cancellation and cleanup with a simulated clock."
+        },
+        {
+          "id": "paired-gain",
+          "title": "Require independent paired evidence for held-out training gains.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestAVerdictNeedsAGainItsCasesSupport$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "cmd/train",
+            "internal/runrecord"
+          ],
+          "rationale": "SQA-1045. Keep effect size and uncertainty visible. Reject sparse wins and vanishing spread alone. Use an exact paired test, handle ties and direction, and preserve historical replay without awarding new claims."
+        },
+        {
+          "id": "ampere",
+          "title": "Bind embedded Ampere PTX modules to the CUDA manifest.",
+          "verify": "go test -count=1 ./cmd/kernel-manifest -run '^TestKernelManifestIsCurrent$'",
+          "files": [
+            "cmd/kernel-manifest",
+            "internal/cuda/kernel",
+            "kernels/manifest.json"
+          ],
+          "rationale": "SQA-1048. Cover all six sm80 modules and catch missing, changed and unlisted binaries. Verify manifest regeneration and existing architectures."
+        },
+        {
+          "id": "loads",
+          "title": "Remove repeat model loads in measured slow suites and scope measurement reruns by their inputs.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestSlowSuiteLoadAndMeasurementSelection$'",
+          "files": [
+            "cmd/validate",
+            "cmd/evaluate",
+            "internal/landing",
+            "internal/evaluation",
+            "internal/latentvideo",
+            "internal/plan"
+          ],
+          "rationale": "SQA-1047. Rank actual reload costs from run evidence, share compatible setup and preserve per-case failures, isolation and independent assertions. Measure whole sweep time and saved loads before and after."
+        },
+        {
+          "id": "coverage",
+          "title": "Check whether executed coverage blocks can safely narrow slow reruns.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestBlockReachReplaysFailures$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-1047. Audit historical failures and a random sample against full reach. Require zero false clears. Keep conservative reach for uncertain boundaries, changes to control flow, shared state or missing evidence. Measure residual sweep cost before considering graph digests. Never infer model parity from matching small buffers."
+        }
+      ]
+    },
+    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [

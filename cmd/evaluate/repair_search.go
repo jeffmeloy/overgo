@@ -83,6 +83,9 @@ type searchPlan struct {
 	// windows are the texts placed first in each case's window (cited); the search and the scoped runs place none.
 	windows []string
 	shown   string
+	lessons *lessonDocument
+	scoped  *presenceReading
+	screen  *adviceScreen
 }
 
 func (s searchPlan) bind(p presenceProtocol, rule string) (presenceProtocol, error) {

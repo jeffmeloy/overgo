@@ -91,6 +91,8 @@ var scopedRuns = []scopedRun{
 	{"scoped", scopeHeld, scopeRule, scopedRule, reachChecks},
 	{"named", reachHeld, reachRule, namedRule, reachNamed},
 	{"cited", scopeHeld, scopeRule, citedRule, reachChecks},
+	{"fixed", scopeHeld, scopeRule, fixedRule, reachChecks},
+	{"strategy", scopeHeld, scopeRule, strategyRule, reachChecks},
 	{"placebo", scopeHeld, scopeRule, placeboRule, reachChecks},
 }
 
@@ -111,7 +113,7 @@ func panelRun(rule string) bool {
 
 // planScoped reads the repairs a run under a scope scores off its kept table and assigns each the files of that
 // scope, listed again at its base and held to the table's count.
-func planScoped(ctx context.Context, store artifact.Reader, root string, protocol presenceProtocol, run scopedRun) (plan searchPlan, err error) {
+func planScoped(ctx context.Context, store artifact.Reader, roots dataroot.Roots, root string, protocol presenceProtocol, run scopedRun) (plan searchPlan, err error) {
 	table, err := scopeTable(run.held, run.table)
 	if err != nil {
 		return searchPlan{}, err
@@ -123,8 +125,14 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 	if len(table.Repairs) == 0 || protocol.Wall != panel.Budget || protocol.Information != panel.Shows || protocol.Search.DigestHex() != freshWorker {
 		return searchPlan{}, fmt.Errorf("the %s run scores its kept table at the %s level and %v a task on worker %s", run.name, panel.Shows, panel.Budget, freshWorker[:12])
 	}
-	if run.rule == citedRule || run.rule == placeboRule {
-		return planLessons(ctx, store, root, protocol, table, panel, run.rule == placeboRule)
+	if run.rule == citedRule || run.rule == placeboRule || adviceRule(run.rule) {
+		plan, err = planLessons(ctx, store, root, protocol, table, panel, run.rule == placeboRule)
+		if err != nil || !adviceRule(run.rule) {
+			return plan, err
+		}
+		return plan.advice(ctx, root, protocol, run.rule, func(name string, p presenceProtocol) (presenceExport, error) {
+			return liveLesson(ctx, store, roots, p, name)
+		})
 	}
 	tasks, admitted, err := repairWave(ctx, store)
 	if err != nil {

@@ -112,19 +112,37 @@ func planLessons(ctx context.Context, store artifact.Reader, root string, protoc
 	if err != nil {
 		return searchPlan{}, err
 	}
-	if err := base.verify(run.Protocol); err != nil || len(base.Cases) != run.Attempts || base.CardWall != scopedCardWall {
-		return searchPlan{}, errors.Join(err, errors.New("changed scoped reading or cost"))
-	}
-	audit := solveAudit{Rule: auditRule, Reading: run.Receipt, Reviews: artifact.SHA256Hex(reviewsHeld), Solves: run.Audited}
-	if id, err := artifact.JSONID(artifact.KindEvidence, audit); err != nil || id != run.Audit || len(run.Audited) != base.Solved {
-		return searchPlan{}, errors.Join(err, errors.New("changed scoped audit"))
+	if err := storedReceipt(ctx, store, auditEvidence, run.Audit); err != nil {
+		return searchPlan{}, err
 	}
 	held, err := heldLessons()
 	if err != nil {
 		return searchPlan{}, err
 	}
 	d, err := artifact.RequireJSON[lessonDocument](ctx, store, lessonEvidence, held.Document)
-	if err != nil || d.Panel != panel.Panel || d.Rule != lessonRule || len(d.Lessons) != held.Lessons || len(d.Lessons) == 0 {
+	if err != nil {
+		return searchPlan{}, err
+	}
+	return lessonWindows(ctx, root, protocol, table, panel, placebo, base, held, d)
+}
+
+// Store readers and offline verification rebuild the same windows from the pinned documents.
+func lessonWindows(ctx context.Context, root string, protocol presenceProtocol, table scopeDocument, panel panelDocument, placebo bool, base presenceReading, held lessonReceipt, d lessonDocument) (searchPlan, error) {
+	run := table.Run
+	if run == nil || run.Protocol.Rule != scopedRule || !protocol.identical(run.Protocol) || run.Attempts != 41 {
+		return searchPlan{}, errors.New("lessons require the qualified scoped worker and its 41 repairs")
+	}
+	if id, err := artifact.JSONID(artifact.KindEvidence, base); err != nil || id != run.Receipt || len(base.Cases) != run.Attempts || base.CardWall != scopedCardWall {
+		return searchPlan{}, errors.Join(err, errors.New("changed scoped reading or cost"))
+	}
+	if err := base.verify(run.Protocol); err != nil {
+		return searchPlan{}, err
+	}
+	audit := solveAudit{Rule: auditRule, Reading: run.Receipt, Reviews: artifact.SHA256Hex(reviewsHeld), Solves: run.Audited}
+	if id, err := artifact.JSONID(artifact.KindEvidence, audit); err != nil || id != run.Audit || len(run.Audited) != base.Solved {
+		return searchPlan{}, errors.Join(err, errors.New("changed scoped audit"))
+	}
+	if id, err := artifact.JSONID(artifact.KindEvidence, d); err != nil || id != held.Document || d.Panel != panel.Panel || d.Rule != lessonRule || len(d.Lessons) != held.Lessons || len(d.Lessons) == 0 {
 		return searchPlan{}, errors.Join(err, errors.New("missing or changed wave one lessons"))
 	}
 	history, err := gitauthority.Query(ctx, root, "rev-list", "--first-parent", "--reverse", d.Lessons[0].Base+"^.."+d.Lessons[len(d.Lessons)-1].Commit)
@@ -139,14 +157,14 @@ func planLessons(ctx context.Context, store artifact.Reader, root string, protoc
 		if patch, ok := patches[l.Base]; ok {
 			return patch, nil
 		}
-		patch, err := gitauthority.Query(ctx, root, append([]string{"diff", "--no-renames", l.Base, l.Commit, "--"}, l.Paths...)...)
-		if err != nil || artifact.SHA256Hex(patch) != l.Fix {
-			return nil, errors.Join(err, fmt.Errorf("changed lesson diff at rank %d", l.Rank))
+		patch, err := l.diff(ctx, root)
+		if err != nil {
+			return nil, err
 		}
 		patches[l.Base] = patch
 		return patch, nil
 	}
-	var plan searchPlan
+	plan := searchPlan{lessons: &d, scoped: &base}
 	var windows [][2]string
 	for i, c := range base.Cases {
 		at := slices.IndexFunc(d.Lessons, func(l repairLesson) bool { return l.Base == c.Base })
@@ -184,6 +202,7 @@ func planLessons(ctx context.Context, store artifact.Reader, root string, protoc
 				text = pair[1]
 			}
 			plan.cases = append(plan.cases, base.Cases[i])
+			plan.ranks = append(plan.ranks, slices.IndexFunc(panel.Repairs, func(r panelRepair) bool { return r.Case != nil && r.Case.Base == a.Base }))
 			plan.streams = append(plan.streams, a.PositiveStreams)
 			plan.windows = append(plan.windows, text)
 		}
@@ -237,6 +256,9 @@ func (s searchPlan) checkReuse(p presenceReading) error {
 	if !slices.Equal(s.sources, p.Reused) || len(s.reused) > len(p.Attempts) || !reflect.DeepEqual(s.reused, p.Attempts[:len(s.reused)]) {
 		return errors.New("the reused attempts differ from the scoped search")
 	}
+	if s.screen != nil {
+		return s.screen.validate(p)
+	}
 	return nil
 }
 
@@ -249,6 +271,9 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 	if id, err := artifact.JSONID(artifact.KindEvidence, audit); err != nil || id != e.AuditReceipt {
 		return nil, errors.Join(err, errors.New("changed wave one audit receipt"))
 	}
+	if err := audit.checkPrefix(p); err != nil {
+		return nil, err
+	}
 	price := &lessonPrice{Search: run.Receipt, SearchAudit: run.Audit, SearchWall: scopedCardWall}
 	was := map[string]bool{}
 	for _, solve := range run.Audited {
@@ -260,19 +285,29 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 	if price.SearchRetained > 0 {
 		price.SearchCardPerFix = price.SearchWall / time.Duration(price.SearchRetained)
 	}
-	next := 0
+	next, screened := 0, 0
 	for i, a := range p.Attempts {
 		if i < len(p.Reused) {
 			price.ReusedWall += a.Wall
 		}
+		if a.Outcome == "" && p.Stopped != "" {
+			delete(was, a.Base)
+			continue
+		}
 		kept := false
 		if a.Outcome == "verified" {
-			if next >= len(audit.Solves) || audit.Solves[next].Base != a.Base {
-				return nil, fmt.Errorf("missing audit of %s", a.Base)
+			if next >= len(audit.Solves) {
+				return nil, fmt.Errorf("missing audit at %s", a.Base)
 			}
 			solve := audit.Solves[next]
-			if !solve.Revision.Valid() || solve.Held <= 0 || len(solve.Streams) == 0 || solve.Wall <= 0 {
-				return nil, fmt.Errorf("incomplete audit of %s", a.Base)
+			if i < len(p.Reused) && adviceRule(p.Protocol.Rule) && !slices.ContainsFunc(run.Audited, func(held auditedSolve) bool { return reflect.DeepEqual(held, solve) }) {
+				return nil, fmt.Errorf("changed reused audit of %s", a.Base)
+			}
+			if i >= len(p.Reused) && screened < len(p.Screened) {
+				if !reflect.DeepEqual(solve, p.Screened[screened]) {
+					return nil, fmt.Errorf("changed strategy audit of %s", a.Base)
+				}
+				screened++
 			}
 			price.AuditWall += solve.Wall
 			next++
@@ -290,7 +325,7 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 		}
 		delete(was, a.Base)
 	}
-	if next != len(audit.Solves) || len(was) != 0 {
+	if next != len(audit.Solves) || screened != len(p.Screened) || len(was) != 0 {
 		return nil, errors.New("unpaired wave one solves")
 	}
 	price.Net = price.Gained - price.Lost
@@ -299,8 +334,24 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 		price.CardPerFix = price.ChargedWall / time.Duration(price.Retained)
 	}
 	price.WithinBudget = price.ChargedWall <= scopedCardWall
-	price.Qualifies = price.WithinBudget && price.Net >= 4
+	// The strategy also owes the complete screen and its work budget.
+	price.Qualifies = p.Protocol.Rule != strategyRule && p.Stopped == "" && price.WithinBudget && price.Net >= 4
 	return price, nil
+}
+
+// The cited exports predate the editor screen. Preserve their original
+// receipts. Apply the additional work and control limits to new arms.
+func (s searchPlan) price(e presenceExport, run *searchBaseline) (*lessonPrice, error) {
+	if e.Reading.Protocol.Rule == strategyRule && s.screen == nil {
+		return nil, errors.New("missing strategy screen")
+	}
+	price, err := e.price(run)
+	if err == nil && s.screen != nil {
+		e.Price = price
+		score := s.screen.score("", e)
+		price.WithinBudget, price.Qualifies = score.WithinBudget, score.Qualifies
+	}
+	return price, err
 }
 
 func lessonPath(roots dataroot.Roots, name string) string {
@@ -310,34 +361,74 @@ func lessonPath(roots dataroot.Roots, name string) string {
 // A host check and the placebo admission read the same exported evidence. Recompute both
 // receipts and the price and require the live aliases for this exact plan to agree.
 func (s searchPlan) checkExport(ctx context.Context, store artifact.Reader, roots dataroot.Roots, protocol presenceProtocol, name string) (*lessonPrice, error) {
-	series, err := artifact.JSONID(artifact.KindProfile, protocol)
+	e, err := liveLesson(ctx, store, roots, protocol, name)
 	if err != nil {
 		return nil, err
 	}
-	alias := "evaluation.worker-presence." + series.String()
+	return s.checkReading(e, protocol)
+}
+
+func liveLesson(ctx context.Context, store artifact.Reader, roots dataroot.Roots, protocol presenceProtocol, name string) (presenceExport, error) {
 	var e presenceExport
-	if err := jsonfile.DecodeStrict(lessonPath(roots, name), &e); err != nil {
-		return nil, err
+	series, err := artifact.JSONID(artifact.KindProfile, protocol)
+	if err != nil {
+		return e, err
 	}
+	alias := "evaluation.worker-presence." + series.String()
+	if err := jsonfile.DecodeStrict(lessonPath(roots, name), &e); err != nil {
+		return e, err
+	}
+	for suffix, id := range map[string]artifact.ID{"": e.Receipt, ".audit": e.AuditReceipt} {
+		live, found, err := store.ResolveAlias(ctx, alias+suffix)
+		if err != nil || !found || live != id {
+			return e, errors.Join(err, fmt.Errorf("export differs from %s", alias+suffix))
+		}
+		contract := presenceEvidence
+		if suffix == ".audit" {
+			contract = auditEvidence
+		}
+		if err := storedReceipt(ctx, store, contract, id); err != nil {
+			return e, err
+		}
+	}
+	return e, nil
+}
+
+// Alias bindings alone do not establish that the immutable evidence exists.
+// The exported bodies are independently hashed against these same IDs.
+func storedReceipt(ctx context.Context, store artifact.Reader, contract artifact.DocumentContract, id artifact.ID) error {
+	content, err := artifact.RequireTypedContent(ctx, store, id)
+	if err != nil {
+		return err
+	}
+	return contract.ValidateContent(content, id)
+}
+
+func (s searchPlan) checkReading(e presenceExport, protocol presenceProtocol) (*lessonPrice, error) {
 	if err := errors.Join(e.Reading.verify(protocol), s.checkReuse(e.Reading)); err != nil {
 		return nil, err
 	}
 	if id, err := artifact.JSONID(artifact.KindEvidence, e.Reading); err != nil || id != e.Receipt {
 		return nil, errors.Join(err, errors.New("changed wave one reading"))
 	}
-	for suffix, id := range map[string]artifact.ID{"": e.Receipt, ".audit": e.AuditReceipt} {
-		live, found, err := store.ResolveAlias(ctx, alias+suffix)
-		if err != nil || !found || live != id {
-			return nil, errors.Join(err, fmt.Errorf("export differs from %s", alias+suffix))
-		}
-	}
 	table, err := scopeTable(scopeHeld, scopeRule)
 	if err != nil {
 		return nil, err
 	}
-	price, err := e.price(table.Run)
+	price, err := s.price(e, table.Run)
 	if err != nil {
 		return nil, err
+	}
+	if protocol.Rule == strategyRule {
+		var withdrawn []int
+		for i, a := range e.Reading.Attempts {
+			if e.Audit.withdrawn(a.Base) {
+				withdrawn = append(withdrawn, s.ranks[i])
+			}
+		}
+		if !slices.Equal(withdrawn, e.Stages.Withdrawn) {
+			return nil, errors.New("strategy withdrawals differ from the independent audit")
+		}
 	}
 	if e.Price == nil || *e.Price != *price || price.Retained != e.Reading.Solved-len(e.Stages.Withdrawn) {
 		return nil, errors.New("changed wave one price or withdrawals")

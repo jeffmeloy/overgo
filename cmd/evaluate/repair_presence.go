@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"overgo/internal/agentloop"
@@ -163,7 +162,10 @@ type presenceReading struct {
 	Solved   int
 	Verdict  string
 	// Reused names, for each leading attempt the search did not generate, the receipt it stands in.
-	Reused []artifact.ID `json:",omitempty"`
+	Reused   []artifact.ID  `json:",omitempty"`
+	Editor   *editorReply   `json:",omitempty"`
+	Stopped  string         `json:",omitempty"`
+	Screened []auditedSolve `json:",omitempty"`
 }
 
 type presenceExport struct {
@@ -180,6 +182,7 @@ type presenceExport struct {
 	// Exposures tallies a search by what each of its repairs had been shown before.
 	Exposures map[string]searchCount `json:",omitempty"`
 	Price     *lessonPrice           `json:",omitempty"`
+	Lessons   *lessonDocument        `json:",omitempty"`
 }
 
 // Reproduction and localization count cases. A case may have several
@@ -314,7 +317,14 @@ func (p presenceReading) checkControls() error {
 }
 
 func (p presenceReading) verify(protocol presenceProtocol) error {
-	return p.checkAttempts(protocol, len(p.Attempts))
+	done := len(p.Attempts)
+	if p.Stopped != "" {
+		done = p.completed()
+		if !adviceRule(protocol.Rule) || done == len(p.Attempts) || p.Verdict != "stopped" {
+			return errors.New("invalid stopped screen")
+		}
+	}
+	return p.checkAttempts(protocol, done)
 }
 
 // interrupted is the outcome of an attempt its run died in. It is charged as it stands and never verified.
@@ -343,7 +353,7 @@ func (p *presenceReading) forfeit(protocol presenceProtocol) (int, error) {
 // leaves an explicit claim, never a second chance at the same problem.
 func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
 	next := slices.IndexFunc(p.Attempts, func(a presenceAttempt) bool { return a.Outcome == "" })
-	if p.Verdict != "checkpoint" || next <= 0 {
+	if p.Verdict != "checkpoint" || p.Stopped != "" || next <= 0 {
 		return 0, errors.New("missing completed worker prefix")
 	}
 	return next, p.checkAttempts(protocol, next)
@@ -358,8 +368,17 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 	if err := p.checkControls(); err != nil {
 		return err
 	}
+	if protocol.Rule != strategyRule && len(p.Screened) != 0 {
+		return errors.New("unexpected strategy audits")
+	}
 	solved := 0
 	for i, a := range p.Attempts {
+		// Later strategy groups carry only their pinned positive controls
+		// until the preceding group qualifies.
+		if protocol.Rule == strategyRule && i >= done && a.PredictedFailure == "" &&
+			a.Base == p.Cases[i].Base && a.Wall == 0 && a.CPU == 0 && len(a.Undo)+len(a.UndoStreams)+len(a.Turns) == 0 && a.Outcome == "" {
+			continue
+		}
 		if a.Base != p.Cases[i].Base || a.PredictedFailure == "" || a.PredictedWall != protocol.Wall || len(a.Undo) != len(p.Cases[i].Checks) || a.Wall <= 0 || a.CPU <= 0 || len(a.Turns) > protocol.Turns {
 			return fmt.Errorf("invalid attempt %d", i)
 		}
@@ -471,7 +490,7 @@ func (p presenceReading) publish(ctx context.Context, path, alias string, previo
 		// Repeating a batch key replays its prior success before checking
 		// the alias. Each claimant must win its own compare-and-swap.
 		key := "evaluation/worker-presence/" + id.String()
-		if p.Verdict == "in flight" {
+		if p.Verdict == "in flight" || p.Verdict == "editing" {
 			key += "/" + rand.Text()
 		}
 		_, err = artifact.CommitBatch(ctx, store, artifact.Batch{Key: key, Contents: []artifact.Content{record}, Aliases: []artifact.AliasBinding{artifact.AliasMove(alias, id, previous)}, Lineage: artifact.DependencyLineage(id, panel)})
@@ -483,7 +502,7 @@ func presencePath(roots dataroot.Roots, suffix string) string {
 	return filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "worker-presence"+suffix+".json")
 }
 
-func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol, audit *solveAudit, audited artifact.ID) error {
+func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol presenceProtocol, audit *solveAudit, audited artifact.ID, plan searchPlan) error {
 	if err := p.verify(protocol); err != nil {
 		return err
 	}
@@ -506,6 +525,10 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	}
 	var exposures []string
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
+	if protocol.Rule == fixedRule {
+		// A tagged verifier has the exports and history, never the live store.
+		export.Lessons = plan.lessons
+	}
 	kept := false
 	if panelRun(protocol.Rule) {
 		panel, err := frozenPanel()
@@ -524,7 +547,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 			}
 			stands, name = scopes.Run, run.name
 			if protocol.Shown != "" {
-				export.Price, err = export.price(stands)
+				export.Price, err = plan.price(export, stands)
 				if err != nil {
 					return err
 				}
@@ -541,6 +564,9 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	}
 	path := presencePath(roots, suffix)
 	for i, a := range p.Attempts {
+		if a.Outcome == "" {
+			break
+		}
 		score := a.score()
 		if score.Tested > 0 {
 			export.CasesTested++
@@ -583,6 +609,12 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		export.Calibration = append(export.Calibration, score)
 	}
 	export.Interpretation = p.Verdict
+	if plan.screen != nil {
+		export.Interpretation = "spent screen only"
+		if p.Stopped != "" {
+			export.Interpretation = p.Stopped
+		}
+	}
 	if protocol.Rule == citedRule && export.Price != nil {
 		export.Interpretation = "null: cited did not earn four net audited gains within the scoped budget"
 		if export.Price.Qualifies {
@@ -596,12 +628,16 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		return err
 	}
 	report := map[string]any{
-		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited.String(), "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
+		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited.String(), "attempts": p.completed(), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
 		"stages": export.Stages, "exposures": export.Exposures, "reused": len(p.Reused), "kept": kept,
 	}
 	if export.Price != nil {
 		report["price"] = export.Price
+	}
+	if plan.screen != nil {
+		run, _ := scopedRunOf(protocol.Rule)
+		report["screen"] = append(plan.screen.Controls, plan.screen.score(run.name, export))
 	}
 	return json.NewEncoder(os.Stdout).Encode(report)
 }
@@ -624,7 +660,7 @@ func originalReading(roots dataroot.Roots) (presenceReading, error) {
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, scoped string, shows string, forfeit, check bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, scoped string, shows string, forfeit bool, action string, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -684,6 +720,13 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if err != nil {
 		return err
 	}
+	if action == "qualify" {
+		candidate, err := qualifyStrategy(ctx, db, roots, root, protocol)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(candidate)
+	}
 	var plan searchPlan
 	under, paneled := scopedRunOf(scoped)
 	if paneled = paneled || search; paneled {
@@ -693,7 +736,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		rule := searchRule
 		if scoped != "" {
 			rule = under.rule
-			plan, err = planScoped(ctx, db, root, protocol, under)
+			plan, err = planScoped(ctx, db, roots, root, protocol, under)
 		} else {
 			plan, err = planSearch(ctx, db, root, protocol)
 		}
@@ -724,8 +767,19 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if err != nil {
 		return err
 	}
-	if check {
+	if action == "check" {
 		fmt.Fprintf(os.Stderr, "series %s, stored reading %t\n", series, resuming)
+		if plan.screen != nil {
+			e, err := liveLesson(ctx, db, roots, protocol, scoped)
+			if err != nil {
+				return err
+			}
+			score, err := plan.checkAdvice(ctx, root, protocol, e)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(append(plan.screen.Controls, score))
+		}
 		price, err := plan.checkExport(ctx, db, roots, protocol, scoped)
 		if err != nil {
 			return err
@@ -775,6 +829,17 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			p.Cases[i].solution = c.solution
 		}
 		switch p.Verdict {
+		case "editing":
+			if !forfeit || protocol.Rule != strategyRule || p.Editor != nil || p.completed() != len(p.Reused) {
+				return errors.New("editor still active or interrupted, append forfeit only once its run is dead")
+			}
+			p.Editor = &editorReply{Failure: interrupted, Wall: protocol.Wall}
+			p.Verdict, p.Stopped = "stopped", plan.screen.stop(p, p.completed())
+			previous, err = p.publish(ctx, roots.Store, alias, previous)
+			if err != nil {
+				return err
+			}
+			return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root, plan)
 		case "in flight":
 			if !forfeit {
 				return fmt.Errorf("worker attempt interrupted or active at %s, refusing a duplicate generation (append forfeit to charge it as interrupted once its run is dead)", previous)
@@ -788,7 +853,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				return err
 			}
 			if start == len(cases) {
-				return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
+				return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root, plan)
 			}
 		case "checkpoint":
 			start, err = p.checkpoint(protocol)
@@ -796,7 +861,17 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				return err
 			}
 		default:
-			return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
+			return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root, plan)
+		}
+	}
+	if plan.screen != nil && resuming && !p.pendingAudit() {
+		if stop := plan.screen.stop(p, start); stop != "" {
+			p.Verdict, p.Stopped = "stopped", stop
+			previous, err = p.publish(ctx, roots.Store, alias, previous)
+			if err != nil {
+				return err
+			}
+			return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root, plan)
 		}
 	}
 	selection, err := artifact.JSONID(artifact.KindEvidence, cases)
@@ -880,103 +955,199 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	if err := os.Mkdir(cache, 0700); err != nil {
 		return err
 	}
-	for i := start; i < len(cases); i++ {
-		c := cases[i]
-		dir := filepath.Join(scratch, c.Base)
-		judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c, protocol.Information}
-		fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
-		if err := p.Attempts[i].charge(func() error {
-			var err error
-			// A restart has a fresh compiler cache. Warm it with only
-			// unfinished bases so proposals never pay for a cold rebuild
-			// on every patch. Preserve the prior preparation charges.
-			a := &p.Attempts[i]
-			prior := a.Undo
-			a.Undo, a.UndoStreams = nil, nil
-			views[i], err = a.prepare(ctx, judges[i], root, protocol.Wall)
-			if err != nil {
-				return err
-			}
-			if resuming && !slices.Equal(prior, a.Undo) {
-				return fmt.Errorf("changed undo assertion at %d", i)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	ordinal := device.DefaultOrdinal()
-	card, err := driver.CardTurnOf(ordinal)
-	if err != nil {
-		return err
-	}
-	taken, err := processcontrol.TakeCard(card, 0, processcontrol.CommandPurpose(), os.Stderr)
-	if err != nil {
-		return err
-	}
-	// The audit that follows the last attempt needs no card, so the card is given back once, here or on the way out.
-	release := sync.OnceValue(taken)
-	defer func() { err = errors.Join(err, release()) }()
-	heldSince := time.Now()
-	runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal, PromptCacheEntries: 1})
-	if err != nil {
-		return err
-	}
-	closed := sync.OnceValue(runner.Close)
-	defer func() { err = errors.Join(err, closed()) }()
-	if int(runner.ModelProperties().ContextLength) < protocol.Context {
-		return errors.New("worker context below search protocol")
-	}
-	loaded, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
-	if err != nil || loaded.Identity.Model != desc.Identity.Model || loaded.Identity.Recipe != desc.Identity.Recipe || runner.RuntimePolicy().ID != policy.ID {
-		return errors.Join(err, errors.New("worker changed on load"))
-	}
-	id := agentloop.Identity{Recipe: desc.Identity.Recipe, Model: desc.Identity.Model, Node: desc.Outputs[0].Source.Node}
-	priorWall := p.CardWall
-	for i := start; i < len(cases); i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		p.Verdict = "in flight"
-		p.CardWall = priorWall + time.Since(heldSince)
-		if protocol.Shown != "" {
-			// A hard crash leaves only this claim. Reserve the attempt's budget until
-			// the measured charge below replaces it, including on a reported error.
-			p.CardWall += protocol.Wall
-		}
-		previous, err = p.publish(ctx, roots.Store, alias, previous)
+	// The card is held only during worker batches. A verified strategy
+	// patch ends a batch, with the worker checkpoint already durable.
+	generate := func(start, end int) (err error) {
+		ordinal := device.DefaultOrdinal()
+		card, err := driver.CardTurnOf(ordinal)
 		if err != nil {
 			return err
 		}
-		a := &p.Attempts[i]
-		runErr := a.charge(func() error {
+		release, err := processcontrol.TakeCard(card, 0, processcontrol.CommandPurpose(), os.Stderr)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, release()) }()
+		heldSince := time.Now()
+		runner, err := modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{DeviceOrdinal: ordinal, PromptCacheEntries: 1})
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, runner.Close()) }()
+		if int(runner.ModelProperties().ContextLength) < protocol.Context {
+			return errors.New("worker context below search protocol")
+		}
+		loaded, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
+		if err != nil || loaded.Identity.Model != desc.Identity.Model || loaded.Identity.Recipe != desc.Identity.Recipe || runner.RuntimePolicy().ID != policy.ID {
+			return errors.Join(err, errors.New("worker changed on load"))
+		}
+		id := agentloop.Identity{Recipe: desc.Identity.Recipe, Model: desc.Identity.Model, Node: desc.Outputs[0].Source.Node}
+		priorWall := p.CardWall
+		reply := func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+			return nativeRepairTurn(ctx, runner, offered, q, protocol)
+		}
+		if protocol.Rule == strategyRule && p.Editor == nil {
+			p.Verdict = "editing"
+			p.CardWall = priorWall + time.Since(heldSince) + protocol.Wall
+			previous, err = p.publish(ctx, roots.Store, alias, previous)
+			if err != nil {
+				return err
+			}
 			bounded, cancel := attempt()
-			defer cancel()
-			return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, cited(func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
-				return nativeRepairTurn(ctx, runner, offered, q, protocol)
-			}, plan.window(i)))
-		})
-		if a.Outcome == "verified" {
-			p.Solved++
-		}
-		p.CardWall = priorWall + time.Since(heldSince)
-		if runErr == nil {
+			p.edit(bounded, plan.screen.Prompt, reply)
+			cancel()
+			p.CardWall = priorWall + time.Since(heldSince)
 			p.Verdict = "checkpoint"
-		}
-		if i+1 == len(cases) && runErr == nil {
-			p.Verdict = protocol.zeroVerdict()
-			if p.Solved > 0 {
-				p.Verdict = "presence only"
+			if p.Stopped = plan.screen.stop(p, start); p.Stopped != "" {
+				p.Verdict = "stopped"
+			}
+			previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
+			if err != nil {
+				return err
 			}
 		}
-		previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
-		if err != nil || runErr != nil {
-			return errors.Join(err, runErr)
+		for i := start; i < end && p.Stopped == ""; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			p.CardWall = priorWall + time.Since(heldSince)
+			if plan.screen != nil {
+				if p.Stopped = plan.screen.stop(p, i); p.Stopped != "" {
+					p.Verdict = "stopped"
+					previous, err = p.publish(ctx, roots.Store, alias, previous)
+					if err != nil {
+						return err
+					}
+					break
+				}
+			}
+			p.Verdict = "in flight"
+			if protocol.Shown != "" {
+				// A hard crash leaves only this claim. Reserve the attempt's budget until
+				// the measured charge below replaces it, including on a reported error.
+				p.CardWall += protocol.Wall
+			}
+			previous, err = p.publish(ctx, roots.Store, alias, previous)
+			if err != nil {
+				return err
+			}
+			reserved := p.CardWall
+			a := &p.Attempts[i]
+			runErr := a.charge(func() error {
+				bounded, cancel := attempt()
+				defer cancel()
+				text := plan.window(i)
+				if protocol.Rule == fixedRule {
+					text = fixedAdvice
+				}
+				if protocol.Rule == strategyRule {
+					text = p.Editor.instruction(protocol)
+				}
+				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, cited(reply, text))
+			})
+			if runErr != nil && plan.screen != nil {
+				// Even a failure recording CPU after a judged patch must leave the
+				// claim on this attempt. Forfeiting it cannot consume its successor.
+				a.Outcome = ""
+			}
+			if a.Outcome == "verified" {
+				p.Solved++
+			}
+			p.CardWall = priorWall + time.Since(heldSince)
+			if runErr != nil && plan.screen != nil {
+				p.CardWall = max(p.CardWall, reserved)
+			}
+			if runErr == nil {
+				p.Verdict = "checkpoint"
+			}
+			if i+1 == len(cases) && runErr == nil {
+				p.Verdict = protocol.zeroVerdict()
+				if p.Solved > 0 {
+					p.Verdict = "presence only"
+				}
+			}
+			previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
+			if err != nil || runErr != nil {
+				return errors.Join(err, runErr)
+			}
+			fmt.Fprintf(os.Stderr, "worker %d/%d %s in %v\n", i+1, len(cases), a.Outcome, a.Wall)
+			if p.pendingAudit() {
+				break
+			}
 		}
-		fmt.Fprintf(os.Stderr, "worker %d/%d %s in %v\n", i+1, len(cases), a.Outcome, a.Wall)
+		return nil
 	}
-	if err := errors.Join(closed(), release()); err != nil {
-		return err
+	var auditDir, auditCache, auditModules string
+	for start < len(cases) && p.Stopped == "" {
+		end := len(cases)
+		if protocol.Rule == strategyRule {
+			if p.pendingAudit() {
+				if auditDir == "" {
+					auditDir, auditCache, auditModules, err = repairBench(ctx, root, "audit-")
+					defer os.RemoveAll(auditDir)
+					if err != nil {
+						return err
+					}
+				}
+				solve, err := cases[start-1].audit(ctx, root, auditDir, auditCache, auditModules, protocol.Information, p.Attempts[start-1])
+				if err != nil {
+					return err
+				}
+				p.Screened = append(p.Screened, solve)
+				fmt.Fprintf(os.Stderr, "audited %d/%d: %d tests held, %d broken, in %v\n", start, len(cases), solve.Held, len(solve.Broke), solve.Wall.Round(time.Second))
+				previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
+				if err != nil {
+					return err
+				}
+			}
+			if p.Stopped = plan.screen.stop(p, start); p.Stopped != "" {
+				p.Verdict = "stopped"
+				previous, err = p.publish(ctx, roots.Store, alias, previous)
+				if err != nil {
+					return err
+				}
+				break
+			}
+			misses := len(p.Reused) + len(rescueRanks)
+			switch {
+			case start < misses:
+				end = misses
+			case start < misses+protectedRepairs:
+				end = misses + protectedRepairs
+			}
+		}
+		for i := start; i < end; i++ {
+			if views[i] != nil {
+				continue
+			}
+			c := cases[i]
+			dir := filepath.Join(scratch, c.Base)
+			judges[i] = repairJudge{dir, cache, strings.TrimSpace(string(modules)), c, protocol.Information}
+			fmt.Fprintf(os.Stderr, "checking base %d/%d\n", i+1, len(cases))
+			if err := p.Attempts[i].charge(func() error {
+				var err error
+				// A restart has a fresh compiler cache. Warm it with only
+				// unfinished bases so proposals never pay for a cold rebuild
+				// on every patch. Preserve the prior preparation charges.
+				a := &p.Attempts[i]
+				prior := a.Undo
+				a.Undo, a.UndoStreams = nil, nil
+				views[i], err = a.prepare(ctx, judges[i], root, protocol.Wall)
+				if err != nil {
+					return err
+				}
+				if resuming && (protocol.Rule != strategyRule || len(prior) != 0) && !slices.Equal(prior, a.Undo) {
+					return fmt.Errorf("changed undo assertion at %d", i)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		if err := generate(start, end); err != nil {
+			return err
+		}
+		start = p.completed()
 	}
-	return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root)
+	return p.conclude(ctx, db, roots, cases, previous, protocol, alias, root, plan)
 }

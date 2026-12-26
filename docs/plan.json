@@ -12,16 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "strategy",
-          "title": "Screen one generated repair instruction on missed fixes before checking for regressions.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Reuse the scoped, cited and fixed controls. Keep the six history cases through rank 8 unchanged. Freeze one L1 instruction from earlier failures only. Of 35 later cases, try the 14 with target edits and no retained fix first. Stop if four rescues become impossible. After at least four rescues, check the ten retained fixes for losses. Only a contender completes the other eleven. Require at least four net audited gains over search within budget. Report cost per extra fix. Never credit unrun cases."
-        },
-        {
           "id": "qualified-candidate",
           "title": "Freeze one independently qualified candidate before sealed evaluation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
@@ -29,10 +19,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "SQA-1038. A completed screen can be negative. Bind a winner to its receipt and audit all 35 non-history cases, zero protected losses, budget and at least four net gains. Report uncertainty and power before exposure. Refuse partial or tied results. Never open any of the 58 cases in this check.",
-          "depends_on": [
-            "repair-advice/strategy"
-          ]
+          "rationale": "SQA-1038. A completed screen can be negative. Bind a winner to its receipt and audit all 35 non-history cases, zero protected losses, budget and at least four net gains. Report uncertainty and power before exposure. Refuse partial or tied results. Never open any of the 58 cases in this check."
         },
         {
           "id": "confirm",

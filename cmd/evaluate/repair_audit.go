@@ -394,13 +394,22 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 		return solveAudit{}, artifact.ID{}, err
 	}
 	reviews := fmt.Sprintf("%x", sha256.Sum256(reviewsHeld))
+	audit := solveAudit{Rule: auditRule, Reading: reading, Reviews: reviews}
 	if found {
-		audit, err := artifact.RequireJSON[solveAudit](ctx, store, auditEvidence, previous)
-		if err != nil || audit.Reading == reading && audit.Rule == auditRule && audit.Reviews == reviews {
-			return audit, previous, err
+		stored, err := artifact.RequireJSON[solveAudit](ctx, store, auditEvidence, previous)
+		if err != nil {
+			return solveAudit{}, artifact.ID{}, err
+		}
+		if stored.Reading == reading && stored.Rule == auditRule && stored.Reviews == reviews {
+			if err := stored.checkPrefix(p); err != nil {
+				return solveAudit{}, artifact.ID{}, err
+			}
+			if len(stored.Solves) == p.Solved {
+				return stored, previous, nil
+			}
+			audit = stored
 		}
 	}
-	audit := solveAudit{Rule: auditRule, Reading: reading, Reviews: reviews}
 	var reused []auditedSolve
 	if p.Protocol.Shown != "" {
 		table, err := scopeTable(scopeHeld, scopeRule)
@@ -414,8 +423,27 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 	if err != nil {
 		return solveAudit{}, artifact.ID{}, err
 	}
+	publish := func() (artifact.ID, error) {
+		record, err := artifact.JSONContent(auditEvidence, audit)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		return record.Descriptor.ID, keepEvidence(context.WithoutCancel(ctx), roots.Store, "evaluation/solve-audit/", record, alias, previous, reading)
+	}
+	next, screened := 0, 0
 	for i, a := range p.Attempts {
 		if a.Outcome != "verified" {
+			continue
+		}
+		next++
+		if i >= len(p.Reused) && screened < len(p.Screened) {
+			if next > len(audit.Solves) {
+				audit.Solves = append(audit.Solves, p.Screened[screened])
+			}
+			screened++
+			continue
+		}
+		if next <= len(audit.Solves) {
 			continue
 		}
 		if i < len(p.Reused) && p.Protocol.Shown != "" {
@@ -432,23 +460,50 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 		}
 		fmt.Fprintf(os.Stderr, "audited %d/%d: %d tests held, %d broken, in %v\n", i+1, len(p.Attempts), solve.Held, len(solve.Broke), solve.Wall.Round(time.Second))
 		audit.Solves = append(audit.Solves, solve)
+		// Keep a verified prefix beside the immutable reading. The same alias
+		// can serve as a final audit only once every solve is covered.
+		if adviceRule(p.Protocol.Rule) && next < p.Solved {
+			previous, err = publish()
+			if err != nil {
+				return solveAudit{}, artifact.ID{}, err
+			}
+		}
 	}
-	record, err := artifact.JSONContent(auditEvidence, audit)
-	if err != nil {
-		return solveAudit{}, artifact.ID{}, err
+	id, err := publish()
+	return audit, id, err
+}
+
+func (s solveAudit) checkPrefix(p presenceReading) error {
+	next := 0
+	for _, a := range p.Attempts {
+		if a.Outcome != "verified" || next == len(s.Solves) {
+			continue
+		}
+		solve := s.Solves[next]
+		if a.Base != solve.Base || solve.Wall <= 0 || !solve.Revision.Valid() || solve.Held <= 0 || len(solve.Streams) == 0 {
+			return fmt.Errorf("invalid audit prefix at %s", a.Base)
+		}
+		next++
 	}
-	id := record.Descriptor.ID
-	return audit, id, keepEvidence(ctx, roots.Store, "evaluation/solve-audit/", record, alias, previous, reading)
+	if next != len(s.Solves) {
+		return errors.New("extra solves in audit")
+	}
+	return nil
 }
 
 // conclude audits a complete reading's verified patches and exports the reading with what the audit found.
-func (p presenceReading) conclude(ctx context.Context, store artifact.Reader, roots dataroot.Roots, cases []presenceCase, reading artifact.ID, protocol presenceProtocol, alias, root string) error {
+func (p presenceReading) conclude(ctx context.Context, store artifact.Reader, roots dataroot.Roots, cases []presenceCase, reading artifact.ID, protocol presenceProtocol, alias, root string, plan searchPlan) error {
 	if err := p.verify(protocol); err != nil {
 		return err
+	}
+	if plan.screen != nil {
+		if err := plan.checkReuse(p); err != nil {
+			return err
+		}
 	}
 	audit, receipt, err := p.audited(ctx, store, roots, cases, reading, alias+".audit", root)
 	if err != nil {
 		return err
 	}
-	return p.export(roots, reading, protocol, &audit, receipt)
+	return p.export(roots, reading, protocol, &audit, receipt, plan)
 }

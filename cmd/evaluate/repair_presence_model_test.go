@@ -145,7 +145,7 @@ func replayPresenceReport(t *testing.T, held presenceExport) string {
 	t.Chdir("../..")
 	roots := dataroot.ForBase(t.TempDir())
 	testcheck.NoError(t, os.MkdirAll(roots.RoleRoot(dataroot.RoleExperiments), 0700))
-	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, held.Reading.Protocol, held.Audit, held.AuditReceipt))
+	testcheck.NoError(t, held.Reading.export(roots, held.Receipt, held.Reading.Protocol, held.Audit, held.AuditReceipt, searchPlan{}))
 	return presencePath(roots, "-fresh")
 }
 

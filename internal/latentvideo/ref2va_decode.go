@@ -91,6 +91,10 @@ func (c Ref2VAClips) decode(ctx context.Context, root string) (encoded EncodedVi
 			return err
 		}
 		if c.driving != nil {
+			tracks.visible, _, err = performanceGrid(*c.driving)
+			if err != nil {
+				return err
+			}
 			tracks.audio = func(context.Context) (media.DecodedAudio, error) { return *c.driving, nil }
 		}
 		encoded, err = o.mux(ctx, tracks)

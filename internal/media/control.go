@@ -47,6 +47,9 @@ type Control struct {
 	// (zero for an adjustable setting).
 	NativeModel string  `json:"-"`
 	Fixed       float64 `json:"-"`
+	// CheckRequest checks the combination of fields a selection allows before the server submits the operation.
+	// It receives the whole request only when this control is present.
+	CheckRequest func(json.RawMessage) error `json:"-"`
 	// Shape is a native class output size or the geometry an editor fits its source clip to.
 	Shape *FrameShape `json:"shape,omitempty"`
 	// With names the field the control applies with (a clip's upscale level, its upscale): a request is given Default

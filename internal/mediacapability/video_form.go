@@ -118,6 +118,15 @@ func ref2vaControls() ([]Control, error) {
 		switch c := &controls[i]; c.Name {
 		case "frames":
 			c.NativeModel = "minimax-h3-ref2va"
+		case "driving_audio":
+			c.Help = "Animate one portrait in reference_1 to this recording and keep it as the soundtrack. Omit frames, reference sounds, silent mode, continuation and save_tail."
+			c.CheckRequest = func(raw json.RawMessage) error {
+				var shot latentvideo.Ref2VAShot
+				if err := json.Unmarshal(raw, &shot); err != nil {
+					return err
+				}
+				return shot.Validate()
+			}
 		case "steps":
 			c.Fixed = float64(steps)
 		case "refine_steps":

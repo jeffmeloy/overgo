@@ -494,8 +494,10 @@ func testBookStudioShots(t *testing.T) {
 	patch := `"mode":"range_patch","frames":56,"range_patch":{` + source + `,"source_latent":"video/sh00.safetensors","in_frame":17,"out_frame":39,"exit_mode":"keep_ending","fix_frame":` + ref("fix_frame", pic) + "}"
 	face := `"mode":"face_refine","frames":0,"face_refine":{` + source + `,"character_name":"Herbert","face_image":` + ref("identity_ref", pic) + `,"strength":0.4,"use_plus":true}`
 	sounds := `"mode":"t2v","frames":56,"reference_audios":[` + ref("reference_audio", audio) + "]"
+	portrait := `"reference_images":[` + ref("character", pic) + "]"
+	driven := `"mode":"t2v",` + portrait + `,"driving_audio":` + ref("driving_audio", audio)
 	// The installed endpoint recipe must refuse every unsupported operation.
-	for _, body := range []string{continuation, patch, face, sounds} {
+	for _, body := range []string{continuation, patch, face, sounds, driven} {
 		send(body, 400)
 	}
 	// Exercise the same host route when a workspace explicitly offers these
@@ -562,7 +564,27 @@ func testBookStudioShots(t *testing.T) {
 	if input := send(`"mode":"t2v","frames":22,"silent_shot":true`, 200); input["silent_shot"] != true || send(slotted, 200)["reference_audio_1"] != audio.String() {
 		t.Fatal(input)
 	}
+	// One attachment drives the shot. Its duration replaces the frame control, and its ID and the portrait's
+	// must reach the run under both the native and the catalog spellings.
+	ids := `"mode":"t2v","reference_1":"` + pic.String() + `","driving_audio":"` + audio.String() + `"`
+	for _, body := range []string{driven, ids} {
+		input := send(body, 200)
+		if input["reference_1"] != pic.String() || input["driving_audio"] != audio.String() || input["frames"] != nil ||
+			input["reference_audio_1"] != nil || !reflect.DeepEqual(ws.sources, []artifact.ID{pic, audio}) {
+			t.Fatal(input, ws.sources)
+		}
+	}
 	for _, bad := range []string{
+		strings.Replace(driven, portrait+",", "", 1),
+		strings.Replace(driven, ref("driving_audio", audio), "["+ref("driving_audio", audio)+"]", 1),
+		strings.Replace(driven, `"role":"driving_audio"`, `"role":"reference_audio"`, 1),
+		strings.Replace(driven, audio.DigestHex(), pic.DigestHex(), 1),
+		strings.Replace(ids, pic.String(), audio.String(), 1),
+		strings.Replace(ids, audio.String(), pic.String(), 1),
+		driven + `,"reference_2":"` + prop.String() + `"`,
+		driven + `,"reference_audios":[` + ref("reference_audio", audio) + "]",
+		driven + `,"silent_shot":true`, driven + `,"save_tail":true`, driven + `,"frames":56`, driven + `,"frames":0`,
+		strings.Replace(driven, `"t2v"`, `"continue","continuation_latent_id":"`+latent.String()+`","overlap_frames":22`, 1),
 		sounds + `,"silent_shot":true`, slotted + `,"silent_shot":true`,
 		strings.Replace(sounds, `"steps":5`, `"steps":6`, 1),
 		strings.Replace(sounds, `"refine_steps":3`, `"refine_steps":4`, 1),

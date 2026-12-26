@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/hostmath"
+	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -106,5 +107,24 @@ func TestFL2VATrackDecode(t *testing.T) {
 	_, err := output.integrate(t.Context(), fl2vaPrepared{clip: clip})
 	if err != nil {
 		t.Fatalf("integration waited for the audio VAE: %v", err)
+	}
+}
+
+func TestPerformanceGridCoversBothChannels(t *testing.T) {
+	t.Parallel()
+	var line media.DecodedAudio
+	line.Format.SampleRate, line.Format.Channels = 48000, 2
+	for _, c := range []struct{ samples, visible, padded int }{
+		{1, 1, 5}, {10000, 5, 5}, {10001, 6, 22}, {112000, 56, 56}, {112001, 57, 73},
+	} {
+		line.Samples = make([]float32, 2*c.samples)
+		visible, padded, err := performanceGrid(line)
+		if err != nil || visible != c.visible || padded != c.padded {
+			t.Fatalf("%d stereo samples gave %d visible, %d padded, %v", c.samples, visible, padded, err)
+		}
+	}
+	line.Samples = line.Samples[:1]
+	if _, _, err := performanceGrid(line); err == nil {
+		t.Fatal("accepted a partial stereo sample")
 	}
 }

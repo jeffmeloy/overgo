@@ -468,17 +468,31 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 	return latent, []int{audioChannels, audioStreams, ticks}, nil
 }
 
+// performanceGrid rounds once from sample count to displayed frames and then up to the
+// decoder grid. The original recording remains the only clock. The AAC encoder supports
+// 7350 through 96000 Hz.
+func performanceGrid(source media.DecodedAudio) (visible, padded int, err error) {
+	rate, channels := int(source.Format.SampleRate), int(source.Format.Channels)
+	if rate < 7350 || rate > 96000 || channels < 1 || channels > audioStreams || len(source.Samples) == 0 || len(source.Samples)%channels != 0 || !checked.AllFinite32(source.Samples) {
+		return 0, 0, errors.New("Ref2VA: expected a finite, nonempty mono or stereo performance at 7350 to 96000 Hz")
+	}
+	count := len(source.Samples) / channels
+	visible = (count*refFPS + rate - 1) / rate
+	return visible, fl2vaOverlap + (visible-fl2vaOverlap+fl2vaKeep-1)/fl2vaKeep*fl2vaKeep, nil
+}
+
 // encodePerformance fits the recording to the clip's 40 Hz clock. Resample channels independently
 // and pad at the end so the encoder never shifts the start. Delivery uses the untouched samples.
 func encodePerformance(ctx context.Context, root string, source media.DecodedAudio, frames int) ([]float32, error) {
-	rate, channels := int(source.Format.SampleRate), int(source.Format.Channels)
-	if rate <= 0 || channels < 1 || channels > audioStreams || len(source.Samples) == 0 || len(source.Samples)%channels != 0 {
-		return nil, errors.New("Ref2VA: expected a nonempty mono or stereo recording")
+	_, padded, err := performanceGrid(source)
+	if err != nil {
+		return nil, err
 	}
-	count := len(source.Samples) / channels
-	if count*refFPS > frames*rate || count*refFPS <= (frames-fl2vaKeep)*rate {
+	if frames != padded {
 		return nil, errors.New("Ref2VA: use the smallest frame grid covering the performance")
 	}
+	rate, channels := int(source.Format.SampleRate), int(source.Format.Channels)
+	count := len(source.Samples) / channels
 	work := source
 	work.Format.SampleRate = audioRate
 	work.Samples = make([]float32, channels*audioHop*audioTicks(frames, refFPS))

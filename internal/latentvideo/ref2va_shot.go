@@ -351,6 +351,7 @@ type Ref2VAShot struct {
 	Picture7      artifact.ID `json:"reference_7,omitzero" label:"reference picture 7" media:"image"`
 	Picture8      artifact.ID `json:"reference_8,omitzero" label:"reference picture 8" media:"image"`
 	Picture9      artifact.ID `json:"reference_9,omitzero" label:"reference picture 9" media:"image"`
+	DrivingAudio  artifact.ID `json:"driving_audio,omitzero" label:"driving audio" media:"audio"`
 	Sound1        artifact.ID `json:"reference_audio_1,omitzero" label:"reference sound 1" media:"audio"`
 	Sound2        artifact.ID `json:"reference_audio_2,omitzero" label:"reference sound 2" media:"audio"`
 	Sound3        artifact.ID `json:"reference_audio_3,omitzero" label:"reference sound 3" media:"audio"`
@@ -406,7 +407,10 @@ func (shot Ref2VAShot) Validate() error {
 	if shot.Format != "" && shot.Format != mp4Clip {
 		return errors.New("Ref2VA: output_format must be mp4")
 	}
-	_, sounds, ordered := shot.references()
+	pictures, sounds, ordered := shot.references()
+	if shot.DrivingAudio.Valid() && (len(pictures) != 1 || len(sounds) != 0 || shot.Silent || shot.Continuation.Valid() || shot.SaveTail || shot.Frames != 0) {
+		return errors.New("Ref2VA: driving audio needs one portrait and determines the duration. Omit reference sounds, silent mode, frames and continuation controls")
+	}
 	if !ordered {
 		return errors.New("Ref2VA: reference slots are filled in order")
 	}
@@ -527,6 +531,21 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 		draw.Sounds = append(draw.Sounds, sound)
 	}
 	draw.Labels = len(sounds)
+	if shot.DrivingAudio.Valid() {
+		raw, err := readStoredBytes(ctx, r.store, shot.DrivingAudio, "driving audio")
+		if err != nil {
+			return draw, err
+		}
+		source, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+		if err != nil {
+			return draw, err
+		}
+		_, draw.Frames, err = performanceGrid(source)
+		if err != nil {
+			return draw, err
+		}
+		draw.DrivingAudio = &source
+	}
 	var err error
 	if r.dir, err = os.MkdirTemp("", "overgo-ref2va-*"); err != nil || !shot.Continuation.Valid() {
 		return draw, err

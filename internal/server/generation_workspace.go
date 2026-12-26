@@ -780,6 +780,9 @@ func validateWorkflowInput(controls []workflowControl, raw json.RawMessage) ([]a
 			continue
 		}
 		ids, err := validateWorkflowPart(control, rawValue)
+		if err == nil && control.CheckRequest != nil {
+			err = control.CheckRequest(raw)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("workflow workspace: input %q: %w", control.Name, err)
 		}

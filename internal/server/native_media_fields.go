@@ -71,7 +71,7 @@ func (r *nativeReferences) document(fields map[string]json.RawMessage, controls 
 	return r.store(fields, name, id, mediaType)
 }
 
-// store binds a list-form reference to its slot where the stored file is of the slot's kind; that the file is stored
+// store binds a reference to its slot where the stored file is of the slot's kind; that the file is stored
 // with its content is held for every artifact control as the run is prepared (prepareWorkflowInput).
 func (r *nativeReferences) store(fields map[string]json.RawMessage, name string, id artifact.ID, mediaType string) error {
 	desc, _, err := r.h.repository.Artifact(r.ctx, id)
@@ -90,8 +90,19 @@ func (r *nativeReferences) store(fields map[string]json.RawMessage, name string,
 }
 
 func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowControl, fields map[string]json.RawMessage) error {
+	driven := task == recipe.TaskVideoGen && fields["driving_audio"] != nil
 	for _, c := range controls {
 		raw := fields[c.Name]
+		if driven && raw != nil {
+			switch c.Name {
+			case "frames":
+				return errors.New("omit frames when driving_audio sets the shot duration")
+			case "reference_1", "driving_audio":
+				if err := r.drivenReference(fields, c, raw); err != nil {
+					return err
+				}
+			}
+		}
 		if c.Fixed > 0 && strictjson.HasValue(raw) {
 			var value float64
 			if err := json.Unmarshal(raw, &value); err != nil || value != c.Fixed {
@@ -119,6 +130,22 @@ func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowCon
 		return errors.New("silent shot cannot take reference audio")
 	}
 	return nil
+}
+
+// A native shot takes one driving attachment and a portrait in reference_images. The catalog spells both as
+// stored IDs, which must match the same media kinds as the attachments.
+func (r *nativeReferences) drivenReference(fields map[string]json.RawMessage, slot workflowControl, raw json.RawMessage) error {
+	if slot.Name == "driving_audio" && strictjson.Kind(raw) == strictjson.KindObject {
+		return r.bind(fields, slot, raw, "audio", "driving_audio")
+	}
+	if slot.Type != workflowControlArtifact || slot.Media == "" || r.h.repository == nil {
+		return fmt.Errorf("selected recipe has no %s slot", slot.Name)
+	}
+	var id artifact.ID
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return err
+	}
+	return r.store(fields, slot.Name, id, slot.Media+"/")
 }
 
 // list binds each element of a list of references to the recipe's numbered slot of its place (reference_1,

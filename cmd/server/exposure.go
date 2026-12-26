@@ -12,9 +12,8 @@ import (
 )
 
 // exposureLimits are how long the server waits on a peer before it drops the connection: for a request's header, for
-// the whole request, and between requests on a kept-alive connection. A peer the server does not control, slow,
-// stalled or gone, so fails in a bounded time. They are no measurement and derive from nothing the server knows: they
-// are the owner's decision for a server open to such peers, read from exposureRecord, and each is positive.
+// the whole request (between reads for duplex uploads), and between requests on a kept-alive connection. These
+// positive limits come from the owner's exposureRecord and bound how long a stalled peer can hold the connection.
 type exposureLimits struct {
 	ReadHeaderSeconds int64 `json:"read_header_seconds"`
 	ReadSeconds       int64 `json:"read_seconds"`

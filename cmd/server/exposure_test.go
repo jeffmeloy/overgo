@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"overgo/internal/apimanifest"
+	"overgo/internal/httpstream"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -108,7 +110,9 @@ func TestServerTimeoutsUseDeclaredPolicy(t *testing.T) {
 			t.Errorf("a peer that stopped in its header was dropped after %s; want the header limit, %s", waited, server.ReadHeaderTimeout)
 		}
 		start = time.Now()
-		conn = listener.dial(t, "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{")
+		conn = listener.dial(t, "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 3\r\n\r\n{")
+		time.Sleep(server.ReadTimeout / 2)
+		testcheck.Must(io.WriteString(conn, " "))(t)
 		response := testcheck.Must(http.ReadResponse(bufio.NewReader(conn), nil))(t)
 		if waited := time.Since(start); waited != server.ReadTimeout || response.StatusCode < http.StatusBadRequest {
 			t.Errorf("a peer that stopped in its body was answered %s after %s; want a refusal at the request limit, %s", response.Status, waited, server.ReadTimeout)
@@ -130,6 +134,106 @@ func TestServerTimeoutsUseDeclaredPolicy(t *testing.T) {
 			t.Errorf("the server ended as %v; want it closed", err)
 		}
 	})
+	for _, major := range []int{1, 2} {
+		for _, end := range []string{"stall", "cancel", "release"} {
+			t.Run("HTTP"+strconv.Itoa(major)+"/"+end, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) { checkDuplex(t, major, end) })
+			})
+		}
+	}
+}
+
+// Use the real server's connection and stream deadlines with a handler that
+// answers before EOF and reports when it has released the unfinished upload.
+func checkDuplex(t *testing.T, major int, end string) {
+	handler := servedHandler(t, llamaserver.GenerationRefused{Reason: "this test serves no text"})
+	defer func() { testcheck.NoError(t, handler.Close()) }()
+	server := testcheck.Must(exposedServer(handler, []byte(`{"read_header_seconds":3,"read_seconds":9,"idle_seconds":60}`)))(t)
+	server.Protocols = new(http.Protocols)
+	server.Protocols.SetHTTP1(major == 1)
+	server.Protocols.SetUnencryptedHTTP2(major == 2)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	server.BaseContext = func(net.Listener) context.Context { return ctx }
+	type result struct {
+		bytes int64
+		err   error
+	}
+	done := make(chan result, 1)
+	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		release, err := httpstream.OpenDuplex(w, r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotImplemented)
+			return
+		}
+		w.(http.Flusher).Flush()
+		var body io.Reader = r.Body
+		if end == "release" {
+			body = io.LimitReader(body, 1)
+		}
+		n, err := io.Copy(io.Discard, body)
+		release()
+		done <- result{n, err}
+	})
+	closed := make(chan struct{})
+	server.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			close(closed)
+		}
+	}
+	listener := newPipeListener()
+	go server.Serve(listener)
+	defer func() {
+		testcheck.NoError(t, server.Close())
+		<-closed
+	}()
+	transport := &http.Transport{Protocols: server.Protocols, DialContext: func(context.Context, string, string) (net.Conn, error) {
+		client, peer := net.Pipe()
+		listener.conns <- peer
+		return client, nil
+	}}
+	defer transport.CloseIdleConnections()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	request := testcheck.Must(http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost/", reader))(t)
+	response := testcheck.Must(transport.RoundTrip(request))(t)
+	defer response.Body.Close()
+	if response.ProtoMajor != major || response.StatusCode != http.StatusOK {
+		t.Fatalf("got %s %s, want HTTP/%d 200", response.Proto, response.Status, major)
+	}
+	// Each byte arrives within the limit, the second after the original deadline.
+	time.Sleep(server.ReadTimeout * 2 / 3)
+	testcheck.Must(io.WriteString(writer, "a"))(t)
+	synctest.Wait()
+	if end == "stall" {
+		time.Sleep(server.ReadTimeout * 2 / 3)
+		synctest.Wait()
+		select {
+		case got := <-done:
+			t.Fatalf("active upload ended after %d byte(s): %v", got.bytes, got.err)
+		default:
+		}
+		testcheck.Must(io.WriteString(writer, "b"))(t)
+	} else if end == "cancel" {
+		cancel()
+	}
+	start := time.Now()
+	got := <-done
+	wait := time.Since(start)
+	switch end {
+	case "stall":
+		if wait != server.ReadTimeout || got.bytes != 2 || !errors.Is(got.err, os.ErrDeadlineExceeded) {
+			t.Errorf("stalled upload ended after %s, %d bytes: %v; want timeout %s after the second byte", wait, got.bytes, got.err, server.ReadTimeout)
+		}
+	case "cancel":
+		if wait != 0 || got.bytes != 1 || got.err == nil {
+			t.Errorf("canceled upload ended after %s, %d bytes: %v; want immediate interruption", wait, got.bytes, got.err)
+		}
+	case "release":
+		if wait != 0 || got.bytes != 1 || got.err != nil {
+			t.Errorf("released upload ended after %s, %d bytes: %v; want immediate cleanup", wait, got.bytes, got.err)
+		}
+	}
 }
 
 // heldGenerator holds each generation until the test releases it, so the request that asked for it stays in flight.

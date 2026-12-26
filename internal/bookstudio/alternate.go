@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 	"image/png"
 	"io"
 	"os"
@@ -48,23 +47,25 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 			choices++
 		}
 	}
-	if s == nil || choices != 1 || ask.Candidate == s.Source {
+	extend := ask.Object != nil && ask.Object.Extend != nil
+	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !extend) {
 		return artifact.ID{}, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
 	}
-	if err := s.check(); err != nil {
+	if extend {
+		if ask.Source != f.Production.Still || ask.Object.Remove || ask.Object.Replacement.Valid() || ask.Object.ColorOnly {
+			return artifact.ID{}, errors.New("extend the project image without another edit or replacement")
+		}
+	} else if err := s.check(); err != nil {
 		return artifact.ID{}, err
 	}
-	original, _, err := st.file(ctx, s.Source)
+	original, _, err := st.file(ctx, ask.Source)
 	if err != nil {
 		return artifact.ID{}, err
 	}
 	var edited []byte
 	var kind string
-	if (ask.Character != nil || ask.Wardrobe != nil) && s.Still {
-		return artifact.ID{}, errors.New("choose a video performance for character or wardrobe replacement")
-	}
-	if e := ask.Object; e != nil && e.Remove && (s.Still || e.ColorOnly || e.Replacement.Valid()) {
-		return artifact.ID{}, errors.New("guided removal takes a clip editor without a replacement picture")
+	if e := ask.Object; e != nil && e.Remove && (e.ColorOnly || e.Replacement.Valid()) {
+		return artifact.ID{}, errors.New("guided removal takes an editor without a replacement picture")
 	}
 	if ask.Candidate.Valid() {
 		edited, kind, err = st.file(ctx, ask.Candidate)
@@ -72,46 +73,14 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 			return artifact.ID{}, err
 		}
 	}
-	if s.Still {
+	if extend || s.Still {
+		if ask.Character != nil || ask.Wardrobe != nil {
+			return artifact.ID{}, errors.New("choose a video performance for character or wardrobe replacement")
+		}
 		if ask.Object != nil && ask.Object.ColorOnly {
 			return artifact.ID{}, errors.New("color transfer takes a tracked clip")
 		}
-		// An uploaded candidate keeps the existing full-resolution path.
-		// Check dimensions before allocating its decoded picture.
-		if ask.Object == nil {
-			orig, _, err := image.DecodeConfig(bytes.NewReader(original))
-			if err != nil {
-				return artifact.ID{}, err
-			}
-			if config, _, err := image.DecodeConfig(bytes.NewReader(edited)); err != nil || config.Width != orig.Width || config.Height != orig.Height {
-				return artifact.ID{}, errors.Join(err, errors.New("the edited picture must have the source dimensions"))
-			}
-		}
-		before, _, err := image.Decode(bytes.NewReader(original))
-		if err != nil {
-			return artifact.ID{}, err
-		}
-		var after image.Image
-		if ask.Object != nil {
-			after, err = st.editPicture(ctx, *ask.Object, before)
-		} else {
-			after, _, err = image.Decode(bytes.NewReader(edited))
-		}
-		if err != nil {
-			return artifact.ID{}, err
-		}
-		box := before.Bounds()
-		if box != after.Bounds() {
-			return artifact.ID{}, errors.New("the edited picture must have the source dimensions")
-		}
-		out := image.NewNRGBA(box)
-		draw.Draw(out, box, before, box.Min, draw.Src)
-		draw.DrawMask(out, box, after, box.Min, s.MaskAt(0, box.Dx(), box.Dy()), image.Point{}, draw.Over)
-		data, err := pngPicture(out)
-		if err != nil {
-			return artifact.ID{}, err
-		}
-		return st.keepFile(ctx, data, media.PNGMediaType)
+		return st.stillAlternate(ctx, original, edited, s, ask.Object)
 	}
 	shape, err := media.MP4FrameGrid(original)
 	if err != nil {

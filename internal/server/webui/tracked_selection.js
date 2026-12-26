@@ -47,9 +47,10 @@ export function trackedSelection(overgo, controls) {
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
         if (!source.isConnected) return;
-        if (s.keys) {
+        const canvas = s.still && key === still && controls.editors.still.length > 0;
+        if (s.keys || canvas) {
           preview = alternateTakes(overgo, controls, {
-            selection: s, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
+            selection: s, canvas, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
             alternates, film: id, revision: reviewed, portraits, save,
             paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });

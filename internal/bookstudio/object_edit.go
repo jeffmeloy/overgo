@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"io"
 	"math"
@@ -23,12 +24,13 @@ import (
 )
 
 type objectEdit struct {
-	Remove      bool        `json:"remove,omitzero" says:"Guide a clip editor by clearing the selection to the surrounding surface color before generation."`
-	ColorOnly   bool        `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
-	Recipe      artifact.ID `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
-	Instruction string      `json:"instruction" says:"Describe the change, replacement or removal."`
-	Replacement artifact.ID `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box before video editing."`
-	Seed        int         `json:"seed,omitzero"`
+	Extend      *media.CanvasExtension `json:"extend,omitzero" says:"Add pixels outside the project image, protecting the whole original instead of using its selection."`
+	Remove      bool                   `json:"remove,omitzero" says:"Clear the selection to the surrounding surface color before generation."`
+	ColorOnly   bool                   `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
+	Recipe      artifact.ID            `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
+	Instruction string                 `json:"instruction" says:"Describe the change, replacement or removal."`
+	Replacement artifact.ID            `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box before video editing."`
+	Seed        int                    `json:"seed,omitzero"`
 }
 
 // Use the same recipe ID for the shape lookup and the actual draw. A
@@ -75,6 +77,49 @@ func pngPicture(pic image.Image) ([]byte, error) {
 	var b bytes.Buffer
 	err := png.Encode(&b, pic)
 	return b.Bytes(), err
+}
+
+func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, selection *TrackedSelection, edit *objectEdit) (artifact.ID, error) {
+	before, err := editImage(original)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	var mask *image.Alpha
+	var extend *media.CanvasExtension
+	if edit != nil {
+		extend = edit.Extend
+	}
+	if extend == nil {
+		size := before.Bounds().Size()
+		mask = selection.MaskAt(0, size.X, size.Y)
+	}
+	out, err := media.MaskedComposite(before, mask, extend, func(reference image.Image) (image.Image, error) {
+		if edit == nil {
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(edited))
+			if err != nil || image.Pt(cfg.Width, cfg.Height) != before.Bounds().Size() {
+				return nil, errors.Join(err, errors.New("the edited picture must have the source dimensions"))
+			}
+			result, _, err := image.Decode(bytes.NewReader(edited))
+			return result, err
+		}
+		if edit.Remove {
+			guide := image.NewNRGBA(before.Bounds())
+			draw.Draw(guide, guide.Rect, before, guide.Rect.Min, draw.Src)
+			if _, err := removalGuide(guide, mask, false); err != nil {
+				return nil, err
+			}
+			reference = guide
+		}
+		return st.editPicture(ctx, *edit, reference)
+	})
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	data, err := pngPicture(out)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	return st.keepFile(ctx, data, media.PNGMediaType)
 }
 
 func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image) (image.Image, error) {
@@ -302,7 +347,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 		if e.Remove {
 			frame := image.NewNRGBA(image.Rect(0, 0, src.Width, src.Height))
 			stream.render = func(mask *image.Alpha, _ image.Rectangle) ([]byte, error) {
-				return removalGuide(frame, mask)
+				return removalGuide(frame, mask, true)
 			}
 			closeInput := stream.withSource(ctx, dir, "rgba", frame.Pix)
 			defer closeInput()
@@ -377,7 +422,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 // of which instance to remove. Use the median just outside the mask so a
 // narrow foreground crossing doesn't tint the entire guide. The editor
 // still supplies every delivered pixel inside the selection.
-func removalGuide(frame *image.NRGBA, mask *image.Alpha) ([]byte, error) {
+func removalGuide(frame *image.NRGBA, mask *image.Alpha, overlay bool) ([]byte, error) {
 	var histogram [3][256]int
 	width := mask.Stride
 	samples, selected := 0, 0
@@ -386,7 +431,9 @@ func removalGuide(frame *image.NRGBA, mask *image.Alpha) ([]byte, error) {
 			selected++
 			continue
 		}
-		frame.Pix[4*i+3] = 0
+		if overlay {
+			frame.Pix[4*i+3] = 0
+		}
 		if i >= width && mask.Pix[i-width] != 0 || i+width < len(mask.Pix) && mask.Pix[i+width] != 0 ||
 			i%width > 0 && mask.Pix[i-1] != 0 || i%width < width-1 && mask.Pix[i+1] != 0 {
 			for j := range histogram {
@@ -401,7 +448,7 @@ func removalGuide(frame *image.NRGBA, mask *image.Alpha) ([]byte, error) {
 	if samples == 0 {
 		return nil, errors.New("leave some surrounding background visible for guided removal")
 	}
-	var fill [3]byte
+	fill := [4]byte{3: 255}
 	for j := range histogram {
 		count := 0
 		for v, n := range histogram[j] {

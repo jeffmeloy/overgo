@@ -12,18 +12,6 @@
       "title": "Create, edit and animate stills without leaving the project.",
       "steps": [
         {
-          "id": "region",
-          "title": "Replace or remove the selected region, or extend the canvas beyond its edges.",
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestStudioMaskedComposite$'",
-          "files": [
-            "internal/latentimage",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "Route compatible image edits through existing recipes. Expose the change in the editor. Distinguish native inpainting from compositing a generated replacement. Preserve untouched pixels exactly before encoding, including alpha. Exercise a hole in the mask, a feathered edge and outpainting on two sides. Reject a mismatched result size and demonstrate that an empty mask schedules no generation."
-        },
-        {
           "id": "finish",
           "title": "Promote a reviewed still to a reusable reference, finished image or first frame.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
@@ -32,10 +20,7 @@
             "internal/bookstudio",
             "internal/mediacapability"
           ],
-          "rationale": "Show before and after at actual pixels. Use available restyle and upscale recipes and retain the original crop, mask, prompt and version. Verify the browser submits the correct masked input, uses the approved result as a character or opening frame and preserves the prior take after reopening. Export a standalone still without creating a movie.",
-          "depends_on": [
-            "studio-canvas/region"
-          ]
+          "rationale": "Show before and after at actual pixels. Use available restyle and upscale recipes and retain the original crop, mask, prompt and version. Verify the browser submits the correct masked input, uses the approved result as a character or opening frame and preserves the prior take after reopening. Export a standalone still without creating a movie."
         }
       ]
     },

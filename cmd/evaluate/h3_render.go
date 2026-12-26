@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -74,18 +73,6 @@ func (o *evaluationTools) h3Request(ctx context.Context, pictures []image.Image,
 		r.references = append(r.references, id)
 	}
 	r.references = append(r.references, ids...)
-	if len(o.refVideos) == 0 {
-		return r, nil
-	}
-	profile := latentvideo.Ref2VA()
-	// Match the condition export's 15-second window and a shot's shorter target.
-	limit := 15 * profile.FPS
-	if frames != 0 {
-		if frames < profile.FrameOffset || (frames-profile.FrameOffset)%profile.FrameStep != 0 {
-			return h3Request{}, errors.New("Ref2VA: expected frames on the model's grid")
-		}
-		limit = min(limit, frames)
-	}
 	for _, video := range o.refVideos {
 		raw, err := artifact.ReadContentFile(video.path)
 		if err != nil {
@@ -95,25 +82,10 @@ func (o *evaluationTools) h3Request(ctx context.Context, pictures []image.Image,
 		if err != nil {
 			return h3Request{}, err
 		}
-		// DecodeEncodedVideo samples GIFs by index, ignoring the 24 fps clock.
-		if bytes.HasPrefix(raw, []byte("GIF8")) {
-			return h3Request{}, errors.New("Ref2VA: GIF references cannot be sampled at 24 fps")
-		}
-		if w, h, ok := media.MP4Dimensions(raw); ok && max(w, h) > profile.MaxSide {
-			return h3Request{}, fmt.Errorf("Ref2VA: %s exceeds %d pixels per side", video.path, profile.MaxSide)
-		}
-		decoded, err := media.DecodeEncodedVideo(ctx, raw, "", float64(profile.FPS), limit)
+		clip, err := latentvideo.DecodeRef2VAVideo(ctx, raw, frames)
 		if err != nil {
-			return h3Request{}, fmt.Errorf("Ref2VA: decode %s: %w", video.path, err)
+			return h3Request{}, fmt.Errorf("%s: %w", video.path, err)
 		}
-		if len(decoded) < profile.FrameOffset {
-			return h3Request{}, fmt.Errorf("Ref2VA: expected at least %d reference video frames", profile.FrameOffset)
-		}
-		size := decoded[0].Bounds().Size()
-		if max(size.X, size.Y) > profile.MaxSide {
-			return h3Request{}, fmt.Errorf("Ref2VA: %s exceeds %d pixels per side", video.path, profile.MaxSide)
-		}
-		clip := latentvideo.Ref2VAReferenceClip{Frames: decoded}
 		binding := videoReferenceID{Video: id}
 		if video.audio != "" {
 			wave, audioID, err := sound(video.audio)

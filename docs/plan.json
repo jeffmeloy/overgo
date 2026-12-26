@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "h3-reference",
-      "title": "Carry the existing joint video and audio reference through the native endpoint.",
-      "steps": [
-        {
-          "id": "served-motion",
-          "title": "Accept a stored first-hop motion clip and optional paired sound in a native H3 shot.",
-          "verify": "go test -count=1 ./internal/server -run '^TestBookStudioMediaContractMapsToCapabilities$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestStoredRef2VAMotion$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "The 32B encoder accepts video on the command line. Bind the clip and soundtrack to stored IDs on the same request as independent audio slots. Check media kinds, clock, duration and incompatible modes before opening weights. Keep the matched eight-second returning-location film comparison in targeted-studies/h3-refmod."
-        }
-      ]
-    },
-    {
       "id": "avatar-quality",
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [

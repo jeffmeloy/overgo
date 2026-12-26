@@ -93,12 +93,12 @@ func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowCon
 	driven := task == recipe.TaskVideoGen && (fields["driving_audio"] != nil || fields["microphone_wav"] != nil)
 	for _, c := range controls {
 		raw := fields[c.Name]
-		if driven && raw != nil {
-			switch c.Name {
-			case "frames":
+		if task == recipe.TaskVideoGen && raw != nil {
+			switch {
+			case driven && c.Name == "frames":
 				return errors.New("omit frames when driving_audio sets the shot duration")
-			case "reference_1", "driving_audio":
-				if err := r.drivenReference(fields, c, raw); err != nil {
+			case driven && (c.Name == "reference_1" || c.Name == "driving_audio"), c.Name == "reference_video", c.Name == "reference_video_audio":
+				if err := r.shotReference(fields, c, raw); err != nil {
 					return err
 				}
 			}
@@ -132,11 +132,11 @@ func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowCon
 	return nil
 }
 
-// A native shot takes one driving attachment and a portrait in reference_images. The catalog spells both as
-// stored IDs, which must match the same media kinds as the attachments.
-func (r *nativeReferences) drivenReference(fields map[string]json.RawMessage, slot workflowControl, raw json.RawMessage) error {
-	if slot.Name == "driving_audio" && strictjson.Kind(raw) == strictjson.KindObject {
-		return r.bind(fields, slot, raw, "audio", "driving_audio")
+// Native audio and video attachments and catalog IDs must resolve to the
+// same stored media kinds. Portrait attachments go through reference_images.
+func (r *nativeReferences) shotReference(fields map[string]json.RawMessage, slot workflowControl, raw json.RawMessage) error {
+	if slot.Name != "reference_1" && strictjson.Kind(raw) == strictjson.KindObject {
+		return r.bind(fields, slot, raw, slot.Media, slot.Name)
 	}
 	if slot.Type != workflowControlArtifact || slot.Media == "" || r.h.repository == nil {
 		return fmt.Errorf("selected recipe has no %s slot", slot.Name)

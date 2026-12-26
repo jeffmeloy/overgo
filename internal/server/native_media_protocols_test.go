@@ -564,6 +564,17 @@ func testBookStudioShots(t *testing.T) {
 	if input := send(`"mode":"t2v","frames":22,"silent_shot":true`, 200); input["silent_shot"] != true || send(slotted, 200)["reference_audio_1"] != audio.String() {
 		t.Fatal(input)
 	}
+	motion := `"mode":"t2v","frames":22,"reference_video":` + ref("reference_video", clip) + `,"reference_video_audio":` + ref("reference_video_audio", audio)
+	stored := `"mode":"t2v","frames":22,"reference_video":"` + clip.String() + `","reference_video_audio":"` + audio.String() + `"`
+	for _, request := range []string{motion, stored} {
+		got := send(request, 200)
+		if got["reference_video"] != clip.String() || got["reference_video_audio"] != audio.String() || got["reference_audio_1"] != nil {
+			t.Fatal(got)
+		}
+		send(strings.Replace(request, clip.DigestHex(), pic.DigestHex(), 1), 400)
+		send(strings.Replace(request, audio.DigestHex(), clip.DigestHex(), 1), 400)
+	}
+	send(strings.Replace(motion, `"role":"reference_video"`, `"role":"guide_video"`, 1), 400)
 	// One attachment drives the shot. Its duration replaces the frame control, and its ID and the portrait's
 	// must reach the run under both the native and the catalog spellings.
 	ids := `"mode":"t2v","reference_1":"` + pic.String() + `","driving_audio":"` + audio.String() + `"`

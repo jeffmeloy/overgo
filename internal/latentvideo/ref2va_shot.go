@@ -337,6 +337,8 @@ type Ref2VAShot struct {
 	Picture7      artifact.ID `json:"reference_7,omitzero" label:"reference picture 7" media:"image"`
 	Picture8      artifact.ID `json:"reference_8,omitzero" label:"reference picture 8" media:"image"`
 	Picture9      artifact.ID `json:"reference_9,omitzero" label:"reference picture 9" media:"image"`
+	Video         artifact.ID `json:"reference_video,omitzero" label:"reference video" media:"video"`
+	VideoAudio    artifact.ID `json:"reference_video_audio,omitzero" label:"reference video soundtrack" media:"audio"`
 	DrivingAudio  artifact.ID `json:"driving_audio,omitzero" label:"driving audio" media:"audio"`
 	Sound1        artifact.ID `json:"reference_audio_1,omitzero" label:"reference sound 1" media:"audio"`
 	Sound2        artifact.ID `json:"reference_audio_2,omitzero" label:"reference sound 2" media:"audio"`
@@ -409,7 +411,13 @@ func (shot Ref2VAShot) Validate() error {
 	if !ordered {
 		return errors.New("Ref2VA: reference slots are filled in order")
 	}
-	if shot.Silent && len(sounds) != 0 {
+	if shot.VideoAudio.Valid() && !shot.Video.Valid() {
+		return errors.New("Ref2VA: reference_video_audio requires reference_video")
+	}
+	if shot.Video.Valid() && (shot.PlatosKey || shot.Continuation.Valid() || shot.DrivingAudio.Valid()) {
+		return errors.New("Ref2VA: a video reference requires a first hop with the 32B encoder and no driving audio")
+	}
+	if shot.Silent && (len(sounds) != 0 || shot.VideoAudio.Valid()) {
 		return errors.New("Ref2VA: a silent shot takes no reference sound")
 	}
 	overlap := 0
@@ -522,16 +530,41 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 		}
 		draw.Pictures = append(draw.Pictures, picture)
 	}
-	for _, id := range sounds {
+	readSound := func(id artifact.ID) (media.DecodedAudio, error) {
 		raw, err := readStoredBytes(ctx, r.store, id, "reference sound")
 		if err != nil {
-			return draw, err
+			return media.DecodedAudio{}, err
 		}
 		sound, err := DecodeRef2VASound(ctx, raw)
 		if err != nil {
-			return draw, fmt.Errorf("reference sound %s: %w", id, err)
+			return sound, fmt.Errorf("reference sound %s: %w", id, err)
+		}
+		return sound, nil
+	}
+	for _, id := range sounds {
+		sound, err := readSound(id)
+		if err != nil {
+			return draw, err
 		}
 		draw.Sounds = append(draw.Sounds, sound)
+	}
+	if shot.Video.Valid() {
+		raw, err := readStoredBytes(ctx, r.store, shot.Video, "reference video")
+		if err != nil {
+			return draw, err
+		}
+		clip, err := DecodeRef2VAVideo(ctx, raw, draw.Frames)
+		if err != nil {
+			return draw, fmt.Errorf("reference video %s: %w", shot.Video, err)
+		}
+		if shot.VideoAudio.Valid() {
+			sound, err := readSound(shot.VideoAudio)
+			if err != nil {
+				return draw, err
+			}
+			clip.Sound = &sound
+		}
+		draw.Videos = []Ref2VAReferenceClip{clip}
 	}
 	draw.Labels = len(sounds)
 	if shot.DrivingAudio.Valid() {

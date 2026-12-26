@@ -1,8 +1,10 @@
 package latentvideo
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"math"
 
@@ -15,6 +17,41 @@ import (
 type Ref2VAReferenceClip struct {
 	Frames []image.Image
 	Sound  *media.DecodedAudio
+}
+
+// DecodeRef2VAVideo samples at the model clock up to the shorter of the
+// target and the condition export's 15 seconds. A zero target is an export.
+func DecodeRef2VAVideo(ctx context.Context, raw []byte, frames int) (Ref2VAReferenceClip, error) {
+	var clip Ref2VAReferenceClip
+	p := Ref2VA()
+	limit := 15 * p.FPS
+	if frames != 0 {
+		if frames < p.FrameOffset || (frames-p.FrameOffset)%p.FrameStep != 0 {
+			return clip, errors.New("Ref2VA: expected frames on the model's grid")
+		}
+		limit = min(limit, frames)
+	}
+	// DecodeEncodedVideo samples GIFs by index, ignoring the 24 fps clock.
+	if bytes.HasPrefix(raw, []byte("GIF8")) {
+		return clip, errors.New("Ref2VA: GIF references cannot be sampled at 24 fps")
+	}
+	tooLarge := fmt.Errorf("Ref2VA: video exceeds %d pixels per side", p.MaxSide)
+	if w, h, ok := media.MP4Dimensions(raw); ok && max(w, h) > p.MaxSide {
+		return clip, tooLarge
+	}
+	decoded, err := media.DecodeEncodedVideo(ctx, raw, "", float64(p.FPS), limit)
+	if err != nil {
+		return clip, fmt.Errorf("Ref2VA: decode video: %w", err)
+	}
+	if len(decoded) < p.FrameOffset {
+		return clip, fmt.Errorf("Ref2VA: expected at least %d reference video frames", p.FrameOffset)
+	}
+	size := decoded[0].Bounds().Size()
+	if max(size.X, size.Y) > p.MaxSide {
+		return clip, tooLarge
+	}
+	clip.Frames = decoded
+	return clip, nil
 }
 
 // ComfyUI 892d255e7, nodes_minimax_h3.py adapt_canvas and MiniMaxH3Ref2VA.

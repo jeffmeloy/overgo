@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -131,5 +135,57 @@ func TestAServedShotNamesItsEncoder(t *testing.T) {
 	// The key, its sink and its donor shards are read through boundFiles, which refuses other bytes.
 	if boundFiles(map[string]string{"ref2va_shot.go": "another file's digest"}) == nil {
 		t.Error("a file with other bytes than its digest names is read")
+	}
+}
+
+func TestStoredRef2VAMotion(t *testing.T) {
+	roots, store := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	r := Ref2VARuntime{store: store}
+	attach := func(kind string, data []byte) artifact.ID {
+		content := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: "test.motion.v1"}.OwnedContentBytes(data))(t)
+		id := content.Descriptor.ID
+		testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "motion/" + id.DigestHex(), Contents: []artifact.Content{content}}))(t)
+		return id
+	}
+	wave := func(first float32, rate int) artifact.ID {
+		pcm := make([]float32, 8000)
+		pcm[0] = first
+		return attach("audio/wav", testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t))
+	}
+	frames := make([][]float32, 4)
+	for i := range frames {
+		frames[i] = make([]float32, 3*64*64)
+	}
+	video := writeTestClip(t, mp4Clip, 12, frames, 64, 64)
+	id := attach(video.MediaType, video.Data)
+	paired := wave(0.5, 32000)
+	shot := Ref2VAShot{Prompt: "Repeat <Video 1>.", Frames: 5, Video: id, VideoAudio: paired, Sound1: wave(-0.5, 32000)}
+	testcheck.NoError(t, shot.Validate())
+	draw := testcheck.Must(r.prepare(t.Context(), shot))(t)
+	testcheck.NoError(t, r.Close())
+	if draw.Prompt != shot.Prompt || len(draw.Videos) != 1 || len(draw.Videos[0].Frames) != 5 ||
+		draw.Videos[0].Sound == nil || draw.Videos[0].Sound.Samples[0] != 0.5 ||
+		draw.Labels != 1 || len(draw.Sounds) != 1 || draw.Sounds[0].Samples[0] != -0.5 || draw.DrivingAudio != nil {
+		t.Fatal("changed motion reference, duration or sound pairing")
+	}
+	shot.VideoAudio, shot.Sound1, shot.Frames = artifact.ID{}, artifact.ID{}, 22
+	draw = testcheck.Must(r.prepare(t.Context(), shot))(t)
+	testcheck.NoError(t, r.Close())
+	if len(draw.Videos) != 1 || len(draw.Videos[0].Frames) != 8 || draw.Videos[0].Sound != nil || draw.Labels != 0 {
+		t.Fatal("silent reference lost its clock or inherited a sound")
+	}
+	shot.VideoAudio = wave(0.25, 48000)
+	if _, err := r.prepare(t.Context(), shot); err == nil {
+		t.Fatal("accepted paired sound at the wrong sample rate")
+	}
+	for _, bad := range []Ref2VAShot{
+		{VideoAudio: paired}, {Video: id, VideoAudio: paired, Silent: true}, {Video: id, PlatosKey: true},
+		{Video: id, DrivingAudio: paired, Picture1: id}, {Video: id, Continuation: id},
+	} {
+		bad.Prompt = shot.Prompt
+		if bad.Validate() == nil {
+			t.Fatal("accepted incompatible motion inputs", bad)
+		}
 	}
 }

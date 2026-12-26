@@ -209,3 +209,44 @@ func TestReportedSpeechKeepsTheActionWithoutInventingWords(t *testing.T) {
 		t.Errorf("the director asked for a new line: %+v", changed.Beats)
 	}
 }
+
+// A line can occur twice, even with the same speaker. Membership alone
+// cannot tell whether the finished beats preserve the assigned dialogue.
+func TestReviewAssignedDialogue(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	first := &s.Scenes[0].Shots[0]
+	a, b := Beat{Who: "ines", Line: "Wait."}, Beat{Who: "tomas", Line: "Wait."}
+	first.Talk = []Talk{{Who: a.Who, Line: a.Line}, {Who: b.Who, Line: b.Line}, {Who: a.Who, Line: a.Line}}
+	second := &s.Scenes[0].Shots[1]
+	second.Talk = []Talk{{Voice: "speaker", Line: second.Beats[1].Line}}
+	for _, tc := range []struct {
+		beats []Beat
+		shot  string
+	}{
+		{[]Beat{a, {Who: "ines", Does: "turns"}, b, a}, ""},
+		{[]Beat{a, b}, "a"},
+		{[]Beat{a, b, a, a}, "a"},
+		{[]Beat{a, a, b}, "a"},
+		{[]Beat{a, {Who: "tomas", Line: "Go."}, a}, "a"},
+		{nil, "a"},
+		{[]Beat{a, b, a}, "b"},
+	} {
+		first.Beats = tc.beats
+		if tc.shot == "b" {
+			second.Beats[1].Voice = "ines"
+		}
+		var got []string
+		for _, f := range s.Review() {
+			if f.Code == "dialogue_changed" {
+				if f.Stops || f.Detail == "" || f.Fix == "" {
+					t.Errorf("a director may change the line: %+v", f)
+				}
+				got = append(got, f.Shot)
+			}
+		}
+		if strings.Join(got, ",") != tc.shot {
+			t.Errorf("beats %+v: dialogue changes %v, want %q", tc.beats, got, tc.shot)
+		}
+	}
+}

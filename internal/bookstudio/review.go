@@ -118,6 +118,11 @@ func (s *Script) wording(text string) []Finding {
 func (s *Script) reviewShot(sc *Scene, n int) []Finding {
 	shot, now := &sc.Shots[n], limitsNow()
 	found := append(s.reviewPlan(sc, n), s.reviewWriting(sc, n)...)
+	// Compare the finished performance here, outside the writer's retry
+	// loop. A director can deliberately replace the dialogue.
+	if len(shot.Talk) > 0 {
+		shot.reviewDialogue(shot.reporter(&found))
+	}
 	if shot.Opens == InTake && n == 0 {
 		shot.reporter(&found)("continues_nothing", true, "Open it with a cut or a dissolve.", "It continues a take and is the first shot of its scene")
 	}
@@ -224,6 +229,34 @@ func (s *Script) reviewWriting(sc *Scene, n int) []Finding {
 		}
 	}
 	return found
+}
+
+// Report the first difference only. One missing line can shift all later beats.
+func (shot *Shot) reviewDialogue(report reporter) {
+	const fix = "Compare the lines and speakers with the book and keep any intentional changes."
+	next := 0
+	for _, beat := range shot.Beats {
+		if beat.Line == "" {
+			continue
+		}
+		got := Talk{Who: beat.Who, Voice: beat.Voice, Line: beat.Line}
+		if beat.narrated() {
+			got.Who = "" // an actor can move under a voice-over
+		}
+		if next == len(shot.Talk) {
+			report("dialogue_changed", false, fix, "Line %d adds %q by %s", next+1, got.Line, got.speaker())
+			return
+		}
+		if want := shot.Talk[next]; got != want {
+			report("dialogue_changed", false, fix, "Line %d was assigned as %q to %s and is now %q by %s", next+1, want.Line, want.speaker(), got.Line, got.speaker())
+			return
+		}
+		next++
+	}
+	if next < len(shot.Talk) {
+		want := shot.Talk[next]
+		report("dialogue_changed", false, fix, "Line %d is missing %q by %s", next+1, want.Line, want.speaker())
+	}
 }
 
 // reviewLines checks who says what, and whether there is time for it.

@@ -1,3 +1,4 @@
+import { studioMenu } from "./studio_navigation.js";
 import { alternateTakes } from "./alternate_takes.js";
 import { stillMask } from "./still_mask.js";
 import { finishStill } from "./still_finish.js";
@@ -16,8 +17,9 @@ export function trackedSelection(overgo, controls) {
     if (project !== id || primary !== still) { project = id; current = primary = still; }
     const options = new Map();
     for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
-    const menu = controlInput({ label: "Selection source", ...pick([...options].map(([key, s]) =>
-      [key, (s.keys ? "Saved · " : "") + s.label]), "Choose a take or upload a file") });
+    const choices = [["", "Choose a take or upload a file"], ...[...options].map(([key, s]) =>
+      [key, (s.keys ? "Saved · " : "") + s.label])];
+    const menu = studioMenu(overgo, "Selection source", choices);
     const file = controlInput({ type: "file", label: "Selection file", attrs: { type: "file", accept: "image/png,image/jpeg,video/mp4" } });
     const editor = el("div"), status = el("p", { class: "note", role: "status", "aria-label": "Selection status" });
     const alternate = el("div");
@@ -27,7 +29,8 @@ export function trackedSelection(overgo, controls) {
       for (const player of section.host.querySelectorAll("video")) player.pause();
       alternate.replaceChildren();
       alternate.hidden = false;
-      menu.value = current = key;
+      menu.reveal(key);
+      current = key;
       editor.replaceChildren();
       status.textContent = "";
       const s = options.get(key);
@@ -76,7 +79,7 @@ export function trackedSelection(overgo, controls) {
         if (picked !== file.files[0] || !file.isConnected) return;
         if (!options.has(stored.id)) {
           options.set(stored.id, { source: stored.id, label: picked.name, still: picked.type.startsWith("image/") });
-          menu.append(el("option", { value: stored.id, text: picked.name }));
+          choices.push([stored.id, picked.name]);
         }
         choose(stored.id);
       } catch (err) { status.textContent = overgo.friendlyError(err); }

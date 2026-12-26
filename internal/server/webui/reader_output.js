@@ -1,3 +1,5 @@
+import { studioMenu } from "./studio_navigation.js";
+
 // The server resolves chapter boundaries, approval and clocks. Selection
 // values here are absolute sample numbers, including after a stopped render.
 export function readerOutput(overgo, { part, card, grid, pick, button, ask }) {
@@ -13,7 +15,7 @@ export function readerOutput(overgo, { part, card, grid, pick, button, ask }) {
       return input;
     };
     const scope = menu("Output range", [["selection", "Selection"], ["chapter", "Chapter"], ["production", "Complete production"]], saved.scope || (complete ? "production" : "selection"));
-    const chapter = menu("Output chapter", chapters.map((c, i) => [String(i + 1), (i + 1) + " · " + c.title]), saved.chapter || 1);
+    const chapter = studioMenu(overgo, "Output chapter", chapters.map((c, i) => [String(i + 1), (i + 1) + " · " + c.title]), saved.chapter || 1);
     const quality = menu("Output quality", [["draft", "Draft"], ["final", "Final"]], saved.quality);
     const size = menu("Resolution", resolutions.map(r => [String(r.height), r.width + " × " + r.height]), saved.height);
     const captions = controlInput({ label: "Captions", attrs: { type: "checkbox", checked: saved.captions ?? true } });

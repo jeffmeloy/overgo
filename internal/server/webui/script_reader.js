@@ -1,3 +1,5 @@
+import { studioMenu } from "./studio_navigation.js";
+
 // Script Studio edits the directions for one sentence. The server owns the
 // split, sample positions, and which auditions and takes still match.
 export function scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct }) {
@@ -20,8 +22,8 @@ export function scriptReader(overgo, { part, grid, pick, card, button, edit, aga
     const speakers = (saved.presenters || []).map(p => p.id);
     const status = l => l.kind === "stage" ? "Stage" : l.approved ? "Approved" : l.clip ? "Review take" :
       l.accepted ? "Accepted" : l.audio ? "Audition" : "Draft";
-    const menu = input("Script line", lines.some(l => l.id === selected) ? selected : lines[0].id,
-      pick(lines.map((l, i) => [l.id, (i + 1) + " · " + l.group + " · " + status(l) + " · " + (l.text || l.source)])));
+    const menu = studioMenu(overgo, "Script line", lines.map((l, i) =>
+      [l.id, (i + 1) + " · " + l.group + " · " + status(l) + " · " + (l.text || l.source)]), selected);
     const editor = el("div");
     function showLine() {
       selected = menu.value;

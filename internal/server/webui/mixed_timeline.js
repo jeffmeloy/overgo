@@ -1,15 +1,15 @@
+import { studioMenu } from "./studio_navigation.js";
 import { joinReview } from "./join_review.js";
 
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
-  let current = "", project = "";
-  return part((id, screens, saved, lines, cutaway, evidence) => {
-    if (id !== project) { project = id; current = ""; }
-    const menu = controlInput({ label: "Timeline shot", ...pick(screens.map(s => [s.shot,
-      [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")])) });
-    if (screens.some(s => s.shot === current)) menu.value = current;
+  let current = "", project = "", jumpTo;
+  const view = part((id, screens, saved, lines, cutaway, evidence, initial) => {
+    if (id !== project) { project = id; current = initial; }
+    const menu = studioMenu(overgo, "Timeline shot", screens.map(s => [s.shot,
+      [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")]), current);
     const editor = el("div");
     const cuts = saved.cuts || [];
     function select() {
@@ -118,8 +118,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       if (saved.still) choices.unshift([saved.still, "Project image"]);
       if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
       for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
-      const take = controlInput({ label: "Cutaway source", ...pick([...new Map(choices)], "Upload an image or movie") });
-      if (cutaway) take.value = cutaway;
+      const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...new Map(choices)], cutaway);
       function change(remove) {
         return act(async signal => {
           const selected = scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
@@ -158,10 +157,16 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
     }
     menu.onchange = select;
     select();
+    jumpTo = shot => {
+      if (!screens.some(s => s.shot === shot)) return false;
+      if (menu.value !== shot) { menu.reveal(shot); select(); }
+      return true;
+    };
     const joins = screens.length > 1 && joinReview(overgo, screens, evidence, { button, grid, paintWave, editor,
-      selectShot(shot) { menu.value = shot; select(); } });
+      selectShot: jumpTo });
     return card("Timeline", field("Timeline shot", menu), editor, joins);
   });
+  return { ...view, select: shot => jumpTo?.(shot) };
 }
 
 function paintWave(canvas, s, audio) {

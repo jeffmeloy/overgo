@@ -16,6 +16,9 @@ export const studio = (function () {
       const trouble = el("div");
       let film = null, asset = "", open = "", shot = "", watched = "", listing = { films: [], looks: [], choices: {} }, models = {};
 
+      const { studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame } = await import("/studio_navigation.js");
+      let outline, position, restore;
+
       // ---- what is asked of the server ----
       const act = async (ask) => {
         const answer = await overgo.act(said, async (signal) => { const given = await ask(signal); said.replaceChildren(); return given; });
@@ -54,13 +57,14 @@ export const studio = (function () {
         }
         host.addEventListener("focusout", (event) => { if (!host.contains(event.relatedTarget)) draws(); });
         host.addEventListener("pause", draws, true);
-        return { host, show(...shows) { wanted = shows; draws(); } };
+        return { host, show(...shows) { wanted = shows; draws(); },
+          clear() { wanted = null; drawn = ""; host.replaceChildren(); } };
       }
 
       // field: one part of the film under its name, changed there once a person is done with it, from what they saw.
       function field(label, path, control = { type: "string" }) {
-        const input = overgo.controlInput({ label, ...control });
         let now = at(film, path);
+        const input = control.type === "pick" ? studioMenu(overgo, label, control.options, now) : overgo.controlInput({ label, ...control });
         if (control.type === "check") input.checked = !!now;
         else input.value = control.lines ? (now || []).join("\n") : now ?? "";
         input.addEventListener("change", async () => {
@@ -114,7 +118,8 @@ export const studio = (function () {
         return [made ? el("audio", { controls: true, src: contentURL(made.file) }) : el("p", { class: "note", text: "No recording yet." }), own(key, "recording", "audio/*")];
       }
       const card = (title, ...children) => el("div", { class: "artifact" }, el("div", { class: "artifact-what", text: title }), ...children.flat(Infinity));
-      const found = (findings) => (findings || []).map((each) => el("p", { class: each.stops ? "refusal" : "note", text: each.detail + ". " + each.fix }));
+      const found = (findings) => studioPages(overgo, button, findings || [], 10, page =>
+        el("div", {}, ...page.map(each => el("p", { class: each.stops ? "refusal" : "note", text: each.detail + ". " + each.fix }))));
 
       // ---- the film ----
       // Jobs owns operation progress, including the snapshot after reconnect.
@@ -166,7 +171,8 @@ export const studio = (function () {
           run.left ? el("div", { class: "refusal" }, ...run.left.split("\n").map((line) => el("div", { text: line }))) : null,
           found(findings)];
       });
-      const needed = part((needs) => overgo.table(["What", "Of", "Waits for"], needs.map((need) => [need.stage, need.name, need.waits || ""]), "", "Nothing."));
+      const needed = part(needs => studioPages(overgo, button, needs, 20, page =>
+        overgo.table(["What", "Of", "Waits for"], page.map(need => [need.stage, need.name, need.waits || ""]), "", "Nothing.")));
       const finished = part((cut) => {
         if (!cut) return el("p", { class: "note", text: "The film is put together once every shot has a take." });
         const file = (of) => "/bookstudio/file?film=" + encodeURIComponent(film.id) + "&part=" + of + "&cut=" + cut.asked;
@@ -195,15 +201,8 @@ export const studio = (function () {
           ...["medium", "materials", "light", "lens", "details", "people"].map((of) => field("Look: " + of, ["script", "look", of], prose))),
         grid(...modelFields.map(([key, label, task]) => field(label, ["models", key], offered(key, task, used[key]))), field("The voice model reads directions in [brackets]", ["models", "directed"], { type: "check" }),
           field("Retakes while something is found", ["retakes"], number), field("Open with titles", ["titles"], { type: "check" }))]);
-      const cast = part((script) => el("div", { class: "artifact-gallery" },
-        ...(script.characters || []).map((who) => card(who.name, field("Look", ["script", "characters", who.id, "look"], prose),
-          (who.outfits || []).length ? who.outfits.map((outfit) => [el("div", { class: "note", text: outfit.name }), field("Look", ["script", "characters", who.id, "outfits", outfit.name, "look"], prose), picture(outfitKey(who.id, outfit.name), who.name + ", " + outfit.name)])
-            : picture(outfitKey(who.id), who.name))),
-        ...[["places", script.places], ["props", script.props]].flatMap(([list, entries]) => (entries || []).map((thing) =>
-          card(thing.name, field("Look", ["script", list, thing.id, "look"], prose), picture(outfitKey(thing.id), thing.name)))),
-        ...(script.voices || []).map((voice) => card(voice.name + "'s voice", field("Sounds like", ["script", "voices", voice.id, "profile"], prose), field("Tone", ["script", "voices", voice.id, "tone"]),
-          field("Says in its recording", ["script", "voices", voice.id, "sample"], prose), field("The model's own voice", ["script", "voices", voice.id, "preset"]),
-          field("Is heard", ["script", "voices", voice.id, "heard"], pick(listing.choices.heard || [], "as it is")), recording("voice/" + voice.id)))));
+      const cast = part(script => projectCards(overgo, script, listing, { button, card, field, picture, recording, outfitKey, pick, prose,
+        selected: () => outline.row(shot), edit }));
 
       // ---- its shots, one of them open ----
       function extend(project, revision, id, shown, take, index) {
@@ -241,10 +240,15 @@ export const studio = (function () {
             boundary, make, make.disabled && overgo.refused("Choose an available video recipe in Project Settings."),
             native && !shown.next && chain.settings(project, id, revision, index + 1, words, length)));
       }
-      const stateOf = (id) => { const now = (film.shown || {})[id] || {}; return now.waits ? "waits" : now.clip ? "has a take" : "not drawn"; };
-      const shots = part((scenes) => scenes.map((scene) => el("div", { class: "row my-s2", role: "group", "aria-label": scene.title || scene.id },
-        el("span", { class: "note", text: scene.title || scene.place }),
-        ...scene.shots.map((each) => action("chip", { text: each.id + " · " + each.state, "aria-pressed": String(each.id === shot), onclick: () => { shot = each.id; watched = ""; showShot(); } })))));
+      const shots = el("div");
+      function chooseShot(id) {
+        for (const player of shotView.querySelectorAll("video, audio")) player.pause();
+        shot = id;
+        watched = "";
+        position.save(shot);
+        showShot();
+        if (!timeline.host.hidden) timeline.select(shot);
+      }
       const takes = part((id, shown, taken = [], kept, findings, index, revision, project, pending) => {
         const take = taken[index], clip = take?.clip || shown.clip;
         const row = (...items) => el("div", { class: "row my-s2" }, ...items);
@@ -254,17 +258,18 @@ export const studio = (function () {
         function watch(each) {
           stop();
           watched = each;
+          position.save(id, each, undefined, "take");
           if (each === take) single();
           else showShot();
         }
         function compare() {
           stop();
           const others = taken.filter(each => each !== take);
-          const other = overgo.controlInput({ label: "Compare with", ...pick(others.map((each, i) => [String(i), label(each)])) });
+          const other = studioMenu(overgo, "Compare with", others.map((each, i) => [String(i), label(each)]));
           const pair = el("div");
           const draw = () => {
             stop();
-            const b = others[other.selectedIndex];
+            const b = others[Number(other.value)];
             pair.replaceChildren(overgo.compareResults(clip, b.clip, "video"),
               row(button("Branch from A", () => watch(take)), button("Branch from B", () => watch(b))));
           };
@@ -275,8 +280,10 @@ export const studio = (function () {
         }
         function single() {
           controls.hidden = false;
-          monitor.replaceChildren(clip ? el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id })
-            : el("p", { class: "note", text: shown.waits || "It is not drawn yet." }));
+          if (!clip) return monitor.replaceChildren(el("p", { class: "note", text: shown.waits || "It is not drawn yet." }));
+          const video = el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id });
+          monitor.replaceChildren(video);
+          if (take?.frames) monitor.append(sourceFrame(overgo, video, position, id, take, take.inputs?.fps || film.extension.fps));
         }
         single();
         if (take) {
@@ -320,8 +327,8 @@ export const studio = (function () {
         }
         return [
           monitor,
-          row(...taken.map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.inputs?.preset ? " · " + each.inputs.preset : "") + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
-            "aria-pressed": String(each === take), onclick: () => watch(each) }))),
+          studioPages(overgo, button, taken, 10, (page, start) => row(...page.map((each, n) => action("chip", { text: "Take " + (start + n + 1) + " · " + each.frames + " frames" + (each.inputs?.preset ? " · " + each.inputs.preset : "") + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
+            "aria-pressed": String(each === take), onclick: () => watch(each) }))), Math.max(0, index)),
           controls,
           row(!take?.inputs && button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: project, revision, shot: id }))),
           found(take && take.found), found(findings)];
@@ -337,24 +344,26 @@ export const studio = (function () {
             field("Sound", [...path, "sound"], prose), field("The last frame shows", [...path, "closes"], prose), field("Words the audience reads", [...path, "readable"], lines),
             field("Seconds", [...path, "seconds"], number), field("Joined by", [...path, "opens"], pick(listing.choices.opens || [])), ...framing("opening"), ...framing("closing"),
             ...(each.places || []).map((place) => field("Place of " + nameOf(place.who), [...path, "places", place.who, "place"]))),
-          ...beats.map((beat, n) => el("div", { role: "group", "aria-label": "beat " + (n + 1) }, grid(
-            field("Who", [...path, "beats", String(n), "who"], people), field("Does", [...path, "beats", String(n), "does"], prose), field("Feels", [...path, "beats", String(n), "feels"]),
-            field("Says", [...path, "beats", String(n), "line"], prose), field("In the voice of", [...path, "beats", String(n), "voice"], voices), field("How it is said", [...path, "beats", String(n), "tone"])),
-            beat.line && beat.voice ? recording("line/" + each.id + "/" + (n + 1)) : null,
-            button("Remove this beat", () => edit([...path, "beats"], beats.filter((_, other) => other !== n), beats)))),
+          studioPages(overgo, button, beats, 4, (page, start) => el("div", {}, ...page.map((beat, offset) => {
+            const n = start + offset;
+            return el("div", { role: "group", "aria-label": "beat " + (n + 1) }, grid(
+              field("Who", [...path, "beats", String(n), "who"], people), field("Does", [...path, "beats", String(n), "does"], prose), field("Feels", [...path, "beats", String(n), "feels"]),
+              field("Says", [...path, "beats", String(n), "line"], prose), field("In the voice of", [...path, "beats", String(n), "voice"], voices), field("How it is said", [...path, "beats", String(n), "tone"])),
+              beat.line && beat.voice ? recording("line/" + each.id + "/" + (n + 1)) : null,
+              button("Remove this beat", () => edit([...path, "beats"], beats.filter((_, other) => other !== n), beats)));
+          }))),
           button("Add a beat", () => edit([...path, "beats"], [...beats, {}], beats))];
       });
       const prompt = part((path, now) => [el("pre", { class: "preview-text", "aria-label": "Current shot prompt", text: now || "" }), field("Your own text in its place", [...path, "prompt"], { type: "prose", rows: 6 })]);
       const shotView = el("div", {}, takes.host, overgo.fold("What happens in the shot", false, words.host), overgo.fold("What the video model is told", false, prompt.host));
 
       function showShot() {
-        const scenes = film.script.scenes || [];
-        let scene = scenes.find((each) => each.shots.some((one) => one.id === shot));
-        if (!scene && scenes.length) { scene = scenes[0]; shot = scene.shots.length ? scene.shots[0].id : ""; watched = ""; }
-        shots.show(scenes.map((each) => ({ id: each.id, title: each.title, place: each.place, shots: each.shots.map((one) => ({ id: one.id, state: stateOf(one.id) })) })), shot);
-        shotView.hidden = !shot;
-        if (!shot) return;
-        const each = scene.shots.find((one) => one.id === shot), now = (film.shown || {})[shot] || {}, taken = (film.takes || {})[shot];
+        const row = outline.row(shot);
+        shotView.hidden = !row;
+        if (!row) { takes.clear(); words.clear(); prompt.clear(); return; }
+        if (shot !== row.id) { shot = row.id; watched = ""; }
+        outline.show(row, restore === "shot");
+        const { scene, each } = row, now = film.shown?.[shot] || {}, taken = film.takes?.[shot];
         const path = ["script", "scenes", scene.id, "shots", shot], voiced = Object.fromEntries(Object.entries(film.made || {}).filter(([key]) => key.startsWith("line/" + shot + "/")));
         // Distinct requests can produce the same clip. Keep browsing the
         // exact request selected even after a background result arrives.
@@ -364,6 +373,12 @@ export const studio = (function () {
           !film.run.running && film.chain?.review && film.chain.revision === film.revision && film.chain);
         words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
+        if (restore === "frame" || restore === "take") {
+          const target = takes.host.querySelector(restore === "frame" ? '[aria-label="Source frame"]' : '[aria-pressed="true"]');
+          if (target && index >= 0) target.focus();
+          else outline.show(row, true);
+        }
+        restore = null;
       }
 
       const modeNames = { movie: "Movie", "avatar-script": "Avatar Reads Script", "avatar-audio": "Avatar Follows Audio" };
@@ -381,7 +396,7 @@ export const studio = (function () {
       });
       const { clipChain, branchEditor } = await import("/clip_chain.js");
       const chain = clipChain(overgo, { button, card, grid, part, pick, ask, review: id => {
-        shot = id; watched = ""; showShot(); shotView.scrollIntoView();
+        chooseShot(id); shotView.scrollIntoView();
       } });
       const { readerOutput } = await import("/reader_output.js");
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
@@ -406,7 +421,7 @@ export const studio = (function () {
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
       overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
-      overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, chain.status.host, shots.host, shotView);
+      overgo.sectionsInto(storyboard)(overgo.heading("section", "Shots"), shotless, chain.status.host, shots, shotView, overgo.heading("section", "Who and what is in it"), cast.host);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
         trouble.replaceChildren();
@@ -414,6 +429,14 @@ export const studio = (function () {
           rehearsal.reset();
           selection.reset();
           for (const player of view.querySelectorAll("video, audio")) player.pause();
+          for (const part of [takes, words, prompt, cast, presenter, reader, timeline, sources, finished]) part.clear();
+          shots.replaceChildren();
+        }
+        if (now && (!position || now.id !== film?.id)) {
+          position = studioPosition(now.id);
+          shot = position.saved?.shot || "";
+          watched = position.saved?.take;
+          restore = shot && (position.saved?.focus || "shot");
         }
         film = now;
         view.hidden = !film;
@@ -429,11 +452,12 @@ export const studio = (function () {
         settings.show(film.id, film.production);
         sources.show(film.production, film.id, film.soundtrack, film.recorded, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length;
+        if (timeline.host.hidden) timeline.clear();
         selection.show(film);
         if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway, film.screens.map(s => {
           const t = film.takes?.[s.shot]?.find(t => t.clip === (s.original_clip || s.clip));
           if (t) return { tail: t.to && t.to !== t.frames ? null : t.tail, from: t.inputs?.continuation_latent_id, mode: t.inputs?.mode, checked: t.checked, found: t.found };
-        }));
+        }), film.production.mode === "movie" && shot);
         if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
         canvas.show(film.id, film.production.still, script.look, !timeline.host.hidden, storyboard.hidden);
@@ -453,7 +477,9 @@ export const studio = (function () {
         movieSettings.show({ notes: script.notes, look: script.look, retakes: film.retakes, titles: film.titles }, film.models || {}, models, film.id);
         addBook.host.hidden = !!film.book || !!script.scenes?.length;
         if (!addBook.host.hidden) addBook.show(film.id);
-        cast.show({ characters: script.characters, places: script.places, props: script.props, voices: script.voices }, Object.fromEntries(Object.entries(film.made || {}).filter(([key]) => !key.startsWith("line/"))));
+        outline = shotOutline(overgo, film, chooseShot);
+        shots.replaceChildren(outline.host);
+        cast.show({ hasShots: !!outline.row(), characters: script.characters, places: script.places, props: script.props, voices: script.voices }, Object.fromEntries(Object.entries(film.made || {}).filter(([key]) => !key.startsWith("line/"))));
         shotless.hidden = !!(script.scenes || []).length;
         showShot();
       }, { loading: null });
@@ -490,8 +516,8 @@ export const studio = (function () {
         chosen.show(now.films, open);
       }, { loading: null });
 
-      function importText(label, target) {
-        const file = overgo.controlInput({ type: "file", label, accept: "text/plain,text/markdown,.txt,.md" });
+      function importText(label, target, accept = "text/plain,text/markdown,.txt,.md") {
+        const file = overgo.controlInput({ type: "file", label, accept });
         file.addEventListener("change", () => act(async () => { if (file.files[0]) target.value = await file.files[0].text(); }));
         return el("div", { class: "row my-s2" }, file, button(label, () => file.click()));
       }
@@ -554,7 +580,17 @@ export const studio = (function () {
         const playhead = el("progress", { class: "recording-position", "aria-label": "Position in recording", max: samples, value: 0 });
         let piece, audio, picture, video, tick, stop = samples, index = -1;
         // Rebuild peak columns only on zoom. Handle drags paint at most one column per pixel.
-        const peaks = new Uint8Array(canvas.width);
+        const peaks = new Uint8Array(canvas.width), markers = new Set();
+        // The mix and chapter boundaries are ordered on the same sample clock.
+        function firstAfter(rows, time, end) {
+          let lo = 0, hi = rows.length;
+          while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (end(rows[mid]) <= time) lo = mid + 1;
+            else hi = mid;
+          }
+          return lo;
+        }
         function zoom(start, end) {
           left = start;
           right = end;
@@ -564,13 +600,20 @@ export const studio = (function () {
             slider.value = value();
           }
           peaks.fill(0);
-          for (const part of mix) {
-            if (part.to <= left || part.from >= right) continue;
-            const width = (pixel(part.to) - pixel(part.from)) / part.peaks.length;
-            part.peaks.forEach((peak, i) => {
+          for (let p = firstAfter(mix, left, p => p.to); p < mix.length && mix[p].from < right; p++) {
+            const part = mix[p], bins = part.peaks || [];
+            const scale = bins.length / (part.to - part.from);
+            const width = (pixel(part.to) - pixel(part.from)) / bins.length;
+            const start = Math.max(0, Math.floor((left - part.from) * scale));
+            const end = Math.min(bins.length, Math.ceil((right - part.from) * scale));
+            for (let i = start; i < end; i++) {
               const x = pixel(part.from) + i * width;
-              for (let j = Math.max(0, Math.floor(x)); j < Math.min(canvas.width, x + width); j++) peaks[j] = Math.max(peaks[j], peak);
-            });
+              for (let j = Math.max(0, Math.floor(x)); j < Math.min(canvas.width, x + width); j++) peaks[j] = Math.max(peaks[j], bins[i]);
+            }
+          }
+          markers.clear();
+          for (let i = firstAfter(chapters, left - 1, c => c.at); i < chapters.length && chapters[i].at < right; i++) {
+            markers.add(Math.floor(pixel(chapters[i].at)));
           }
           draw();
         }
@@ -674,15 +717,9 @@ export const studio = (function () {
           replace(index, 2, joined);
         });
         function onTimeline(label) {
-          const menu = timeline.host.querySelector('[aria-label="Timeline shot"]');
-          const shot = "recording/" + ranges[index].from;
-          if (![...menu.options].some(o => o.value === shot)) {
+          if (!timeline.select("recording/" + ranges[index].from)) {
             status.textContent = "Pause the timeline to load the updated ranges.";
             return;
-          }
-          if (menu.value !== shot) {
-            menu.value = shot;
-            menu.dispatchEvent(new Event("change"));
           }
           const field = timeline.host.querySelector('[aria-label="' + label + '"]');
           if (field) field.focus();
@@ -721,7 +758,7 @@ export const studio = (function () {
             context.fillRect(x, (canvas.height - h) / 2, 1, h);
           });
           context.fillStyle = style.getPropertyValue("--ink");
-          for (const c of chapters) context.fillRect(pixel(c.at), 0, 2, canvas.height);
+          for (const x of markers) context.fillRect(x, 0, 2, canvas.height);
         }
         function sync() {
           cancelAnimationFrame(tick);
@@ -755,8 +792,8 @@ export const studio = (function () {
           if (!hold && video.paused && !video.ended) video.play().catch(error => { status.textContent = error.message; });
         }
         function seek(at, play, until = samples, repeat) {
-          const next = mix.find(p => p.from <= at && at < p.to);
-          if (!next) return;
+          const next = mix[firstAfter(mix, at, p => p.to)];
+          if (!next || at < next.from) return;
           stop = until;
           repeatFrom = repeat;
           if (!play) audio?.pause();
@@ -806,21 +843,20 @@ export const studio = (function () {
         if ((saved?.from || saved?.to) && start >= 0 && start < end && end <= samples) select(start, end);
         else chapter(chapters[0], 0);
         const ready = shots.filter(s => s.clip);
-        const take = overgo.controlInput({ label: "Recorded take", ...pick(ready.map((s, i) =>
-          [String(i), seconds(s.from) + " – " + seconds(s.to) + (s.approved ? " · Approved" : " · Review")])) });
+        const take = studioMenu(overgo, "Recorded take", ready.map((s, i) =>
+          [String(i), seconds(s.from) + " – " + seconds(s.to) + (s.approved ? " · Approved" : " · Review")]), ready.findIndex(s => !s.approved));
         const approve = button("Approve recorded take", () => {
           audio.pause();
           const s = ready[Number(take.value)];
           edit(["keep", s.take_key], s.clip);
         });
         take.onchange = () => { approve.disabled = !!ready[Number(take.value)]?.approved; };
-        take.selectedIndex = Math.max(0, ready.findIndex(s => !s.approved));
         take.onchange();
         const intervals = [], cutaways = new Set(production.cuts?.map(c => c.shot));
         let last = 0;
         function gap(end) {
           const start = last;
-          if (start < end) intervals.push(button("Unassigned · " + seconds(start) + " – " + seconds(end), () => {
+          if (start < end) intervals.push(() => button("Unassigned · " + seconds(start) + " – " + seconds(end), () => {
             select(start, end);
             speaker.value = "";
           }));
@@ -828,8 +864,8 @@ export const studio = (function () {
         ranges.forEach((r, i) => {
           gap(r.from);
           const held = cutaways.has("recording/" + r.from) ? "Cutaway" : "Hold";
-          intervals.push(button((r.speaker || held) + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)));
-          if (r.performance?.listener) intervals.push(el("span", { class: "note", text: r.performance.listener + " listening" }));
+          intervals.push(() => button((r.speaker || held) + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)));
+          if (r.performance?.listener) intervals.push(() => el("span", { class: "note", text: r.performance.listener + " listening" }));
           last = r.to;
         });
         gap(samples);
@@ -838,7 +874,8 @@ export const studio = (function () {
           screen, cast, caption, player, canvas, playhead,
           ready.length > 0 && el("div", { class: "row" }, overgo.field("Recorded take", take),
             button("Review take", () => { const s = ready[Number(take.value)]; seek(s.from, true, s.to); }), approve),
-          el("div", { class: "row" }, ...chapters.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, i)))),
+          studioPages(overgo, button, chapters, 10, (page, start) =>
+            el("div", { class: "row" }, ...page.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, start + i))))),
           from.slider, to.slider, grid(from.field, to.field, overgo.field("Range speaker", speaker)), status,
           overgo.field("Range transcript", words), importText("Import transcript for range", words),
           el("div", { class: "row" }, play, overgo.field("Loop range", loop), focus, button("Zoom out", () => zoom(0, samples)),
@@ -848,7 +885,7 @@ export const studio = (function () {
             el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           tools,
           el("p", { class: "note", text: "Only assigned speakers animate. Select a range and move a handle to trim it. Split keeps both sides and leaves the transcript on the first part." }),
-          el("div", { class: "row" }, ...intervals));
+          studioPages(overgo, button, intervals, 12, page => el("div", { class: "row" }, ...page.map(draw => draw()))));
       }
 
       function speechControls(saved) {
@@ -868,9 +905,10 @@ export const studio = (function () {
         };
         const named = node => overgo.field(node.getAttribute("aria-label"), node);
         const scenes = (film.script.scenes || []).map(s => s.id);
-        const scene = input("Presenter scene", scenes.length ? pick(scenes, "Project default") : { type: "string", placeholder: "Optional scene ID" }, selection.scene);
+        const scene = scenes.length ? studioMenu(overgo, "Presenter scene", pick(scenes, "Project default").options, selection.scene)
+          : input("Presenter scene", { type: "string", placeholder: "Optional scene ID" }, selection.scene);
         const speaker = input("Presenter", pick(speakers.map(p => p.id), "New presenter"));
-        const line = reading && input("Preview line", pick(saved.reading.split("\n").map((words, i) => [String(i + 1), words]).filter(([, words]) => words.trim())), selection.line);
+        const line = reading && studioMenu(overgo, "Preview line", saved.reading.split("\n").map((words, i) => [String(i + 1), words]).filter(([, words]) => words.trim()), selection.line);
         const from = input("From seconds", number, selection.from || 0), to = input("To seconds", number, selection.to);
         const cast = (film.script.characters || []).flatMap(c => (c.outfits?.length ? c.outfits : [{}]).map(o =>
           [outfitKey(c.id, o.name), [c.name, o.name].filter(Boolean).join(" · ")]));
@@ -885,7 +923,7 @@ export const studio = (function () {
         function editCard() {
           const p = speakers.find(p => p.id === speaker.value) || {};
           const identity = input("Presenter ID", { type: "string" }, p.id);
-          const appearance = input("Portrait source", pick([...cast, ["upload", "Use a portrait"], ["generate", "Generate a portrait"]]),
+          const appearance = studioMenu(overgo, "Portrait source", [...cast, ["upload", "Use a portrait"], ["generate", "Generate a portrait"]],
             p.character ? outfitKey(p.character, p.outfit) : p.portrait ? "upload" : "generate");
           const portrait = source(p, "portrait", "Portrait", "image/png,image/jpeg");
           let chosen = p.portrait;
@@ -919,7 +957,7 @@ export const studio = (function () {
           appearance.addEventListener("change", show);
           voice.addEventListener("change", show);
           presenter.portrait = image => {
-            appearance.value = "upload";
+            appearance.reveal("upload");
             portrait.input.value = "";
             portrait.name.textContent = "Variation · " + overgo.fmt.shortID(image);
             chosen = image;
@@ -1040,9 +1078,12 @@ export const studio = (function () {
         const mode = overgo.controlInput({ label: "Production mode", ...pick(listing.choices.modes.map(key => [key, modeNames[key]])) });
         mode.value = saved.mode;
         const title = overgo.controlInput({ type: "string", label: "Title" });
-        const from = overgo.controlInput({ label: "Start with", ...pick([["book", "Book"], ["recording", "Recording"], ["footage", "Footage"]]) });
+        const from = overgo.controlInput({ label: "Start with", ...pick([["book", "Book"], ["script", "BookStudio script"], ["recording", "Recording"], ["footage", "Footage"]]) });
         const startWith = overgo.field("Start with", from);
         const movie = id ? null : movieForm();
+        const screenplay = overgo.controlInput({ type: "prose", label: "Script JSON", rows: 8, placeholder: "Paste a BookStudio script with its scenes and shots." });
+        const finishedScript = !id && el("div", {}, overgo.field("Script JSON", screenplay),
+          importText("Open a saved script", screenplay, "application/json,.json"));
         const reading = overgo.controlInput({ type: "prose", label: "Reading script", rows: 8, placeholder: "Paste the words exactly as they should be read." });
         reading.value = saved.reading || "";
         function recipe(key, label, task) {
@@ -1069,6 +1110,7 @@ export const studio = (function () {
           const isMovie = mode.value === "movie";
           startWith.hidden = !!id || !isMovie;
           movieFields.hidden = !isMovie || (!id && from.value !== "book");
+          if (finishedScript) finishedScript.hidden = !isMovie || from.value !== "script";
           script.hidden = mode.value !== "avatar-script";
           reader.hidden = isMovie;
           recording.host.hidden = mode.value !== "avatar-audio" && !(isMovie && (id || from.value === "recording"));
@@ -1087,6 +1129,7 @@ export const studio = (function () {
 
           save.disabled = true;
           const result = await act(async signal => {
+            if (finishedScript && !finishedScript.hidden) request.script = JSON.parse(screenplay.value);
             if (!recording.host.hidden && recording.input.files.length) {
               production.sources = await uploadRecording(recording.input.files, signal);
               production.recording = production.sources[0].parts[0];
@@ -1116,7 +1159,7 @@ export const studio = (function () {
           }
         }, id ? "secondary" : "primary");
         const form = el("div", {}, grid(id ? projectTitle.host : overgo.field("Title", title), overgo.field("Production mode", mode), startWith),
-          movieFields, script, reader, recording.host, speechGuide, footage.host, el("div", { class: "row my-s2" }, save));
+          movieFields, finishedScript, script, reader, recording.host, speechGuide, footage.host, el("div", { class: "row my-s2" }, save));
         return form;
       }
 
@@ -1167,6 +1210,7 @@ export const studio = (function () {
         open = id;
         canvas.host.hidden = !!id;
         if (!id) canvas.show("");
+        position = null;
         shot = watched = "";
         if (id) overgo.showView("bookstudio", "bookstudio?" + new URLSearchParams({ film: id, ...(picture ? { picture } : {}) }));
         chosen.show(listing.films, open);

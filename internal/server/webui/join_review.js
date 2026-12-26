@@ -1,8 +1,9 @@
+import { studioMenu } from "./studio_navigation.js";
 // Compare the source takes, before overlays and transitions. Only the selected
 // pair needs media. A hard cut does not require matching colour or motion.
 export function joinReview(overgo, screens, evidence, { button, grid, paintWave, editor, selectShot }) {
   const { el, api, field, contentURL } = overgo;
-  const panel = el("div"), menu = overgo.controlInput({ type: "pick", label: "Review join" });
+  const panel = el("div"), choices = [];
   const text = value => el("div", { class: "note", text: value });
   const joins = screens.slice(1).map((right, i) => {
     const left = screens[i], before = evidence[i], after = evidence[i + 1];
@@ -10,12 +11,16 @@ export function joinReview(overgo, screens, evidence, { button, grid, paintWave,
     const flags = [];
     if (after?.mode === "continue" && after.from && after.from !== before?.tail) flags.push("Stale predecessor");
     for (const t of [before, after]) for (const f of t?.found || []) flags.push(f.code);
-    const option = el("option", { value: right.shot });
-    menu.append(option);
-    function label() { option.textContent = name + (flags.length ? " · " + flags.join(", ") : ""); }
-    label();
+    const title = () => name + (flags.length ? " · " + flags.join(", ") : "");
+    choices.push([right.shot, title()]);
+    function label() {
+      choices[i][1] = title();
+      if (menu.value === right.shot) menu.selectedOptions[0].textContent = title();
+    }
     return { pair: [left, right], takes: [before, after], name, flags, label };
   });
+  const menu = studioMenu(overgo, "Review join", choices);
+  const selected = () => choices.findIndex(([key]) => key === menu.value);
   let stop = () => {}, request;
   editor.addEventListener("play", () => stop(), true);
   async function review() {
@@ -23,7 +28,7 @@ export function joinReview(overgo, screens, evidence, { button, grid, paintWave,
     request?.abort();
     request = new AbortController();
     const signal = AbortSignal.any([overgo.signal, request.signal]);
-    const { pair, takes, name, flags, label } = joins[menu.selectedIndex];
+    const { pair, takes, name, flags, label } = joins[selected()];
     const [left, right] = pair, rate = right.rate;
     editor.querySelector("audio")?.pause();
     const status = el("div", { role: "status", "aria-label": "Join evidence", text: "Reading source takes…" });
@@ -149,9 +154,10 @@ export function joinReview(overgo, screens, evidence, { button, grid, paintWave,
   }
   menu.onchange = review;
   const jump = button("Next flagged join", () => {
+    const start = selected();
     for (let d = 1; d <= joins.length; d++) {
-      const i = (menu.selectedIndex + d) % joins.length;
-      if (joins[i].flags.length) { menu.selectedIndex = i; return review(); }
+      const i = (start + d) % joins.length;
+      if (joins[i].flags.length) { menu.reveal(choices[i][0]); return review(); }
     }
     stop();
     request?.abort();

@@ -901,3 +901,8 @@ table.grid th::first-letter { text-transform:uppercase; }
 .studio-canvas .generation-history .intake-thumb { display:flex; flex-wrap:wrap; max-width:100%; }
 .studio-canvas .generation-history img { width:6rem; height:6rem; object-fit:contain; }
 .studio-canvas .generation-history img:hover { outline:2px solid var(--ink); }
+
+.shot-outline { overflow-y:auto; margin-block:var(--s2); overflow-anchor:none; }
+.outline-track { position:relative; }
+.outline-track .chip { position:absolute; left:3px; width:calc(100% - 6px); text-align:left; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; border-radius:var(--radius-s); }
+.outline-track .chip::after { content:" · " attr(data-detail); color:var(--dim); }

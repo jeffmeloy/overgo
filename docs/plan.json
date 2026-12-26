@@ -29,16 +29,6 @@
       "title": "Edit full BookStudio movies, audiobooks and mixed productions from the same workspace.",
       "steps": [
         {
-          "id": "outline",
-          "title": "Navigate book, chapter, scene, shot, take and frame without loading every clip.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongProject$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Use existing film IDs, shot keys, source passages and review findings. Offer searchable, reusable cards for cast, wardrobe, locations, voices and looks. Open a saved multi-chapter project or start from script, plain text or audio. Virtualize the outline and waveform. Check bounded visible media, exact seeking, unchanged approvals and restored focus after reopening the last chapter."
-        },
-        {
           "id": "timeline",
           "title": "Cut between film, presenters, screen inserts, stills and narration on a multitrack timeline.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSequenceEdit$'",
@@ -47,10 +37,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries.",
-          "depends_on": [
-            "studio-production/outline"
-          ]
+          "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries."
         },
         {
           "id": "story",

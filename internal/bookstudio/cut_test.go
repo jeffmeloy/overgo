@@ -404,3 +404,45 @@ func TestSubtitlesKeepTheLinesOfAShotApart(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A flash and a one-sample pulse start together at frame 30. Each continued
+// shot repeats 22 frames, so consecutive joins should advance by exactly 34.
+func TestContinuationHoldsSoundAndPicture(t *testing.T) {
+	m := smallScreen(t)
+	ctx, dir := t.Context(), t.TempDir()
+	testcheck.Must(ffmpeg(ctx, dir, "-f", "lavfi", "-i", "color=black:s=224x128:r=24,drawbox=c=white:t=fill:enable='eq(n,30)'",
+		"-f", "lavfi", "-i", "aevalsrc='eq(n,60000)':s=48000", "-t", "2.333333333", "-c:v", "libx264", "-c:a", "pcm_s16le", "input.mov"))(t)
+	id := m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, "input.mov")))(t), "video/mp4")
+	var p part
+	for i := range 3 {
+		take := Take{Clip: id, Frames: 56}
+		if i > 0 {
+			take.From = limitsNow().HeldFrames.count()
+		}
+		from, runs := take.shown()
+		p.shots = append(p.shots, placed{shot: &Shot{}, clip: id, at: p.runs, from: from, runs: runs})
+		p.runs += runs
+	}
+	file := filepath.Join(dir, "output.mov")
+	testcheck.NoError(t, m.assemble(ctx, p, file))
+	frames := testcheck.Must(media.DecodeVideoFileAt(ctx, file, "", 24, 150, 32, 18))(t)
+	testcheck.Must(ffmpeg(ctx, dir, "-i", file, "-map", "0:a", "-ac", "1", "-f", "s16le", "audio.pcm"))(t)
+	sound := testcheck.Must(os.ReadFile(filepath.Join(dir, "audio.pcm")))(t)
+	const whole = 56 + 2*34
+	if len(frames) != whole || len(sound) != whole*2000*2 {
+		t.Fatalf("got %d frames and %d samples", len(frames), len(sound)/2)
+	}
+	for i, f := range frames {
+		flash := color.GrayModel.Convert(f.At(4, 9)).(color.Gray).Y > 128
+		want := i == 30 || i == 64 || i == 98
+		if flash != want {
+			t.Fatalf("flash at frame %d = %t", i, flash)
+		}
+		for j := range 2000 {
+			k := (i*2000 + j) * 2
+			if pulse := sound[k+1] != 0; pulse != (want && j == 0) {
+				t.Fatalf("pulse at frame %d sample %d = %t", i, j, pulse)
+			}
+		}
+	}
+}

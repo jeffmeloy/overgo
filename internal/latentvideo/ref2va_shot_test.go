@@ -63,15 +63,35 @@ func TestATailKeepsTheEndOfBothPasses(t *testing.T) {
 		for j := range drawn[i] {
 			drawn[i][j] = float32(j + i)
 		}
-		testcheck.NoError(t, safetensors.Save(path, map[string][]float32{"video": drawn[i], "audio": make([]float32, audioChannels*audioStreams*ticks)},
+		audio := make([]float32, audioChannels*audioStreams*ticks)
+		for j := range audio {
+			audio[j] = float32(j + 1 + i)
+		}
+		testcheck.NoError(t, safetensors.Save(path, map[string][]float32{"video": drawn[i], "audio": audio},
 			map[string][]int{"video": {1, fl2vaChannels, latents, height, width}, "audio": {1, audioChannels, audioStreams, ticks}}, nil))
 	}
 	saved := testcheck.Must(clips.saveTail(dir, false))(t)
-	openings := testcheck.Must(ref2vaOpenings(saved.Tail, canvases))(t)
+	openings := testcheck.Must(ref2vaOpenings(saved.Tail, canvases, 56))(t)
+	// 56 frames end at tick 93, a third of a tick early. The last 22 frames therefore carry 36 ticks.
+	const ticks, kept = 93, 36
+	if len(openings.sound) != audioChannels*audioStreams*kept {
+		t.Fatalf("held %d audio values", len(openings.sound))
+	}
+	predicted := make([]float32, audioChannels*audioStreams*ticks)
+	openings.sound.Hold(predicted, refCarry)
+	for j, got := range predicted {
+		var want float32
+		if j%ticks < kept {
+			want = float32(j+ticks-kept+1) * refCarry
+		}
+		if got != want {
+			t.Fatalf("sound %d = %g, want %g", j, got, want)
+		}
+	}
 	for i, video := range drawn {
 		cells := canvases[i].X * canvases[i].Y / (fl2vaStride * fl2vaStride)
 		next := make([]float32, len(video))
-		ref2vaOpen(next, openings[i])
+		ref2vaOpen(next, openings.video[i])
 		for j, got := range next {
 			want := float32(0)
 			if frame := j / cells % latents; frame < held {
@@ -82,14 +102,14 @@ func TestATailKeepsTheEndOfBothPasses(t *testing.T) {
 			}
 		}
 	}
-	if _, err := ref2vaOpenings(saved.Tail, [2]image.Point{canvases[0], canvases[0]}); err == nil {
+	if _, err := ref2vaOpenings(saved.Tail, [2]image.Point{canvases[0], canvases[0]}, 56); err == nil {
 		t.Error("a refined end of another canvas opens a pass")
 	}
 	video, audio, grid, _, err := readRef2VALatents(saved.Tail)
 	testcheck.NoError(t, err)
 	plain := filepath.Join(dir, "plain")
 	testcheck.NoError(t, writeRef2VATail(plain, video, audio, grid, 0, nil, [2]int{}))
-	if openings := testcheck.Must(ref2vaOpenings(plain, canvases))(t); openings[0] != nil || openings[1] != nil {
+	if openings := testcheck.Must(ref2vaOpenings(plain, canvases, 56))(t); openings.sound != nil || openings.video[0] != nil || openings.video[1] != nil {
 		t.Error("a tail without a refined end opens a pass")
 	}
 }

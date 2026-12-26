@@ -75,7 +75,9 @@ type Ref2VASample struct {
 	Continuation string
 	// Opening, where given, is the clip's first latent frames, planar [24,frames,height,width], which the pass keeps
 	// as they are and draws the rest to follow (ref2vaOpenings).
-	Opening []float32
+	Opening      []float32
+	openingAudio latentimage.H3AudioOpening
+	guide        *latentimage.H3AVTail
 	// DrivingAudio holds the encoded performance for both passes, never noised or stepped.
 	DrivingAudio []float32
 }
@@ -105,7 +107,11 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	if r.Held = len(s.Opening) / held; len(s.Opening) != r.Held*held {
 		return errors.New("Ref2VA: the frames to open with are not this canvas's")
 	}
-	if s.Continuation != "" {
+	if s.DrivingAudio == nil {
+		r.OpeningAudio = s.openingAudio
+	}
+	r.Guide = s.guide
+	if r.Guide == nil && s.Continuation != "" {
 		if r.Guide, err = readRef2VATail(s.Continuation, r); err != nil {
 			return err
 		}
@@ -206,6 +212,7 @@ func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []
 			predicted[i] = x - float32(levels[step]*predicted[i])
 		}
 		ref2vaOpen(predicted[:video], opening)
+		model.HoldSound(predicted[video:])
 		var fresh []float32
 		if solver.Draws(step) {
 			fresh = make([]float32, len(latent))
@@ -316,10 +323,16 @@ func readRef2VATail(path string, r latentimage.H3AVRequest) (*latentimage.H3AVTa
 	return &latentimage.H3AVTail{Video: video, Frames: grid[0], Audio: audio, Overhang: overhang, Context: ref2vaContext}, nil
 }
 
+type ref2vaOpening struct {
+	guide *latentimage.H3AVTail
+	video [2][]float32
+	sound latentimage.H3AudioOpening
+}
+
 // ref2vaOpenings are the frames a shot that continues from a saved tail opens each of its passes with: the last
 // ref2vaContext frames of the tail's first pass and of its refined clip, each on its own canvas. A tail that keeps no
 // refined end, as SGUN writes one, only guides the first pass.
-func ref2vaOpenings(path string, canvases [2]image.Point) (openings [2][]float32, err error) {
+func ref2vaOpenings(path string, canvases [2]image.Point, frames int) (openings ref2vaOpening, err error) {
 	tail, err := safetensors.OpenFile(path)
 	if err != nil {
 		return openings, err
@@ -328,21 +341,29 @@ func ref2vaOpenings(path string, canvases [2]image.Point) (openings [2][]float32
 	if _, ok := tail.Tensors[ref2vaFinished]; !ok {
 		return openings, nil
 	}
-	held := fl2vaLatentFrames(ref2vaContext)
-	for i, name := range [2]string{"video", ref2vaFinished} {
-		t, height, width := tail.Tensors[name], canvases[i].Y/fl2vaStride, canvases[i].X/fl2vaStride
-		if t.DType != "F32" || len(t.Shape) != 5 || t.Shape[2] < uint64(held) || !slices.Equal(t.Shape, []uint64{1, fl2vaChannels, t.Shape[2], uint64(height), uint64(width)}) {
-			return openings, fmt.Errorf("Ref2VA: the tail's %s %v is not of this shot's %dx%d", name, t.Shape, canvases[i].X, canvases[i].Y)
-		}
-		video, err := safetensors.ReadF32(t)
-		if err != nil {
-			return openings, err
-		}
-		if !checked.AllFinite32(video) {
-			return openings, errors.New("Ref2VA: nonfinite tail")
-		}
-		openings[i] = ref2vaFrames(video, int(t.Shape[2]), int(t.Shape[2])-held, held)
+	r := latentimage.H3AVRequest{Height: canvases[0].Y / fl2vaStride, Width: canvases[0].X / fl2vaStride, Frames: fl2vaLatentFrames(frames)}
+	guide, err := readRef2VATail(path, r)
+	if err != nil {
+		return openings, err
 	}
+	openings.guide = guide
+	var held int
+	openings.video[0], openings.sound, held, err = guide.Opening(r)
+	if err != nil {
+		return openings, err
+	}
+	t, height, width := tail.Tensors[ref2vaFinished], canvases[1].Y/fl2vaStride, canvases[1].X/fl2vaStride
+	if t.DType != "F32" || !slices.Equal(t.Shape, []uint64{1, fl2vaChannels, uint64(guide.Frames), uint64(height), uint64(width)}) {
+		return openings, fmt.Errorf("Ref2VA: the refined tail %v is not of this shot's %dx%d", t.Shape, canvases[1].X, canvases[1].Y)
+	}
+	video, err := safetensors.ReadF32(t)
+	if err != nil {
+		return openings, err
+	}
+	if !checked.AllFinite32(video) {
+		return openings, errors.New("Ref2VA: nonfinite tail")
+	}
+	openings.video[1] = ref2vaFrames(video, guide.Frames, guide.Frames-held, held)
 	return openings, nil
 }
 

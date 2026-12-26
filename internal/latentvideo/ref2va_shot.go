@@ -230,15 +230,15 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		return clips, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
 	}
 	files, upscaler := Ref2VAFiles(root)
-	var openings [2][]float32
+	var openings ref2vaOpening
 	if shot.Continuation != "" {
-		if openings, err = ref2vaOpenings(shot.Continuation, shot.Canvases); err != nil {
+		if openings, err = ref2vaOpenings(shot.Continuation, shot.Canvases, shot.Frames); err != nil {
 			return clips, err
 		}
 	}
 	passes := [2]Ref2VASample{
-		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation, Opening: openings[0]},
-		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed, Opening: openings[1]},
+		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation, guide: openings.guide, Opening: openings.video[0]},
+		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed, Opening: openings.video[1], openingAudio: openings.sound},
 	}
 	clips.driving = shot.DrivingAudio
 	var driving []float32

@@ -90,6 +90,8 @@ type H3AVRequest struct {
 	// Held is how many of the clip's first latent frames are given and not drawn: their rows run on the pinned
 	// pictures' clock, and the sampler hands them to Velocity mixed as PinH3 mixes a pinned picture.
 	Held int
+	// OpeningAudio holds the previous shot’s final stereo ticks at the start of a continued shot.
+	OpeningAudio H3AudioOpening
 }
 
 // H3AVTail is a previous clip's end, whose last Context pixel frames a clip repeats as condition rows ahead of its
@@ -104,12 +106,12 @@ type H3AVTail struct {
 	Context  int
 }
 
-// guide is what SGUN's MiniMaxH3LatentContinuationGuide (ComfyUI-H3-Latent-Guide-SGUN b4330fd) makes of the tail for
+// Opening is what SGUN's MiniMaxH3LatentContinuationGuide (ComfyUI-H3-Latent-Guide-SGUN b4330fd) makes of the tail for
 // the clip r draws: the video of its last Context pixel frames, pinned as a reference picture is, and as much of its
 // audio as ends where that video ends on the clip's 40 Hz grid, pinned clean as a reference sound is. A context the
 // tail cannot give whole, and audio that would start after the clip's first frame, are refused where SGUN would
 // shorten the context or move the audio.
-func (t H3AVTail) guide(r H3AVRequest) (video, audio []float32, frames int, err error) {
+func (t H3AVTail) Opening(r H3AVRequest) (video, audio []float32, frames int, err error) {
 	cells, ticks := r.Height*r.Width, len(t.Audio)/(h3AudioChannels*h3AudioStreams)
 	held := (t.Frames-h3HeadLatents)/h3RunLatents*h3RunFrames + h3HeadFrames
 	if t.Frames < h3HeadLatents || (t.Frames-h3HeadLatents)%h3RunLatents != 0 || len(t.Video) != h3Channels*t.Frames*cells ||
@@ -141,6 +143,7 @@ type h3AVLayout struct {
 	sounds       []float32
 	audio, video int
 	driving      []float32
+	opening      H3AudioOpening
 	gridH, gridW int
 	// guideVideo and guideAudio are a guide's rows at the head of refs and sounds.
 	guideVideo, guideAudio int
@@ -185,10 +188,14 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		origin += float64(len(sound) / (h3AudioChannels * h3AudioStreams))
 	}
 	// Each stereo row runs along time from start at one edge of the clip's own columns.
-	stereo := func(mod uint32, start float64, ticks int) {
+	stereo := func(start float64, ticks, clean int) {
 		for _, edge := range [h3AudioStreams]int{0, p.gridW - 1} {
 			for i := range ticks {
-				p.row(freq, mod, float32(start+float64(i)), 0, h3Axis(edge, p.gridW, area))
+				clock := h3AudioClock
+				if i < clean {
+					clock = h3SoundClock
+				}
+				p.row(freq, uint32(clock*3+h3AudioModality), float32(start+float64(i)), 0, h3Axis(edge, p.gridW, area))
 			}
 		}
 	}
@@ -220,9 +227,12 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 	}
 	// A guide's rows come first, at the clip's own first positions on the pinned pictures' and sounds' clocks.
 	if r.Guide != nil {
-		video, audio, frames, err := r.Guide.guide(r)
+		video, audio, frames, err := r.Guide.Opening(r)
 		if err != nil {
 			return p, err
+		}
+		if r.Held == frames && r.DrivingAudio == nil {
+			r.OpeningAudio = audio
 		}
 		ticks := len(audio) / (h3AudioChannels * h3AudioStreams)
 		if frames > (maxRows-len(p.mod))/area || ticks > (maxRows-len(p.mod))/h3AudioStreams {
@@ -237,7 +247,7 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		}
 		clip(frames, frames)
 		p.sounds = append(p.sounds, packH3Audio(audio)...)
-		stereo(h3SoundClock*3+h3AudioModality, origin, ticks)
+		stereo(origin, ticks, ticks)
 		p.guideVideo, p.guideAudio = len(rows)/h3Features, h3AudioStreams*ticks
 	}
 	cursor := float64(p.text)
@@ -261,23 +271,46 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 			return p, fmt.Errorf("H3 AV: reference audio %d is not [32,2,ticks] within CUDA geometry", i+1)
 		}
 		p.sounds = append(p.sounds, packH3Audio(sound)...)
-		stereo(h3SoundClock*3+h3AudioModality, cursor, ticks)
+		stereo(cursor, ticks, ticks)
 		cursor += float64(ticks)
 	}
 	if p.audio+p.video > maxRows-len(p.mod) {
 		return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
 	}
-	clock := h3AudioClock
+	clean := len(r.OpeningAudio) / (h3AudioChannels * h3AudioStreams)
+	if r.OpeningAudio != nil {
+		if r.Held == 0 || r.DrivingAudio != nil || clean == 0 || clean >= r.Ticks || len(r.OpeningAudio) != clean*h3AudioChannels*h3AudioStreams || !checked.AllFinite32(r.OpeningAudio) {
+			return p, errors.New("H3 AV: held sound needs a held picture and a partial stereo grid")
+		}
+		p.opening = r.OpeningAudio
+	}
 	if r.DrivingAudio != nil {
 		if len(r.DrivingAudio) != p.audio*h3AudioChannels || !checked.AllFinite32(r.DrivingAudio) {
 			return p, errors.New("H3 AV: driving audio must cover the clip's stereo tick grid")
 		}
-		clock = h3SoundClock
+		clean = r.Ticks
 		p.driving = packH3Audio(r.DrivingAudio)
 	}
-	stereo(uint32(clock*3+h3AudioModality), origin, r.Ticks)
+	stereo(origin, r.Ticks, clean)
 	clip(r.Held, r.Frames)
 	return p, nil
+}
+
+// H3AudioOpening is the clean start of both channels of every planar stereo latent.
+type H3AudioOpening []float32
+
+// Hold restores the same ticks in the network's own units or on the sampler's scaled schedule.
+func (a H3AudioOpening) Hold(audio []float32, scale float32) {
+	if len(a) == 0 {
+		return
+	}
+	const rows = h3AudioChannels * h3AudioStreams
+	ticks, held := len(audio)/rows, len(a)/rows
+	for row := range rows {
+		for i, x := range a[row*held : (row+1)*held] {
+			audio[row*ticks+i] = scale * x
+		}
+	}
 }
 
 // packH3Audio turns planar [32,2,ticks] into one row of 32 channels for each tick of each stereo row.
@@ -496,6 +529,11 @@ func audioSigma(sigma float32) float32 {
 	return float32(H3AudioShift*base) / float32(1+float32((H3AudioShift-1)*base))
 }
 
+// HoldSound restores the opening on the sampler’s audio schedule after each prediction.
+func (d *H3AV) HoldSound(audio []float32) {
+	d.layout.opening.Hold(audio, float32(H3VideoShift)/H3AudioShift)
+}
+
 // Velocity predicts both streams' velocities at the sampler's sigma. video is planar [24,frames,height,width]. audio
 // is planar [32,2,ticks] as the sampler carries it, scaled by H3VideoShift/H3AudioShift onto the video schedule, and
 // its velocity is that carried value's. With DrivingAudio the waveform stays bound and both audio slices are empty.
@@ -515,6 +553,7 @@ func (d *H3AV) Velocity(ctx context.Context, video, audio []float32, sigma float
 	for i, v := range audio {
 		own[i] = dtype.RoundBF16(dtype.RoundBF16(v) * carry)
 	}
+	d.layout.opening.Hold(own, 1)
 	dv, da, err := d.streams(ctx, video, own, sv)
 	if err != nil {
 		return nil, nil, err

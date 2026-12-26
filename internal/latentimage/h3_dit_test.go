@@ -162,3 +162,21 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 		}
 	}
 }
+
+func TestH3ContinuationClocksBothStereoRows(t *testing.T) {
+	t.Parallel()
+	const ticks = 65
+	tail := H3AVTail{Context: 22, Frames: 12, Video: make([]float32, h3Channels*12*h3Patch*h3Patch), Audio: make([]float32, h3AudioChannels*h3AudioStreams*ticks)}
+	r := H3AVRequest{Hidden: make([]float32, h3TextWidth), Tags: []int32{1}, Width: h3Patch, Height: h3Patch, Frames: 12, Ticks: ticks, Held: 7, Guide: &tail}
+	layout := testcheck.Must(packH3AV(r, make([]float32, 16)))(t)
+	end := len(layout.mod) - layout.video
+	for i, mod := range layout.mod[end-layout.audio : end] {
+		clock := h3AudioClock
+		if i%ticks < 37 {
+			clock = h3SoundClock
+		}
+		if mod != uint32(clock*3+h3AudioModality) {
+			t.Fatalf("modulation at row %d is %d", i, mod)
+		}
+	}
+}

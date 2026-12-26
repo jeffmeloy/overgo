@@ -233,19 +233,28 @@ func OpenRealita(ctx context.Context, path string, r H3AVRequest, motionHidden [
 	return d, nil
 }
 
-// Close releases the conditions, history, transformer and checkpoint.
-func (d *Realita) Close() error {
+// ReleaseTurn drops every speech-dependent cache and the noise stream.
+// Call only between completed chunks or after the draw has ended.
+func (d *Realita) ReleaseTurn() error {
 	var err error
 	if d.noise != nil {
 		err = d.session.Do(context.Background(), d.noise.Close)
 		d.noise, d.initial = nil, torchrng.Draw{}
 	}
-	for _, entries := range [][]realitaKV{d.fixed, d.history} {
-		for _, entry := range entries {
-			err = errors.Join(err, entry.held.Release())
-		}
+	for _, entry := range d.history {
+		err = errors.Join(err, entry.held.Release())
 	}
-	d.fixed, d.history = nil, nil
+	d.history = nil
+	return err
+}
+
+// Close releases the conditions, history, transformer and checkpoint.
+func (d *Realita) Close() error {
+	err := d.ReleaseTurn()
+	for _, entry := range d.fixed {
+		err = errors.Join(err, entry.held.Release())
+	}
+	d.fixed = nil
 	if d.source != nil {
 		err = errors.Join(err, d.source.Close())
 		d.source = nil
@@ -415,11 +424,7 @@ func (d *Realita) advance(entry realitaKV) error {
 	d.current++
 	var err error
 	if d.current > d.frames/h3RunLatents {
-		for _, e := range d.history {
-			err = errors.Join(err, e.held.Release())
-		}
-		d.history = nil
-		return err
+		return d.ReleaseTurn()
 	}
 	d.history = append(d.history, entry)
 	if len(d.history) > 1+realitaAudioHistory {

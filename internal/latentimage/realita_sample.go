@@ -9,15 +9,12 @@ import (
 	"overgo/internal/torchrng"
 )
 
-// Restart reuses a completed draw's three immutable prefixes for new speech.
+// Restart reuses a released turn's three immutable prefixes for new speech.
 // Portrait augmentation depends on the original seed. The new generator
 // consumes those same draws before allocating the new turn's noise.
 func (d *Realita) Restart(ctx context.Context, frames, ticks int) error {
-	if d.source == nil || d.current != d.frames/h3RunLatents+1 || len(d.history) != 0 || !realitaDuration(frames, ticks) {
-		return errors.New("realita: restart needs a completed draw and valid speech grid")
-	}
-	if err := d.session.Do(ctx, d.noise.Close); err != nil {
-		return err
+	if d.source == nil || d.noise != nil || len(d.history) != 0 || !realitaDuration(frames, ticks) {
+		return errors.New("realita: restart needs a released turn and valid speech grid")
 	}
 	d.frames, d.ticks, d.current = frames, ticks, 0
 	return d.initNoise(ctx, nil, nil)

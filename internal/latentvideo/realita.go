@@ -115,7 +115,7 @@ func (p *realitaConditioning) prepare(ctx context.Context, files latentimage.Pac
 	return next, nil
 }
 
-// Only a live renderer lends its completed transformer to the next turn.
+// Only a live renderer lends its idle transformer to the next turn.
 // Take it out of the idle slot before any work, so eviction never closes an
 // active draw. A different portrait must have the card free for its encoder.
 type realitaIdle struct {
@@ -191,8 +191,16 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		return errors.Join(err, idle.codec.session.Close(), idle.model.Close())
 	}
 	idle.release, release = release, nil
+	var interrupted error
+	// Return cancellation even when cleanup fails. Only a clean stop
+	// at a delivery boundary can reuse an interrupted draw.
 	defer func() {
-		if live && err == nil && ctx.Err() == nil {
+		if interrupted != nil {
+			err = errors.Join(err, interrupted)
+		}
+	}()
+	defer func() {
+		if live && err == nil && (ctx.Err() == nil || interrupted != nil) {
 			registerRealita()
 			if err = idle.codec.session.ReleaseStageMemory(); err == nil && idleRealita.CompareAndSwap(nil, idle) {
 				return
@@ -233,7 +241,12 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		return fmt.Errorf("realita prefill: %w", err)
 	}
 	deliver := func(i int, rgb []float32, h, w int) error {
-		return sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb})
+		err := sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb})
+		if err == nil || err == context.Canceled && ctx.Err() == context.Canceled {
+			interrupted = context.Cause(ctx)
+			return interrupted
+		}
+		return err
 	}
 	// The decoder operates on seven latents regardless of turn length.
 	// Share only its weights at the same resolution. All window state,
@@ -271,11 +284,21 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		end = processmeasure.Stage(ctx, "Realita decode")
 		err = decoder.Push(rows)
 		end()
+		if interrupted != nil {
+			// Push has closed the borrowed decoder. No device operation
+			// was interrupted or failed. Discard the incomplete turn.
+			return idle.model.ReleaseTurn()
+		}
 		if err != nil {
 			return err
 		}
 	}
-	return decoder.Finish()
+	err = decoder.Finish()
+	if interrupted != nil {
+		// The last sample has already released the turn.
+		return nil
+	}
+	return err
 }
 
 // RenderRealita feeds the same frame stream and original audio to the MP4 muxer.

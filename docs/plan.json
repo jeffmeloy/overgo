@@ -12,17 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "restart",
-          "title": "Resume a live portrait after interruption without uploading the same transformer again.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarSchedulingTradeoff$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/latentimage"
-          ],
-          "rationale": "SQA-1040. Reload cost 8.03 s to the first frame against 2.02 s resident. At a clean delivery boundary release the interrupted turn’s history, noise, decoder buffers and audio. Verify the next turn against an evicted draw frame for frame, measure transfers and latency, preserve competing chat and require full cleanup on eviction or failure. A fast restart alone cannot establish sustained generation."
-        },
-        {
           "id": "moving-prop",
           "title": "Verify replacement and removal of a moving object through occlusion.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
@@ -44,10 +33,7 @@
             "internal/latentimage",
             "internal/cuda"
           ],
-          "rationale": "SQA-1040. Profile at least 200 frames with speech, chat and voice resident. Measure unique frames at playback and at production, backlog, first picture from speech end, gaps, sync, memory and interruption. Improve the limiting native stage. Require sustained generation and playback at 24 fps, with first visible playback inside the three-second read-ahead limit on warm turns. Never count a preloaded clip as live.",
-          "depends_on": [
-            "avatar-quality/restart"
-          ]
+          "rationale": "SQA-1040. Profile at least 200 frames with speech, chat and voice resident. Measure unique frames at playback and at production, backlog, first picture from speech end, gaps, sync, memory and interruption. Improve the limiting native stage. Require sustained generation and playback at 24 fps, with first visible playback inside the three-second read-ahead limit on warm turns. Never count a preloaded clip as live."
         }
       ]
     },

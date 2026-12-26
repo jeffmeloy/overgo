@@ -87,12 +87,16 @@ func TestAvatarSchedulingTradeoff(t *testing.T) {
 	defer evict()
 	var expected [][sha256.Size]byte
 	var reloaded uint64
-	for _, arm := range []string{"cold", "reload", "resident", "interrupt"} {
+	baseline := driver.ProcessCurrentBytes()
+	failed := errors.New("sink failed")
+	for _, arm := range []string{"cold", "reload", "resident", "interrupt", "restart", "failed"} {
 		if arm == "reload" && evict() == 0 {
 			t.Fatal("no transformer evicted")
 		}
+		r.DrivingAudio = line
 		if arm == "interrupt" {
-			r.DrivingAudio.Samples = line.Samples[:len(line.Samples)/2]
+			// Leave at least one chunk outstanding and vary the next grid.
+			r.DrivingAudio.Samples = line.Samples[:3*len(line.Samples)/4]
 		}
 		plan := testcheck.Must(renderer.Plan(r))(t)
 		turn, stages := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
@@ -125,11 +129,14 @@ func TestAvatarSchedulingTradeoff(t *testing.T) {
 					return err
 				}
 				// Seven latents unlock the first window during chunk two.
-				// The interrupted arm has only two chunks in total.
+				// A cancelled draw must discard the first two chunks' KV.
 				if !slices.ContainsFunc(parts, func(p processmeasure.Part) bool {
 					return p.Name == "Realita sample" && p.Times == 2
 				}) {
 					return fmt.Errorf("first picture did not follow the second chunk: %+v", parts)
+				}
+				if arm == "failed" {
+					return failed
 				}
 				if arm == "interrupt" {
 					stopped = first
@@ -142,6 +149,12 @@ func TestAvatarSchedulingTradeoff(t *testing.T) {
 		})
 		wall := time.Since(start)
 		cancel()
+		if arm == "failed" {
+			if !errors.Is(err, failed) || len(frames) != 1 || evict() != 0 || driver.ProcessCurrentBytes() != baseline {
+				t.Fatalf("failed sink left device state after %d frames, error %v, bytes %d vs %d", len(frames), err, driver.ProcessCurrentBytes(), baseline)
+			}
+			continue
+		}
 		if first > 0 && arm != "interrupt" {
 			a := <-answer
 			testcheck.NoError(t, a.err)
@@ -153,7 +166,7 @@ func TestAvatarSchedulingTradeoff(t *testing.T) {
 		sent, received := driver.ProcessTransferBytes()
 		t.Logf("%s first %s total %s frames %d uploaded %d downloaded %d stages %+v", arm, first, wall, len(frames), sent-up, received-down, testcheck.Must(stages.Parts())(t))
 		if arm == "interrupt" {
-			if !errors.Is(err, context.Canceled) || len(frames) != 1 || evict() != 0 {
+			if !errors.Is(err, context.Canceled) || len(frames) != 1 {
 				t.Fatalf("interrupted after %d pictures: %v", len(frames), err)
 			}
 			t.Logf("cancel to release %s", wall-stopped)
@@ -172,8 +185,11 @@ func TestAvatarSchedulingTradeoff(t *testing.T) {
 		if arm == "reload" {
 			reloaded = sent - up
 		}
-		if arm == "resident" && sent-up >= reloaded {
-			t.Fatalf("resident upload %d >= reloaded %d", sent-up, reloaded)
+		if arm == "restart" && (evict() == 0 || driver.ProcessCurrentBytes() != baseline) {
+			t.Fatalf("eviction after restart left %d bytes vs %d", driver.ProcessCurrentBytes(), baseline)
+		}
+		if (arm == "resident" || arm == "restart") && sent-up >= reloaded {
+			t.Fatalf("%s upload %d >= reloaded %d", arm, sent-up, reloaded)
 		}
 	}
 }

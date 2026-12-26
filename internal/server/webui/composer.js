@@ -86,18 +86,26 @@
         read();
       });
     }
+    // Schedule against the same output clock as drain. A busy page can
+    // skip a refresh even though the next two audio buffers are on time.
+    // Recheck on wake since the device reports output in discrete blocks.
+    function schedulePicture() {
+      if (pictures.length && frame == null) {
+        frame = setTimeout(present, Math.max(0, pictures[0].start - outputTime()) * 1000);
+      }
+    }
     function present() {
       frame = null;
       const output = outputTime();
-      // After a missed refresh show only the picture now due.
+      // After a stall show only the picture now due.
       let due;
       while (pictures.length && pictures[0].start <= output) due = pictures.shift();
       due?.picture();
-      if (pictures.length) frame = requestAnimationFrame(present);
+      schedulePicture();
     }
     const stop = () => {
       stopped = true;
-      if (frame != null) cancelAnimationFrame(frame);
+      clearTimeout(frame);
       pictures.length = 0;
       wake?.();
       for (const item of pending) { item.source.stop(); item.finish(); }
@@ -148,7 +156,7 @@
         if (picture) {
           if (document.hidden) pictures.length = 0;
           pictures.push({ start, picture });
-          frame ??= requestAnimationFrame(present);
+          schedulePicture();
         }
       },
       async drain() {
@@ -156,7 +164,7 @@
         if (video) {
           await waitForOutput(end); check();
           // A short final interval can fit between two screen refreshes.
-          if (frame != null) { cancelAnimationFrame(frame); present(); }
+          if (frame != null) { clearTimeout(frame); present(); }
           check();
         }
       },

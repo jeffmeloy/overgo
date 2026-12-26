@@ -12,17 +12,6 @@
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [
         {
-          "id": "shot",
-          "title": "Compose a shot from text, opening and closing stills or reference media.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioShotInputs$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability",
-            "internal/latentvideo"
-          ],
-          "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint."
-        },
-        {
           "id": "continue",
           "title": "Extend a saved take or start a new shot from an imported clip.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioContinuation$'",
@@ -31,10 +20,7 @@
             "internal/bookstudio",
             "internal/latentvideo"
           ],
-          "rationale": "Use a saved compatible tail, overlap and drift state for native continuation. Show the boundary and the additional usable duration. For imported video or incompatible state offer an explicitly labeled frame or reference restart. Test both paths, missing state and a draft that cannot save a tail. Preserve the original clip and never charge repeated overlap as new footage.",
-          "depends_on": [
-            "studio-video/shot"
-          ]
+          "rationale": "Use a saved compatible tail, overlap and drift state for native continuation. Show the boundary and the additional usable duration. For imported video or incompatible state offer an explicitly labeled frame or reference restart. Test both paths, missing state and a draft that cannot save a tail. Preserve the original clip and never charge repeated overlap as new footage."
         },
         {
           "id": "impact",
@@ -226,10 +212,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask.",
-          "depends_on": [
-            "studio-video/shot"
-          ]
+          "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask."
         },
         {
           "id": "replace",
@@ -317,8 +300,7 @@
           ],
           "rationale": "Qualify a native editor on consented footage with turns, speech pauses and an occlusion. Require changed mouth timing versus shifted audio while preserving head pose, other faces, background and timestamps. Compare with the unchanged clip and a portrait overlay. A still-face overlay alone cannot establish dubbing. Keep unqualified recipes unavailable.",
           "depends_on": [
-            "studio-performance/sync",
-            "studio-video/shot"
+            "studio-performance/sync"
           ]
         },
         {

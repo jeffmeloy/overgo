@@ -433,6 +433,11 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
   grid-template-columns:minmax(0,1fr); gap:var(--s1); }
 .media-workbench .workflow-form > .control-grid > .control input[type=number] { max-width:none; }
 .media-workbench [data-setting=prompt] textarea { font:var(--t-base)/1.5 var(--font); min-height:6rem; }
+.shot-inputs > .control { grid-template-columns:auto minmax(0, 1fr); justify-items:start; margin-block:var(--s2); }
+.shot-inputs > .control select { width:100%; }
+.shot-inputs > details { border-top:1px solid var(--line-soft); }
+.shot-inputs summary { padding-block:var(--s2); font-size:var(--t-md); }
+.shot-inputs [role=status]:not(:empty) { color:var(--err); margin-bottom:var(--s2); }
 .media-workbench .advanced-controls { min-width:0; border-top:1px solid var(--line-soft); padding-top:var(--s2); }
 .media-workbench .advanced-controls[open] > :is(.control,.control-group) { margin-top:var(--s2); }
 .media-workbench .advanced-controls > summary { cursor:pointer; font-size:var(--t-md); }

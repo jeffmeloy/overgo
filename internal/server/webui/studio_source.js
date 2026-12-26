@@ -1,3 +1,5 @@
+import { shotRole } from "./shot_inputs.js";
+
 // Read the selected artifact on its own. A library page is bounded and need
 // not contain an older source opened from a bookmark.
 export async function studioLibrary(overgo, id, signal) {
@@ -36,10 +38,10 @@ export function studioSource(overgo, { item, library }, { button, pick, models, 
     { mode: "avatar-audio", recording: id } : { mode: "movie", [kind === "image" ? "still" : "footage"]: id }), "primary");
   const tools = el("div", { class: "studio-tools" }, el("strong", { text: name(item) }), edit);
   const slots = overgo.mediaSlots(Array.isArray(media) ? media : [], kind)
-    .filter(s => s.parent === s.control && s.capability.task === "video-gen" && ["reference_1", "start_image", "source_clip", "source_artifact"].includes(s.control.name));
+    .filter(s => s.parent === s.control && s.capability.task === "video-gen" && ["reference_1", "start_image", "end_image", "source_clip", "source_artifact", "reference_video"].includes(s.control.name));
   if (kind !== "audio") {
     const label = kind === "image" ? "Animate" : "Generate from clip";
-    const recipe = menu("Video input", slots.map((slot, i) => [String(i), slot.label]));
+    const recipe = menu("Video input", slots.map((slot, i) => [String(i), slot.label + " · " + shotRole(slot.control)]));
     const generate = button(label, () => {
       const slot = slots[recipe.value];
       overgo.openDraft(slot.capability.recipe, { ...(slot.preset ? { preset: slot.preset } : {}), [slot.control.name]: id });

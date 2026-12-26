@@ -99,7 +99,7 @@
   };
 
   // Simple and advanced share the same live inputs. Closing the drawer changes only what is visible.
-  window.overgo.mediaSettings = function (host, fields) {
+  window.overgo.mediaSettings = function (host, fields, review) {
     const drawer = host.querySelector(".advanced-controls"), summary = drawer.querySelector("summary");
     const { action, el } = window.overgo;
     const resets = new Map();
@@ -143,6 +143,7 @@
     }
     for (const field of fields.values()) offer(field);
     function changes() {
+      review?.();
       let changedCount = 0;
       for (const [field, button] of resets) {
         const text = field.input.value;

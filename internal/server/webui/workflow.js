@@ -265,7 +265,9 @@
             !model.controls.some(c => c.required && c.type === "artifact")) || models[0];
           if (first) capabilitySelect.value = first.recipe;
         }
-        let fields = new Map(), rendered;
+        const shots = definition.media && capabilities.some(c => c.task === "video-gen" && !c.refusal)
+          ? (await import("/shot_inputs.js")).shotComposer(overgo) : null;
+        let fields = new Map(), rendered, reviewShot;
         const drafts = new Map();
         function selected() { return capabilities.find((item) => item.recipe === capabilitySelect.value); }
         // The capability's last entries return with it; its presets sit beside the controls.
@@ -273,6 +275,7 @@
           const capability = selected();
           if (definition.media?.(rendered)) drafts.set(rendered.recipe, overgo.rememberedControls.values(fields));
           rendered = capability;
+          reviewShot = null;
           const media = definition.media?.(capability);
           const expanded = controls.querySelector(".advanced-controls")?.open;
           controls.oninput = controls.onchange = null;
@@ -289,7 +292,8 @@
           if (fields.size) controls.appendChild(overgo.presetControls(capability.recipe, fields));
           if (media) {
             controls.querySelector(".advanced-controls").open = !!expanded;
-            overgo.mediaSettings(controls, fields);
+            if (capability.task === "video-gen" && fields.has("prompt")) reviewShot = shots(controls, fields, restore);
+            overgo.mediaSettings(controls, fields, reviewShot);
           }
         }
         capabilitySelect.addEventListener("change", () => renderControls());
@@ -334,7 +338,7 @@
           capabilitySelect.value = recipe;
           renderControls(false);
           workbench.open(recipe, values);
-          const { input, missing, refusal } = overgo.controlValues(fields);
+          const { input, missing, refusal } = readControls();
           const changed = Object.keys(values).filter(name => !Object.hasOwn(input, name) || !sameSetting(input[name], values[name]));
           const review = [...new Set([...missing, ...changed])];
           status.textContent = refusal || (review.length ? "The form has changed. Review " + review.join(", ") + "." : "Draft ready for review.");
@@ -403,13 +407,18 @@
             }
           } catch (err) { status.replaceChildren(overgo.failure(err)); } finally { operation = null; run.disabled = false; cancel.disabled = false; cancel.hidden = true; }
         }
+        function readControls() {
+          const values = overgo.controlValues(fields);
+          values.refusal ||= reviewShot?.();
+          return values;
+        }
         // submission: the selected capability and its entries, or null after focusing the first missing one.
         function submission() {
           const capability = selected();
           if (!capability) return null;
-          const { input, missing, refused, refusal } = overgo.controlValues(fields);
+          const { input, missing, refused, refusal } = readControls();
           if (missing.size) { const [name] = missing; fields.get(name).input.focus(); status.textContent = name + " is required"; return null; }
-          if (refusal) { fields.get(refused).input.focus(); status.textContent = refusal; return null; }
+          if (refusal) { fields.get(refused)?.input.focus(); status.textContent = refusal; return null; }
           return { capability, input };
         }
         function request({ capability, input }) {

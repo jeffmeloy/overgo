@@ -41,7 +41,6 @@ type limits struct {
 	WordsAskedFor          limit `json:"words_asked_for"`
 	SecondsBeforeLine      limit `json:"seconds_before_line"`
 	SecondsAfterLines      limit `json:"seconds_after_lines"`
-	ShotsInATake           limit `json:"shots_in_a_take"`
 	WordsPerShot           limit `json:"words_per_shot"`
 	WordsPerQuote          limit `json:"words_per_quote"`
 	ShareOfAShot           limit `json:"share_of_a_shot"`

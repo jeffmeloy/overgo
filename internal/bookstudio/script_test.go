@@ -177,6 +177,13 @@ func TestTheReviewFindsWhatWouldGoWrong(t *testing.T) {
 	if found := plain.Review(); len(found) > 0 {
 		t.Errorf("who has no outfit on wears what the look says: %v", found)
 	}
+	take := crossing()
+	next := take.Scenes[0].Shots[1]
+	next.Beats, next.Points = nil, nil
+	take.Scenes[0].Shots = slices.Insert(take.Scenes[0].Shots, 2, slices.Repeat([]Shot{next}, 40)...)
+	if found := take.Review(); len(found) > 0 {
+		t.Errorf("a take of 42 shots: %v", found)
+	}
 	long := strings.TrimSpace(strings.Repeat("word ", 45)) + "."
 	cases := []struct {
 		code  string
@@ -201,13 +208,6 @@ func TestTheReviewFindsWhatWouldGoWrong(t *testing.T) {
 		{"continues_nothing", true, func(s *Script, first, _ *Shot) { first.Opens = InTake }},
 		{"moves_in_before_a_continuation", false, func(s *Script, first, _ *Shot) { first.Camera = "The camera pushes in" }},
 		{"moves_in_before_a_continuation", false, func(s *Script, first, _ *Shot) { first.Closing.Size, first.Opening.Size = "close", "medium" }},
-		{"take_too_long", false, func(s *Script, _, second *Shot) {
-			for range 6 {
-				next := *second
-				next.Beats = nil
-				s.Scenes[0].Shots = slices.Insert(s.Scenes[0].Shots, 2, next)
-			}
-		}},
 		{"someone_is_gone", false, func(s *Script, _, second *Shot) { second.Cast = second.Cast[1:] }},
 		{"clothes_change_in_a_take", true, func(s *Script, _, second *Shot) { second.Cast[1].Outfit = "night" }},
 		{"nobody_says_where", false, func(s *Script, first, _ *Shot) { first.Places = first.Places[1:] }},

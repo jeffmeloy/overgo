@@ -333,13 +333,6 @@ func (s *Script) reviewTake(sc *Scene, n int, report reporter) {
 		return
 	}
 	before := &sc.Shots[n-1]
-	length := 1
-	for at := n; sc.continues(at); at-- {
-		length++
-	}
-	if most := limitsNow().ShotsInATake.count(); length > most {
-		report("take_too_long", false, "Open it with a cut.", "It is shot %d of one take, and faces drift after %d", length, most)
-	}
 	for _, member := range before.Cast {
 		here := find(shot.Cast, func(c *Cast) bool { return c.Who == member.Who })
 		switch {

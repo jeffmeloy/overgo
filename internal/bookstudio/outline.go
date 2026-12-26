@@ -1002,7 +1002,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 }
 
 // opens decides how a new shot follows the one before it. A take ends when someone in it changes clothes or is gone, and
-// before faces drift.
+// has no limit of shots.
 func (sc *Scene) opens(n int, continues, chapter, goesOn bool) string {
 	switch {
 	case n == 0 && goesOn:
@@ -1018,13 +1018,6 @@ func (sc *Scene) opens(n int, continues, chapter, goesOn bool) string {
 		if !slices.Contains(sc.Shots[n].Cast, member) {
 			return ByCut
 		}
-	}
-	take := 1
-	for at := n - 1; sc.continues(at); at-- {
-		take++
-	}
-	if take >= limitsNow().ShotsInATake.count() {
-		return ByCut
 	}
 	return InTake
 }

@@ -1,9 +1,9 @@
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
-export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output }) {
+export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
   let current = "", project = "";
-  return part((id, screens, saved) => {
+  return part((id, screens, saved, lines) => {
     if (id !== project) { project = id; current = ""; }
     const menu = controlInput({ label: "Timeline shot", ...pick(screens.map(s => [s.shot,
       [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")])) });
@@ -18,14 +18,41 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const sound = label("audio", "Timeline sound", { controls: true, src: contentURL(s.sound) });
       const seek = label("input", "Scrub timeline", { class: "ab-divide", type: "range", min: 0, max: s.samples - 1, step: 1, value: 0 });
       const wave = label("canvas", "Timeline waveform", { width: 720, height: 54 });
-      const base = label("video", "Original picture", { muted: true, playsInline: true, src: s.clip && s.clip !== s.sound ? contentURL(s.clip) : null });
+      const base = label("video", "Original picture", { playsInline: true, src: s.clip && s.clip !== s.sound ? contentURL(s.clip) : null });
       base.onloadedmetadata = () => show();
       let still = el("img", { alt: "Cutaway", hidden: true });
-      const movie = label("video", "Cutaway movie", { muted: true, playsInline: true, hidden: true });
+      const movie = label("video", "Cutaway movie", { playsInline: true, hidden: true });
+      base.muted = movie.muted = true;
       movie.onloadedmetadata = () => show();
       const display = el("div", { class: "studio-monitor" }, still, movie, base);
       const position = el("output");
       const start = s.sound_offset || 0;
+      const line = lines?.find(l => l.id === s.shot);
+      const recording = saved.mode === "avatar-audio" && saved.ranges?.find(r => r.from <= s.at && s.at < r.to);
+      const turn = recording || line;
+      function direction() {
+        if (!turn || line?.kind === "narration" || recording && !recording.speaker) return null;
+        const speaker = controlInput({ label: "Active presenter", ...pick((saved.presenters || []).map(p => p.id), line && "Scene or project default") });
+        speaker.value = recording ? recording.speaker : line.presenter || "";
+        const offset = recording ? s.at - recording.from : 0;
+        const performance = direct(saved, speaker, {
+          group: line?.group, performance: turn.performance, words: s.caption || "", rate: s.rate,
+          samples: recording ? recording.to - recording.from : s.samples, playhead: () => offset + Number(seek.value)
+        });
+        const save = () => {
+          const visual = performance.value();
+          if (!visual) return;
+          sound.pause();
+          if (recording) {
+            edit(["production", "ranges"], saved.ranges.map(r => r === recording ? { ...r, speaker: speaker.value, performance: visual } : r), saved.ranges);
+          } else {
+            const edits = new Map((saved.directions || []).map(d => [d.id, d]));
+            edits.set(line.id, { ...edits.get(line.id), id: line.id, presenter: speaker.value, performance: visual });
+            edit(["production", "directions"], [...edits.values()], saved.directions ?? null);
+          }
+        };
+        return el("div", {}, field("Active presenter", speaker), performance.host, button("Save performance", save));
+      }
       function sync(video, time) {
         if (!video.src) return;
         if (sound.paused || Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = time;
@@ -109,7 +136,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           await api.post("/bookstudio/edit", { film: id, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
         });
       }
-      editor.replaceChildren(display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound,
+      editor.replaceChildren(display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound, el("div", {}, direction()),
         grid(field("Apply picture to", scope), field("Picture in (s)", from), field("Picture out (s)", to), field("Presenter width (%)", width)),
         grid(field("Cutaway source", take), field("Cutaway file", source)),
         el("div", { class: "row" }, button("Set in", () => { from.value = Number(seek.value) / s.rate; }),

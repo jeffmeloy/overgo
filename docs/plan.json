@@ -64,22 +64,6 @@
       ]
     },
     {
-      "id": "bookstudio-edits",
-      "title": "Use one viewer for imported and generated footage. Swap a person from a cast card or portrait with redubbing separate. Edit, replace or remove a tracked prop with text or an asset. Try a garment image or card and save named outfits independently of identity and voice. Check turns, hand occlusions and reappearance.",
-      "steps": [
-        {
-          "id": "performance-cues",
-          "title": "Direct gaze, gestures, expression and speaker changes from the script and timeline.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioCastCues$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots."
-        }
-      ]
-    },
-    {
       "id": "h3-reference",
       "title": "Use the same native video reference path for subject replacement and returning locations.",
       "steps": [

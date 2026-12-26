@@ -115,8 +115,16 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 	if !slices.Equal(decode(m.filmed[0].DrivingAudio), src[:quiet]) || !slices.Equal(decode(m.filmed[1].DrivingAudio), src[quiet-skip:]) {
 		t.Fatal("the second request should hear the overlap exactly once")
 	}
+	continuation := m.filmed[1]
 	testcheck.NoError(t, m.run(id, Filming))
 	if len(m.filmed) != 0 {
 		t.Fatal("resuming redrew finished shots")
+	}
+	testcheck.NoError(t, m.edit(id, []string{"production", "ranges", "0", "performance", "cues", "1", "gesture"}, `"wave"`, `"nod"`))
+	testcheck.NoError(t, m.run(id, Filming))
+	edited := testcheck.Must(m.State(t.Context(), id))(t)
+	if len(m.filmed) != 1 || m.filmed[0].Tail != continuation.Tail || m.filmed[0].DrivingAudio != continuation.DrivingAudio ||
+		m.filmed[0].Prompt != strings.Replace(continuation.Prompt, "wave", "nod", 1) || edited.Recorded[0] != a || edited.Recorded[1].Raw == b.Raw {
+		t.Fatalf("editing the second cue should reuse the opening and guide: %+v", m.filmed)
 	}
 }

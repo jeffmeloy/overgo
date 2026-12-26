@@ -237,13 +237,16 @@
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
       const { rehearsals } = await import("/rehearsal.js");
       const rehearsal = rehearsals(overgo, act);
-      const { mixedTimeline } = await import("/mixed_timeline.js");
-      const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output });
       const { trackedSelection } = await import("/tracked_selection.js");
       const editors = { still: [], clip: [] };
       const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors });
+      const { performanceEditor, onCamera } = await import("/performance.js");
+      const direct = performanceEditor(overgo, { grid, pick, button, supported: id =>
+        Array.isArray(media) && media.some(r => r.recipe === id && !r.refusal && r.controls?.some(c => c.name === "prompt")) });
+      const { mixedTimeline } = await import("/mixed_timeline.js");
+      const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit });
       const { scriptReader } = await import("/script_reader.js");
-      const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
+      const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
       overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
@@ -266,8 +269,8 @@
         settings.show(film.id, film.production);
         sources.show(film.production, film.id, film.soundtrack, film.recorded);
         timeline.host.hidden = !film.screens?.length;
-        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production);
         selection.show(film);
+        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines);
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
@@ -369,6 +372,7 @@
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
         const context = canvas.getContext("2d"), pixel = at => canvas.width * at / samples;
         const caption = el("p", { class: "note", "aria-label": "Current transcript" });
+        const cast = el("p", { class: "note", "aria-label": "Current performance" });
         const player = el("div"), screen = el("div"), first = shots.find(s => s.clip);
         const playhead = el("progress", { class: "recording-position", "aria-label": "Position in recording", max: samples, value: 0 });
         let piece, audio, picture, video, tick, stop = samples, index = -1;
@@ -422,8 +426,13 @@
           const at = piece.from + Math.round(audio.currentTime * rate);
           playhead.value = at;
           if (at >= stop && stop < piece.to && !audio.paused) { audio.pause(); stop = samples; }
-          const text = ranges.find(r => r.from <= at && at < r.to)?.text || "";
+          const turn = ranges.find(r => r.from <= at && at < r.to);
+          const text = turn?.text || "";
           if (caption.textContent !== text) caption.textContent = text;
+          const cue = turn?.performance?.cues?.find(c => c.from <= at - turn.from && at - turn.from < c.to);
+          const active = turn?.speaker ? [onCamera(production.presenters.find(p => p.id === turn.speaker), turn.performance?.listener),
+            cue?.gaze, cue?.gesture, cue?.expression].filter(Boolean).join(" · ") : "";
+          if (cast.textContent !== active) cast.textContent = active;
           const shot = shots.findLast(r => r.from <= at && r.clip) || first;
           if (picture !== shot) {
             picture = shot;
@@ -486,7 +495,7 @@
         take.onchange();
         return card("Recorded performance",
           el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
-          screen, caption, player, canvas, playhead,
+          screen, cast, caption, player, canvas, playhead,
           ready.length > 0 && el("div", { class: "row" }, overgo.field("Recorded take", take),
             button("Review take", () => { const s = ready[Number(take.value)]; seek(s.from, true, s.to); }), approve),
           el("div", { class: "row" }, ...chapters.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, i)))),

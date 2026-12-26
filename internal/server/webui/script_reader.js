@@ -1,6 +1,6 @@
 // Script Studio edits the directions for one sentence. The server owns the
 // split, sample positions, and which auditions and takes still match.
-export function scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask }) {
+export function scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct }) {
   const { el, field, action, controlInput, contentURL } = overgo;
   let selected = "", project = "";
   return part((id, saved, lines, revision, running, directed) => {
@@ -38,23 +38,29 @@ export function scriptReader(overgo, { part, grid, pick, card, button, edit, aga
       pace.disabled = expression.disabled = !directed && !unsupported;
       const delivery = grid(named(pace), named(expression), !directed && el("p", { class: "note", text: "Select Drama 3 in Project Settings to direct the voice." }));
       const face = named(presenter), sound = named(voice);
+      const performance = line.accepted && direct(saved, presenter, {
+        group: line.group, performance: line.performance, words: text.value, rate: 48000, samples: line.samples
+      });
       function visibility() {
         face.hidden = kind.value !== "camera";
+        if (performance) performance.host.hidden = face.hidden;
         delivery.hidden = sound.hidden = kind.value === "stage";
       }
       kind.addEventListener("change", visibility);
       visibility();
 
-      const controls = el("div", {}, named(text), grid(named(kind), face, sound, named(pause)), delivery);
+      const controls = el("div", {}, named(text), grid(named(kind), face, sound, named(pause)), delivery, performance?.host);
       const save = async group => {
         if (!pause.reportValidity() || !text.reportValidity()) return;
         const edits = new Map((saved.directions || []).map(d => [d.id, d]));
+        const visual = performance && !performance.host.hidden ? performance.value() : line.performance;
+        if (visual === null) return;
         const cast = { presenter: presenter.value, voice: voice.value };
         if (group) {
           for (const l of lines) if (l.group === line.group) edits.set(l.id, { id: l.id, ...edits.get(l.id), ...cast });
         }
         edits.set(line.id, { ...edits.get(line.id), id: line.id, ...cast, text: text.value === line.source ? "" : text.value, kind: kind.value,
-          pause: Number(pause.value), pace: pace.value, expression: expression.value });
+          pause: Number(pause.value), pace: pace.value, expression: expression.value, performance: visual });
         const savedLine = await edit(["production", "directions"], [...edits.values()], saved.directions ?? null);
         if (savedLine?.revision === revision) showLine();
       };

@@ -264,6 +264,7 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 	testcheck.Must(m.Change(ctx, id, func(now *Film) error {
 		now.Made[line.audioKey] = Made{File: continued.Recording, Seconds: 16}
 		now.Keep[line.AudioKey] = continued.Recording.String()
+		now.Production.Directions[1].Performance.Cues = []PerformanceCue{{From: 14 * mixRate, To: 15*mixRate + mixRate/2, Gesture: "wave"}}
 		return nil
 	}))(t)
 	testcheck.Must(m.do("make", askMake{Film: id, Shot: line.ID, Preview: state().Revision, Until: Filming}))(t)
@@ -273,5 +274,12 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 	line = state().Lines[1]
 	if len(m.filmed) != 2 || !line.Clip.Valid() || line.Approved || line.Audio != continued.Recording || testcheck.Must(m.framesOf(ctx, line.Clip))(t) != 16*24 {
 		t.Fatalf("long line after %d draws: %+v", len(m.filmed), line)
+	}
+	// The accepted script uses 48 kHz, but the repeated opening and the
+	// cut both land on the 44.1 kHz clock of the audition.
+	begin := boundary - limitsNow().HeldFrames.count()*rate/24
+	if !strings.Contains(m.filmed[0].Prompt, fmt.Sprintf("From 14.000000 to %.6f seconds, gesture: wave.", float64(boundary)/rate)) ||
+		!strings.Contains(m.filmed[1].Prompt, fmt.Sprintf("From %.6f to %.6f seconds, gesture: wave.", 14-float64(begin)/rate, 15.5-float64(begin)/rate)) {
+		t.Fatal(m.filmed[0].Prompt, m.filmed[1].Prompt)
 	}
 }

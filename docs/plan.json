@@ -12,6 +12,15 @@
       "title": "Improve long takes using ComfyUI-H3-Motion-Context 4f4771d as a conceptual reference only. Copy no GPL code, plugins, planner or UI. Use native Go and saved stages. Test only observed faults on matched inputs. Keep defaults on a tie, regression or unproven benefit. No v14 handoff is needed for independent H3 work.",
       "steps": [
         {
+          "id": "latent-retry",
+          "title": "Resume a served H3 draw at the first unfinished latent stage.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestH3LatentRetry$'",
+          "files": [
+            "internal/latentvideo"
+          ],
+          "rationale": "Test interruption and invalidation on saved inputs before spending a model run. Keep verified first pass, upscale and refinement in OvergoDB under their own execution, selection, condition, clock, tail and input identities. Bypass uncounted builds and oversized outputs. Leave cold and warm model measurements and independent picture, sound and mux checks in stage-reuse."
+        },
+        {
           "id": "stage-reuse",
           "title": "Reuse unchanged H3 stages across retries, decoding, sound edits and final composition.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ChainStageReuse$'",
@@ -22,7 +31,10 @@
             "internal/server",
             "internal/overgodb"
           ],
-          "rationale": "Extend saved passes and OvergoDB identities. Bind model, recipe, precision, prompts, seeds, sources, prior tail, clocks and transform inputs per stage. Check first pass, upscale, refinement, picture decode, sound and mux independently. Compare warm and cold outputs, calls, time, storage and peak memory. Invalidate descendants on real changes. Reject stale or partial artifacts and honor cancellation."
+          "rationale": "Extend saved passes and OvergoDB identities. Bind model, recipe, precision, prompts, seeds, sources, prior tail, clocks and transform inputs per stage. Check first pass, upscale, refinement, picture decode, sound and mux independently. Compare warm and cold outputs, calls, time, storage and peak memory. Invalidate descendants on real changes. Reject stale or partial artifacts and honor cancellation.",
+          "depends_on": [
+            "h3-chain/latent-retry"
+          ]
         },
         {
           "id": "measure-long-take",

@@ -260,7 +260,7 @@ func compileSignalHeldout(view SFTEvaluationView, metric trainingprogram.Evaluat
 		return HeldoutPlan{}, err
 	}
 	return HeldoutPlan{
-		id: plan.ID, view: plan.View,
+		id: plan.ID, view: plan.View, records: slices.Clone(view.Records),
 		batch: func(key string) (artifact.Batch, error) { return declaring(plan.Batch, key, declared) },
 		score: func(observations []HeldoutObservation) (HeldoutReport, error) {
 			measured := make([]mediaTargetObservation, len(observations))

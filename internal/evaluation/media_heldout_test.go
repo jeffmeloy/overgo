@@ -38,9 +38,11 @@ func TestMediaObjectiveApprovesOnHeldOutGain(t *testing.T) {
 	for index := range 12 {
 		records = append(records, dataset.Record{ID: fmt.Sprintf("utterance/%02d", index), Group: fmt.Sprintf("speaker-%02d", index)})
 	}
+	// Six independent speakers can support a gain. Leave one more outside the bound.
+	const bound = 6
 	split := testcheck.Must(dataset.SplitOf(source, 17, []dataset.PartitionRecords{
-		{Name: "heldout", Records: records[:6]},
-		{Name: "train", Records: records[6:]},
+		{Name: "heldout", Records: records[:bound+1]},
+		{Name: "train", Records: records[bound+1:]},
 	}))(t)
 	var training, heldout dataset.Membership
 	for _, membership := range split.Memberships {
@@ -50,7 +52,6 @@ func TestMediaObjectiveApprovesOnHeldOutGain(t *testing.T) {
 			heldout = membership
 		}
 	}
-	const bound = 3
 	session := heldoutTraining(t, store, source, training.ID)
 	objective := testcheck.Must(trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{
 		Name: "speech", Kind: trainingprogram.ObjectiveLatentL2,

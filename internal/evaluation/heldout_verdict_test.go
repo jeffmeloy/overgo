@@ -93,18 +93,26 @@ func (f heldoutFixture) publishObjective(commit heldoutCommit) {
 }
 
 func newHeldoutFixture(t *testing.T, metric trainingprogram.EvaluationMetric) heldoutFixture {
+	return heldoutGroups(t, metric, 6, 6)
+}
+
+func heldoutGroups(t *testing.T, metric trainingprogram.EvaluationMetric, count, groups int) heldoutFixture {
 	t.Helper()
 	derived := func(kind artifact.Kind, role string) artifact.ID {
 		return testutil.ArtifactID(t, kind, "overgo/heldout-verdict-test/"+role)
 	}
 	source := derived(artifact.KindDataset, "dataset")
 	var records []dataset.Record
-	for index := range 12 {
-		records = append(records, dataset.Record{ID: fmt.Sprintf("series/%02d", index), Group: fmt.Sprintf("series-%02d", index)})
+	for index := range count + 6 {
+		group := index
+		if index < count {
+			group %= groups
+		}
+		records = append(records, dataset.Record{ID: fmt.Sprintf("series/%02d", index), Group: fmt.Sprintf("series-%02d", group)})
 	}
 	split := testcheck.Must(dataset.SplitOf(source, 17, []dataset.PartitionRecords{
-		{Name: "heldout", Records: records[:6]},
-		{Name: "train", Records: records[6:]},
+		{Name: "heldout", Records: records[:count]},
+		{Name: "train", Records: records[count:]},
 	}))(t)
 	var training, heldout dataset.Membership
 	for _, membership := range split.Memberships {
@@ -258,59 +266,69 @@ func TestHeldoutVerdictRequiresStrictGainOnDeclaredMetric(t *testing.T) {
 	}
 }
 
-// TestAVerdictNeedsAGainItsCasesSupport: one case's improvement is a strict gain and no supported one, a gain across the cases
-// is, and a tie is neither, each reading the least gain its cases can tell from noise. Every plan keeps what the reading
-// needs: a preference plan's loss and an unpaired plan's, record by record.
+// Six independent wins have a one-sided tail of 1/64, five have 1/32.
+// Ties and related records cannot make up the difference.
 func TestAVerdictNeedsAGainItsCasesSupport(t *testing.T) {
 	t.Parallel()
-	forecast := newHeldoutFixture(t, trainingprogram.MetricForecastMAE)
-	observation := heldoutTraining(t, nil, forecast.objective.Dataset, forecast.view.TrainingMembership)
-	if len(forecast.cases) < minimumGainCases {
-		t.Fatalf("the fixture holds %d cases", len(forecast.cases))
+	for _, test := range []struct {
+		cases, groups int
+		supported     bool
+	}{{1, 1, false}, {2, 2, false}, {3, 3, false}, {6, 3, false}, {6, 6, true}} {
+		table := heldoutGroups(t, trainingprogram.MetricTableAccuracy, test.cases, test.groups)
+		session := heldoutTraining(t, nil, table.objective.Dataset, table.view.TrainingMembership)
+		wrong, right := table.score(t, 0, "falling"), table.score(t, 0, "rising")
+		verdict := testcheck.Must(JudgeHeldout(table.objective, table.view, table.plan, wrong, right, session))(t)
+		gain := verdict.ReadGain(wrong, right)
+		if !verdict.Passed || gain.Supported != test.supported || gain.Gain <= 0 || gain.Detectable != 0 || gain.Cases != test.cases {
+			t.Errorf("%d identical improvements in %d groups gave %+v, want supported %t", test.cases, test.groups, gain, test.supported)
+		}
 	}
-	base := forecast.score(t, 2, "falling")
-	shifted := func(offsets func(index int) float64) HeldoutReport {
-		t.Helper()
+	// With one loss, seven wins have tail 9/256 and eight have 10/512.
+	// The baseline misses every forecast by two.
+	for _, test := range []struct {
+		name              string
+		misses            []float64
+		passed, supported bool
+	}{
+		{"one case improves", []float64{1, 2, 2, 2, 2, 2}, true, false},
+		{"five wins and a tie", []float64{2, 1, 1, 1, 1, 1}, true, false},
+		{"six wins and a tie", []float64{2, 1, 1, 1, 1, 1, 1}, true, true},
+		{"seven wins and a loss", []float64{3, 1, 1, 1, 1, 1, 1, 1}, true, false},
+		{"eight wins and a loss", []float64{3, 1, 1, 1, 1, 1, 1, 1, 1}, true, true},
+		{"six wins dominated by one case", []float64{0, 1.99, 1.99, 1.99, 1.99, 1.99}, true, false},
+		{"all worse", []float64{3, 3, 3, 3, 3, 3}, false, false},
+		{"every case improves", []float64{1, 1.01, 1.02, 1.03, 1.04, 1.05}, true, true},
+		{"every case improves alike", []float64{1, 1, 1, 1, 1, 1}, true, true},
+		{"nothing moves", []float64{2, 2, 2, 2, 2, 2}, false, false},
+	} {
+		forecast := heldoutGroups(t, trainingprogram.MetricForecastMAE, len(test.misses), len(test.misses))
+		observation := heldoutTraining(t, nil, forecast.objective.Dataset, forecast.view.TrainingMembership)
+		base := forecast.score(t, 2, "falling")
 		var observations []HeldoutObservation
 		for index, target := range forecast.cases {
 			values := slices.Clone(target.Values)
 			for at := range values {
-				values[at] += offsets(index)
+				values[at] += test.misses[index]
 			}
-			observations = append(observations, HeldoutObservation{Record: target.Record, Values: values, Label: "falling"})
+			observations = append(observations, HeldoutObservation{Record: target.Record, Values: values, Label: "other"})
 		}
-		report := testcheck.Must(forecast.plan.Score(observations))(t)
-		return report
-	}
-	for _, test := range []struct {
-		name              string
-		candidate         HeldoutReport
-		passed, supported bool
-	}{
-		{"one case improves", shifted(func(index int) float64 {
-			if index == 0 {
-				return 1
-			}
-			return 2
-		}), true, false},
-		{"every case improves", shifted(func(index int) float64 { return 1 + 0.01*float64(index) }), true, true},
-		{"every case improves alike", forecast.score(t, 1, "falling"), true, true},
-		{"nothing moves", forecast.score(t, 2, "other"), false, false},
-	} {
-		verdict, err := JudgeHeldout(forecast.objective, forecast.view, forecast.plan, base, test.candidate, observation)
-		if err != nil {
-			t.Fatalf("%s: %v", test.name, err)
-		}
-		gain := verdict.ReadGain(base, test.candidate)
-		if verdict.Passed != test.passed || gain.Supported != test.supported || gain.Cases != len(forecast.cases) {
+		candidate := testcheck.Must(forecast.plan.Score(observations))(t)
+		verdict := testcheck.Must(JudgeHeldout(forecast.objective, forecast.view, forecast.plan, base, candidate, observation))(t)
+		gain := verdict.ReadGain(base, candidate)
+		if verdict.Passed != test.passed || gain.Supported != test.supported || gain.Cases != len(test.misses) {
 			t.Errorf("%s: passed %t, gain %+v; want passed %t, supported %t", test.name, verdict.Passed, gain, test.passed, test.supported)
 		}
 	}
-	lone := heldoutVerdict{Direction: runrecord.DirectionMaximize}
-	if gain := lone.ReadGain(HeldoutReport{records: []RecordScore{{Value: 0}}}, HeldoutReport{records: []RecordScore{{Value: 1}}}); gain.Supported {
-		t.Error("one record supported a gain")
+	forecast := newHeldoutFixture(t, trainingprogram.MetricForecastMAE)
+	observation := heldoutTraining(t, nil, forecast.objective.Dataset, forecast.view.TrainingMembership)
+	base := forecast.score(t, 2, "falling")
+	better := forecast.score(t, 1, "falling")
+	verdict := testcheck.Must(JudgeHeldout(forecast.objective, forecast.view, forecast.plan, base, better, observation))(t)
+	if verdict.ReadGain(base, forecast.score(t, 0, "falling")).Supported {
+		t.Error("a different report supported the verdict")
 	}
-	if gain := lone.ReadGain(HeldoutReport{records: []RecordScore{{Record: "a"}, {Record: "b"}}}, HeldoutReport{records: []RecordScore{{Record: "c", Value: 1}, {Record: "d", Value: 1}}}); gain.Supported {
+	better.records[0].Record = "another"
+	if verdict.ReadGain(base, better).Supported {
 		t.Error("reports over different records supported a gain")
 	}
 	preference := preferenceTargetReport{Records: make([]preferenceRecordResult, 2)}
@@ -321,6 +339,36 @@ func TestAVerdictNeedsAGainItsCasesSupport(t *testing.T) {
 	unpaired := unpairedTargetReport{Records: make([]unpairedRecordResult, 2)}
 	if scores := unpaired.heldout([]float64{1, 2}).RecordScores(); len(scores) != 2 || scores[1].Value != 2 {
 		t.Errorf("an unpaired report keeps %v", scores)
+	}
+}
+
+// Older v2 verdicts retain their strict gain and identity on replay. Six
+// improvements from three groups used to clear the spread check alone.
+func TestHeldoutReplayWithholdsSupportFromRelatedWins(t *testing.T) {
+	t.Parallel()
+	store := overgodbtest.Create(t, filepath.Join(t.TempDir(), "store"))
+	f := heldoutGroups(t, trainingprogram.MetricForecastMAE, 6, 3)
+	commit := heldoutCommitter(t, store)
+	f.publishObjective(commit)
+	session := heldoutTraining(t, store, f.objective.Dataset, f.view.TrainingMembership)
+	base, trained := f.score(t, 2, "falling"), f.score(t, 1, "falling")
+	verdict := testcheck.Must(JudgeHeldout(f.objective, f.view, f.plan, base, trained, session))(t)
+	commit("view", f.view.Batch, f.objective.Processors...)
+	commit("plan", f.plan.Batch)
+	commit("base", base.Batch)
+	commit("trained", trained.Batch)
+	commit("verdict", verdict.Batch)
+	stored := testcheck.Must(heldoutVerdictCodec().Require(t.Context(), store, verdict.ID))(t)
+	if stored.Version != artifact.SecondDocumentVersion || !stored.Passed {
+		t.Fatalf("stored strict gain changed: %+v", stored)
+	}
+	var got EvalSummary
+	testcheck.NoError(t, VisitHeldoutVerdicts(t.Context(), store, func(_ artifact.ID, _, trained EvalSummary) error {
+		got = trained
+		return nil
+	}, nil))
+	if got.Record != verdict.ID || got.Supported || got.Cases != 6 || got.Metrics[string(verdict.Metric)] != 1 {
+		t.Fatalf("replayed verdict = %+v, want the original measurement without support", got)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/tensorstats"
 	"overgo/internal/trainingprogram"
 )
 
@@ -87,15 +88,17 @@ type HeldoutObservation struct {
 // same way, as the view a plan binds and the reports it scores.
 type HeldoutPlan struct {
 	id, view artifact.ID
+	records  []dataset.Record
 	batch    func(string) (artifact.Batch, error)
 	score    func([]HeldoutObservation) (HeldoutReport, error)
 }
 
 // HeldoutReport is one model's scores under a held-out plan.
 type HeldoutReport struct {
-	id, plan artifact.ID
-	metrics  []runrecord.Metric
-	records  []RecordScore
+	id, plan   artifact.ID
+	metrics    []runrecord.Metric
+	records    []RecordScore
+	membership []dataset.Record
 	// constant is what an answer that reads no input scores on the plan's
 	// cases, where the plan's metric has one; nil where it has none.
 	constant *float64
@@ -145,7 +148,9 @@ func (plan HeldoutPlan) Score(observations []HeldoutObservation) (HeldoutReport,
 	if plan.score == nil {
 		return HeldoutReport{}, errors.New("evaluation: held-out plan is not compiled")
 	}
-	return plan.score(observations)
+	report, err := plan.score(observations)
+	report.membership = plan.records
+	return report, err
 }
 
 // ID names the scored report.
@@ -269,44 +274,63 @@ func JudgeHeldout(
 	})
 }
 
-// gainDeviates is how many standard errors of its paired differences a gain must stand clear of none, the distance the
-// scorecard holds a decline to (noiseDeviates): a model that changed nothing passes by chance about 1 time in 44.
+// Keep the scorecard's two standard errors as a magnitude check. The exact
+// sign test uses the corresponding one-sided tail, as for a quality decline.
 const gainDeviates = 2
 
-// HeldoutGain is a verdict's gain read against its own cases, record against record: the gain in the metric's improving
-// direction, the least gain these cases can tell from noise, and whether this one stands clear of it. The detectable gain
-// is the reading of a run that did not pass as much as of one that did, so a failed run says what it would have taken.
+var gainTail = math.Erfc(gainDeviates/math.Sqrt2) / 2
+
+// HeldoutGain reports the mean improvement and twice its standard error
+// across records. Each independent group contributes just one sign to the
+// exact test, even if the group includes several records.
 type HeldoutGain struct {
 	Gain, Detectable float64
 	Cases            int
+	Signs            tensorstats.PairedBinary
 	Supported        bool
 }
 
-// ReadGain reads the verdict's gain from the two reports it judged. Reports whose records differ, and fewer than two
-// records, have no spread to read a gain against and support none.
+// ReadGain recomputes support independently of the persisted strict gain.
+// A group's mean has the sign of its sum. Tied groups give no evidence.
 func (verdict heldoutVerdict) ReadGain(baseline, candidate HeldoutReport) HeldoutGain {
 	base, trained := baseline.records, candidate.records
-	if len(trained) < minimumGainCases || len(base) != len(trained) {
+	records := baseline.membership
+	if baseline.id != verdict.Baseline || candidate.id != verdict.Candidate ||
+		len(trained) == 0 || len(base) != len(trained) || len(records) != len(trained) || !slices.Equal(records, candidate.membership) {
 		return HeldoutGain{}
 	}
 	differences := make([]RecordScore, len(trained))
+	groups := make(map[string]float64)
 	var gain float64
 	for index, score := range trained {
-		if score.Record != base[index].Record {
+		record := records[index]
+		if score.Record != base[index].Record || score.Record != record.ID {
 			return HeldoutGain{}
 		}
-		differences[index].Value = score.Value - base[index].Value
-		gain += differences[index].Value / float64(len(trained))
+		delta := score.Value - base[index].Value
+		if verdict.Direction == runrecord.DirectionMinimize {
+			delta = -delta
+		}
+		differences[index].Value = delta
+		gain += delta / float64(len(trained))
+		groups[record.Group] += delta
 	}
-	if verdict.Direction == runrecord.DirectionMinimize {
-		gain = -gain
+	var wins, losses, ties uint64
+	for _, delta := range groups {
+		switch {
+		case delta > 0:
+			wins++
+		case delta < 0:
+			losses++
+		default:
+			ties++
+		}
 	}
+	signs := tensorstats.ExactPairedBinary(wins, losses, ties)
 	detectable := gainDeviates * meanError(differences)
-	return HeldoutGain{Gain: gain, Detectable: detectable, Cases: len(trained), Supported: gain > detectable}
+	return HeldoutGain{Gain: gain, Detectable: detectable, Cases: len(trained), Signs: signs,
+		Supported: gain > detectable && signs.Tail <= gainTail}
 }
-
-// minimumGainCases is the fewest records that have a spread.
-const minimumGainCases = 2
 
 // Batch stages the verdict with lineage to the objective, view, plan,
 // training observation, trained checkpoint, evaluation inputs and both
@@ -379,6 +403,9 @@ func reconstructHeldoutVerdict(ctx context.Context, reader artifact.Reader, verd
 	}
 	if judged.ID != verdict.ID {
 		return nil, fmt.Errorf("evaluation: verdict %s differs from its recomputation", verdict.ID)
+	}
+	for index := range reports {
+		reports[index].membership = view.Records
 	}
 	return reports, nil
 }

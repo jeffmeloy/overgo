@@ -12,18 +12,6 @@
       "title": "Keep verification current under sustained development and close confirmed runtime and evidence gaps.",
       "steps": [
         {
-          "id": "paired-gain",
-          "title": "Require independent paired evidence for held-out training gains.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestAVerdictNeedsAGainItsCasesSupport$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "cmd/train",
-            "internal/runrecord"
-          ],
-          "rationale": "SQA-1045. Keep effect size and uncertainty visible. Reject sparse wins and vanishing spread alone. Use an exact paired test, handle ties and direction, and preserve historical replay without awarding new claims."
-        },
-        {
           "id": "ampere",
           "title": "Bind embedded Ampere PTX modules to the CUDA manifest.",
           "verify": "go test -count=1 ./cmd/kernel-manifest -run '^TestKernelManifestIsCurrent$'",

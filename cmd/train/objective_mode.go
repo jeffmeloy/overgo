@@ -139,7 +139,10 @@ func reportProof(output io.Writer, result trainingworkflow.HeldoutResult) error 
 
 // reportVerdict writes what a held-out run published.
 func reportVerdict(output io.Writer, result trainingworkflow.HeldoutResult) error {
-	_, err := fmt.Fprintf(output, "held-out verdict %s passed=%t gain=%g detectable=%g cases=%d reads=%d observation=%s trained=%s view=%s plan=%s baseline=%s candidate=%s\n",
-		result.Verdict, result.Passed, result.Gain.Gain, result.Gain.Detectable, result.Gain.Cases, result.Reads, result.Observation, result.Trained, result.View, result.Plan, result.Baseline, result.Candidate)
+	gain, signs := result.Gain, result.Gain.Signs
+	_, err := fmt.Fprintf(output, "held-out verdict %s passed=%t gain=%g detectable=%g cases=%d reads=%d groups=%d wins=%d losses=%d ties=%d sign_tail=%g observation=%s trained=%s view=%s plan=%s baseline=%s candidate=%s\n",
+		result.Verdict, result.Passed, gain.Gain, gain.Detectable, gain.Cases, result.Reads,
+		signs.Pairs, signs.Wins, signs.Losses, signs.Ties, signs.Tail,
+		result.Observation, result.Trained, result.View, result.Plan, result.Baseline, result.Candidate)
 	return err
 }

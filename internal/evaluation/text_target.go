@@ -195,7 +195,7 @@ func compileTextHeldout(view SFTEvaluationView, scorer textScorerSpec, cases []H
 	if err != nil {
 		return HeldoutPlan{}, err
 	}
-	return HeldoutPlan{id: plan.ID, view: plan.View, batch: plan.Batch, score: func(observations []HeldoutObservation) (HeldoutReport, error) {
+	return HeldoutPlan{id: plan.ID, view: plan.View, records: slices.Clone(view.Records), batch: plan.Batch, score: func(observations []HeldoutObservation) (HeldoutReport, error) {
 		generated := make([]textTargetObservation, len(observations))
 		for index, observation := range observations {
 			generated[index] = textTargetObservation{Record: observation.Record, Raw: observation.Text}

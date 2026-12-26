@@ -186,7 +186,7 @@ func CompilePreferenceHeldoutPlan(objective trainingprogram.ObjectiveDocument, v
 	if err != nil {
 		return HeldoutPlan{}, err
 	}
-	return HeldoutPlan{id: plan.ID, view: plan.View, batch: plan.Batch, score: func(observations []HeldoutObservation) (HeldoutReport, error) {
+	return HeldoutPlan{id: plan.ID, view: plan.View, records: slices.Clone(view.Records), batch: plan.Batch, score: func(observations []HeldoutObservation) (HeldoutReport, error) {
 		scored := make([]preferenceTargetObservation, len(observations))
 		for index, observation := range observations {
 			scores := observation.Preference

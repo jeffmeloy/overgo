@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -116,6 +117,11 @@ func approveTableObjective(t *testing.T, metric trainingprogram.EvaluationMetric
 	})
 	if err != nil || !result.Passed {
 		t.Fatalf("held-out run = (passed=%t, %v), want a passed verdict", result.Passed, err)
+	}
+	var output strings.Builder
+	testcheck.NoError(t, reportVerdict(&output, result))
+	if !strings.Contains(output.String(), "groups=6 wins=6 losses=0 ties=0 sign_tail=0.015625") {
+		t.Fatalf("missing paired evidence for six independent wins in %q", output.String())
 	}
 	var verdict struct {
 		Metric         trainingprogram.EvaluationMetric `json:"metric"`

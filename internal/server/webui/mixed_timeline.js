@@ -1,9 +1,11 @@
+import { joinReview } from "./join_review.js";
+
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
   let current = "", project = "";
-  return part((id, screens, saved, lines, cutaway) => {
+  return part((id, screens, saved, lines, cutaway, evidence) => {
     if (id !== project) { project = id; current = ""; }
     const menu = controlInput({ label: "Timeline shot", ...pick(screens.map(s => [s.shot,
       [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")])) });
@@ -152,17 +154,25 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
     async function waveform(canvas, s, blob) {
       const context = new OfflineAudioContext(1, 1, s.rate);
       const audio = await context.decodeAudioData(await blob.arrayBuffer());
-      const values = audio.getChannelData(0), brush = canvas.getContext("2d");
-      brush.fillStyle = getComputedStyle(canvas).color;
-      for (let i = 0; i < canvas.width; i++) {
-        let peak = 0;
-        const end = Math.min(values.length, (s.sound_offset || 0) + Math.floor((i + 1) * s.samples / canvas.width));
-        for (let j = (s.sound_offset || 0) + Math.floor(i * s.samples / canvas.width); j < end; j++) peak = Math.max(peak, Math.abs(values[j]));
-        brush.fillRect(i, (1 - peak) * canvas.height / 2, 1, Math.max(1, peak * canvas.height));
-      }
+      paintWave(canvas, s, audio);
     }
     menu.onchange = select;
     select();
-    return card("Timeline", field("Timeline shot", menu), editor);
+    const joins = screens.length > 1 && joinReview(overgo, screens, evidence, { button, grid, paintWave, editor,
+      selectShot(shot) { menu.value = shot; select(); } });
+    return card("Timeline", field("Timeline shot", menu), editor, joins);
   });
+}
+
+function paintWave(canvas, s, audio) {
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+  const brush = canvas.getContext("2d");
+  brush.fillStyle = getComputedStyle(canvas).color;
+  for (let i = 0; i < canvas.width; i++) {
+    let peak = 0;
+    const end = Math.min(audio.length, (s.sound_offset || 0) + Math.floor((i + 1) * s.samples / canvas.width));
+    const start = (s.sound_offset || 0) + Math.floor(i * s.samples / canvas.width);
+    for (const values of channels) for (let j = start; j < end; j++) peak = Math.max(peak, Math.abs(values[j]));
+    brush.fillRect(i, (1 - peak) * canvas.height / 2, 1, Math.max(1, peak * canvas.height));
+  }
 }

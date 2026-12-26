@@ -386,7 +386,10 @@
         sources.show(film.production, film.id, film.soundtrack, film.recorded, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length;
         selection.show(film);
-        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway);
+        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway, film.screens.map(s => {
+          const t = film.takes?.[s.shot]?.find(t => t.clip === (s.original_clip || s.clip));
+          if (t) return { tail: t.to && t.to !== t.frames ? null : t.tail, from: t.inputs?.continuation_latent_id, mode: t.inputs?.mode, checked: t.checked, found: t.found };
+        }));
         if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
         canvas.show(film.id, film.production.still, script.look, !timeline.host.hidden, storyboard.hidden);

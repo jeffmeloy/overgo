@@ -649,3 +649,57 @@ func TestWebUIBrowserStudioActions(t *testing.T) {
         return panel?.textContent.includes("No active model") && [...panel.querySelectorAll("button")].some(b => b.disabled && b.textContent === "Perform");
     })()`)
 }
+
+func TestWebUIBrowserStudioJoinReview(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "review source joins in Chromium")
+	h, create := studioFixture(t)
+	portrait, _, clip := avatarClipFixture(t)
+	source := shotAttachment(t, h, media.MP4MediaType, clip)
+	previous := shotAttachment(t, h, media.PNGMediaType, portrait)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	// The file contains 55 frames. Trim two clean takes, then ask for one
+	// frame beyond the end of the file and more sound than was recorded.
+	bad := bookstudio.Take{Clip: source, Frames: 56, Checked: []string{"frames"}, Found: []bookstudio.Finding{{Code: "still", Detail: "The picture stands still."}}}
+	testcheck.NoError(t, json.Unmarshal([]byte(`{"inputs":{"mode":"continue","continuation_latent_id":"`+previous.String()+`"}}`), &bad))
+	saved := testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		scene := &f.Script.Scenes[0]
+		c := scene.Shots[1]
+		c.ID = "c"
+		scene.Shots = append(scene.Shots, c)
+		f.Takes["a"] = []bookstudio.Take{{Clip: source, Frames: 55, From: 2, To: 48}}
+		f.Takes["b"] = []bookstudio.Take{{Clip: source, Frames: 55, From: 3, To: 36, Tail: source}}
+		f.Takes["c"] = []bookstudio.Take{bad}
+		for _, shot := range scene.Shots {
+			f.Keep[shot.ID] = source.String()
+		}
+		return nil
+	}))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('[aria-label="Timeline shot"]')`)
+	check(`(() => {
+		window.panel = document.querySelector('#panel-bookstudio');
+		` + projectControls + `
+		window.get = name => inputOf(panel,name);
+		window.hit = name => (pressStudio(panel,name),true);
+		window.evidence = () => get("Join evidence").textContent;
+		return get("Review join")?.value === "b" && hit("Compare frames");
+	})()`)
+	settle(`get("Join sample") && get("First frame").readyState > 1 && get("Last frame").readyState > 1`)
+	check(`evidence().includes("No flags") && evidence().includes("Identity (look check) unmeasured") &&
+		Math.abs(get('Last frame').currentTime*24-47.5)<0.01 && Math.abs(get('First frame').currentTime*24-3.5)<0.01 &&
+		get("Join waveform").getContext("2d").getImageData(0,0,720,54).data.some(v=>v)`)
+	check(`hit("Previous frame") && get("Join sample").value === "46000" && hit("Next frame") && get("Join sample").value === "48000" &&
+		hit("Next frame") && get("Join sample").value === "50000" && hit("Loop join")`)
+	settle(`get("Join sample").value !== "50000"`)
+	check(`hit("Stop loop") && hit("Next flagged join") && get("Review join").value === "c"`)
+	settle(`get("Join sample") && evidence().includes("Decoded sound")`)
+	check(`["Stale predecessor", "missing 1 frame", "short audio tail", "picture stands still"].every(v=>evidence().includes(v)) &&
+		hit("Go to c") && get("Timeline shot").value === "c"`)
+	if film := testcheck.Must(h.studio.Film(t.Context(), "crossing"))(t); film.Revision != saved.Revision || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		t.Fatal("review changed the film or ran a model")
+	}
+}

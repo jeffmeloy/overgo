@@ -12,17 +12,6 @@
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [
         {
-          "id": "join",
-          "title": "Loop a join and compare the last and first frames with the sound aligned.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioJoinReview$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid."
-        },
-        {
           "id": "chain",
           "title": "Approve and continue one shot at a time or queue a bounded range unattended.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioApprovedChain$'",
@@ -30,10 +19,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Let the user choose a clip count, time or cost limit, a supported render mode, retries and stop conditions. A new take keeps the prompt. Rewriting shows a diff and respects locked lines. Stop at a failed join, a missing input or a budget limit. Test reload, cancellation at a safe boundary and resume without duplicate work. Keep automatic generation separate from human approval. Refuse draft chains without usable motion state.",
-          "depends_on": [
-            "studio-video/join"
-          ]
+          "rationale": "Let the user choose a clip count, time or cost limit, a supported render mode, retries and stop conditions. A new take keeps the prompt. Rewriting shows a diff and respects locked lines. Stop at a failed join, a missing input or a budget limit. Test reload, cancellation at a safe boundary and resume without duplicate work. Keep automatic generation separate from human approval. Refuse draft chains without usable motion state."
         }
       ]
     },
@@ -135,8 +121,7 @@
           ],
           "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries.",
           "depends_on": [
-            "studio-production/outline",
-            "studio-video/join"
+            "studio-production/outline"
           ]
         },
         {

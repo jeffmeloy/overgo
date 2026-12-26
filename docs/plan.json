@@ -8,51 +8,6 @@
   },
   "items": [
     {
-      "id": "repair-advice",
-      "title": "Test cheaper R³ advice before editing weights. An editor (L1) advises a fixed solver (L0). Use one Go scorer for cited, fixed and generated advice. Keep answers and judges outside candidate control. Report GPU time per additional audited fix when positive.",
-      "steps": [
-        {
-          "id": "strategy",
-          "title": "Try one generated repair strategy on the same spent cases after pricing fixed advice.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Reuse cited results and available traces. An editor sees only earlier admitted failures and fixes and proposes one change to instructions, retrieval or tool order for the largest recoverable loss. Evaluate later spent cases chronologically, hiding answers. Match worker, judge, tools, scope, context, seeds and total cost to search and cited arms. Charge advice, timeouts and invalid attempts. Stop a losing screen when even all remaining wins cannot justify it."
-        },
-        {
-          "id": "confirm",
-          "title": "Select by audited gains minus lost solves and confirm the best strategy once on independent repairs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Freeze one promising strategy before opening separate later families reserved at baseline. Exclude the 58 sealed retrieval cases and compounding panels. Compare once to search, best fixed advice and length-matched unrelated advice at equal total cost. Count gains, lost solves, ties and withdrawals. Require paired two-sided exact sign p\u003c0.05 against each control and no protected loss or context-only gain. Reuse the single-arm scorer. Retain the incumbent on uncertainty.",
-          "depends_on": [
-            "repair-advice/strategy"
-          ]
-        },
-        {
-          "id": "live-candidate",
-          "title": "Price one confirmed strategy or adapter in the existing live-cycle shadow evaluation.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/inference",
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Require a confirmed strategy or adapter, each eligible independently. Share live-cycle’s Go evaluator and matching episodes without waiting for memory gains. Shadow the incumbent on the proven task with fixed permissions and independent checks. Verify rollback and restart. Count net wins, review time, cost per success and break-even uses including failed searches. Stop on loss or breach. Keep defaults pending separate activation.",
-          "depends_on": [
-            "repair-advice/confirm"
-          ]
-        }
-      ]
-    },
-    {
       "id": "avatar-live",
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [
@@ -116,72 +71,71 @@
       ]
     },
     {
-      "id": "repair-memory",
-      "title": "Use the existing repair panels for retrieval, feedback and compounding. Preserve frozen budgets, controls and independent checks. Spend each panel only on a qualifying receipt. Reuse the same live and portability evaluations for R³ where they match.",
+      "id": "repair-advice",
+      "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "prefix-feedback-text",
-          "title": "Localize recoverable repair errors on original response prefixes and validate suppression on disjoint free rollouts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPrefixFeedbackLocalizationAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
-        },
-        {
-          "id": "single-arm-screens",
-          "title": "Screen and ablate each T3 mechanism separately against the panel 2 incumbent on the same 58 scorable repairs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage2SingleArmScreens$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/landing"
-          ],
-          "rationale": "Keep all 58 sealed until a new policy earns at least four net audited gains over search on panel 1 within budget. Pin incumbent and arm. Target measured bottlenecks only. Escalate assertion mismatches, repeated refusals or cross-check disputes only to a second qualified option. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Fix tasks and instruments. Require standalone exclusive wins (two-sided exact sign p<0.05). Use cost ties only with protections intact."
-        },
-        {
-          "id": "freeze-and-compound",
-          "title": "Freeze about 92 new post-cb757d371 repairs by the same first-parent undo assertion rule. Separate compounding from static memory across panels 3 and 4.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage3Compounding$'",
+          "id": "strategy",
+          "title": "Screen one generated repair instruction on missed fixes before checking for regressions.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorStrategy$'",
           "files": [
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
-          "depends_on": [
-            "repair-memory/single-arm-screens"
-          ]
+          "rationale": "Reuse the scoped, cited and fixed controls. Keep the six history cases through rank 8 unchanged. Freeze one L1 instruction from earlier failures only. Of 35 later cases, try the 14 with target edits and no retained fix first. Stop if four rescues become impossible. After at least four rescues, check the ten retained fixes for losses. Only a contender completes the other eleven. Require at least four net audited gains over search within budget. Report cost per extra fix. Never credit unrun cases."
         },
         {
-          "id": "live-cycle",
-          "title": "Verify bounded local propose-test-land episodes for strong frozen or compounding memory gains.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage4LiveEnvelope$'",
+          "id": "solver-repair",
+          "title": "Test a reversible Qwen3.8-27B edit on Qwen3.5-4B without compiling Go per attempt.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSmallSolverRepair$'",
           "files": [
             "cmd/evaluate",
-            "internal/agentloop",
-            "internal/landing",
-            "cmd/loop",
-            "internal/inference"
+            "internal/evaluation",
+            "internal/inference",
+            "internal/loratrain",
+            "internal/model",
+            "internal/tensor"
           ],
-          "rationale": "Use the shared shadow check with independently authored tests and judge, rollback and restart replay. Pin worker, memory and envelope. Enforce files, retries and card budget. Compare local proposals to ordinary work on protected measures, wall, GPU, refusals and review. Abort and report any scope breach, false credit or unexpected protected loss. Queue model-bound interactions and corrections separately only with real opt-in use. Keep the incumbent.",
-          "depends_on": [
-            "repair-memory/freeze-and-compound"
-          ]
+          "rationale": "Use 20–30 real malformed calls, JSON or repetition failures, successes and ability anchors. Reuse Go LoRA for one rank-one MLP update. Bind base, shape and precision. Check rounded norm, finite values, direct projection, zero and nonzero logits, cache isolation and exact rollback. Reset L0 per trial. Beat base, best prompt or decoding fix and rank/norm-matched random edits on disjoint families at equal cost or stop edits and L2. Qualify winners on spent repairs against their own search baseline."
         },
         {
-          "id": "base-portability",
-          "title": "Measure the net value of earlier repair tables on a newer base over 92 unseen repairs at matched effort.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage5BasePortability$'",
+          "id": "confirm",
+          "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
           "files": [
             "cmd/evaluate",
-            "internal/agentloop",
+            "internal/agentloop"
+          ],
+          "rationale": "Require a complete spent-panel receipt with at least four net audited gains over ordinary search within budget. Either an instruction or adapter may qualify. Pin one winner before exposure. No tuning or screening on the 58. Reset L0 each case and pair against search and a length-matched placebo or rank/norm-matched random edit. Count wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss and no context-only gain. Keep sealed if none qualifies."
+        },
+        {
+          "id": "improver-test",
+          "title": "Test one L2 change to the editor on the fast 4B diagnostic tasks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
+          "files": [
+            "cmd/evaluate",
             "internal/evaluation",
             "internal/inference"
           ],
-          "rationale": "Independent of live use. Freeze the cut after panel 2 or 3 for the following panel. Compare the newer base with and without tables against the old base. Bind model, serving policy and prior snapshot. Reject same-panel leakage and stale base_commit or model_digest. Revalidate changed facts and keep valid lessons. Reuse eligible comparisons with editor transfer.",
+          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
           "depends_on": [
-            "repair-memory/freeze-and-compound"
+            "repair-advice/solver-repair"
+          ]
+        },
+        {
+          "id": "live-candidate",
+          "title": "Shadow the confirmed candidate in the local repair loop with rollback.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/inference",
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Require a win on the 58. Run bounded propose, test and land episodes in shadow with independent checks, fixed permissions, restart and rollback. Abort on scope breach or false credit. Report net fixes, review time, refusals, GPU cost and break-even uses. Keep activation separate. Only after confirmation and an L2 win, resume compounding, memory and feedback studies, base portability and domain transfer on fresh families per 97ed5abe5 and overgo_plans/r3_plan.json.",
+          "depends_on": [
+            "repair-advice/confirm"
           ]
         }
       ]
@@ -287,136 +241,6 @@
           "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots.",
           "depends_on": [
             "avatar-direction/directed-cast"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "r3-weights",
-      "title": "Only after a cheaper repair method has a confirmed gain and a measured residual failure. Test a small reversible adapter before recursive search. Reuse the Go LoRA path, isolate caches and leave base weights and defaults unchanged.",
-      "steps": [
-        {
-          "id": "bounded-edit",
-          "title": "Represent a proposed projection edit as a removable adapter against an immutable base.",
-          "verify": "go test -count=1 ./internal/model -run '^TestBoundedProjectionEdit$'",
-          "files": [
-            "internal/model",
-            "internal/tensor",
-            "internal/inference",
-            "cmd/evaluate"
-          ],
-          "rationale": "Reuse LoRA loading and tensor.ValidLowRankUpdate. Accept structured factors or deterministic factor recipes only. Bind the base digest, target, shape, rank, scale and precision. Start with one rank-one MLP output update where supported. Enforce a predeclared relative norm cap after rounding, including cumulative drift. Reject wrong bases, nonfinite, oversized, duplicate and ineffective edits before scoring. Verify the resulting projection against direct multiplication.",
-          "depends_on": [
-            "repair-advice/confirm"
-          ]
-        },
-        {
-          "id": "served-effect",
-          "title": "Establish that a proposed edit changes the intended computation on the installed quantized model.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestServedProjectionEdit$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/tensor",
-            "cmd/evaluate"
-          ],
-          "rationale": "Try local Qwen3.5-4B or 9B with a supported projection. Match prompt, seed, batching and cache state for base, zero delta, known nonzero adapter and restored base. Compare activation or logit changes with a reference calculation and verify clean reload. Resolve zero-delta verdict changes or cross-session leakage before selection. Store reversible factors and parent IDs in OvergoDB. No checkpoint rewrite.",
-          "depends_on": [
-            "r3-weights/bounded-edit"
-          ]
-        },
-        {
-          "id": "solver-repair",
-          "title": "Measure whether a local 27B editor repairs a fresh smaller solver better than cheaper alternatives.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSmallSolverRepair$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/loratrain"
-          ],
-          "rationale": "Use a local editor such as Qwen3.8-27B. Target one non-truncated issue such as repetition or malformed calls. Inspect diagnostic activations only. Reset the smaller solver per proposal. Include successes and general ability anchors. Screen against untouched, best prompt or decode fix and rank/norm-matched random edits. Try trained LoRA only for a plausible win. Freeze the finalist and require net gains after losses on disjoint executable tasks at equal total cost.",
-          "depends_on": [
-            "r3-weights/served-effect"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "r3-recursion",
-      "title": "Keep solver (L0), editor (L1) and improver (L2) separate even on shared weights. Require a confirmed gain from each prerequisite. Limit attempts, tokens and GPU time up front from measured cost. Charge failures and stop on futility, saturation, overrun or protected loss.",
-      "steps": [
-        {
-          "id": "editor-selection",
-          "title": "Choose an editor by the gains its proposed edits deliver on reset solvers.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorSelectionOnFreshSolvers$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "Only after a useful solver edit. Let L2 inspect failed development edits and propose bounded adapters to copies of L1. Each candidate edits the same fresh L0 on paired cases. Keep L0 patches with evidence. Carry forward only the winning editor adapter. Score direct answers separately. Before ranking, cap distinct proposals, trials, tokens and GPU time. Stop when remaining wins cannot beat the parent or pay for search. Log rejected attempts and their cost.",
-          "depends_on": [
-            "r3-weights/solver-repair"
-          ]
-        },
-        {
-          "id": "improver-test",
-          "title": "Can the selected editor produce a better successor when given the ancestor's original weights?",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "Adapt the paper's one-step comparison after an editor win. Give the original and selected proposers identical starting editor weights, diagnostic failures and budgets. Include unchanged and constraint-matched random successors. Have each successor edit clean solvers. Compare on untouched task families and fresh seeds in pairs. Report uncertainty by task, the selection-to-confirmation gap and direct accuracy. A seed change on familiar tasks alone cannot establish transfer.",
-          "depends_on": [
-            "r3-recursion/editor-selection"
-          ]
-        },
-        {
-          "id": "compound",
-          "title": "Separate recursive improvement from inherited edits, accumulated examples and extra search.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRecursiveEditorCompounding$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/agentloop"
-          ],
-          "rationale": "After confirmed one-step gain, compare evolving versus frozen proposers with equal evidence and total budgets over successive rounds. Include a fixed editor with growing memory via freeze-and-compound. Reset L0 each time. Try all roles on one Qwen3.8-27B base with isolated adapters if it fits. Require repeated net wins over frozen on disjoint later tasks. Retire exposed panels. Stop at saturation or exhausted budget. Report one-off gains separately.",
-          "depends_on": [
-            "r3-recursion/improver-test"
-          ]
-        },
-        {
-          "id": "new-base",
-          "title": "Check whether the editor can repair a different solver without carrying incompatible weights.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorBaseTransfer$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference",
-            "internal/agentloop"
-          ],
-          "rationale": "Share controls and receipts with repair-memory/base-portability. Freeze the editor and change the target model or quantization. Re-derive a legal edit on the new base from new diagnostic failures. Compare against its own unedited score and the original editor at equal effort. Reject stale adapter bindings. Record negative transfer and limit any gain to the tested model and task.",
-          "depends_on": [
-            "r3-recursion/editor-selection"
-          ]
-        },
-        {
-          "id": "domain-transfer",
-          "title": "Test one editor on an independently scored Overgo task outside its selection domain.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorDomainTransfer$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/agentloop",
-            "internal/mediacapability"
-          ],
-          "rationale": "First try code or tool repair from a math-selected editor, or BookStudio shot planning with held-out scripts and frozen executable continuity and timing checks. Compare the frozen editor with the ancestor and a task specialist. Measure downstream success, protected losses and end-to-end cost. Extend to speech, stills, motion, avatar sync or serving recipes only with a reliable independent measure. Report recipe gains separately from weight gains.",
-          "depends_on": [
-            "r3-recursion/editor-selection"
           ]
         }
       ]

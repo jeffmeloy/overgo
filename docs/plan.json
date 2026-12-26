@@ -8,6 +8,18 @@
   },
   "items": [
     {
+      "id": "bookstudio-integration",
+      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
+      "steps": [
+        {
+          "id": "film-models",
+          "title": "Activate the models BookStudio films with in the live store, so that a film can be made on this machine.",
+          "verify": "go run ./cmd/validate -inventory references/bookstudio,models/Drama-3-GGUF",
+          "rationale": "Owner's order, group 2. The live store serves neither H3's reference shots nor Drama 3, so trunk's Book Studio page lists nothing that films here. In a store of its own the port filmed a moving pair end to end (7c9ed59dc): carried frames 1.58 of 255 apart, 4.48 across the cut where steps within the shots are 4.0 to 4.6. Verify and activate both in the live store and read what the scorecard then waits on. It changes no code; the row retires with the receipts."
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

@@ -13,12 +13,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestARetestRunsTheOldestPassBeforeADirectEdit holds the one order a run of the lanes takes a lane's owed tests in,
-// through the lane executor: by package, a package with a failed test first, then one with a test never run, then
-// the packages by their oldest pass, ahead of a package edited since; and a package's own tests together, the failed
-// first, then the never run, then the oldest pass, ahead of its fastest test, so a package's newer test runs before
-// the older test of the package after it. Ordered nearest and fastest first, a run that yielded to each landing in a
-// package ran that package's fast test again at every one and came to no older pass (SQA-808).
+// A retry prioritizes failed and unmeasured checks, then shorter checks
+// across packages. Equal costs keep the oldest result first.
 func TestARetestRunsTheOldestPassBeforeADirectEdit(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
@@ -54,7 +50,7 @@ func TestARetestRunsTheOldestPassBeforeADirectEdit(t *testing.T) {
 			ran = append(ran, fields[2])
 		}
 	}
-	if want := []string{"TestBroke", "TestPassed", "TestNew", "TestRan", "TestOld", "TestSlow", "TestFast", "TestMid"}; !slices.Equal(ran, want) {
+	if want := []string{"TestBroke", "TestNew", "TestOld", "TestMid", "TestFast", "TestPassed", "TestRan", "TestSlow"}; !slices.Equal(ran, want) {
 		t.Errorf("the re-test ran %v, want %v\n%s", ran, want, out.String())
 	}
 }

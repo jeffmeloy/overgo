@@ -708,8 +708,6 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			}
 		}()
 	}
-	// failedFast names the first failing test that ended the lanes phase (SQA-618).
-	var failedFast string
 	machine := sync.OnceValue(plan.MachineIdentity)
 	// Test binaries may read model files but never the live store. Share only
 	// its digest document once for the run and only for real-data lanes.
@@ -739,17 +737,13 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			record("cycle lane "+suite.Name, halted)
 			continue
 		}
-		if failedFast != "" {
-			fmt.Fprintf(output, "validate -run: cycle lane %s does not run: stopped at first failing test %s\n", suite.Name, failedFast)
-			continue
-		}
 		fmt.Fprintf(output, "validate -run cycle lane %s\n", suite.Name)
 		// A lane runs one test at a time (testSteps, runSteps), and on the card in the card's turn for each, given up
 		// between its tests: a commit waited 81 min for a package that held the card (lanes-yield). A landing's tests wait
 		// on none of its steps: they run in no turn of the machine (no-test-turn, SQA-732). The lane is judged by its
 		// packages, each once over its steps (laneVerdict).
 		left, failing := lane.left, lane.failing
-		steps, orderErr := orderKept(lane.steps, selected.LanesKept, orderStepsOldestFirst)
+		steps, orderErr := orderKept(lane.steps, selected.LanesKept, orderStepsByCost)
 		if orderErr != nil {
 			return orderErr
 		}
@@ -760,9 +754,14 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		if total > 0 {
 			fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Name, total)
 		}
+		blocked := map[int]string{}
+		remaining := make([]int, len(suite.Packages))
+		for _, step := range steps {
+			remaining[step.pkg]++
+		}
 		for index := range suite.Packages {
 			if tests := failing[index]; len(tests) != 0 {
-				failedFast = cmp.Or(failedFast, tests[0])
+				blocked[index] = tests[0]
 				fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
 			}
 		}
@@ -806,6 +805,9 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			if _, halted := interrupted(ctx); halted != nil {
 				return halted
 			}
+			if blocked[steps[index].pkg] != "" {
+				return errStoppedAfterFailure
+			}
 			if errors.Is(verdicts[index], errYielded) {
 				return verdicts[index]
 			}
@@ -847,15 +849,10 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			return last.Lane != suite.Name || step.fallback != "" ||
 				!landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine())
 		}
-		// next is the step the lane comes to; ahead runs it and moves past it where it did not end the lane.
-		next := 0
-		ahead := func() error {
-			err := runs[next]()
-			if err == nil {
-				next++
-			}
-			return err
-		}
+		// Advance only after the turn returns, so an exclusive card retry
+		// repeats the same test and only its final result blocks siblings.
+		next := -1
+		ahead := func() error { return runs[next]() }
 		// turn runs the next step, on the card in a turn of the card taken for that step alone and given up as its test
 		// ends, so a run that waits takes the card then. A lane that had waited kept the turn through its next tests for
 		// as long as it had waited, up to its longest test on record, 629 s in the models lane (004ac2bbe). Written for a
@@ -891,6 +888,10 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				// A step passed over keeps no result and no reach, so its test stays owed as it was, and the lane goes on
 				// to the step after it.
 				if why := stopped(index); errors.Is(why, errYielded) {
+					return nil
+				} else if errors.Is(why, errStoppedAfterFailure) {
+					verdicts[index] = why
+					fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s %s after %s\n", suite.Name, step.path, step.test, blocked[step.pkg])
 					return nil
 				} else if why != nil {
 					return stop(index, why)
@@ -957,26 +958,11 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				// A package's results and reaches are written as it ends, each record once: they had been rewritten whole
 				// after each test, 11.4 MB a test, 26.6% of the cuda lane's time at 1168e7186 (SQA-711). Between its tests
 				// they are written once the test wall kept since outgrows the writing (recordCadence, SQA-748).
-				if index == len(steps)-1 || steps[index+1].pkg != step.pkg {
+				if remaining[step.pkg] == 1 || err != nil {
 					flush()
 				} else {
 					records.ran(wall)
 				}
-				if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
-					failedFast = step.test
-					if failedFast == "" {
-						if len(broke) > 0 {
-							failedFast = broke[0]
-						} else {
-							failedFast = suite.Name
-						}
-					}
-					if after := len(steps) - index - 1; after > 0 {
-						fmt.Fprintf(output, "validate -run: cycle lane %s stops at its first failing test %s; %d of its tests after it do not run\n", suite.Name, failedFast, after)
-					}
-					return stop(index+1, fmt.Errorf("%w %s", errStoppedAfterFailure, failedFast))
-				}
-				failedFast = ""
 				return nil
 			}
 		}
@@ -988,20 +974,17 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			return selected.SharesMachine(purpose, work)
 		}
 		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
-		var runErr error
-		if failedFast != "" {
-			stop(0, fmt.Errorf("%w %s", errStoppedAfterFailure, failedFast))
-		} else {
-			// A turn that moved past no step, as where the turn itself could not be taken, leaves that step not run.
-			from := -1
-			runErr = runSteps(outer, func() bool {
-				if next == from {
-					next++
+		runErr := runSteps(outer, func() bool {
+			if next >= 0 {
+				step := steps[next]
+				remaining[step.pkg]--
+				if err := verdicts[next]; err != nil && !errors.Is(err, testevidence.ErrInapplicable) && answered[next] {
+					blocked[step.pkg] = cmp.Or(step.test, step.path)
 				}
-				from = next
-				return next < len(steps)
-			}, turn)
-		}
+			}
+			next++
+			return next < len(steps)
+		}, turn)
 		if passedOver > 0 {
 			fmt.Fprintf(output, "validate -run: cycle lane %s passed over %d of the %d tests it owed, which stay owed\n", suite.Name, passedOver, len(steps))
 		}

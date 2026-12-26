@@ -25,10 +25,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestALaneStopsAtItsFirstFailingTest verifies SQA-618: a lane records earlier
-// passes and the failing test immediately (in both measurement_run.json and
-// test_passes.json), stops before running subsequent tests, packages, or lanes,
-// and inherits no measurement-run variable inside the lane's own tests.
+// The first failing test stops its package. Earlier passes and the
+// failure stay recorded, and unrelated packages and lanes run.
 func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	root, head := fixtureRepository(t)
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
@@ -36,8 +34,8 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	write("alpha/alpha_test.go", "package alpha\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n"+
 		"func TestEarlierPasses(t *testing.T) {\n\tif os.Getenv(\""+clioptions.MeasurementRunEnvironment+"\") != \"\" {\n\t\tt.Fatal(\"the lane's test was given the run record\")\n\t}\n}\n"+
 		"func TestFails(t *testing.T) { t.Fatal(\"the answer is 5, want 4\") }\n")
-	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestShouldNotRun(t *testing.T) { t.Fatal(\"beta ran after alpha failed\") }\n")
-	write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLaneShouldNotRun(t *testing.T) { t.Fatal(\"gamma lane ran after models failed\") }\n")
+	write("beta/beta_test.go", "package beta\n\nimport \"testing\"\n\nfunc TestOtherPackage(t *testing.T) {}\n")
+	write("gamma/gamma_test.go", "package gamma\n\nimport \"testing\"\n\nfunc TestLaterLane(t *testing.T) {}\n")
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	started := time.Now()
@@ -74,13 +72,12 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	if !strings.Contains(reported, "validate -run: lanefixture/alpha TestFails failed:") || !strings.Contains(reported, "the answer is 5, want 4") {
 		t.Fatalf("the failing test was not reported with its output:\n%s", reported)
 	}
-	if strings.Contains(reported, "TestShouldNotRun") || strings.Contains(reported, "TestLaterLaneShouldNotRun") {
-		t.Fatalf("tests after the first failure still ran:\n%s", reported)
-	}
-	if !strings.Contains(reported, "cycle lane later does not run: stopped at first failing test") {
-		t.Fatalf("later lane was not reported stopped on earlier failure:\n%s", reported)
-	}
 	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
+	for _, key := range []string{"lanefixture/beta TestOtherPackage", "lanefixture/gamma TestLaterLane"} {
+		if result := results[key]; result.Commit != head || !result.Passed() {
+			t.Fatalf("%s missing after alpha failed: %+v", key, results)
+		}
+	}
 	if pass := results["lanefixture/alpha TestEarlierPasses"]; pass.Commit != head || pass.Failed {
 		t.Fatalf("earlier pass was not preserved: %+v", results)
 	}
@@ -97,11 +94,9 @@ func TestALaneStopsAtItsFirstFailingTest(t *testing.T) {
 	}
 }
 
-// TestStepsAfterTheFailureAreNotBroken holds a lane that stops at its first failing test to failing on that test
-// alone (SQA-747): the steps after it, in its package and the next, did not run and are no failure of their own, where
-// each had kept its "did not run" verdict and been joined to the lane's error, 294 such lines at a03e880db3a7, which
-// evicted the failing test from the re-test's record. The lane is kept failed, not yielded.
-func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
+// A blocked sibling earns no verdict. A test in a different package
+// must still run and record its own result.
+func TestLaneFailureIsLocalToPackage(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
@@ -129,17 +124,18 @@ func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
 			t.Fatalf("the lane's error holds %q, a step it did not run, beside its failure:\n%v", unrun, err)
 		}
 	}
-	if !strings.Contains(reported, "cycle lane models stops at its first failing test TestFails; 2 of its tests after it do not run") {
+	if !strings.Contains(reported, "does not run ./alpha TestLaterInItsPackage after TestFails") {
 		t.Fatalf("the lane did not say what its failure left unrun:\n%s", reported)
 	}
 	results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 	if lane := results[plan.LaneTest("models")]; !lane.Failed || lane.Yielded {
 		t.Fatalf("the lane is kept as %+v; want it failed, not yielded", lane)
 	}
-	for _, unrun := range []string{"lanefixture/alpha TestLaterInItsPackage", "lanefixture/beta TestInTheNextPackage"} {
-		if result, found := results[unrun]; found {
-			t.Fatalf("%s, which did not run, is kept as %+v", unrun, result)
-		}
+	if result, found := results["lanefixture/beta TestInTheNextPackage"]; !found || !result.Passed() {
+		t.Fatalf("other package lost: %+v", results)
+	}
+	if result, found := results["lanefixture/alpha TestLaterInItsPackage"]; found {
+		t.Fatalf("unrun sibling recorded: %+v", result)
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -113,18 +114,6 @@ func orderLanesWaitedLongestFirst(lanes []dueLane, results map[string]plan.TestR
 	return ordered
 }
 
-// compareStepPriority puts failed records first (oldest failure first) and
-// remaining records oldest-ended first (never-run zero times first).
-func compareStepPriority(aFailed bool, aEnded time.Time, bFailed bool, bEnded time.Time) int {
-	if aFailed != bFailed {
-		if aFailed {
-			return -1
-		}
-		return 1
-	}
-	return aEnded.Compare(bEnded)
-}
-
 // stepWall is how long go test measured the step's own test to run, none where it measured none.
 func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	for _, execution := range report.TestCosts() {
@@ -135,34 +124,24 @@ func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 	return 0
 }
 
-// orderStepsOldestFirst orders a lane's due steps by package, each package's tests together: a package's own tests run
-// failed first (oldest failure first), then those never run, then the oldest ended (compareStepPriority), and the
-// packages run in the same order, each ranked by the first of its tests so ordered, its oldest owed test, declaration
-// order on ties. So a newer test of a package runs before an older test of the package after it. A run passes over a
-// test a newer commit due reaches and goes on (dueReach), so a stream of landings in one package keeps the run from no
-// older pass in another: ordered by the packages nearest an edit and each package's fastest test first, a run that
-// yielded ran an edited package's fast test again at every landing in it and came to no older pass (SQA-808).
-func orderStepsOldestFirst(steps []laneStep, results map[string]plan.TestResult) []laneStep {
-	var groups [][]laneStep
-	indexByPkg := map[int]int{}
-	for _, step := range steps {
-		idx, ok := indexByPkg[step.pkg]
-		if !ok {
-			idx = len(groups)
-			indexByPkg[step.pkg] = idx
-			groups = append(groups, nil)
-		}
-		groups[idx] = append(groups[idx], step)
-	}
-	priority := func(a, b laneStep) int {
+// Keep failures and unmeasured checks first, then shortest measured wall.
+// Age and declaration order break ties. Skipped checks run next sweep.
+func orderStepsByCost(steps []laneStep, results map[string]plan.TestResult) []laneStep {
+	ordered := slices.Clone(steps)
+	slices.SortStableFunc(ordered, func(a, b laneStep) int {
 		left, right := stepResult(a, results), stepResult(b, results)
-		return compareStepPriority(left.Failed, left.Ended, right.Failed, right.Ended)
-	}
-	for _, group := range groups {
-		slices.SortStableFunc(group, priority)
-	}
-	slices.SortStableFunc(groups, func(a, b []laneStep) int { return priority(a[0], b[0]) })
-	return slices.Concat(groups...)
+		if left.Failed != right.Failed {
+			if left.Failed {
+				return -1
+			}
+			return 1
+		}
+		if left.Wall != right.Wall {
+			return cmp.Compare(left.Wall, right.Wall)
+		}
+		return left.Ended.Compare(right.Ended)
+	})
+	return ordered
 }
 
 // stepResult is the result kept in results of the step's own test, none for a step that runs its package whole.

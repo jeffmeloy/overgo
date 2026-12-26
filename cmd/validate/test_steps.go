@@ -148,7 +148,7 @@ var errNoEvents = errors.New("go test reported no package and no test")
 // lane fails on that test alone, and the step neither passes nor fails its package (SQA-747: as errNotRun, every test
 // after the cuda lane's one failure at a03e880db3a7 was joined to its verdict as a failure of its own). It leaves its
 // lane finished, unlike unfinished's: a lane that failed is failed, never yielded.
-var errStoppedAfterFailure = errors.New("not run: the lane stopped at its first failing test")
+var errStoppedAfterFailure = errors.New("not run: a sibling test failed")
 
 // errInterrupted is the verdict of work the run's own stop ended, a signal (processcontrol.SignalError) or a cancellation
 // of its context (interrupted): it neither passes nor fails, keeps no result and no reach, takes no credit, and stays

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -208,6 +209,18 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return &now, err
 	}
 	now.Found = film.Review()
+	if film.Book.Valid() && len(film.Script.Scenes) > 0 && !slices.ContainsFunc(now.Needs, func(step Step) bool { return step.Stage == Writing }) {
+		source, err := artifact.RequireTypedContent(ctx, st.Store, film.Book)
+		if err != nil {
+			return nil, err
+		}
+		book, err := ReadBook(string(source.Data))
+		if err != nil {
+			now.Found = append(now.Found, Finding{Code: "book_unreadable", Detail: err.Error(), Fix: "Check the book text and chapter headings."})
+		} else {
+			now.Found = append(now.Found, film.Script.reviewBook(book)...)
+		}
+	}
 	for i := range film.Script.Scenes {
 		scene := &film.Script.Scenes[i]
 		for n := range scene.Shots {

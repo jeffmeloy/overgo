@@ -274,3 +274,60 @@ func TestReviewAssignedDialogue(t *testing.T) {
 		}
 	}
 }
+
+// Shot.Source, Talk and Beats are all editable. A lost line can leave
+// those three in agreement, even after an entire scene is removed.
+func TestMovieDialogueAgainstStoredBook(t *testing.T) {
+	m := newServed(t)
+	ctx := t.Context()
+	const source = "Chapter 1\n\n“Wait,” said Tomas. “Wait,” said Ines.\n\nChapter 2\n\n“Take the last boat,” said Ines."
+	tomas := Beat{Who: "tomas", Line: "Wait."}
+	ines := Beat{Who: "ines", Line: "Wait!"}
+	take := Beat{Who: "ines", Line: "Take the"}
+	boat := Beat{Who: "ines", Line: "last boat."}
+	for _, tc := range []struct {
+		first, second []Beat
+		want          string
+	}{
+		{[]Beat{tomas, ines}, []Beat{take, boat}, ""},
+		{[]Beat{tomas, ines}, []Beat{take, boat, ines}, "Wait"},
+		{[]Beat{tomas}, []Beat{take, boat}, "Wait"},
+		{[]Beat{ines, tomas}, []Beat{take, boat}, "Tomas"},
+		{[]Beat{tomas, ines, ines}, []Beat{take, boat}, "Wait"},
+		{[]Beat{tomas, ines}, []Beat{boat, take}, "Take"},
+		{[]Beat{tomas, ines}, nil, "Take"},
+		{[]Beat{tomas, ines, take}, []Beat{boat}, "Take"},
+	} {
+		f := river()
+		shots := f.Script.Scenes[0].Shots
+		shots[0].Beats = tc.first[:1]
+		shots[1].Beats = tc.first[1:]
+		second := &f.Script.Scenes[1]
+		second.Shots[0].Beats = tc.second
+		if len(tc.second) > 1 {
+			second.Shots[0].Beats = tc.second[:1]
+			last := second.Shots[0]
+			last.ID, last.Beats = "d", tc.second[1:]
+			second.Shots = append(second.Shots, last)
+		}
+		for _, sc := range f.Script.Scenes {
+			for i := range sc.Shots {
+				sh := &sc.Shots[i]
+				for _, b := range sh.Beats {
+					sh.Talk = append(sh.Talk, Talk{Who: b.Who, Line: b.Line})
+				}
+			}
+		}
+		id := testcheck.Must(m.Create(ctx, f, source))(t).ID
+		state := testcheck.Must(m.State(ctx, id))(t)
+		var got []Finding
+		for _, finding := range state.Found {
+			if finding.Code == "book_dialogue" {
+				got = append(got, finding)
+			}
+		}
+		if tc.want == "" && len(got) != 0 || tc.want != "" && (len(got) != 1 || got[0].Stops || !strings.Contains(got[0].Detail, tc.want)) {
+			t.Errorf("first %v, second %v: want %q, got %+v", tc.first, tc.second, tc.want, got)
+		}
+	}
+}

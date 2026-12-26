@@ -1,7 +1,9 @@
 package bookstudio
 
 import (
+	"cmp"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -231,6 +233,73 @@ func (s *Script) reviewWriting(sc *Scene, n int) []Finding {
 	return found
 }
 
+// Compare the finished film with the stored book, independent of the
+// editable source excerpts and assignments. A quotation may span shots,
+// and one beat may join several quotations. Keep the first difference
+// advisory, since a director can deliberately adapt the dialogue.
+func (s *Script) reviewBook(book Book) []Finding {
+	const fix = "Compare the dialogue with the original paragraph and keep any intentional changes."
+	type word struct {
+		chapter, paragraph int
+		text, quote        string
+		speaker            *Character
+	}
+	next, stop := iter.Pull(func(yield func(word) bool) {
+		for i, ch := range book.Chapters {
+			for _, p := range ch.Paragraphs {
+				for _, at := range p.quotes() {
+					q := p.Text[at[0]:at[1]]
+					var named *Character
+					if name := p.saidAs(at); name != "" {
+						named = s.namedSpeaker(name)
+					}
+					for w := range strings.FieldsSeq(plainWords(spokenLine(q))) {
+						if !yield(word{i + 1, p.Number, w, q, named}) {
+							return
+						}
+					}
+				}
+			}
+		}
+	})
+	defer stop()
+	for _, sc := range s.Scenes {
+		for _, shot := range sc.Shots {
+			for _, beat := range shot.Beats {
+				if beat.Line == "" {
+					continue
+				}
+				who := beat.Who
+				if v := s.voice(beat.Voice); beat.narrated() && v != nil {
+					if v.Tells {
+						continue
+					}
+					who = cmp.Or(v.Of, v.ID)
+				}
+				for w := range strings.FieldsSeq(plainWords(beat.Line)) {
+					want, ok := next()
+					f := Finding{Shot: shot.ID, Code: "book_dialogue", Fix: fix}
+					switch {
+					case !ok:
+						f.Detail = fmt.Sprintf("The book's dialogue has ended before %q", beat.Line)
+					case want.chapter != sc.Chapter || want.text != w:
+						f.Detail = fmt.Sprintf("At %q in chapter %d, the book has %s in chapter %d, paragraph %d", beat.Line, sc.Chapter, want.quote, want.chapter, want.paragraph)
+					case want.speaker != nil && want.speaker.ID != who:
+						f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, want.speaker.Name, want.quote, s.name(who))
+					}
+					if f.Detail != "" {
+						return []Finding{f}
+					}
+				}
+			}
+		}
+	}
+	if want, ok := next(); ok {
+		return []Finding{{Code: "book_dialogue", Fix: fix, Detail: fmt.Sprintf("The film's dialogue ends before %s in paragraph %d", want.quote, want.paragraph)}}
+	}
+	return nil
+}
+
 // Report the first difference only. One missing line can shift all later beats.
 func (s *Script) reviewDialogue(shot *Shot, report reporter) {
 	const fix = "Compare the lines and speakers with the book and keep any intentional changes."
@@ -322,6 +391,21 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 	}
 }
 
+// A name shared by two characters cannot decide the speaker.
+func (s *Script) namedSpeaker(name string) *Character {
+	var named *Character
+	for i := range s.Characters {
+		c := &s.Characters[i]
+		if plainWords(c.Name) == name {
+			if named != nil {
+				return nil
+			}
+			named = c
+		}
+	}
+	return named
+}
+
 // reviewSpeaker checks a line against who says it in the book, where the book says so beside its quotation.
 func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 	line := " " + plainWords(beat.Line) + " "
@@ -343,7 +427,7 @@ func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 		if name == "" {
 			return
 		}
-		who := find(s.Characters, func(c *Character) bool { return plainWords(c.Name) == name })
+		who := s.namedSpeaker(name)
 		if who == nil || named != nil && named != who {
 			return
 		}

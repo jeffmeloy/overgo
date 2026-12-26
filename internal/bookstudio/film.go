@@ -61,6 +61,7 @@ type Production struct {
 	Sources    []AudioSource       `json:"sources,omitzero" says:"Ordered source files, starting with recording."`
 	Stem       []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
 	Ranges     []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
+	Still      artifact.ID         `json:"still,omitzero" says:"Stored image for editing."`
 	Footage    artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
 	Speech     string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
 	Avatar     string              `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
@@ -96,15 +97,13 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 	if err := st.checkRecording(ctx, f, before); err != nil {
 		return err
 	}
+	if p.Still.Valid() && p.Still != before.Still {
+		if _, _, err := st.selectionShape(ctx, p.Still, true); err != nil {
+			return fmt.Errorf("project image: %w", err)
+		}
+	}
 	if p.Footage.Valid() && p.Footage != before.Footage {
-		data, kind, err := st.file(ctx, p.Footage)
-		if err != nil {
-			return err
-		}
-		if kind != media.MP4MediaType {
-			return fmt.Errorf("the footage must be MP4, got %s", kind)
-		}
-		if _, err := media.DecodeMP4Shape(data); err != nil {
+		if _, _, err := st.selectionShape(ctx, p.Footage, false); err != nil {
 			return fmt.Errorf("footage: %w", err)
 		}
 	}
@@ -406,8 +405,8 @@ func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, er
 		return nil, err
 	}
 	if film.Production.Mode == movie && len(film.Script.Scenes) == 0 && strings.TrimSpace(book) == "" &&
-		!film.Production.Footage.Valid() && !film.Production.Recording.Valid() {
-		return nil, errors.New("a movie needs a book, a script, a recording or footage")
+		!film.Production.Still.Valid() && !film.Production.Footage.Valid() && !film.Production.Recording.Valid() {
+		return nil, errors.New("a movie needs a book, a script, a picture, a recording or footage")
 	}
 	film.ID = base
 	for n := 2; slices.Contains(taken, film.ID); n++ {
@@ -580,7 +579,7 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
-	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
+	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Still, f.Production.Footage, f.Before, f.Changed}
 	for _, take := range f.Production.Rehearsals {
 		files = append(files, take.Clip, take.Sound)
 	}

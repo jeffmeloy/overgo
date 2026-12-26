@@ -73,7 +73,7 @@
         previous.disabled = !!focus || shown.prior.length === 0;
         next.disabled = !!focus || !result.truncated;
         gallery.replaceChildren(...result.artifacts.map((item) => el("article", { class: "artifact" + (item.payload ? "" : " bare") },
-          media(item),
+          media(item), item.payload ? overgo.studioLink(item.descriptor) : null,
           el("div", { class: "artifact-what", title: item.descriptor.media_type || "", text: what(item) }),
           el("div", { class: "note", text: fmt.bytes(item.descriptor.size) }),
           el("div", { class: "note mono", title: item.descriptor.id, text: fmt.shortID(item.descriptor.id) }),

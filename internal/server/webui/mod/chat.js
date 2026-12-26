@@ -857,7 +857,7 @@
         const settings = request ? overgo.table(["control", "value"], Object.entries(request).map(([control, value]) => [control, String(value)])) :
           error ? overgo.failure(error) : el("p", { class: "note", text: "A replayable request was not retained for this output." });
         card.appendChild(el("div", { class: "record" }, settings,
-          el("div", { class: "row" }, overgo.runLink(run.id, item.descriptor.id, "run " + fmt.shortID(run.id)), reuse, el("a", { class: "btn alt", href: url, download: "", text: "download" }))));
+          el("div", { class: "row" }, overgo.runLink(run.id, item.descriptor.id, "run " + fmt.shortID(run.id)), overgo.studioLink(item.descriptor), reuse, el("a", { class: "btn alt", href: url, download: "", text: "download" }))));
       }
       // useSettings: a past run's capability and entries in the composer, its body text as the message.
       function useSettings(recipe, request) {

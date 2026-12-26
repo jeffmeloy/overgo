@@ -12,40 +12,23 @@
       "title": "Open a useful project from an existing result without requiring a book or a model choice.",
       "steps": [
         {
-          "id": "open",
-          "title": "Open a gallery image, clip or recording in Studio and return to the same selection after reload.",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/artifact"
-          ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioOpenAsset$'",
-          "rationale": "Start inside the current Overgo WebUI. Reuse the artifact ID, source request, seed, recipe and parent links. Allow a quick one-off edit before naming a project. Save through the existing film operations and revision checks. Open an older BookStudio film intact. Prove that a missing artifact is named and a second tab cannot overwrite a newer selection. Retain source and output permissions when promoting media."
-        },
-        {
           "id": "actions",
           "title": "Offer actions that fit the selection and the installed recipes.",
-          "depends_on": [
-            "studio-workspace/open"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioActions$'",
           "files": [
             "internal/server",
             "internal/mediacapability"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioActions$'",
           "rationale": "Use a media library on the left, a large monitor, a contextual inspector and a collapsible strip below. Lead with Generate, Edit, Animate, Continue, Perform and Add to scene. Keep model, seed and advanced controls one level down. Test a portrait plus recording, an imported MP4 without motion state and a missing model. Never substitute another recipe silently."
         },
         {
           "id": "takes",
           "title": "Compare two versions, branch from either and restore the earlier choice.",
-          "depends_on": [
-            "studio-workspace/open"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCompareTakes$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCompareTakes$'",
           "rationale": "Reuse alternate takes and Gallery comparison. Offer synchronized before and after views or a draggable divider. Save the prompt, source, masks and settings with each result. Distinguish another seed from rewriting the prompt. Undo, redo and reopen a branch with its original inputs. A late result must stay attached to the request that made it."
         }
       ]
@@ -57,71 +40,68 @@
         {
           "id": "import",
           "title": "Use a file, a clip soundtrack, a recorded take or synthesized speech as the project clock.",
-          "depends_on": [
-            "studio-workspace/open"
-          ],
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSoundtrackSources$'",
           "files": [
             "internal/bookstudio",
             "internal/media",
             "internal/server"
           ],
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSoundtrackSources$'",
           "rationale": "Extend Soundtrack and AudioSource. Accept supported speech, interviews, audiobooks, songs, mixed sound, instrumental audio and silence without a transcript. Preserve originals, channel layout and offsets. Normalize working copies once with explicit time mapping. Check ordered files, 44.1 and 48 kHz, compressed audio delay, missing streams, corrupt input and a mismatched guide."
         },
         {
           "id": "perform",
           "title": "Drop any track onto a portrait and preview a chosen phrase with its original sound.",
-          "depends_on": [
-            "studio-audio/import",
-            "studio-workspace/actions"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioPerformFromTrack$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioPerformFromTrack$'",
-          "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload."
+          "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload.",
+          "depends_on": [
+            "studio-audio/import",
+            "studio-workspace/actions"
+          ]
         },
         {
           "id": "ranges",
           "title": "Direct who performs, listens or stays off camera over each interval.",
-          "depends_on": [
-            "studio-audio/perform"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioDirection$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioDirection$'",
-          "rationale": "Assign any interval to a performer, a listener, a cutaway or a hold. Split, trim, undo and move boundaries by keyboard or pointer. Preserve lip strength, expression, gaze, gesture and framing cues where supported. Check a two-person exchange, an instrumental gap and a silent lead-in. An unassigned range keeps the original audio and cannot silently animate a mouth."
+          "rationale": "Assign any interval to a performer, a listener, a cutaway or a hold. Split, trim, undo and move boundaries by keyboard or pointer. Preserve lip strength, expression, gaze, gesture and framing cues where supported. Check a two-person exchange, an instrumental gap and a silent lead-in. An unassigned range keeps the original audio and cannot silently animate a mouth.",
+          "depends_on": [
+            "studio-audio/perform"
+          ]
         },
         {
           "id": "round-trip",
           "title": "Export and reopen a complete recording-driven video after an interrupted render.",
-          "depends_on": [
-            "studio-audio/ranges",
-            "studio-workspace/takes"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioRoundTrip$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/media"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioRoundTrip$'",
-          "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows."
+          "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows.",
+          "depends_on": [
+            "studio-audio/ranges",
+            "studio-workspace/takes"
+          ]
         },
         {
           "id": "long-clock",
           "title": "Keep long recordings aligned through cuts, crossfades and recovery.",
-          "depends_on": [
-            "studio-audio/round-trip"
-          ],
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
           "files": [
             "internal/bookstudio",
             "internal/media"
           ],
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
-          "rationale": "Drive the real planner with a multi-hour chapter index, several rates, nonintegral frame periods and a fractional last frame. Decode actual joins on short media, checking the first, middle and final samples. Verify no omitted or duplicated source ranges, bounded seeks and memory, continuous timestamps and exact PCM before lossy encoding. Include 64 and 1024 sample overlap regressions."
+          "rationale": "Drive the real planner with a multi-hour chapter index, several rates, nonintegral frame periods and a fractional last frame. Decode actual joins on short media, checking the first, middle and final samples. Verify no omitted or duplicated source ranges, bounded seeks and memory, continuous timestamps and exact PCM before lossy encoding. Include 64 and 1024 sample overlap regressions.",
+          "depends_on": [
+            "studio-audio/round-trip"
+          ]
         }
       ]
     },
@@ -132,58 +112,58 @@
         {
           "id": "generate",
           "title": "Generate and compare variations from text, references and saved looks.",
-          "depends_on": [
-            "studio-workspace/actions",
-            "studio-workspace/takes"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageVariations$'",
           "files": [
             "internal/server",
             "internal/mediacapability"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageVariations$'",
-          "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model."
+          "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model.",
+          "depends_on": [
+            "studio-workspace/actions",
+            "studio-workspace/takes"
+          ]
         },
         {
           "id": "mask",
           "title": "Paint, erase, feather and invert a selection in source image coordinates.",
-          "depends_on": [
-            "studio-canvas/generate"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageMask$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageMask$'",
-          "rationale": "Reuse the tracked selection tools for a single frame. Support zoom, pan, undo and a visible protected area. Test a scaled high-DPI canvas and a rotated source. Save and reopen the mask, compare exact source coordinates and reject stale masks after a crop. Show the source and replacement reference together as in LocAvatar."
+          "rationale": "Reuse the tracked selection tools for a single frame. Support zoom, pan, undo and a visible protected area. Test a scaled high-DPI canvas and a rotated source. Save and reopen the mask, compare exact source coordinates and reject stale masks after a crop. Show the source and replacement reference together as in LocAvatar.",
+          "depends_on": [
+            "studio-canvas/generate"
+          ]
         },
         {
           "id": "region",
           "title": "Replace or remove the selected region, or extend the canvas beyond its edges.",
-          "depends_on": [
-            "studio-canvas/mask"
-          ],
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestStudioMaskedComposite$'",
           "files": [
             "internal/latentimage",
             "internal/media",
             "internal/mediacapability",
             "internal/server"
           ],
-          "verify": "go test -count=1 ./internal/latentimage -run '^TestStudioMaskedComposite$'",
-          "rationale": "Route compatible image edits through existing recipes. Expose the change in the editor. Distinguish native inpainting from compositing a generated replacement. Preserve untouched pixels exactly before encoding, including alpha. Exercise a hole in the mask, a feathered edge and outpainting on two sides. Reject a mismatched result size and demonstrate that an empty mask schedules no generation."
+          "rationale": "Route compatible image edits through existing recipes. Expose the change in the editor. Distinguish native inpainting from compositing a generated replacement. Preserve untouched pixels exactly before encoding, including alpha. Exercise a hole in the mask, a feathered edge and outpainting on two sides. Reject a mismatched result size and demonstrate that an empty mask schedules no generation.",
+          "depends_on": [
+            "studio-canvas/mask"
+          ]
         },
         {
           "id": "finish",
           "title": "Promote a reviewed still to a reusable reference, finished image or first frame.",
-          "depends_on": [
-            "studio-canvas/region"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/mediacapability"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
-          "rationale": "Show before and after at actual pixels. Use available restyle and upscale recipes and retain the original crop, mask, prompt and version. Verify the browser submits the correct masked input, uses the approved result as a character or opening frame and preserves the prior take after reopening. Export a standalone still without creating a movie."
+          "rationale": "Show before and after at actual pixels. Use available restyle and upscale recipes and retain the original crop, mask, prompt and version. Verify the browser submits the correct masked input, uses the approved result as a character or opening frame and preserves the prior take after reopening. Export a standalone still without creating a movie.",
+          "depends_on": [
+            "studio-canvas/region"
+          ]
         }
       ]
     },
@@ -194,72 +174,72 @@
         {
           "id": "shot",
           "title": "Compose a shot from text, opening and closing stills or reference media.",
-          "depends_on": [
-            "studio-workspace/actions",
-            "studio-workspace/takes"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioShotInputs$'",
           "files": [
             "internal/server",
             "internal/mediacapability",
             "internal/latentvideo"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioShotInputs$'",
-          "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint."
+          "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint.",
+          "depends_on": [
+            "studio-workspace/actions",
+            "studio-workspace/takes"
+          ]
         },
         {
           "id": "continue",
           "title": "Extend a saved take or start a new shot from an imported clip.",
-          "depends_on": [
-            "studio-video/shot"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioContinuation$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/latentvideo"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioContinuation$'",
-          "rationale": "Use a saved compatible tail, overlap and drift state for native continuation. Show the boundary and the additional usable duration. For imported video or incompatible state offer an explicitly labeled frame or reference restart. Test both paths, missing state and a draft that cannot save a tail. Preserve the original clip and never charge repeated overlap as new footage."
+          "rationale": "Use a saved compatible tail, overlap and drift state for native continuation. Show the boundary and the additional usable duration. For imported video or incompatible state offer an explicitly labeled frame or reference restart. Test both paths, missing state and a draft that cannot save a tail. Preserve the original clip and never charge repeated overlap as new footage.",
+          "depends_on": [
+            "studio-video/shot"
+          ]
         },
         {
           "id": "impact",
           "title": "Preview which later shots, joins and refinements would change before selecting a take.",
-          "depends_on": [
-            "studio-video/continue"
-          ],
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioTakeDependencyScope$'",
           "files": [
             "internal/bookstudio",
             "internal/server"
           ],
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioTakeDependencyScope$'",
-          "rationale": "Derive the affected range from actual input dependencies and saved film steps. Show why each change is needed. Replace the middle of a native chain and check that dependencies stop at an independent cut unless a later shot explicitly reuses that result. Restore the old branch without recomputation. An export-only change must trigger zero model calls."
+          "rationale": "Derive the affected range from actual input dependencies and saved film steps. Show why each change is needed. Replace the middle of a native chain and check that dependencies stop at an independent cut unless a later shot explicitly reuses that result. Restore the old branch without recomputation. An export-only change must trigger zero model calls.",
+          "depends_on": [
+            "studio-video/continue"
+          ]
         },
         {
           "id": "join",
           "title": "Loop a join and compare the last and first frames with the sound aligned.",
-          "depends_on": [
-            "studio-video/impact",
-            "studio-audio/perform"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioJoinReview$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/media"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioJoinReview$'",
-          "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid."
+          "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid.",
+          "depends_on": [
+            "studio-video/impact",
+            "studio-audio/perform"
+          ]
         },
         {
           "id": "chain",
           "title": "Approve and continue one shot at a time or queue a bounded range unattended.",
-          "depends_on": [
-            "studio-video/join"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioApprovedChain$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioApprovedChain$'",
-          "rationale": "Let the user choose a clip count, time or cost limit, a supported render mode, retries and stop conditions. A new take keeps the prompt. Rewriting shows a diff and respects locked lines. Stop at a failed join, a missing input or a budget limit. Test reload, cancellation at a safe boundary and resume without duplicate work. Keep automatic generation separate from human approval. Refuse draft chains without usable motion state."
+          "rationale": "Let the user choose a clip count, time or cost limit, a supported render mode, retries and stop conditions. A new take keeps the prompt. Rewriting shows a diff and respects locked lines. Stop at a failed join, a missing input or a budget limit. Test reload, cancellation at a safe boundary and resume without duplicate work. Keep automatic generation separate from human approval. Refuse draft chains without usable motion state.",
+          "depends_on": [
+            "studio-video/join"
+          ]
         }
       ]
     },
@@ -270,45 +250,45 @@
         {
           "id": "queue",
           "title": "Show scoped render progress, memory, storage, time and a clear next action.",
-          "depends_on": [
-            "studio-video/impact",
-            "studio-audio/round-trip"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRenderQueue$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRenderQueue$'",
-          "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available."
+          "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available.",
+          "depends_on": [
+            "studio-video/impact",
+            "studio-audio/round-trip"
+          ]
         },
         {
           "id": "finish",
           "title": "Draft quickly and refine only selected takes before assembly.",
-          "depends_on": [
-            "studio-render/queue",
-            "studio-video/chain"
-          ],
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSelectiveRefinement$'",
           "files": [
             "internal/bookstudio",
             "internal/latentvideo",
             "internal/media"
           ],
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSelectiveRefinement$'",
-          "rationale": "Skip valid stages by digest. Keep each take’s draft, final, optional upscale, frame interpolation and sharpening distinct where supported. Honor overlap and original timebase at joins. Compare full and resumed exports using pinned media. A caption change touches zero generation stages. A failed upscale leaves the selected draft and earlier completed work usable."
+          "rationale": "Skip valid stages by digest. Keep each take’s draft, final, optional upscale, frame interpolation and sharpening distinct where supported. Honor overlap and original timebase at joins. Compare full and resumed exports using pinned media. A caption change touches zero generation stages. A failed upscale leaves the selected draft and earlier completed work usable.",
+          "depends_on": [
+            "studio-render/queue",
+            "studio-video/chain"
+          ]
         },
         {
           "id": "cost",
           "title": "Measure the preview and retry paths with real weights before enabling faster defaults.",
-          "depends_on": [
-            "studio-render/finish"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPreviewAndRetryCost$'",
           "files": [
             "cmd/evaluate",
             "internal/bookstudio",
             "internal/latentvideo"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPreviewAndRetryCost$'",
-          "rationale": "Pin recipe, source, seeds, device and budget. Compare existing and proposed first preview, one changed shot and resumed final render. Record cold and warm times, peak VRAM, memory, failures and reused stages. Try bounded Go pipelines, shared GPU stages and cancellation only where traces justify them. Require a repeatable gain with intact sync, identity and protected frames for a default change."
+          "rationale": "Pin recipe, source, seeds, device and budget. Compare existing and proposed first preview, one changed shot and resumed final render. Record cold and warm times, peak VRAM, memory, failures and reused stages. Try bounded Go pipelines, shared GPU stages and cancellation only where traces justify them. Require a repeatable gain with intact sync, identity and protected frames for a default change.",
+          "depends_on": [
+            "studio-render/finish"
+          ]
         }
       ]
     },
@@ -347,61 +327,60 @@
         {
           "id": "outline",
           "title": "Navigate book, chapter, scene, shot, take and frame without loading every clip.",
-          "depends_on": [
-            "studio-workspace/open",
-            "studio-audio/long-clock"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongProject$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongProject$'",
-          "rationale": "Use existing film IDs, shot keys, source passages and review findings. Offer searchable, reusable cards for cast, wardrobe, locations, voices and looks. Open a saved multi-chapter project or start from script, plain text or audio. Virtualize the outline and waveform. Check bounded visible media, exact seeking, unchanged approvals and restored focus after reopening the last chapter."
+          "rationale": "Use existing film IDs, shot keys, source passages and review findings. Offer searchable, reusable cards for cast, wardrobe, locations, voices and looks. Open a saved multi-chapter project or start from script, plain text or audio. Virtualize the outline and waveform. Check bounded visible media, exact seeking, unchanged approvals and restored focus after reopening the last chapter.",
+          "depends_on": [
+            "studio-audio/long-clock"
+          ]
         },
         {
           "id": "timeline",
           "title": "Cut between film, presenters, screen inserts, stills and narration on a multitrack timeline.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSequenceEdit$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries.",
           "depends_on": [
             "studio-production/outline",
             "studio-video/join",
             "studio-audio/ranges"
-          ],
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSequenceEdit$'",
-          "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries."
+          ]
         },
         {
           "id": "story",
           "title": "Plan the next shots from an idea or an existing script and preview the changes.",
-          "depends_on": [
-            "studio-production/timeline",
-            "studio-video/chain"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStoryLocks$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStoryLocks$'",
-          "rationale": "Separate free creative direction from faithful adaptation. Let the editor steer a shot, preview proposed changes to action, camera and sound, and lock dialogue, casting and continuity. Use the chosen take as context. Reject changes to locked passages. Test with saved scripts while the separately validated BookStudio writer is pending. Do not replace or duplicate that writer."
+          "rationale": "Separate free creative direction from faithful adaptation. Let the editor steer a shot, preview proposed changes to action, camera and sound, and lock dialogue, casting and continuity. Use the chosen take as context. Reject changes to locked passages. Test with saved scripts while the separately validated BookStudio writer is pending. Do not replace or duplicate that writer.",
+          "depends_on": [
+            "studio-production/timeline",
+            "studio-video/chain"
+          ]
         },
         {
           "id": "export",
           "title": "Export a range, chapter or full production while keeping finished work reusable.",
-          "depends_on": [
-            "studio-production/timeline",
-            "studio-render/finish"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongExport$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/media"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongExport$'",
-          "rationale": "Exercise the real page with approved saved shots spanning chapters. Offer preview, final MP4, captions and supported editor interchange. Surface missing approvals before work. Interrupt mid-export, resume, decode chapter joins and verify titles, sound, captions, durations and reused outputs. Keep a human-approved golden reference and the live plain-text writer trial separate."
+          "rationale": "Exercise the real page with approved saved shots spanning chapters. Offer preview, final MP4, captions and supported editor interchange. Surface missing approvals before work. Interrupt mid-export, resume, decode chapter joins and verify titles, sound, captions, durations and reused outputs. Keep a human-approved golden reference and the live plain-text writer trial separate.",
+          "depends_on": [
+            "studio-production/timeline",
+            "studio-render/finish"
+          ]
         }
       ]
     },
@@ -412,46 +391,46 @@
         {
           "id": "track",
           "title": "Mark a subject once and correct the mask across motion and occlusion.",
-          "depends_on": [
-            "studio-canvas/mask",
-            "studio-video/shot"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackSelection$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackSelection$'",
-          "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask."
+          "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask.",
+          "depends_on": [
+            "studio-canvas/mask",
+            "studio-video/shot"
+          ]
         },
         {
           "id": "replace",
           "title": "Compare person, object, background and wardrobe changes side by side.",
-          "depends_on": [
-            "studio-edits/track",
-            "studio-workspace/takes"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackedEdits$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/mediacapability"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackedEdits$'",
-          "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact."
+          "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact.",
+          "depends_on": [
+            "studio-edits/track",
+            "studio-workspace/takes"
+          ]
         },
         {
           "id": "quality",
           "title": "Verify replacement identity and temporal stability on moving subjects.",
-          "depends_on": [
-            "studio-edits/replace"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioMovingEditQuality$'",
           "files": [
             "cmd/evaluate",
             "internal/bookstudio",
             "internal/latentvideo",
             "internal/latentimage"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioMovingEditQuality$'",
-          "rationale": "Reuse matching wardrobe and object trials. Fill only missing cases with permitted local references. Compare tracking alone, existing compositing and qualified generative edits on motion, occlusion and reappearance. Check independent identity, boundary flicker, protected pixels before encoding, soundtrack and wall time. Only enable a new method when it wins on its stated task without protected losses."
+          "rationale": "Reuse matching wardrobe and object trials. Fill only missing cases with permitted local references. Compare tracking alone, existing compositing and qualified generative edits on motion, occlusion and reappearance. Check independent identity, boundary flicker, protected pixels before encoding, soundtrack and wall time. Only enable a new method when it wins on its stated task without protected losses.",
+          "depends_on": [
+            "studio-edits/replace"
+          ]
         }
       ]
     },
@@ -462,39 +441,38 @@
         {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
-          "depends_on": [
-            "studio-audio/long-clock"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/latentvideo",
             "internal/bookstudio"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
           "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing.",
-          "requires_win": true
+          "depends_on": [
+            "studio-audio/long-clock"
+          ]
         },
         {
           "id": "speakers",
           "title": "Suggest speaker turns and let the editor correct them before rendering.",
-          "depends_on": [
-            "studio-audio/ranges"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/speechactivity",
             "internal/speechrecognition"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
-          "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice."
+          "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice.",
+          "depends_on": [
+            "studio-audio/ranges"
+          ]
         },
         {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
-          "depends_on": [
-            "studio-audio/import"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/media",
@@ -502,41 +480,42 @@
             "internal/mediacapability",
             "internal/server"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
           "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights.",
-          "requires_win": true
+          "depends_on": [
+            "studio-audio/import"
+          ]
         },
         {
           "id": "dub",
           "title": "Drive a selected face in existing footage with a replacement recording.",
-          "depends_on": [
-            "studio-performance/sync",
-            "studio-video/shot",
-            "studio-canvas/mask"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDubbingPreservesFootage$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/latentvideo",
             "internal/bookstudio",
             "internal/mediacapability"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDubbingPreservesFootage$'",
           "rationale": "Qualify a native editor on consented footage with turns, speech pauses and an occlusion. Require changed mouth timing versus shifted audio while preserving head pose, other faces, background and timestamps. Compare with the unchanged clip and a portrait overlay. A still-face overlay alone cannot establish dubbing. Keep unqualified recipes unavailable.",
-          "requires_win": true
+          "depends_on": [
+            "studio-performance/sync",
+            "studio-video/shot",
+            "studio-canvas/mask"
+          ]
         },
         {
           "id": "direct",
           "title": "Audition a dub or a new performance on a selected video interval.",
-          "depends_on": [
-            "studio-performance/dub",
-            "studio-audio/ranges"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioDubInterval$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioDubInterval$'",
-          "rationale": "Select the face, source range, guide offset, audio to deliver and available expression or lip controls. Resolve shorter or longer recordings explicitly with trim, pad or a revised range. Compare before and after with the same playhead. Save as a take and undo. Prove the neighboring frames and unselected audio remain intact."
+          "rationale": "Select the face, source range, guide offset, audio to deliver and available expression or lip controls. Resolve shorter or longer recordings explicitly with trim, pad or a revised range. Compare before and after with the same playhead. Save as a take and undo. Prove the neighboring frames and unselected audio remain intact.",
+          "depends_on": [
+            "studio-performance/dub",
+            "studio-audio/ranges"
+          ]
         }
       ]
     },
@@ -547,63 +526,63 @@
         {
           "id": "song",
           "title": "Direct a complete song with one performer, a duet or cinematic cutaways.",
-          "depends_on": [
-            "studio-production/timeline",
-            "studio-audio/ranges"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSongArrangement$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/audiodsp"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSongArrangement$'",
-          "rationale": "Use an authorized full-length recording. Offer editable sections, beats, supplied timed lyrics, single-camera or multi-angle performance, and optional shot suggestions. Let users place sections by hand. A directorial pass may vary camera and cutaways while keeping locked vocal timing. Test a manual duet, a repeated chorus, overlapping leads, an instrumental break and an outro. Preserve the original mix."
+          "rationale": "Use an authorized full-length recording. Offer editable sections, beats, supplied timed lyrics, single-camera or multi-angle performance, and optional shot suggestions. Let users place sections by hand. A directorial pass may vary camera and cutaways while keeping locked vocal timing. Test a manual duet, a repeated chorus, overlapping leads, an instrumental break and an outro. Preserve the original mix.",
+          "depends_on": [
+            "studio-production/timeline",
+            "studio-audio/ranges"
+          ]
         },
         {
           "id": "full-song",
           "title": "Verify a complete singing performance beyond speech and short previews.",
-          "depends_on": [
-            "studio-directions/song",
-            "studio-production/export"
-          ],
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioFullSongPlayback$'",
+          "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/bookstudio",
             "internal/latentvideo",
             "internal/media"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioFullSongPlayback$'",
           "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
-          "requires_win": true
+          "depends_on": [
+            "studio-directions/song",
+            "studio-production/export"
+          ]
         },
         {
           "id": "react",
           "title": "Turn sound without words into camera, gesture, lighting or visual cues.",
-          "depends_on": [
-            "studio-audio/ranges",
-            "studio-production/timeline"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSoundCues$'",
           "files": [
             "internal/server",
             "internal/bookstudio",
             "internal/audiodsp"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSoundCues$'",
-          "rationale": "Offer opt-in cue suggestions from transients or energy for ambience, sound effects, instrumental tracks and silence. Preview, reduce intensity, move and lock cues. Use cutaways and idle behavior when there is no vocal. Test a drum hit, a quiet room and a silent tail. No automatic speech, invented words or lip motion on a nonvocal track."
+          "rationale": "Offer opt-in cue suggestions from transients or energy for ambience, sound effects, instrumental tracks and silence. Preview, reduce intensity, move and lock cues. Use cutaways and idle behavior when there is no vocal. Test a drum hit, a quiet room and a silent tail. No automatic speech, invented words or lip motion on a nonvocal track.",
+          "depends_on": [
+            "studio-audio/ranges",
+            "studio-production/timeline"
+          ]
         },
         {
           "id": "live",
           "title": "Rehearse with a microphone or recorded reply, then insert the accepted take.",
-          "depends_on": [
-            "studio-audio/ranges",
-            "studio-render/queue"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLiveInsert$'",
           "files": [
             "internal/server",
             "internal/bookstudio"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLiveInsert$'",
-          "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use."
+          "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use.",
+          "depends_on": [
+            "studio-audio/ranges",
+            "studio-render/queue"
+          ]
         }
       ]
     },
@@ -614,31 +593,31 @@
         {
           "id": "access",
           "title": "Keep the editor usable on narrow screens, with a keyboard and during long jobs.",
-          "depends_on": [
-            "studio-workspace/actions",
-            "studio-audio/perform"
-          ],
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAccess$'",
           "files": [
             "internal/server"
           ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAccess$'",
-          "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time."
+          "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time.",
+          "depends_on": [
+            "studio-workspace/actions",
+            "studio-audio/perform"
+          ]
         },
         {
           "id": "journey",
           "title": "Prove image to performance to edited movie as one recoverable project.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCrossMediaProject$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control.",
           "depends_on": [
             "studio-release/access",
             "studio-canvas/finish",
             "studio-production/export",
             "studio-edits/replace"
-          ],
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCrossMediaProject$'",
-          "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control."
+          ]
         }
       ]
     },

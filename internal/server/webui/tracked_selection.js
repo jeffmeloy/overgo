@@ -69,7 +69,7 @@ export function trackedSelection(overgo, controls) {
         choose(stored.id);
       } catch (err) { status.textContent = overgo.friendlyError(err); }
     };
-    choose(options.has(current) ? current : saved[0]?.source || "");
+    choose(options.has(current) ? current : saved[0]?.source || sources.find(s => s.primary)?.source || "");
     return [card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status), alternate];
   });
   return {
@@ -83,6 +83,7 @@ export function trackedSelection(overgo, controls) {
         const original = selections?.find(s => s.source === a.source);
         if (original) sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original.still });
       }
+      if (film.production.still) sources.push({ source: film.production.still, label: "Project image", still: true, primary: true });
       if (film.production.footage) sources.push({ source: film.production.footage, label: "Project footage" });
       for (const s of film.screens || []) {
         const source = s.original_clip || s.clip;

@@ -62,31 +62,9 @@ func (st *Studio) checkSelections(ctx context.Context, selections, before []Trac
 		if err := s.check(); err != nil {
 			return err
 		}
-		data, kind, err := st.file(ctx, s.Source)
+		width, height, err := st.selectionShape(ctx, s.Source, s.Still)
 		if err != nil {
 			return err
-		}
-		var width, height int
-		switch {
-		case s.Still && (kind == media.PNGMediaType || kind == "image/jpeg"):
-			cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-			if err != nil {
-				return err
-			}
-			width, height = cfg.Width, cfg.Height
-		case !s.Still && kind == media.MP4MediaType:
-			shape, err := media.DecodeMP4Shape(data)
-			if err != nil {
-				return err
-			}
-			width, height = shape.Width, shape.Height
-		default:
-			return errors.New("select a PNG, JPEG or MP4 source")
-		}
-		// A mask occupies one byte per source pixel. Bound the allocation
-		// before trusting dimensions from the file header.
-		if width <= 0 || height <= 0 || height > artifact.MaxContentBytes/width {
-			return errors.New("the mask exceeds the size of one stored file")
 		}
 		for _, key := range s.Keys {
 			if !key.Occluded && bytes.IndexByte(s.MaskAt(key.At, width, height).Pix, 255) < 0 {
@@ -95,6 +73,37 @@ func (st *Studio) checkSelections(ctx context.Context, selections, before []Trac
 		}
 	}
 	return nil
+}
+
+func (st *Studio) selectionShape(ctx context.Context, source artifact.ID, still bool) (int, int, error) {
+	data, kind, err := st.file(ctx, source)
+	if err != nil {
+		return 0, 0, err
+	}
+	var width, height int
+	switch {
+	case still && (kind == media.PNGMediaType || kind == "image/jpeg"):
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return 0, 0, err
+		}
+		width, height = cfg.Width, cfg.Height
+	case !still && kind == media.MP4MediaType:
+		shape, err := media.DecodeMP4Shape(data)
+		if err != nil {
+			return 0, 0, err
+		}
+		width, height = shape.Width, shape.Height
+	default:
+		return 0, 0, errors.New("select a PNG, JPEG or MP4 source")
+	}
+	// A mask occupies one byte per source pixel. Bound the allocation
+	// before trusting dimensions from the file header.
+	if width <= 0 || height <= 0 || height > artifact.MaxContentBytes/width {
+		return 0, 0, errors.New("the mask exceeds the size of one stored file")
+	}
+
+	return width, height, nil
 }
 
 func (s TrackedSelection) check() error {

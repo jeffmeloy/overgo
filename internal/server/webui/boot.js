@@ -314,7 +314,7 @@
   function registerTab(tab) { tabs.push(tab); }
   // routeOf: the tab a hash opens and the view it asks that tab to show.
   function routeOf(id) {
-    if (id.startsWith("runs?")) id = "runs";
+    if (id.startsWith("runs?") || id.startsWith("bookstudio?")) id = id.split("?", 1)[0];
     const view = views.find((v) => v.id === id);
     return view ? { tab: view.view_of, view: view.id } : { tab: tabs.some((t) => t.id === id) ? id : "", view: "" };
   }
@@ -342,6 +342,13 @@
     window.dispatchEvent(new Event("overgo-artifact-focus"));
   }
   function focusedArtifact() { return artifactFocus; }
+  function studioMedia(type) {
+    return ["image/png", "image/jpeg", "video/mp4", "audio/wav", "audio/mpeg", "audio/flac", "audio/mp4"].includes(type);
+  }
+  function studioLink({ id, media_type }) {
+    if (!studioMedia(media_type) || !tabs.some(t => t.id === "bookstudio" && tabSupported(t))) return null;
+    return el("a", { class: "btn alt", href: "#bookstudio?" + new URLSearchParams({ asset: id }), text: "Open in Studio" });
+  }
   // runLink keeps the run and its selected output together across a reload.
   function runLink(run, output, label) {
     const query = new URLSearchParams({ run });
@@ -567,7 +574,7 @@
     return promise.catch(() => null) /* reviewed: the page's one swallowed failure, its reason given by each caller */;
   }
   window.overgo = {
-    api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, runLink, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
+    api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, studioMedia, studioLink, runLink, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
     sseEvents, errors,
     getKey, setKey, modelInfo,
     displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView, showView,

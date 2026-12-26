@@ -16,7 +16,7 @@
       // What went wrong with a person's last change stands over the tab, whatever part of the film they are in.
       const said = el("div", { class: "tab-answer", role: "status", "aria-label": "BookStudio's answer", hidden: true });
       const trouble = el("div");
-      let film = null, open = "", shot = "", watched = "", listing = { films: [], looks: [], choices: {} }, models = {};
+      let film = null, asset = "", open = "", shot = "", watched = "", listing = { films: [], looks: [], choices: {} }, models = {};
 
       // ---- what is asked of the server ----
       const act = async (ask) => {
@@ -306,12 +306,13 @@
         if (!films.length) return overgo.empty("There are no films yet. Start a project below.");
         const input = overgo.controlInput({ type: "pick", label: "Film", options: films.map((each) => [each.id, each.title + " · " + each.shots + (each.shots === 1 ? " shot" : " shots") + (each.running ? " · being made" : "")]) });
         input.value = open;
-        input.addEventListener("change", () => { open = input.value; shot = ""; load(); });
+        input.addEventListener("change", () => selectFilm(input.value));
         return overgo.field("Film", input);
       });
       const list = overgo.read(trouble, (signal) => api.get("/bookstudio/films", { signal }), (now) => {
         listing = now;
-        if (!open && now.films.length) { open = now.films[0].id; load(); }
+        if (!open && !asset) followAddress();
+        if (!open && !asset && now.films.length) selectFilm(now.films[0].id);
         chosen.show(now.films, open);
       }, { loading: null });
 
@@ -743,8 +744,7 @@
             }
             if (!id) {
               const created = await api.post("/bookstudio/create", request, { signal });
-              open = created.film;
-              shot = watched = "";
+              selectFilm(created.film);
               return created;
             }
             return api.post("/bookstudio/edit", { film: id, at: ["production"], was: saved, to: production }, { signal });
@@ -768,7 +768,57 @@
         }));
         return el("div", { class: "row my-s2" }, book, button("Add a book", () => book.click()));
       });
-      panel.append(chosen.host, trouble, view, said);
+      const incoming = el("div", { role: "region", "aria-label": "Studio source" });
+      panel.append(incoming, chosen.host, trouble, view, said);
+      // Opening a shared URL only reads the source. Creating a project is an explicit edit.
+      const preview = overgo.read(incoming, async signal => {
+        const requested = asset;
+        if (!requested) return null;
+        try {
+          const result = await api.get("/artifacts?id=" + encodeURIComponent(requested), { signal });
+          const item = result.artifacts?.find(entry => entry.descriptor.id === requested);
+          if (!item?.payload || !overgo.studioMedia(item.descriptor.media_type)) throw new Error("Choose a stored picture, MP4 or audio track.");
+          return item;
+        } catch (err) { throw new Error("Cannot open " + requested + ". " + overgo.friendlyError(err)); }
+      }, item => {
+        incoming.replaceChildren();
+        if (!item) return;
+        const { id, media_type } = item.descriptor;
+        const kind = overgo.mediaKind(media_type);
+        const tag = kind === "image" ? "img" : kind;
+        const label = { image: "Picture", video: "Clip", audio: "Recording" }[kind];
+        const title = label + " " + overgo.fmt.shortID(id);
+        const start = button("Start editing", async () => {
+          start.disabled = true;
+          const production = kind === "audio" ? { mode: "avatar-audio", recording: id } :
+            { mode: "movie", [kind === "image" ? "still" : "footage"]: id };
+          const created = await ask("/bookstudio/create", { title, production });
+          if (created && start.isConnected && asset === id) selectFilm(created.film);
+          start.disabled = false;
+        }, "primary");
+        incoming.append(card(title,
+          el(tag, { src: contentURL(id), controls: tag !== "img", alt: title, class: "workbench-output" }),
+          el("div", { class: "row" }, start, overgo.artifactLink(id, "Original", true),
+            ...(item.producers || []).map(run => overgo.runLink(run, id)))));
+      }, { loading: null });
+      function selectFilm(id, source = "") {
+        for (const player of incoming.querySelectorAll("audio,video")) player.pause();
+        incoming.replaceChildren();
+        asset = source;
+        open = id;
+        shot = watched = "";
+        if (id) overgo.showView("bookstudio", "bookstudio?" + new URLSearchParams({ film: id }));
+        chosen.show(listing.films, open);
+        view.hidden = true;
+        preview();
+        load();
+      }
+      function followAddress() {
+        if (!location.hash.startsWith("#bookstudio?")) return;
+        const query = new URLSearchParams(location.hash.split("?")[1]);
+        const source = query.get("asset") || "";
+        selectFilm(source ? "" : query.get("film") || "", source);
+      }
       const listed = overgo.quiet(api.get("/v1/models", { signal: overgo.signal }), "the form offers no model that writes");
       const recipes = overgo.quiet(api.get("/generation/capabilities", { signal: overgo.signal }), "the form offers no model that draws or speaks");
       const [served, media] = await Promise.all([listed, recipes]);
@@ -806,7 +856,8 @@
       }
       models.chat = ((served || {}).data || []).map((each) => [each.id, each.id]);
       await list();
-      if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length, projectForm()));
+      overgo.listen(window, "hashchange", followAddress);
+      if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length && !asset, projectForm()));
     },
   });
 })();

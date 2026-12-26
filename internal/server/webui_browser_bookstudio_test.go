@@ -453,3 +453,46 @@ func TestWebUIBrowserBookStudioMixedTimeline(t *testing.T) {
 		t.Fatal("picture edit changed the approved performance or ran a model")
 	}
 }
+
+// A gallery visit previews an immutable asset. Only starting an edit creates a film.
+func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "Studio opens saved media in Chromium")
+	png, wav, clip := avatarClipFixture(t)
+	h, create, video := avatarStudioFixture(t, png, wav, clip)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	image := ws.completion[recipe.TaskImageGen].Outputs[0]
+	audio := ws.completion[recipe.TaskSpeech].Outputs[0]
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#artifacts")
+	defer browser.Close()
+	settle(webuilane.TabBuilt("artifacts"))
+	check(`(() => { window.overgo.openArtifact("` + image.String() + `"); return true; })()`)
+	link := `document.querySelector('#panel-artifacts a[href^="#bookstudio?asset="]')`
+	settle(link + `?.textContent === "Open in Studio"`)
+	check(`(() => { ` + link + `.click(); return true; })()`)
+	picture := `document.querySelector('#panel-bookstudio [aria-label="Studio source"] img')?.naturalWidth > 0`
+	settle(picture)
+	testcheck.NoError(t, browser.Reload(ctx))
+	settle(picture)
+	field := `document.querySelector('#panel-bookstudio [aria-label="Film"]')`
+	check(field + `.options.length === 1 && !` + field + `.value`)
+	check(`(() => { document.querySelector('#panel-bookstudio [aria-label="Studio source"] button').click(); return true; })()`)
+	saved := `location.hash.startsWith("#bookstudio?film=") && document.querySelector('#panel-bookstudio [aria-label="Selection source"]')?.value === "` + image.String() + `"`
+	settle(saved)
+	testcheck.NoError(t, browser.Reload(ctx))
+	settle(saved)
+	for _, source := range []struct {
+		id  artifact.ID
+		tag string
+	}{{video, "video"}, {audio, "audio"}} {
+		check(`(location.hash = "bookstudio?asset=` + source.id.String() + `", true)`)
+		settle(`document.querySelector('#panel-bookstudio [aria-label="Studio source"] ` + source.tag + `')?.readyState > 0`)
+	}
+	check(`(location.hash = "bookstudio?asset=missing", true)`)
+	settle(`document.querySelector('#panel-bookstudio [aria-label="Studio source"]')?.textContent.includes("missing") && !document.querySelector('#panel-bookstudio [aria-label="Studio source"] video, #panel-bookstudio [aria-label="Studio source"] audio')`)
+	check(`(location.hash = "bookstudio?film=crossing", true)`)
+	settle(field + `.value === "crossing" && ` + field + `.options.length === 2`)
+}

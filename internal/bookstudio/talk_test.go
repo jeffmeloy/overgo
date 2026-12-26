@@ -215,6 +215,30 @@ func TestReportedSpeechKeepsTheActionWithoutInventingWords(t *testing.T) {
 func TestReviewAssignedDialogue(t *testing.T) {
 	t.Parallel()
 	s := crossing()
+	// The plan and the actors can agree and still contradict the book.
+	// An echo by a second speaker cannot be attributed by its words alone.
+	for _, tc := range []struct {
+		source string
+		wrong  bool
+	}{
+		{`"Wait," said Tomas.`, true},
+		{`“Wait.” Ines whispered.`, false},
+		{`"Wait," said Tomas. "Wait," said Ines.`, false},
+		{`"Wait," said Tomas. "Wait," he repeated.`, false},
+		{`"Wait," said Tomas. "Wait," Tomas repeated.`, true},
+	} {
+		shot := &s.Scenes[0].Shots[0]
+		shot.Source = tc.source
+		shot.Talk = []Talk{{Who: "ines", Line: "Wait."}}
+		shot.Beats = []Beat{{Who: "ines", Line: "Wait."}}
+		wrong := slices.ContainsFunc(s.Review(), func(f Finding) bool {
+			return f.Code == "said_by_another" && f.Shot == shot.ID && !f.Stops && strings.Contains(f.Detail, "Tomas")
+		})
+		if wrong != tc.wrong {
+			t.Errorf("speaker conflict for %s = %v, want %v", tc.source, wrong, tc.wrong)
+		}
+	}
+	s = crossing()
 	first := &s.Scenes[0].Shots[0]
 	a, b := Beat{Who: "ines", Line: "Wait."}, Beat{Who: "tomas", Line: "Wait."}
 	first.Talk = []Talk{{Who: a.Who, Line: a.Line}, {Who: b.Who, Line: b.Line}, {Who: a.Who, Line: a.Line}}

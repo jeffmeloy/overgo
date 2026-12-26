@@ -121,7 +121,7 @@ func (s *Script) reviewShot(sc *Scene, n int) []Finding {
 	// Compare the finished performance here, outside the writer's retry
 	// loop. A director can deliberately replace the dialogue.
 	if len(shot.Talk) > 0 {
-		shot.reviewDialogue(shot.reporter(&found))
+		s.reviewDialogue(shot, shot.reporter(&found))
 	}
 	if shot.Opens == InTake && n == 0 {
 		shot.reporter(&found)("continues_nothing", true, "Open it with a cut or a dissolve.", "It continues a take and is the first shot of its scene")
@@ -232,7 +232,7 @@ func (s *Script) reviewWriting(sc *Scene, n int) []Finding {
 }
 
 // Report the first difference only. One missing line can shift all later beats.
-func (shot *Shot) reviewDialogue(report reporter) {
+func (s *Script) reviewDialogue(shot *Shot, report reporter) {
 	const fix = "Compare the lines and speakers with the book and keep any intentional changes."
 	next := 0
 	for _, beat := range shot.Beats {
@@ -250,6 +250,11 @@ func (shot *Shot) reviewDialogue(report reporter) {
 		if want := shot.Talk[next]; got != want {
 			report("dialogue_changed", false, fix, "Line %d was assigned as %q to %s and is now %q by %s", next+1, want.Line, want.speaker(), got.Line, got.speaker())
 			return
+		}
+		// A faithful performance can repeat a bad assignment. Check it
+		// here, since another writing attempt cannot change the plan.
+		if beat.spoken() {
+			s.reviewSpeaker(shot, beat, report)
 		}
 		next++
 	}
@@ -320,6 +325,7 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 // reviewSpeaker checks a line against who says it in the book, where the book says so beside its quotation.
 func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 	line := " " + plainWords(beat.Line) + " "
+	var named *Character
 	for _, at := range quoted.FindAllStringIndex(shot.Source, -1) {
 		quote := " " + plainWords(shot.Source[at[0]:at[1]]) + " "
 		if !strings.Contains(quote, line) && (strings.Count(quote, " ") < 4 || !strings.Contains(line, quote)) {
@@ -328,13 +334,23 @@ func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 		if voice := s.voice(beat.Voice); voice != nil && voice.Tells && voice.Of == "" {
 			report("said_in_the_book", false, "Let whoever says it in the book say it on screen.", "%s tells %q, and in the book somebody says it", voice.Name, beat.Line)
 		}
-		if name := speaker(shot.Source[at[1]:]); name != "" && beat.spoken() {
-			who := find(s.Characters, func(c *Character) bool { return plainWords(c.Name) == plainWords(name) })
-			if who != nil && who.ID != beat.Who {
-				report("said_by_another", false, "Give it to "+who.Name+".", "%s says %q, and in the book %s does", s.name(beat.Who), beat.Line, who.Name)
-			}
+		if !beat.spoken() {
+			return
 		}
-		return
+		// A repeated line only identifies its speaker if every matching
+		// quotation names the same person.
+		name := plainWords(speaker(shot.Source[at[1]:]))
+		if name == "" {
+			return
+		}
+		who := find(s.Characters, func(c *Character) bool { return plainWords(c.Name) == name })
+		if who == nil || named != nil && named != who {
+			return
+		}
+		named = who
+	}
+	if named != nil && named.ID != beat.Who {
+		report("said_by_another", false, "Give it to "+named.Name+".", "%s says %q, and in the book %s does", s.name(beat.Who), beat.Line, named.Name)
 	}
 }
 

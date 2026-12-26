@@ -8,6 +8,21 @@
   },
   "items": [
     {
+      "id": "verification",
+      "title": "Repair active verification failures without relaxing media or timing checks.",
+      "steps": [
+        {
+          "id": "shot-receipt",
+          "title": "Check the measured cost of the shared H3 conditions and both passes.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3Ref2VAParity$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-1039. The sweep on ddd8de761 stopped at the H3 stage check. Since e98a82060 the first pass encodes both canvases. Require zero GPU bytes when writing the cached refinement condition, positive peaks on all five GPU stages and one timed entry per stage. Keep the full seeded video and audio comparisons. Resume the broader run on the corrected tree."
+        }
+      ]
+    },
+    {
       "id": "avatar-quality",
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
@@ -21,9 +36,97 @@
             "internal/latentimage",
             "internal/cuda",
             "internal/media",
-            "internal/speechsynth"
+            "internal/speechsynth",
+            "internal/tensor/reference"
           ],
           "rationale": "SQA-1040. At 288x384, 300 frames ran at 13.39 fps with 146 queued and 21.97 s to first picture. At 192x256, 25.78 fps still took 8.81 s including 5.50 s of speech. Overlap speech and video. Require at least 200 unique frames at 24 fps in production and playback with ASR, voice and chat resident. Check backlog, gaps, sync, memory and interruption. Require first visible playback within 3 s of speech end on warm turns. Never count a preloaded clip as live. Retain full-size coverage."
+        }
+      ]
+    },
+    {
+      "id": "repair-advice",
+      "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
+      "steps": [
+        {
+          "id": "transfer-evidence",
+          "title": "Require six audited wins and report uncertainty before releasing a strategy for transfer.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^Test(EditorStrategyScreensAuditedMissesBeforeRetainedRepairs|StrategyQualificationRequiresStoredReceipts)$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-1038. Replay the frozen four-rescue screen unchanged. Six wins with no losses are the first two-sided exact sign rejection at 5%. Test four, five and six on 35 paired cases. Use only the public count of 58 to project power against both controls. A successful replay of a negative screen cannot qualify a candidate."
+        },
+        {
+          "id": "argument-edit",
+          "title": "Compare one reversible argument repair with supplying the tool signature and removing a JSON fence.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolver(RepairCases|ArgumentEdit)$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "The prior 6/12 tie included 12 fenced failures. Strict removal alone repaired five. Freeze one editor proposal from up to eight completed development misses after signature prefill. Charge the prefix within 96 tokens. Test 24 calls on four unseen APIs against plain, prompt, signature, exact fence removal and two matched random controls. Require protected answers and rollback. Stop on loss or futility. This diagnostic cannot release a candidate, L2 or any sealed case."
+        },
+        {
+          "id": "qualified-candidate",
+          "title": "Freeze one independently qualified candidate before sealed evaluation.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "SQA-1038. A completed screen can be negative. Bind a winner to its receipt and audit all 35 non-history cases, zero protected losses, budget and at least six net gains. Report uncertainty and power before exposure. Refuse partial or tied results. Never open any of the 58 cases in this check."
+        },
+        {
+          "id": "confirm",
+          "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "Keep all 58 sealed unless one pinned instruction or adapter has a verified audit of all 35 non-history cases with at least six net gains over search within budget and no protected loss. Freeze before exposure. No tuning. Reset L0 per case. Pair against search and length-matched placebo or rank/norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss or context-only gain.",
+          "depends_on": [
+            "repair-advice/qualified-candidate"
+          ]
+        },
+        {
+          "id": "qualified-edit",
+          "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/inference"
+          ],
+          "rationale": "SQA-1038. The 8013cdf52 edit tied the prompt at 6 of 12. Keep it stopped. Require a new reversible winner on disjoint failures and protected anchors that beats the best prompt and decoding control under the same budget. Do not run L2 on a tied edit."
+        },
+        {
+          "id": "improver-test",
+          "title": "Test one L2 change to the editor on the fast 4B diagnostic tasks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference"
+          ],
+          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
+          "depends_on": [
+            "repair-advice/qualified-edit"
+          ]
+        },
+        {
+          "id": "live-candidate",
+          "title": "Shadow the confirmed candidate in the local repair loop with rollback.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/inference",
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Require a win on the 58. Run bounded propose, test and land episodes in shadow with independent checks, fixed permissions, restart and rollback. Abort on scope breach or false credit. Report net fixes, review time, refusals, GPU cost and break-even uses. Keep activation separate. Only after confirmation and an L2 win, resume compounding, memory and feedback studies, base portability and domain transfer on fresh families per 97ed5abe5 and overgo_plans/r3_plan.json.",
+          "depends_on": [
+            "repair-advice/confirm"
+          ]
         }
       ]
     },
@@ -106,75 +209,6 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
-        }
-      ]
-    },
-    {
-      "id": "repair-advice",
-      "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
-      "steps": [
-        {
-          "id": "qualified-candidate",
-          "title": "Freeze one independently qualified candidate before sealed evaluation.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "SQA-1038. A completed screen can be negative. Bind a winner to its receipt and audit all 35 non-history cases, zero protected losses, budget and at least four net gains. Report uncertainty and power before exposure. Refuse partial or tied results. Never open any of the 58 cases in this check."
-        },
-        {
-          "id": "confirm",
-          "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Keep all 58 sealed unless one pinned instruction or adapter has a verified audit of all 35 non-history cases with at least four net gains over search within budget and no protected loss. Freeze before exposure. No tuning. Reset L0 per case. Pair against search and length-matched placebo or rank/norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss or context-only gain.",
-          "depends_on": [
-            "repair-advice/qualified-candidate"
-          ]
-        },
-        {
-          "id": "qualified-edit",
-          "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/inference"
-          ],
-          "rationale": "SQA-1038. The 8013cdf52 edit tied the prompt at 6 of 12. Keep it stopped. Require a new reversible winner on disjoint failures and protected anchors that beats the best prompt and decoding control under the same budget. Do not run L2 on a tied edit."
-        },
-        {
-          "id": "improver-test",
-          "title": "Test one L2 change to the editor on the fast 4B diagnostic tasks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
-          "depends_on": [
-            "repair-advice/qualified-edit"
-          ]
-        },
-        {
-          "id": "live-candidate",
-          "title": "Shadow the confirmed candidate in the local repair loop with rollback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/inference",
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Require a win on the 58. Run bounded propose, test and land episodes in shadow with independent checks, fixed permissions, restart and rollback. Abort on scope breach or false credit. Report net fixes, review time, refusals, GPU cost and break-even uses. Keep activation separate. Only after confirmation and an L2 win, resume compounding, memory and feedback studies, base portability and domain transfer on fresh families per 97ed5abe5 and overgo_plans/r3_plan.json.",
-          "depends_on": [
-            "repair-advice/confirm"
-          ]
         }
       ]
     },

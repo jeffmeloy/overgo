@@ -199,9 +199,12 @@ func (w *Worker) ResetPeakBytes() (devicestats.MemoryStats, error) {
 
 // accountingRead takes read of the worker's ledger on the caller's thread, refused once the worker is closed.
 func accountingRead[T any](w *Worker, read func(*driver.Library) T) (T, error) {
+	var none T
+	if w == nil {
+		return none, errors.New("CUDA worker is closed")
+	}
 	select {
 	case <-w.done:
-		var none T
 		return none, errors.New("CUDA worker is closed")
 	default:
 		return read(w.ledger), nil

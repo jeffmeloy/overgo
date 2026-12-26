@@ -6,9 +6,7 @@ import (
 	"fmt"
 
 	"overgo/internal/checked"
-	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
-	"overgo/internal/devicestats"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -25,9 +23,7 @@ type referenceEditDenoiserStats struct {
 // referenceEditDenoiserCUDASession owns weights, text K/V, and retained
 // per-layer self-attention K/V.
 type referenceEditDenoiserCUDASession struct {
-	worker *device.Worker
-	cuda   *executor.Executor
-	allocs device.AllocationSet
+	denoiserDevice
 
 	cold                   *DenoiserProgram
 	warm                   map[int]*DenoiserProgram
@@ -35,7 +31,6 @@ type referenceEditDenoiserCUDASession struct {
 	coldExecution          *executor.IndexedGraph
 	warmExecutions         map[int]*executor.IndexedGraph
 	targets                map[int]*executor.RetainedTargets
-	headBuffer             *executor.DeviceBuffer
 	cacheKeys, cacheValues []*executor.DeviceBuffer
 	contextRetained        *executor.RetainedOutputs
 	// negativeRetained is the negative context's keys and values, bound to every step graph, where the session runs
@@ -43,13 +38,12 @@ type referenceEditDenoiserCUDASession struct {
 	negativeRetained *executor.RetainedOutputs
 	historyProgram   *DenoiserProgram
 	historyFrames    int
-	ctx              context.Context
 	stats            referenceEditDenoiserStats
 }
 
 // newReferenceEditDenoiserCUDASession compiles each bounded prefix shape, each
 // block guided by attention where it is NAG's. The session it gives has no
-// text context yet: projectContext gives it one.
+// text context yet: projectContexts gives it one.
 func newReferenceEditDenoiserCUDASession(
 	ctx context.Context,
 	checkpoint referenceEditCheckpoint,
@@ -77,6 +71,7 @@ func newReferenceEditDenoiserCUDASession(
 		return nil, err
 	}
 	// The session decodes each tensor from the open checkpoint as it uploads it.
+	defer closeOnError(&session, &err)
 	defer func() { err = errors.Join(err, weights.Close()) }()
 	config.NumLayers = layers
 	precision := DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: true}
@@ -94,21 +89,16 @@ func newReferenceEditDenoiserCUDASession(
 			return nil, err
 		}
 	}
-	worker, err := device.New(ordinal)
+	core, err := newDenoiserDevice(ordinal)
 	if err != nil {
 		return nil, err
 	}
-	cuda, err := executor.NewWithWorker(worker)
-	if err != nil {
-		return nil, errors.Join(err, worker.Close())
-	}
 	session = &referenceEditDenoiserCUDASession{
-		worker: worker, cuda: cuda, allocs: device.NewAllocationSet(worker),
-		cold: cold, warm: warm, warmExecutions: make(map[int]*executor.IndexedGraph),
-		targets: make(map[int]*executor.RetainedTargets), ctx: ctx,
-		stats: referenceEditDenoiserStats{Layers: layers, HistoryTokens: localAttentionFrames * geometry.Seq / framesPerChunk},
+		denoiserDevice: core,
+		cold:           cold, warm: warm, warmExecutions: make(map[int]*executor.IndexedGraph),
+		targets: make(map[int]*executor.RetainedTargets),
+		stats:   referenceEditDenoiserStats{Layers: layers, HistoryTokens: localAttentionFrames * geometry.Seq / framesPerChunk},
 	}
-	defer closeOnError(&session, &err)
 	session.contextExecution, err = executor.CompileIndexed(contextOutputs(cold.contextKeys, cold.contextValues)...)
 	if err == nil {
 		session.coldExecution, err = executor.CompileExternalIndexed(stepHistoryOutputs(cold)...)
@@ -124,19 +114,20 @@ func newReferenceEditDenoiserCUDASession(
 	if err != nil {
 		return session, err
 	}
-	executions := []*executor.IndexedGraph{session.contextExecution, session.coldExecution}
-	for _, execution := range session.warmExecutions {
-		executions = append(executions, execution)
+	graphs := []weightGraph{{cold.contextWeightInputs, session.contextExecution}, {cold.stepWeightInputs, session.coldExecution}}
+	for start, execution := range session.warmExecutions {
+		graphs = append(graphs, weightGraph{warm[start].stepWeightInputs, execution})
 	}
-	for _, execution := range executions {
-		if err = cuda.PrepareCompiled(ctx, execution.Graph); err != nil {
+	for _, g := range graphs {
+		if err = session.cuda.PrepareCompiled(ctx, g.graph.Graph); err != nil {
 			return session, err
 		}
 	}
-	if err = session.uploadWeights(weights); err != nil {
+	if _, err = session.uploadWeights(ctx, weights, graphs...); err != nil {
 		return session, err
 	}
-	if err = session.prepareHistoryCache(totalFrames); err != nil {
+	session.stats.WeightBytes = session.WeightBytes
+	if err = session.prepareHistoryCache(ctx, totalFrames); err != nil {
 		return session, err
 	}
 	cold.weights = nil
@@ -146,7 +137,7 @@ func newReferenceEditDenoiserCUDASession(
 	return session, nil
 }
 
-func (s *referenceEditDenoiserCUDASession) prepareHistoryCache(totalFrames int) error {
+func (s *referenceEditDenoiserCUDASession) prepareHistoryCache(ctx context.Context, totalFrames int) error {
 	programs := map[int]*DenoiserProgram{tensor.FirstOffset: s.cold}
 	executions := map[int]*executor.IndexedGraph{tensor.FirstOffset: s.coldExecution}
 	for startFrame, program := range s.warm {
@@ -166,16 +157,16 @@ func (s *referenceEditDenoiserCUDASession) prepareHistoryCache(totalFrames int) 
 	if err != nil {
 		return err
 	}
-	s.headBuffer, err = s.cuda.AllocateDeviceBuffer(s.ctx, headBytes)
+	s.headBuffer, err = s.cuda.AllocateDeviceBuffer(ctx, headBytes)
 	if err != nil {
 		return err
 	}
 	for range s.stats.Layers {
-		key, err := s.cuda.AllocateDeviceBuffer(s.ctx, cacheBytes)
+		key, err := s.cuda.AllocateDeviceBuffer(ctx, cacheBytes)
 		if err != nil {
 			return err
 		}
-		value, err := s.cuda.AllocateDeviceBuffer(s.ctx, cacheBytes)
+		value, err := s.cuda.AllocateDeviceBuffer(ctx, cacheBytes)
 		if err != nil {
 			return errors.Join(err, key.Release())
 		}
@@ -230,74 +221,13 @@ func stepHistoryOutputs(program *DenoiserProgram) []*tensor.Tensor {
 	return outputs
 }
 
-func (s *referenceEditDenoiserCUDASession) uploadWeights(weights *DenoiserWeights) error {
-	type binding struct {
-		execution *executor.IndexedGraph
-		node      *tensor.Tensor
-	}
-	graphs := []struct {
-		program   *DenoiserProgram
-		execution *executor.IndexedGraph
-		context   bool
-	}{
-		{s.cold, s.contextExecution, true},
-		{s.cold, s.coldExecution, false},
-	}
-	for startFrame, program := range s.warm {
-		graphs = append(graphs, struct {
-			program   *DenoiserProgram
-			execution *executor.IndexedGraph
-			context   bool
-		}{program, s.warmExecutions[startFrame], false})
-	}
-	// An opened set decodes each tensor as it is taken, so the host holds one at a time.
-	return weights.each(func(name string, values []float32) error {
-		var binds []binding
-		var prototype *tensor.Tensor
-		for _, item := range graphs {
-			node := item.program.stepWeightInputs.Node(name)
-			if item.context {
-				node = item.program.contextWeightInputs.Node(name)
-			}
-			if node == nil {
-				continue
-			}
-			if prototype != nil && !tensor.Compatible(prototype, node) {
-				return fmt.Errorf("reference edit denoiser weight %s disagrees across graphs", name)
-			}
-			prototype = node
-			binds = append(binds, binding{item.execution, node})
-		}
-		if len(binds) == 0 {
-			return nil
-		}
-		payload, err := encodeWeightPayload(values, prototype.Type)
-		if err != nil {
-			return err
-		}
-		pointer, err := s.allocs.Upload(s.ctx, payload)
-		if err != nil {
-			return err
-		}
-		s.stats.WeightBytes += uint64(len(payload))
-		for _, bind := range binds {
-			slot, ok := bind.execution.Graph.InputSlot(bind.node)
-			if !ok {
-				return fmt.Errorf("reference edit denoiser weight %s is not compiled", name)
-			}
-			bind.execution.Inputs.Pointers[slot] = pointer
-		}
-		return nil
-	})
-}
-
 // projectContexts gives the session the text context its chunks attend to:
 // each layer's keys and values of it, kept on the device and bound to every
 // step graph, and where the session runs NAG, the negative context's beside
 // them, which a session that runs none is not given. A session that had
 // contexts lets those go once the new ones are bound, so a resident session
 // edits under one instruction after another.
-func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negativeContext []float32) (err error) {
+func (s *referenceEditDenoiserCUDASession) projectContexts(ctx context.Context, textContext, negativeContext []float32) (err error) {
 	guided := len(s.cold.stepNegativeKeys) > 0
 	if guided == (negativeContext == nil) {
 		return fmt.Errorf("reference edit denoiser: a session that runs NAG takes a negative context and one that runs none takes none, and this one runs NAG %t", guided)
@@ -308,7 +238,7 @@ func (s *referenceEditDenoiserCUDASession) projectContexts(textContext, negative
 			return nil, err
 		}
 		return s.cuda.ExecuteRetainedCompiled(
-			s.ctx, s.contextExecution.Graph,
+			ctx, s.contextExecution.Graph,
 			map[*tensor.Tensor]reference.Value{s.cold.contextInput: value},
 			s.contextExecution.Inputs, nil, nil,
 		)
@@ -438,13 +368,6 @@ func (s *referenceEditDenoiserCUDASession) Stats() referenceEditDenoiserStats {
 	return s.stats
 }
 
-func (s *referenceEditDenoiserCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
-	if s == nil || s.worker == nil {
-		return devicestats.MemoryStats{}, errors.New("reference edit denoiser: closed")
-	}
-	return s.worker.MemoryStats()
-}
-
 // ResetHistory starts a new request while retaining weights and text K/V.
 func (s *referenceEditDenoiserCUDASession) ResetHistory() error {
 	if s == nil || s.cuda == nil {
@@ -458,27 +381,9 @@ func (s *referenceEditDenoiserCUDASession) Close() error {
 	if s == nil {
 		return nil
 	}
-	var errs []error
-	for _, held := range []*executor.RetainedOutputs{s.contextRetained, s.negativeRetained} {
-		if held != nil {
-			errs = append(errs, held.Release())
-		}
-	}
+	err := errors.Join(s.contextRetained.Release(), s.negativeRetained.Release(),
+		executor.ReleaseDeviceBuffers(append(s.cacheKeys, s.cacheValues...)...))
 	s.contextRetained, s.negativeRetained = nil, nil
-	errs = append(errs, executor.ReleaseDeviceBuffers(append(s.cacheKeys, s.cacheValues...)...))
 	s.cacheKeys, s.cacheValues = nil, nil
-	if s.headBuffer != nil {
-		errs = append(errs, s.headBuffer.Release())
-		s.headBuffer = nil
-	}
-	errs = append(errs, s.allocs.Close())
-	if s.cuda != nil {
-		errs = append(errs, s.cuda.Close())
-		s.cuda = nil
-	}
-	if s.worker != nil {
-		errs = append(errs, s.worker.Close())
-		s.worker = nil
-	}
-	return errors.Join(errs...)
+	return errors.Join(err, s.releaseStorage(), s.close())
 }

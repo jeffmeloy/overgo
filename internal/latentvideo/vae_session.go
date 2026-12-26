@@ -144,12 +144,12 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 	return session, nil
 }
 
-func (s *vaeDecoderCUDASession) uploadWeights(ctx context.Context, checkpoint string) error {
+func (s *vaeDecoderCUDASession) uploadWeights(ctx context.Context, checkpoint string) (err error) {
 	reader, err := openWanCheckpoint(checkpoint)
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	defer func() { err = errors.Join(err, reader.Close()) }()
 	s.weights = make([]vaeDeviceWeights, len(s.Plan.Operations))
 	for index, op := range s.Plan.Operations {
 		values, readErr := reader.ReadBindingValues(op.BindingValues())
@@ -664,6 +664,46 @@ func (s *vaeDecoderCUDASession) temporalDownsample(state *device.State, out, x d
 		&out, &x, &prior.ptr, &weight, &bias, &channelsArg, &framesArg, &priorFramesArg, &spatialArg, &outFramesArg, &count)
 }
 
+// runChunk uploads one planar chunk and alternates the same two activation
+// buffers for both directions of the causal codec. The caller owns the stream
+// across chunks and consumes the result before reusing either buffer.
+func (s *vaeDecoderCUDASession) runChunk(ctx context.Context, state *device.State, scope string, stream *media.CodecChunkStream[pytorchzip.TensorBinding, vaeDeviceOpState], chunkIndex, firstFrame int, staging []float32, input media.CodecVolume[driver.DevicePtr]) (media.CodecVolume[driver.DevicePtr], error) {
+	if err := ctx.Err(); err != nil {
+		return input, err
+	}
+	x, err := s.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, tensor.FirstOffset), len(staging))
+	if err != nil {
+		return input, err
+	}
+	if err := state.Driver.MemcpyHtoD(x, driver.Bytes(staging)); err != nil {
+		return input, err
+	}
+	input.Storage = x
+	actIndex := tensor.FirstOffset
+	volume, _, runErr := media.ExecuteCodecChunk(scope, stream, chunkIndex, firstFrame, input, func(index int, operation media.CodecOperation[pytorchzip.TensorBinding], opState *vaeDeviceOpState, current media.CodecVolume[driver.DevicePtr]) (media.CodecVolume[driver.DevicePtr], error) {
+		if err := ctx.Err(); err != nil {
+			return media.CodecVolume[driver.DevicePtr]{}, err
+		}
+		actIndex = tensor.SingletonExtent - actIndex
+		var opStarted time.Time
+		if s.profile != nil {
+			opStarted = time.Now()
+		}
+		next, frames, height, width, stepErr := s.runOp(ctx, state, index, chunkIndex, operation, s.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
+		if s.profile != nil {
+			if syncErr := state.Driver.StreamSynchronize(state.Stream); syncErr != nil {
+				return media.CodecVolume[driver.DevicePtr]{}, syncErr
+			}
+			s.profile[operation.Name] += time.Since(opStarted)
+		}
+		return media.CodecVolume[driver.DevicePtr]{Storage: next, Channels: operation.OutputChannels, Frames: frames, Height: height, Width: width}, stepErr
+	})
+	if runErr != nil {
+		return volume, fmt.Errorf("%s chunk %d: %w", scope, chunkIndex, runErr)
+	}
+	return volume, nil
+}
+
 // DecodeContext streams the plan over the latent volume on CUDA: host denorm
 // (z*std+mean) per chunk, upload, the op chain with device temporal caches,
 // clamp to [-1,1], then per-frame device-to-host emission through the sink. It
@@ -695,33 +735,11 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 	for chunkIndex := range latentFrames {
 		if err := s.worker.Do(ctx, func(state *device.State) error {
 			denormalizeLatentChunk(staging, z, stats, plan.ZDim, latentFrames, spatial, chunkIndex)
-			x, err := s.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, tensor.FirstOffset), plan.ZDim*spatial)
+			volume, err := s.runChunk(ctx, state, "vae cuda decode", stream, chunkIndex, chunkIndex, staging, media.CodecVolume[driver.DevicePtr]{
+				Channels: plan.ZDim, Frames: tensor.SingletonExtent, Height: latentH, Width: latentW,
+			})
 			if err != nil {
 				return err
-			}
-			if err := state.Driver.MemcpyHtoD(x, driver.Bytes(staging)); err != nil {
-				return err
-			}
-			actIndex := tensor.FirstOffset
-			volume, _, runErr := media.ExecuteCodecChunk("vae cuda decode", stream, chunkIndex, chunkIndex, media.CodecVolume[driver.DevicePtr]{
-				Storage: x, Channels: plan.ZDim, Frames: tensor.SingletonExtent, Height: latentH, Width: latentW,
-			}, func(index int, operation media.CodecOperation[pytorchzip.TensorBinding], opState *vaeDeviceOpState, current media.CodecVolume[driver.DevicePtr]) (media.CodecVolume[driver.DevicePtr], error) {
-				if err := ctx.Err(); err != nil {
-					return media.CodecVolume[driver.DevicePtr]{}, err
-				}
-				actIndex = tensor.SingletonExtent - actIndex
-				opStarted := time.Now()
-				next, frames, height, width, stepErr := s.runOp(ctx, state, index, chunkIndex, operation, s.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
-				if s.profile != nil {
-					if syncErr := state.Driver.StreamSynchronize(state.Stream); syncErr != nil {
-						return media.CodecVolume[driver.DevicePtr]{}, syncErr
-					}
-					s.profile[operation.Name] += time.Since(opStarted)
-				}
-				return media.CodecVolume[driver.DevicePtr]{Storage: next, Channels: operation.OutputChannels, Frames: frames, Height: height, Width: width}, stepErr
-			})
-			if runErr != nil {
-				return fmt.Errorf("vae cuda decode chunk %d: %w", chunkIndex, runErr)
 			}
 			x, frames, h, w := volume.Storage, volume.Frames, volume.Height, volume.Width
 			if !checked.Equal(h, geometry.height) || !checked.Equal(w, geometry.width) {
@@ -796,6 +814,9 @@ func (s *vaeDecoderCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
 // held them beside the denoiser's next run.
 // They are freed whatever a context says (device.Worker.Cleanup).
 func (s *vaeDecoderCUDASession) releaseWorkspace() error {
+	if s == nil || s.worker == nil {
+		return nil
+	}
 	return s.worker.Cleanup(func(state *device.State) error {
 		return errors.Join(state.Driver.StreamSynchronize(state.Stream), s.freeBuffers(state))
 	})

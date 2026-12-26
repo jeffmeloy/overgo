@@ -23,15 +23,10 @@ const chunkCausalSampler = "chunk-causal flow"
 // projected by the student's own projection. It is compiled for one clip's geometry, and a request of another is
 // refused at Reset, so its director loads one for it.
 type WanStudentRuntime struct {
-	runtime         *referenceEditRuntime
-	profile         Profile
-	text            TextConditioningSpec
-	encoder         string
-	projection      projectionWeights
-	projectionBytes int64
-	memo            wanConditioning
-	held            func() error
-	runs            int
+	editSession
+	text    TextConditioningSpec
+	encoder string
+	memo    wanConditioning
 	// attention is the NAG the student's blocks were compiled with, which a request asks through its nag preset;
 	// a request asking other is refused at Reset, so its director loads a runtime for it.
 	attention sampling.NormalizedAttention
@@ -76,13 +71,10 @@ func LoadWanStudentRuntime(ctx context.Context, store artifact.Repository, path 
 	if err != nil {
 		return nil, errors.Join(err, release())
 	}
-	runtime, err := NewReferenceEditRuntime(ReferenceEditRuntimeConfig{
-		WanDirectory: student.base, EditCheckpoint: student.checkpoint, Policy: profile.Policy, LatentStats: profile.LatentStats,
-		Source:         SourceVideoShape{Channels: media.RGBChannels, Frames: request.Frames, Height: request.Height, Width: request.Width},
-		FramesPerChunk: schedule.FramesPerChunk, LocalAttentionFrames: schedule.LocalAttention,
-		Timesteps: schedule.Timesteps, Sigmas: schedule.Sigmas, ContextTimestep: schedule.ContextTimestep, Warp: schedule.Warp,
-		Layers: config.NumLayers, DeviceOrdinal: device.DefaultOrdinal(), CodecLibrary: true, Attention: request.Guidance.Attention,
-	})
+	source := SourceVideoShape{Channels: media.RGBChannels, Frames: request.Frames, Height: request.Height, Width: request.Width}
+	compiled := schedule.runtimeConfig(student.base, student.checkpoint, profile, source, config.NumLayers, device.DefaultOrdinal())
+	compiled.Attention = request.Guidance.Attention
+	runtime, err := NewReferenceEditRuntime(compiled)
 	if err != nil {
 		return nil, errors.Join(err, release())
 	}
@@ -92,8 +84,8 @@ func LoadWanStudentRuntime(ctx context.Context, store artifact.Repository, path 
 	}
 	// The student's projection is not the base's, so its contexts are kept under its checkpoint too.
 	return &WanStudentRuntime{
-		runtime: runtime, profile: profile, text: text, encoder: named + "\x00" + student.checkpoint,
-		projection: projection, projectionBytes: projectionBytes, attention: request.Guidance.Attention, held: release,
+		editSession: editSession{runtime: runtime, clipSession: clipSession{profile: profile, held: release}}, text: text, encoder: named + "\x00" + student.checkpoint,
+		memo: wanConditioning{proj: &projection, projBytes: projectionBytes}, attention: request.Guidance.Attention,
 	}, nil
 }
 
@@ -140,13 +132,8 @@ func (r *WanStudentRuntime) Reset(request WanRequest) error {
 	if err != nil {
 		return err
 	}
-	volume, err := media.DownsampledVolume(request.Frames, request.Height, request.Width, r.profile.Policy.VAEStride)
-	if err != nil {
+	if err := r.admitGeometry(request, r.runtime.editPlan.Latent); err != nil {
 		return err
-	}
-	latent := r.runtime.editPlan.Latent
-	if !checked.Equal(media.VolumeGeometry{Frames: latent.LatentFrames, Height: latent.LatentHeight, Width: latent.LatentWidth}, volume) {
-		return fmt.Errorf("latent video: request differs from the resident student's geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	if request.Guidance.Attention != r.attention {
 		return fmt.Errorf("latent video: request differs from the resident student's NAG (%w)", capabilityruntime.ErrResidentRefuses)
@@ -171,18 +158,7 @@ func (r *WanStudentRuntime) Generate(ctx context.Context, request WanRequest) (E
 	if r.attention.On() {
 		prompts = append(prompts, request.NegativePrompt)
 	}
-	contexts, err := r.memo.recall(r.encoder, prompts, func(prompts []string) ([][]float32, error) {
-		conditioned, err := textConditioningsWithWeights(ctx, r.text, r.projection, r.projectionBytes, prompts...)
-		contexts := make([][]float32, len(conditioned))
-		for index, result := range conditioned {
-			contexts[index] = result.Context
-		}
-		return contexts, err
-	})
-	if err != nil {
-		return EncodedVideo{}, err
-	}
-	encoder, err := newServedEncoder(ctx, request.Format, request.ClipFinish, r.profile.SampleFPS, SignedUnitPixels)
+	contexts, err := r.memo.projected(ctx, r.text, r.encoder, prompts)
 	if err != nil {
 		return EncodedVideo{}, err
 	}
@@ -190,13 +166,11 @@ func (r *WanStudentRuntime) Generate(ctx context.Context, request WanRequest) (E
 	if r.attention.On() {
 		negative = contexts[1]
 	}
-	video, err := writeClip(ctx, encoder, func(sink VideoFrameSink) error {
-		_, err := r.runtime.RunGuided(ctx, contexts[0], negative, int64(request.Seed), nil, nil, sink)
+	video, err := r.write(ctx, request.Format, request.ClipFinish, SignedUnitPixels, func(sink VideoFrameSink) error {
+		_, err := r.runtime.Run(ctx, editInputs{text: contexts[0], negative: negative, seed: int64(request.Seed)}, sink)
 		return err
 	})
 	if err == nil {
-		r.runs++
-		video.ResidentRun = r.runs
 		video.Preset = media.Preset{Width: request.Width, Height: request.Height, Frames: request.Frames, Steps: request.Steps,
 			Guidance: request.GuideScale, Sampler: chunkCausalSampler, Shift: request.Shift}
 	}
@@ -216,7 +190,8 @@ func (r *WanStudentRuntime) Close() error {
 	if r == nil {
 		return nil
 	}
-	return closeHeldRuntime(&r.runtime, &r.held)
+	r.memo = wanConditioning{}
+	return r.editSession.close()
 }
 
 // RegisterWanStudentRuntime binds the student's generation to the stages of the generation definition Wan has; a

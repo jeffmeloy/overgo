@@ -64,16 +64,11 @@ func TestSelfForcingMatchesItsUpstreamGolden(t *testing.T) {
 		t.Fatalf("overgo's text context runs at cosine %.6f against its own code's, below %.4f", textCosine, selfForcingTextCosine)
 	}
 	frames := (record.LatentFrames-1)*profile.Policy.VAEStride[0] + 1
-	runtime := testcheck.Must(NewReferenceEditRuntime(ReferenceEditRuntimeConfig{
-		WanDirectory: wan, EditCheckpoint: checkpoint, Policy: profile.Policy, LatentStats: profile.LatentStats,
-		Source:         SourceVideoShape{Channels: 3, Frames: frames, Height: policy.SourceHeight, Width: policy.SourceWidth},
-		FramesPerChunk: condition.FramesPerChunk, LocalAttentionFrames: condition.LocalAttention,
-		Timesteps: condition.Timesteps, Sigmas: condition.Sigmas, ContextTimestep: condition.ContextTimestep, Warp: condition.Warp,
-		Layers: base.NumLayers, DeviceOrdinal: 0, CodecLibrary: true,
-	}))(t)
+	source := SourceVideoShape{Channels: 3, Frames: frames, Height: policy.SourceHeight, Width: policy.SourceWidth}
+	runtime := testcheck.Must(NewReferenceEditRuntime(condition.runtimeConfig(wan, checkpoint, profile, source, base.NumLayers, 0)))(t)
 	t.Cleanup(func() { testcheck.NoError(t, runtime.Close()) })
 	decoded := 0
-	result := testcheck.Must(runtime.Run(t.Context(), upstream, record.Seed, nil, nil, func(_ int, _ []float32, height, width int) error {
+	result := testcheck.Must(runtime.Run(t.Context(), editInputs{text: upstream, seed: record.Seed}, func(_ int, _ []float32, height, width int) error {
 		if height != policy.SourceHeight || width != policy.SourceWidth {
 			t.Fatalf("a frame decoded at %d x %d, want %d x %d", width, height, policy.SourceWidth, policy.SourceHeight)
 		}

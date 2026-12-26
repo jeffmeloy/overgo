@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -16,48 +15,44 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/dataroot"
-	"overgo/internal/devicestats"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 )
 
-func TestLiveEditRetainedDenoiser(t *testing.T) {
+func retainedEditFixture(t *testing.T) (referenceEditCheckpoint, DenoiserConfig, []float32, string) {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
-	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
+	dir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); os.IsNotExist(err) {
 		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)
 	}
-	policy := DenoiserPolicy{
-		NumTrainTimesteps: 1000, SinusoidalPeriod: 10000, RotaryFrequencyBase: 10000,
-		VAEStride: [3]int{4, 8, 8},
-	}
-	base := testcheck.Must(LoadDenoiserConfig(wanDir, policy))(t)
-	checkpoint, err := CompileReferenceEditCheckpoint(
-		filepath.Join(filepath.Dir(wanDir), "LiveEdit", "ar-forcing_002000.pt"), base,
-	)
-	if err != nil {
-		t.Fatalf("UNAVAILABLE: LiveEdit checkpoint: %v", err)
-	}
+	base := testcheck.Must(LoadDenoiserConfig(dir, referenceDenoiserPolicy))(t)
+	checkpoint := testcheck.Must(CompileReferenceEditCheckpoint(
+		filepath.Join(filepath.Dir(dir), "LiveEdit", "ar-forcing_002000.pt"), base,
+	))(t)
+	text := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
+	return checkpoint, base, text, roots.Models
+}
 
-	source := encodeRetainedDenoiserSource(t, roots.Models)
+func editDenoiser(t *testing.T, checkpoint referenceEditCheckpoint, geometry LatentGeometry, layers, local, total int, text []float32) *referenceEditDenoiserCUDASession {
+	t.Helper()
+	session := testcheck.Must(newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, layers, geometry.LatentFrames, local, total, 0, sampling.NormalizedAttention{}))(t)
+	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
+	testcheck.NoError(t, session.projectContexts(t.Context(), text, nil))
+	return session
+}
+
+func TestLiveEditRetainedDenoiser(t *testing.T) {
+	checkpoint, base, text, models := retainedEditFixture(t)
+	source := encodeRetainedDenoiserSource(t, models)
 	current := loadRetainedDenoiserCurrent(t)
 	geometry := LatentGeometry{
 		Channels: 2 * base.InDim, LatentFrames: 1, LatentHeight: 2, LatentWidth: 4,
 		Grid: [3]int{1, 1, 2}, Seq: 2,
 	}
-	context := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
 	started := time.Now()
-	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, 2, 1, 1, 2, 0, sampling.NormalizedAttention{})
-	if err == nil {
-		err = session.projectContexts(context, nil)
-	}
-	testcheck.NoError(t, err)
-	defer func() {
-		if session != nil {
-			_ = session.Close()
-		}
-	}()
+	session := editDenoiser(t, checkpoint, geometry, 2, 1, 2, text)
 	headE, blockE, err := CompileTimestepConditioning([]float64{900}, session.cold.timestepWeights)
 	testcheck.NoError(t, err)
 	var outputs [][]float32
@@ -93,13 +88,7 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 	}
 	retainedWall := time.Since(started)
 	testcheck.NoError(t, session.Close())
-	session = nil
-	fresh, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, 2, 1, 1, 2, 0, sampling.NormalizedAttention{})
-	if err == nil {
-		err = fresh.projectContexts(context, nil)
-	}
-	testcheck.NoError(t, err)
-	defer fresh.Close()
+	fresh := editDenoiser(t, checkpoint, geometry, 2, 1, 2, text)
 	second := testcheck.Must(fresh.cold.PatchifyLatent(retainedDenoiserChunk(current, source, 1)))(t)
 	coldSecond := testcheck.Must(fresh.RunChunk(t.Context(), second, blockE, headE, 0, true))(t)
 	historyEffect := testcheck.MaxAbsDiff(outputs[1], coldSecond)
@@ -113,31 +102,13 @@ func TestLiveEditRetainedDenoiser(t *testing.T) {
 }
 
 func TestLiveEditRetainedDenoiserReplaysExactly(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	wanDir := roots.ResolveModelPath("Wan2.1-T2V-1.3B")
-	if _, err := os.Stat(filepath.Join(wanDir, "config.json")); os.IsNotExist(err) {
-		t.Fatalf("UNAVAILABLE: Wan denoiser config: %v", err)
-	}
-	policy := DenoiserPolicy{
-		NumTrainTimesteps: 1000, SinusoidalPeriod: 10000, RotaryFrequencyBase: 10000,
-		VAEStride: [3]int{4, 8, 8},
-	}
-	base := testcheck.Must(LoadDenoiserConfig(wanDir, policy))(t)
-	checkpoint := testcheck.Must(CompileReferenceEditCheckpoint(
-		filepath.Join(filepath.Dir(wanDir), "LiveEdit", "ar-forcing_002000.pt"), base,
-	))(t)
+	checkpoint, _, text, _ := retainedEditFixture(t)
 	geometry := LatentGeometry{
 		Channels: checkpoint.Config.InDim, LatentFrames: 3, LatentHeight: 32, LatentWidth: 64,
 		Grid: [3]int{3, 16, 32}, Seq: 3 * 16 * 32,
 	}
 	layers := 2
-	context := readRetainedDenoiserF32(t, testcheck.FixturePath(t, "fixtures/wan/raw/g1_cond_context.f32le"), base.TextLen*base.Dim)
-	session, err := newReferenceEditDenoiserCUDASession(t.Context(), checkpoint, geometry, layers, 3, 21, 21, 0, sampling.NormalizedAttention{})
-	if err == nil {
-		err = session.projectContexts(context, nil)
-	}
-	testcheck.NoError(t, err)
-	defer session.Close()
+	session := editDenoiser(t, checkpoint, geometry, layers, 21, 21, text)
 	combined := make([]float32, geometry.Channels*geometry.LatentFrames*geometry.LatentHeight*geometry.LatentWidth)
 	for index := range combined {
 		combined[index] = float32(index%257-128) / 257
@@ -252,12 +223,4 @@ func latentAgreement(got, want []float32) (cosine, normalizedRMS float64) {
 		deltaNorm += delta * delta
 	}
 	return dot / math.Sqrt(gotNorm*wantNorm), math.Sqrt(deltaNorm / wantNorm)
-}
-
-// ExecutionStats is the session worker's launch and copy counters, an accounting read (device.Worker.ExecutionStats).
-func (s *referenceEditDenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
-	if s == nil || s.worker == nil {
-		return devicestats.ExecutionStats{}, errors.New("reference edit denoiser: closed")
-	}
-	return s.worker.ExecutionStats()
 }

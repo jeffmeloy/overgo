@@ -281,7 +281,20 @@ func (memo *wanConditioning) contexts(ctx context.Context, spec TextConditioning
 	if err != nil {
 		return nil, nil, err
 	}
-	contexts, err := memo.recall(content, []string{request.Prompt, request.NegativePrompt}, func(prompts []string) ([][]float32, error) {
+	contexts, err := memo.projected(ctx, spec, content, []string{request.Prompt, request.NegativePrompt})
+	if err != nil {
+		return nil, nil, err
+	}
+	return contexts[0], contexts[1], nil
+}
+
+// projected uses the session's projection for every miss. A student supplies
+// its own weights and includes their checkpoint in the cache identity.
+func (memo *wanConditioning) projected(ctx context.Context, spec TextConditioningSpec, identity string, prompts []string) ([][]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return memo.recall(identity, prompts, func(prompts []string) ([][]float32, error) {
 		if memo.proj == nil {
 			weights, sourceBytes, err := loadProjectionWeights(spec.ProjectionDir)
 			if err != nil {
@@ -300,10 +313,6 @@ func (memo *wanConditioning) contexts(ctx context.Context, spec TextConditioning
 		}
 		return out, nil
 	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return contexts[0], contexts[1], nil
 }
 
 // recall gives each prompt's context under the encoder: the cache's where it holds one, and otherwise what encode

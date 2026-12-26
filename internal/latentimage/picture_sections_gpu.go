@@ -19,9 +19,7 @@ import (
 type pictureSections struct {
 	root          string
 	width, height int
-	// session is the session the sections run in, and owned whether they opened it.
-	session *graphruntime.ResidentSession
-	owned   bool
+	pictureSession
 	encoder *PictureEncoder
 	depth   *vitencoder.DepthCard
 	// depthContent is the identity of the checkpoint bytes depth was read from: a checkpoint replaced under its name
@@ -32,7 +30,7 @@ type pictureSections struct {
 // newPictureSections are the sections of a canvas of width by height of the model at root, nothing built yet, run in
 // session where it is given.
 func newPictureSections(root string, width, height int, session *graphruntime.ResidentSession) *pictureSections {
-	return &pictureSections{root: root, width: width, height: height, session: session}
+	return &pictureSections{root: root, width: width, height: height, pictureSession: pictureSession{session: session}}
 }
 
 // sections are the generator's picture sections, at its request's canvas, which a session's requests share, run in
@@ -48,8 +46,17 @@ func (g *Generator) sections() *pictureSections {
 	return g.pictures
 }
 
-// deviceSession is the session the sections run in, opened the first time it is asked for where none was lent.
-func (s *pictureSections) deviceSession() (*graphruntime.ResidentSession, error) {
+// pictureSession borrows the generator's session when supplied. Otherwise
+// the first encoder or depth request opens one for this owner alone.
+type pictureSession struct {
+	session *graphruntime.ResidentSession
+	owned   bool
+}
+
+func (s *pictureSession) deviceSession(ctx context.Context) (*graphruntime.ResidentSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.session == nil {
 		session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
 		if err != nil {
@@ -60,10 +67,22 @@ func (s *pictureSections) deviceSession() (*graphruntime.ResidentSession, error)
 	return s.session, nil
 }
 
-// pictureEncoder is the sections' picture encoder, built the first time it is asked for.
+func (s *pictureSession) release(program *graphruntime.ResidentProgram) error {
+	session, owned := s.session, s.owned
+	*s = pictureSession{}
+	if owned {
+		return session.Close()
+	}
+	if program != nil {
+		return session.Release(program)
+	}
+	return nil
+}
+
+// pictureEncoder is built the first time a request needs it.
 func (s *pictureSections) pictureEncoder(ctx context.Context) (*PictureEncoder, error) {
 	if s.encoder == nil {
-		session, err := s.deviceSession()
+		session, err := s.deviceSession(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +116,7 @@ func (s *pictureSections) depthCard(ctx context.Context) (*vitencoder.DepthCard,
 	if err != nil {
 		return nil, err
 	}
-	session, err := s.deviceSession()
+	session, err := s.deviceSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -110,16 +129,10 @@ func (s *pictureSections) close() error {
 	if s == nil {
 		return nil
 	}
-	var err error
-	if s.encoder != nil {
-		err = s.encoder.Close()
-	}
+	err := s.encoder.Close()
 	if s.depth != nil {
 		err = errors.Join(err, s.depth.Close())
 	}
-	if s.owned {
-		err = errors.Join(err, s.session.Close())
-	}
-	s.encoder, s.depth, s.depthContent, s.session, s.owned = nil, nil, "", nil, false
-	return err
+	s.encoder, s.depth, s.depthContent = nil, nil, ""
+	return errors.Join(err, s.release(nil))
 }

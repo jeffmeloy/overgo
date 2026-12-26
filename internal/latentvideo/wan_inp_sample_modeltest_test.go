@@ -3,7 +3,6 @@
 package latentvideo
 
 import (
-	"context"
 	"encoding/json"
 	"image"
 	"math"
@@ -13,7 +12,6 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
@@ -82,21 +80,12 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 	vaeMetas := testcheck.Must(readWanCatalog(vaePath))(t)
 	encPlan := testcheck.Must(CompileVAEEncoderPlan(vaeMetas))(t)
 	encSession := testcheck.Must(newVAEEncoderCUDASession(vaePath, encPlan, 0))(t)
-	encode := func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-		lat, _, encErr := encSession.Encode(c, plan, source)
-		return lat, encErr
-	}
-	codecProfile := SourceCodecProfile{
-		InputChannels:  media.RGBChannels,
-		LatentChannels: len(profile.LatentStats.Mean),
-		Stride:         profile.Policy.VAEStride,
-		LatentStats:    profile.LatentStats,
-	}
-	condBoth := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
+	codecProfile := profile.codecProfile()
+	condBoth := testcheck.Must(encSession.conditioning(ctx, WanConditioningRequest{
 		Mode: WanConditioningInP, Profile: codecProfile, Width: 480, Height: 768, Frames: 81,
 		StartImages: []image.Image{startImg}, EndImages: []image.Image{endImg},
 	}))(t)
-	condStartOnly := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
+	condStartOnly := testcheck.Must(encSession.conditioning(ctx, WanConditioningRequest{
 		Mode: WanConditioningInP, Profile: codecProfile, Width: 480, Height: 768, Frames: 81,
 		StartImages: []image.Image{startImg},
 	}))(t)

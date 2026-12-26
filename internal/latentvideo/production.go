@@ -22,12 +22,14 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
+	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensor"
@@ -720,7 +722,7 @@ type WanRequest struct {
 	Schedule string `json:"schedule,omitzero"`
 	// Conditioning carries optional visual conditioning slots (start/end pictures
 	// or control clip) for conditioned Wan 2.1 Fun runs.
-	Conditioning *WanConditioningInput `json:"-"`
+	Conditioning *WanConditioningRequest `json:"-"`
 	// StartImage and EndImage name stored picture artifacts for picture-to-video
 	// runs (Wan2.1-Fun-1.3B-InP) and optional start frame for Control/Camera; EndImage is optional.
 	StartImage artifact.ID `json:"start_image,omitzero" label:"start picture" media:"image"`
@@ -831,6 +833,10 @@ type SourceVideo struct {
 	Fitted   *SourceFitting `json:"fitted,omitzero"`
 }
 
+func (s SourceVideo) shape() SourceVideoShape {
+	return SourceVideoShape{Channels: s.Channels, Frames: s.Frames, Height: s.Height, Width: s.Width}
+}
+
 // ReferenceEditRequest carries the reference edit in one of two forms: the
 // compiled condition with decoded source pixels, or the clip form a page
 // composes (a prompt, a seed and the source clip's artifact id), which the
@@ -891,10 +897,11 @@ func (request ReferenceEditRequest) SessionKey() (string, error) {
 		Steps    []int64   `json:"steps"`
 		Sigmas   []float32 `json:"sigmas"`
 		Timestep int64     `json:"context_timestep"`
+		Warp     bool      `json:"warp,omitempty"`
 	}{
 		Shape: [4]int{request.Source.Channels, request.Source.Frames, request.Source.Height, request.Source.Width},
 		Chunk: [2]int{request.Condition.FramesPerChunk, request.Condition.LocalAttention}, Steps: request.Condition.Timesteps,
-		Sigmas: request.Condition.Sigmas, Timestep: request.Condition.ContextTimestep,
+		Sigmas: request.Condition.Sigmas, Timestep: request.Condition.ContextTimestep, Warp: request.Condition.Warp,
 	})
 	if err != nil {
 		return "", err
@@ -914,6 +921,7 @@ type editConditionRecord struct {
 	Timesteps       []int64      `json:"timesteps"`
 	Sigmas          []float32    `json:"sigmas"`
 	ContextTimestep int64        `json:"context_timestep"`
+	Warp            bool         `json:"warp,omitempty"`
 	Seed            int64        `json:"seed"`
 	Format          ClipFormat   `json:"format,omitzero"`
 	ClipFinish
@@ -947,7 +955,7 @@ func (c ReferenceEditCondition) Record() editConditionRecord {
 	return editConditionRecord{
 		TextContext: recordTensor(c.TextContext), InitialNoise: recordTensor(c.InitialNoise),
 		FramesPerChunk: c.FramesPerChunk, LocalAttention: c.LocalAttention,
-		Timesteps: c.Timesteps, Sigmas: c.Sigmas, ContextTimestep: c.ContextTimestep, Seed: c.Seed, Format: c.Format,
+		Timesteps: c.Timesteps, Sigmas: c.Sigmas, ContextTimestep: c.ContextTimestep, Warp: c.Warp, Seed: c.Seed, Format: c.Format,
 		ClipFinish: c.ClipFinish,
 	}
 }
@@ -955,6 +963,28 @@ func (c ReferenceEditCondition) Record() editConditionRecord {
 // Record names a source clip exactly without holding its pixels.
 func (s SourceVideo) Record() sourceVideoRecord {
 	return sourceVideoRecord{Pixels: recordTensor(s.Pixels), Channels: s.Channels, Frames: s.Frames, Height: s.Height, Width: s.Width, Fitted: s.Fitted}
+}
+
+const (
+	editConditionPort recipe.PortName = "condition"
+	editSourcePort    recipe.PortName = "source"
+)
+
+// Inputs lends the resolved tensors to the edit stage. Only their settings
+// and byte digests belong in the workflow record.
+func (r ReferenceEditRequest) Inputs() (map[recipe.PortName]capabilityruntime.MappedInput, error) {
+	condition, err := capabilityruntime.InputContent("overgo.liveedit-conditioning-record.v1", r.Condition.Record())
+	if err != nil {
+		return nil, err
+	}
+	source, err := capabilityruntime.InputContent("overgo.source-video-record.v1", r.Source.Record())
+	if err != nil {
+		return nil, err
+	}
+	return map[recipe.PortName]capabilityruntime.MappedInput{
+		editConditionPort: {Value: r.Condition, Content: condition},
+		editSourcePort:    {Value: r.Source, Content: source},
+	}, nil
 }
 
 type wanPlan struct{ request WanRequest }
@@ -984,11 +1014,11 @@ func registerReferenceEditRuntime(runtime *workflowruntime.Runtime, modelID arti
 	if err := workflowruntime.RegisterResolvedStage(runtime, modelrecipe.ModuleReferenceVideoPrepare, modelID,
 		func(ctx context.Context, step workflowruntime.StepRequest) (referenceEditPlan, error) {
 			defer processmeasure.Stage(ctx, "request read by its stage")()
-			condition, err := workflowruntime.ScalarInput[ReferenceEditCondition](step, "condition")
+			condition, err := workflowruntime.ScalarInput[ReferenceEditCondition](step, editConditionPort)
 			if err != nil {
 				return referenceEditPlan{}, err
 			}
-			source, err := workflowruntime.ScalarInput[SourceVideo](step, "source")
+			source, err := workflowruntime.ScalarInput[SourceVideo](step, editSourcePort)
 			request := ReferenceEditRequest{Condition: condition, Source: source}
 			return referenceEditPlan{request: request}, errors.Join(err, ValidateReferenceEditRequest(request))
 		}, nil); err != nil {

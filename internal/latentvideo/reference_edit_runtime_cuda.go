@@ -35,8 +35,25 @@ type ReferenceEditRuntimeConfig struct {
 	// it through cuDNN, on a machine that has it (libraryRoute).
 	CodecLibrary bool
 	// Attention is NAG in each block's cross-attention, which a run given a
-	// negative context guides by (RunGuided); its zero value guides nothing.
+	// negative context guides by (Run); its zero value guides nothing.
 	Attention sampling.NormalizedAttention
+}
+
+// The editor and student compile the same chunk schedule. Prompt, source
+// pixels and noise are request inputs and never held by the configuration.
+func (c ReferenceEditCondition) runtimeConfig(base, checkpoint string, profile Profile, source SourceVideoShape, layers, ordinal int) ReferenceEditRuntimeConfig {
+	return ReferenceEditRuntimeConfig{
+		WanDirectory: base, EditCheckpoint: checkpoint, Policy: profile.Policy, LatentStats: profile.LatentStats,
+		Source: source, FramesPerChunk: c.FramesPerChunk, LocalAttentionFrames: c.LocalAttention,
+		Timesteps: c.Timesteps, Sigmas: c.Sigmas, ContextTimestep: c.ContextTimestep, Warp: c.Warp,
+		Layers: layers, DeviceOrdinal: ordinal, CodecLibrary: true,
+	}
+}
+
+type editInputs struct {
+	text, negative       []float32
+	source, initialNoise []float32
+	seed                 int64
 }
 
 type referenceEditRuntimeResult struct {
@@ -99,10 +116,7 @@ func NewReferenceEditRuntime(config ReferenceEditRuntimeConfig) (runtime *refere
 	if err != nil {
 		return nil, err
 	}
-	sourcePlan, err := CompileSourceCodecBoundary(SourceCodecProfile{
-		InputChannels: encoderGraph.InputChannels, LatentChannels: encoderGraph.LatentChannels,
-		Stride: encoderGraph.Stride, LatentStats: config.LatentStats,
-	}, config.Source)
+	sourcePlan, err := encoderGraph.sourcePlan(config.LatentStats, config.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -171,18 +185,9 @@ func NewReferenceEditRuntime(config ReferenceEditRuntimeConfig) (runtime *refere
 	return runtime, err
 }
 
-// Run edits a source clip under one request's condition: the text context of
-// its instruction and the seed its noise is drawn from. The denoiser keeps the
-// keys and values of the context it was last given and projects another only
-// when a request's differs, as the encoder keeps the latent of the source it
-// was last given.
-func (r *referenceEditRuntime) Run(ctx context.Context, textContext []float32, seed int64, source, initialNoise []float32, sink VideoFrameSink) (referenceEditRuntimeResult, error) {
-	return r.RunGuided(ctx, textContext, nil, seed, source, initialNoise, sink)
-}
-
-// RunGuided is Run with each block's cross-attention guided away from a negative prompt's context by the runtime's
-// NAG; a runtime with NAG is given one, and one without is given none.
-func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negativeContext []float32, seed int64, source, initialNoise []float32, sink VideoFrameSink) (result referenceEditRuntimeResult, err error) {
+// Run keeps the last context projection and source latent. Only a guided
+// student takes a negative context, and students never take a source clip.
+func (r *referenceEditRuntime) Run(ctx context.Context, input editInputs, sink VideoFrameSink) (result referenceEditRuntimeResult, err error) {
 	if r == nil {
 		return result, errors.New("reference edit runtime: closed")
 	}
@@ -191,7 +196,7 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	if r.encoder == nil && !r.checkpoint.student() || r.denoiser == nil || r.decoder == nil || sink == nil {
 		return result, errors.New("reference edit runtime: closed or missing sink")
 	}
-	if r.checkpoint.student() && !checked.Empty(source) {
+	if r.checkpoint.student() && !checked.Empty(input.source) {
 		return result, errors.New("reference edit runtime: a text-to-video student reads no source clip")
 	}
 	if ctx == nil {
@@ -205,21 +210,22 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	}
 	// The contexts are of the denoiser's one extent, so their bytes one after the other name the pair.
 	fingerprint := sha256.New()
-	fingerprint.Write(driver.Bytes(textContext))
-	fingerprint.Write(driver.Bytes(negativeContext))
+	fingerprint.Write(driver.Bytes(input.text))
+	fingerprint.Write(driver.Bytes(input.negative))
 	if given := [sha256.Size]byte(fingerprint.Sum(nil)); given != r.contextFingerprint {
 		projected := processmeasure.Stage(ctx, "text context projected")
-		err := r.denoiser.projectContexts(textContext, negativeContext)
+		err := r.denoiser.projectContexts(ctx, input.text, input.negative)
 		projected()
 		if err != nil {
 			return result, err
 		}
 		r.contextFingerprint = given
 	}
-	noise, err := newEditNoiseStream(seed, r.config.DeviceOrdinal)
+	noise, err := newEditNoiseStream(input.seed, r.config.DeviceOrdinal)
 	if err != nil {
 		return result, err
 	}
+	initialNoise := input.initialNoise
 	if checked.Empty(initialNoise) {
 		initialElements, ok := checked.ProductInt(r.editPlan.Latent.Channels, r.editPlan.Latent.LatentFrames, r.editPlan.Latent.LatentHeight, r.editPlan.Latent.LatentWidth)
 		spatial, spatialOK := checked.MulInt(r.editPlan.Latent.LatentHeight, r.editPlan.Latent.LatentWidth)
@@ -233,7 +239,7 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	} else if err := noise.Advance(len(initialNoise)); err != nil {
 		return result, err
 	}
-	sourceLatent, sourceStats, err := r.encodeSource(ctx, source)
+	sourceLatent, sourceStats, err := r.encodeSource(ctx, input.source)
 	if err != nil {
 		return result, err
 	}
@@ -280,16 +286,8 @@ func (r *referenceEditRuntime) RunGuided(ctx context.Context, textContext, negat
 	if err = errors.Join(err, r.denoiser.cuda.ReleaseStageMemory()); err != nil {
 		return result, err
 	}
-	decoded := processmeasure.Stage(ctx, "clip decoded")
-	result.Decode, err = r.decoder.DecodeContext(
-		ctx, r.config.LatentStats, result.Latent,
-		r.editPlan.Latent.LatentFrames, r.editPlan.Latent.LatentHeight, r.editPlan.Latent.LatentWidth, sink,
-	)
-	decoded()
-	if err == nil {
-		result.DecoderMemory, err = r.decoder.MemoryStats()
-	}
-	return result, errors.Join(err, r.decoder.releaseWorkspace())
+	result.Decode, result.DecoderMemory, err = r.decoder.decodeClip(ctx, r.config.LatentStats, result.Latent, r.editPlan.Latent, sink)
+	return result, err
 }
 
 // encodeSource gives the source clip's latent and what encoding it took: the latent held when the clip is the one
@@ -306,8 +304,8 @@ func (r *referenceEditRuntime) encodeSource(ctx context.Context, source []float3
 		stats.WallSeconds = float64(tensor.FirstOffset)
 		return r.sourceLatent, stats, nil
 	}
-	latent, stats, err := r.encoder.Encode(ctx, r.sourcePlan, source)
-	if err = errors.Join(err, r.encoder.codec.releaseWorkspace()); err != nil {
+	latent, stats, err := r.encoder.encodeStage(ctx, r.sourcePlan, source)
+	if err != nil {
 		return nil, stats, err
 	}
 	r.sourceFingerprint, r.sourceLatent, r.sourceStats = fingerprint, latent, stats
@@ -373,18 +371,6 @@ func (r *referenceEditRuntime) Close() error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var errs []error
-	if r.decoder != nil {
-		errs = append(errs, r.decoder.Close())
-		r.decoder = nil
-	}
-	if r.denoiser != nil {
-		errs = append(errs, r.denoiser.Close())
-		r.denoiser = nil
-	}
-	if r.encoder != nil {
-		errs = append(errs, r.encoder.Close())
-		r.encoder = nil
-	}
-	return errors.Join(errs...)
+	r.sourceLatent = nil
+	return errors.Join(closeField(&r.decoder), closeField(&r.denoiser), closeField(&r.encoder))
 }

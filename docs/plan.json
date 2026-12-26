@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "interface-drift",
-      "title": "Share model capabilities and media ownership before adding more Studio callers.",
-      "steps": [
-        {
-          "id": "latent-media-runtime",
-          "title": "Share video and image session cleanup, codec ownership and conditioning inputs.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestMediaRuntimeOwnership$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/mediacapability"
-          ],
-          "rationale": "Consolidate duplicated CUDA ownership, codec and edit paths while retaining model-specific residency and tensor shapes. Check partial setup, cancellation, repeated release, request identity and bitwise output. Keep independent reference calculations. Use existing model checks for affected kernels."
-        }
-      ]
-    },
-    {
       "id": "studio-canvas",
       "title": "Create, edit and animate stills without leaving the project.",
       "steps": [

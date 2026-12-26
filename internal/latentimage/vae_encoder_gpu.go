@@ -16,9 +16,7 @@ import (
 // keeps its bound program and what the latent's normalization reads, not the
 // host copies of the weights it put on the card (SQA-435).
 type PictureEncoder struct {
-	session *graphruntime.ResidentSession
-	// owned is whether the encoder opened its session, and closes it.
-	owned   bool
+	pictureSession
 	encoder *VAEEncoder
 	graph   *VAEEncoderProgram
 	program *graphruntime.ResidentProgram
@@ -27,15 +25,16 @@ type PictureEncoder struct {
 // NewPictureEncoder places a checkpoint's encoder on the device for pictures of
 // height by width, in a session of its own.
 func NewPictureEncoder(ctx context.Context, root string, height, width int) (_ *PictureEncoder, err error) {
-	session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
+	var owner pictureSession
+	session, err := owner.deviceSession(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("picture encoder: device: %w", err)
 	}
 	encoder, err := newPictureEncoderIn(ctx, session, root, height, width)
 	if err != nil {
-		return nil, errors.Join(err, session.Close())
+		return nil, errors.Join(err, owner.release(nil))
 	}
-	encoder.owned = true
+	encoder.pictureSession = owner
 	return encoder, nil
 }
 
@@ -65,7 +64,7 @@ func bindPictureEncoder(ctx context.Context, session *graphruntime.ResidentSessi
 	}
 	// The weights are on the card; Encode reads the bound program, the geometry and the latent's statistics alone.
 	graph.feeds, graph.boundaries, encoder.CodecProgram = nil, nil, media.CodecProgram[[]float32]{}
-	return &PictureEncoder{session: session, encoder: encoder, graph: graph, program: program}, nil
+	return &PictureEncoder{pictureSession: pictureSession{session: session}, encoder: encoder, graph: graph, program: program}, nil
 }
 
 // encode runs the encoder on signed RGB and returns its channel-innermost output.
@@ -95,10 +94,7 @@ func (e *PictureEncoder) Close() error {
 	if e == nil || e.session == nil {
 		return nil
 	}
-	session := e.session
-	e.session = nil
-	if e.owned {
-		return session.Close()
-	}
-	return session.Release(e.program)
+	err := e.release(e.program)
+	e.program = nil
+	return err
 }

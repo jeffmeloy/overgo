@@ -2,7 +2,6 @@
 package latentvideo
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,13 +21,9 @@ import (
 type DenoiserCUDASession struct {
 	Program *DenoiserProgram
 
-	worker *device.Worker
-	cuda   *executor.Executor
-
-	weightAllocs     device.AllocationSet
+	denoiserDevice
 	weightPtrs       map[string]driver.DevicePtr
 	stepWeightInputs tensor.WeightBindings
-	WeightBytes      uint64
 
 	contextCompiled *executor.IndexedGraph
 	stepCompiled    *executor.IndexedGraph
@@ -36,7 +31,6 @@ type DenoiserCUDASession struct {
 	cameraBiasPtr   driver.DevicePtr
 	skip            *sessionSkipGraph
 
-	headBuffer  *executor.DeviceBuffer
 	headTargets *executor.RetainedTargets
 
 	branches []*sessionBranchContext
@@ -79,20 +73,11 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if program == nil {
 		return nil, errors.New("denoiser session: program is nil")
 	}
-	worker, err := device.New(ordinal)
+	core, err := newDenoiserDevice(ordinal)
 	if err != nil {
 		return nil, err
 	}
-	cuda, err := executor.NewWithWorker(worker)
-	if err != nil {
-		return nil, errors.Join(err, worker.Close())
-	}
-	session = &DenoiserCUDASession{
-		Program:      program,
-		worker:       worker,
-		cuda:         cuda,
-		weightAllocs: device.NewAllocationSet(worker),
-	}
+	session = &DenoiserCUDASession{Program: program, denoiserDevice: core}
 	defer closeOnError(&session, &err)
 	session.contextCompiled, err = executor.CompileIndexed(contextOutputs(program.contextKeys, program.contextValues)...)
 	if err != nil {
@@ -113,14 +98,15 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	// The constructor takes no caller context, so the load runs to its end.
 	ctx := context.Background()
 	buffers := executor.RetainedBuffers{Classed: []uint64{headBytes}}
-	if err := cuda.CheckRetainedMemory(ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, buffers); err != nil {
+	if err := session.cuda.CheckRetainedMemory(ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, buffers); err != nil {
 		return session, fmt.Errorf("denoiser session memory admission: %w", err)
 	}
-	uploaded, err := session.uploadWeights(ctx)
+	session.weightPtrs, err = session.uploadWeights(ctx, program.weights,
+		weightGraph{program.contextWeightInputs, session.contextCompiled},
+		weightGraph{program.stepWeightInputs, session.stepCompiled})
 	if err != nil {
 		return session, err
 	}
-	session.weightPtrs = uploaded
 	if program.stepCameraBias != nil {
 		camBytes, err := program.stepCameraBias.Shape.Bytes(dtype.F32)
 		if err != nil {
@@ -139,7 +125,7 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err != nil {
 		return session, err
 	}
-	session.headBuffer, err = cuda.AllocateDeviceBuffer(ctx, headBytes)
+	session.headBuffer, err = session.cuda.AllocateDeviceBuffer(ctx, headBytes)
 	if err != nil {
 		return session, err
 	}
@@ -178,35 +164,78 @@ func contextOutputs(keys, values []*tensor.Tensor) []*tensor.Tensor {
 	return outputs
 }
 
-// uploadWeights binds each loaded tensor once across both programs and returns
-// the uploaded device pointers by tensor name for optional paired graph binding.
-func (s *DenoiserCUDASession) uploadWeights(ctx context.Context) (map[string]driver.DevicePtr, error) {
-	want := len(s.Program.stepWeightInputs)
-	for _, node := range s.Program.contextWeightInputs {
-		if s.Program.stepWeightInputs.Node(node.Name) == nil {
-			want++
+// denoiserDevice owns the weights and output buffer common to full clips
+// and chunked edits. Each session owns its own projections and history.
+type denoiserDevice struct {
+	worker       *device.Worker
+	cuda         *executor.Executor
+	weightAllocs *device.AllocationSet
+	headBuffer   *executor.DeviceBuffer
+	WeightBytes  uint64
+}
+
+func newDenoiserDevice(ordinal int) (denoiserDevice, error) {
+	worker, err := device.New(ordinal)
+	if err != nil {
+		return denoiserDevice{}, err
+	}
+	cuda, err := executor.NewWithWorker(worker)
+	if err != nil {
+		return denoiserDevice{}, errors.Join(err, worker.Close())
+	}
+	weights := device.NewAllocationSet(worker)
+	return denoiserDevice{worker: worker, cuda: cuda, weightAllocs: &weights}, nil
+}
+
+func (s *denoiserDevice) releaseStorage() error {
+	err := errors.Join(s.headBuffer.Release(), closeField(&s.weightAllocs))
+	s.headBuffer = nil
+	return err
+}
+
+func (s *denoiserDevice) close() error {
+	return errors.Join(closeField(&s.cuda), closeField(&s.worker))
+}
+
+type weightGraph struct {
+	weights tensor.WeightBindings
+	graph   *executor.IndexedGraph
+}
+
+// Index every graph's slots before opening the first payload. A weight is
+// decoded and uploaded once, in checkpoint order, even across history graphs.
+func (s *denoiserDevice) uploadWeights(ctx context.Context, weights *DenoiserWeights, graphs ...weightGraph) (map[string]driver.DevicePtr, error) {
+	type binding struct {
+		node  *tensor.Tensor
+		slots []*driver.DevicePtr
+	}
+	bindings := make(map[string]binding)
+	for _, g := range graphs {
+		for _, node := range g.weights {
+			b := bindings[node.Name]
+			if b.node != nil && !tensor.Compatible(b.node, node) {
+				return nil, fmt.Errorf("denoiser session weight %s: graphs disagree on storage", node.Name)
+			}
+			slot, ok := g.graph.Graph.InputSlot(node)
+			if !ok {
+				return nil, fmt.Errorf("denoiser session weight %s is not compiled", node.Name)
+			}
+			b.node = node
+			b.slots = append(b.slots, &g.graph.Inputs.Pointers[slot])
+			bindings[node.Name] = b
 		}
 	}
-	uploaded := make(map[string]driver.DevicePtr, want)
-	bound := 0
-	// An opened set decodes each tensor as it is taken, so the host holds one at a time.
-	err := s.Program.weights.each(func(name string, data []float32) error {
-		contextNode := s.Program.contextWeightInputs.Node(name)
-		stepNode := s.Program.stepWeightInputs.Node(name)
-		node := stepNode
-		node = cmp.Or(node, contextNode)
-		if node == nil {
+	uploaded := make(map[string]driver.DevicePtr, len(bindings))
+	err := weights.each(func(name string, data []float32) error {
+		b, ok := bindings[name]
+		if !ok {
 			return nil
 		}
-		bound++
-		if contextNode != nil && !tensor.Compatible(contextNode, node) {
-			return fmt.Errorf("denoiser session weight %s: graphs disagree on storage", name)
-		}
-		elements, err := node.Shape.Elements()
+		elements, err := b.node.Shape.Elements()
 		if err != nil || uint64(len(data)) != elements {
 			return errors.Join(err, fmt.Errorf("denoiser session weight %s: have %d elements, need %d", name, len(data), elements))
 		}
-		payload, err := encodeWeightPayload(data, node.Type)
+		payload, err := encodeWeightPayload(data, b.node.Type)
 		if err != nil {
 			return fmt.Errorf("denoiser session weight %s: %w", name, err)
 		}
@@ -216,29 +245,16 @@ func (s *DenoiserCUDASession) uploadWeights(ctx context.Context) (map[string]dri
 		}
 		s.WeightBytes += uint64(len(payload))
 		uploaded[name] = pointer
-		for _, binding := range [...]struct {
-			program *executor.IndexedGraph
-			node    *tensor.Tensor
-		}{
-			{s.contextCompiled, contextNode},
-			{s.stepCompiled, stepNode},
-		} {
-			if binding.node == nil {
-				continue
-			}
-			slot, ok := binding.program.Graph.InputSlot(binding.node)
-			if !ok {
-				return fmt.Errorf("denoiser session weight %s is not compiled", name)
-			}
-			binding.program.Inputs.Pointers[slot] = pointer
+		for _, slot := range b.slots {
+			*slot = pointer
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if bound != want {
-		return nil, fmt.Errorf("denoiser session bound %d weights, need %d", bound, want)
+	if len(uploaded) != len(bindings) {
+		return nil, fmt.Errorf("denoiser session bound %d weights, need %d", len(uploaded), len(bindings))
 	}
 	return uploaded, nil
 }
@@ -629,12 +645,12 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(ctx context.Context, patchToke
 
 // MemoryStats: runtime-owned device allocation accounting, read alike after the request that set the session's
 // context ended (device.Worker.MemoryStats takes none).
-func (s *DenoiserCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
+func (s *denoiserDevice) MemoryStats() (devicestats.MemoryStats, error) {
 	return s.worker.MemoryStats()
 }
 
 // ExecutionStats: launch/copy/graph counters for replay evidence, read as MemoryStats is.
-func (s *DenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
+func (s *denoiserDevice) ExecutionStats() (devicestats.ExecutionStats, error) {
 	return s.worker.ExecutionStats()
 }
 
@@ -654,11 +670,7 @@ func (s *DenoiserCUDASession) ReleaseRequestResources() error {
 func (s *DenoiserCUDASession) ReleaseDenoiseResources() error {
 	var errs []error
 	errs = append(errs, s.ReleaseRequestResources())
-	if s.headBuffer != nil {
-		errs = append(errs, s.headBuffer.Release())
-		s.headBuffer = nil
-	}
-	errs = append(errs, s.weightAllocs.Close())
+	errs = append(errs, s.releaseStorage())
 	if s.contextCompiled != nil {
 		s.contextCompiled.Inputs = nil
 	}
@@ -680,15 +692,5 @@ func (s *DenoiserCUDASession) Close() error {
 	if s == nil {
 		return nil
 	}
-	var errs []error
-	errs = append(errs, s.ReleaseDenoiseResources())
-	if s.cuda != nil {
-		errs = append(errs, s.cuda.Close())
-		s.cuda = nil
-	}
-	if s.worker != nil {
-		errs = append(errs, s.worker.Close())
-		s.worker = nil
-	}
-	return errors.Join(errs...)
+	return errors.Join(s.ReleaseDenoiseResources(), s.close())
 }

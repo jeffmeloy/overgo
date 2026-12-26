@@ -47,11 +47,7 @@ func LoadAutoencoderRuntime(directory string) (runtime *AutoencoderRuntime, err 
 		return nil, err
 	}
 	runtime = &AutoencoderRuntime{graph: graph, stats: stats}
-	defer func() {
-		if err != nil {
-			err, runtime = errors.Join(err, runtime.Close()), nil
-		}
-	}()
+	defer closeOnError(&runtime, &err)
 	if runtime.encoder, err = newVAEEncoderCUDASession(checkpoint, graph, device.DefaultOrdinal()); err != nil {
 		return runtime, err
 	}
@@ -84,16 +80,13 @@ func (r *AutoencoderRuntime) RoundTrip(ctx context.Context, source SourceVideo) 
 	if r == nil || r.encoder == nil || r.decoder == nil {
 		return SourceVideo{}, SourceVideoShape{}, errors.New("latent video: the autoencoder runtime is closed")
 	}
-	plan, err := CompileSourceCodecBoundary(SourceCodecProfile{
-		InputChannels: r.graph.InputChannels, LatentChannels: r.graph.LatentChannels,
-		Stride: r.graph.Stride, LatentStats: r.stats,
-	}, SourceVideoShape{Channels: source.Channels, Frames: source.Frames, Height: source.Height, Width: source.Width})
+	plan, err := r.graph.sourcePlan(r.stats, source.shape())
 	if err != nil {
 		return SourceVideo{}, SourceVideoShape{}, err
 	}
 	// Each half's workspace is given back when its half is done, so the decode's does not grow beside the encode's.
-	latent, _, err := r.encoder.Encode(ctx, plan, source.Pixels)
-	if err = errors.Join(err, r.encoder.codec.releaseWorkspace()); err != nil {
+	latent, _, err := r.encoder.encodeStage(ctx, plan, source.Pixels)
+	if err != nil {
 		return SourceVideo{}, SourceVideoShape{}, err
 	}
 	decoded := source
@@ -153,15 +146,7 @@ func (r *AutoencoderRuntime) Close() error {
 	if r == nil {
 		return nil
 	}
-	var errs []error
-	if r.encoder != nil {
-		errs = append(errs, r.encoder.Close())
-	}
-	if r.decoder != nil {
-		errs = append(errs, r.decoder.Close())
-	}
-	r.encoder, r.decoder = nil, nil
-	return errors.Join(errs...)
+	return errors.Join(closeField(&r.encoder), closeField(&r.decoder))
 }
 
 // RegisterAutoencoderRuntime binds one loaded autoencoder to its round-trip

@@ -34,23 +34,14 @@ type GeneratorConfig struct {
 	CodecLibrary bool
 }
 
-// GenerateRequest: one conditioned trajectory and streamed clip publication.
-type GenerateRequest struct {
-	Steps      int
-	Shift      float64
-	GuideScale float64
-	Sampler    string
-	Schedule   string
-	// Guidance is how the guidance varies over the steps (sampling.Guidance).
-	Guidance           sampling.Guidance
-	CondContext        []float32
-	UncondContext      []float32
-	ConditioningLatent []float32
-	CameraBias         []float32
-	InitialSample      []float32
-	Noise              sampling.CounterNoisePlan
-	Sink               VideoFrameSink
-	StepHook           func(step int, timestep int64)
+// denoise supplies the resolved trajectory. Visual inputs are attached by draw.
+func (r WanRequest) denoise() DenoiseRequest {
+	return DenoiseRequest{
+		Steps: r.Steps, Shift: r.Shift, GuideScale: r.GuideScale,
+		Sampler: r.Sampler, Schedule: r.Schedule, Guidance: r.Guidance,
+		CondContext: r.CondContext, UncondContext: r.UncondContext,
+		InitialSample: r.InitialSample, Noise: r.Noise,
+	}
 }
 
 // GenerationResult: output plus cumulative resident-session evidence.
@@ -91,6 +82,7 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 		return nil, err
 	}
 	// The session decodes each tensor from the open source as it uploads it.
+	defer closeOnError(&generator, &err)
 	defer func() { err = errors.Join(err, weights.Close()) }()
 	geometry, err := denoiserConfig.CompileLatentGeometry(config.Frames, config.Width, config.Height)
 	if err != nil {
@@ -109,7 +101,6 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 		eightBitAttention: config.Precision.EightBitAttention, stats: config.LatentStats, denoiser: denoiser,
 		branches: make(map[[sha256.Size]byte]any, tensor.PairedExtent),
 	}
-	defer closeOnError(&generator, &err)
 	checkpoint := cmp.Or(config.VAEPath, AutoencoderWeights(config.ModelDirectory))
 	metadata, err := readWanCatalog(checkpoint)
 	if err != nil {
@@ -129,7 +120,7 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 func (g *Generator) Geometry() LatentGeometry { return g.geometry }
 
 // Generate: denoise then stream decoded frames; sessions remain resident.
-func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (result GenerationResult, err error) {
+func (g *Generator) Generate(ctx context.Context, request DenoiseRequest, sink VideoFrameSink) (result GenerationResult, err error) {
 	if g == nil {
 		return result, errors.New("latent video generator: closed")
 	}
@@ -138,19 +129,16 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 	if g.denoiser == nil || g.decoder == nil {
 		return result, errors.New("latent video generator: closed")
 	}
-	if request.Sink == nil {
+	if sink == nil {
 		return result, errors.New("latent video generator: frame sink is nil")
 	}
 
 	ctx = cmp.Or(ctx, context.Background())
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	denoised := processmeasure.Stage(ctx, "clip denoised")
-	result.Denoise, err = g.denoiser.Program.DenoiseWithBackend(ctx, g, DenoiseRequest{
-		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
-		Sampler: request.Sampler, Schedule: request.Schedule, Guidance: request.Guidance,
-		CondContext: request.CondContext, UncondContext: request.UncondContext,
-		ConditioningLatent: request.ConditioningLatent, CameraBias: request.CameraBias,
-		InitialSample: request.InitialSample, Noise: request.Noise, StepHook: request.StepHook,
-	})
+	result.Denoise, err = g.denoiser.Program.DenoiseWithBackend(ctx, g, request)
 	denoised()
 	if err == nil {
 		result.DenoiseMemory, err = g.denoiser.MemoryStats()
@@ -171,19 +159,21 @@ func (g *Generator) Generate(ctx context.Context, request GenerateRequest) (resu
 	if err = errors.Join(err, g.denoiser.cuda.ReleaseStageMemory()); err != nil {
 		return result, err
 	}
-	decoded := processmeasure.Stage(ctx, "clip decoded")
-	result.Decode, err = g.decoder.DecodeContext(
-		ctx, g.stats, result.Denoise.Latent,
-		g.geometry.LatentFrames, g.geometry.LatentHeight, g.geometry.LatentWidth,
-		request.Sink,
-	)
-	decoded()
-	// The workspace goes back on every exit of the decode, a cancelled one among them, not at the next request.
-	if err == nil {
-		result.DecodeMemory, err = g.decoder.MemoryStats()
-	}
+	result.Decode, result.DecodeMemory, err = g.decoder.decodeClip(ctx, g.stats, result.Denoise.Latent, g.geometry, sink)
 	result.WeightBytes = g.denoiser.WeightBytes + g.decoder.WeightBytes
-	return result, errors.Join(err, g.decoder.releaseWorkspace())
+	return result, err
+}
+
+// decodeClip reads the peak on success and returns the workspace on every exit.
+func (s *vaeDecoderCUDASession) decodeClip(ctx context.Context, stats VAELatentStats, latent []float32, geometry LatentGeometry, sink VideoFrameSink) (VAEDecodeStats, devicestats.MemoryStats, error) {
+	decoded := processmeasure.Stage(ctx, "clip decoded")
+	result, err := s.DecodeContext(ctx, stats, latent, geometry.LatentFrames, geometry.LatentHeight, geometry.LatentWidth, sink)
+	decoded()
+	var memory devicestats.MemoryStats
+	if err == nil {
+		memory, err = s.MemoryStats()
+	}
+	return result, memory, errors.Join(err, s.releaseWorkspace())
 }
 
 // ProjectBranchContexts retains a complete guidance pair across requests.
@@ -241,15 +231,7 @@ func (g *Generator) Close() error {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var errs []error
-	if g.decoder != nil {
-		errs = append(errs, g.decoder.Close())
-		g.decoder = nil
-	}
-	if g.denoiser != nil {
-		errs = append(errs, g.denoiser.Close())
-		g.denoiser = nil
-	}
+	err := errors.Join(closeField(&g.decoder), closeField(&g.denoiser))
 	clear(g.branches)
-	return errors.Join(errs...)
+	return err
 }

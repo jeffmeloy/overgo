@@ -157,6 +157,7 @@ func servedClips(t *testing.T) servedPictures {
 // wanService makes a director of Wan sessions of its own, closed when the test ends at the latest.
 func wanService(t *testing.T) *wanDirector {
 	t.Helper()
+	wanSessions := wanFactory(latentvideo.LoadWanRuntime, latentvideo.RegisterWanRuntime)
 	director := testcheck.Must(wanSessions())(t)
 	t.Cleanup(func() {
 		if err := director.Close(); err != nil {

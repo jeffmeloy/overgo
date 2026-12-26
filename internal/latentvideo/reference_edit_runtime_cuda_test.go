@@ -16,15 +16,12 @@ import (
 
 // newLiveEditRuntimeFixture gives a runtime, and the text context, source
 // clip and initial noise its tests run it on.
-func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, []float32, []float32, []float32) {
+func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, editInputs) {
 	t.Helper()
 	sourceShape := SourceVideoShape{Channels: 3, Frames: 5, Height: 16, Width: 32}
 	source := loadRealSourceCrops(t, sourceShape)
 	wanDir := wanModelDir(t)
-	policy := DenoiserPolicy{
-		NumTrainTimesteps: 1000, SinusoidalPeriod: 10000, RotaryFrequencyBase: 10000,
-		VAEStride: [3]int{4, 8, 8},
-	}
+	policy := referenceDenoiserPolicy
 	base := testcheck.Must(LoadDenoiserConfig(wanDir, policy))(t)
 	sigmas := testcheck.Must(CompileEditFlowSigmas(EditFlowConfig{
 		InferenceSteps: 2, TrainTimesteps: policy.NumTrainTimesteps, Shift: 5,
@@ -45,7 +42,7 @@ func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, []float32, 
 		}
 	})
 	initial := loadRetainedDenoiserCurrent(t)
-	return runtime, context, source, initial
+	return runtime, editInputs{text: context, source: source, initialNoise: initial}
 }
 
 // TestLiveEditDeviceRuntime holds the LiveEdit runtime's lifecycle on a small clip: its sampler, source encoder,
@@ -56,12 +53,12 @@ func newLiveEditRuntimeFixture(t *testing.T) (*referenceEditRuntime, []float32, 
 // where that parity holds (mediatest.HoldExactPin).
 func TestLiveEditDeviceRuntime(t *testing.T) {
 	// Exact outputs and owned counters need shared correctness admission only.
-	runtime, text, source, initial := newLiveEditRuntimeFixture(t)
+	runtime, input := newLiveEditRuntimeFixture(t)
 	var firstLatent, firstFrames string
 	for run := range 2 {
 		var frames [][]float32
 		started := time.Now()
-		result := testcheck.Must(runtime.Run(t.Context(), text, 0, source, initial, func(_ int, frame []float32, height, width int) error {
+		result := testcheck.Must(runtime.Run(t.Context(), input, func(_ int, frame []float32, height, width int) error {
 			if height != 16 || width != 32 {
 				t.Fatalf("decoded frame shape=%dx%d", height, width)
 			}

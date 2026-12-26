@@ -1,12 +1,15 @@
 package latentimage
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/device/hostworker"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
+	"overgo/internal/media"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -42,34 +45,62 @@ func held(programs []*graphruntime.ResidentProgram) int {
 // pipeline's close releases its session and stops its worker (SQA-782). A hand-over whose release is refused keeps the last sampling's programs for the sampling's exit to
 // release, where clearing them first had lost them.
 func TestCancelledImageCleanupReturnsToBaseline(t *testing.T) {
-	t.Run("hand-over", func(t *testing.T) {
-		worker := hostworker.New()
-		session := graphruntime.NewResidentSessionOn(worker, nil)
-		defer func() { testcheck.NoError(t, session.Close()) }()
-		programs := hostPrograms(t, 2)
-		previous := append([]*graphruntime.ResidentProgram(nil), programs...)
-		testcheck.NoError(t, handOver(session, &previous))
-		if len(previous) != 0 || held(programs) != 0 {
-			t.Fatalf("a hand-over left %d programs to release and %d holding their graphs; want none", len(previous), held(programs))
+	t.Run("cancel before opening a session", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := NewResidentImagePipeline(ctx, nil, nil, nil, nil, media.SinusoidalProgram{}, "", 0); !errors.Is(err, context.Canceled) {
+			t.Fatalf("pipeline ignored cancellation: %v", err)
 		}
 	})
-	t.Run("refused hand-over", func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refused bool
+	}{{"hand-over", false}, {"refused hand-over", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			worker := hostworker.New()
+			session := graphruntime.NewResidentSessionOn(worker, nil)
+			defer func() { testcheck.NoError(t, session.Close()) }()
+			programs := hostPrograms(t, 2)
+			previous := append([]*graphruntime.ResidentProgram(nil), programs...)
+			want := 0
+			if tc.refused {
+				testcheck.NoError(t, worker.Close())
+				want = len(programs)
+			}
+			err := handOver(session, &previous)
+			if (err != nil) != tc.refused || len(previous) != want || held(programs) != want {
+				t.Fatalf("hand-over returned %v with %d outstanding and %d held, want %d", err, len(previous), held(programs), want)
+			}
+		})
+	}
+	t.Run("owned encoder", func(t *testing.T) {
 		worker := hostworker.New()
-		session := graphruntime.NewResidentSessionOn(worker, nil)
-		testcheck.NoError(t, worker.Close())
-		programs := hostPrograms(t, 2)
-		previous := append([]*graphruntime.ResidentProgram(nil), programs...)
-		if err := handOver(session, &previous); err == nil {
-			t.Fatal("a hand-over on a stopped worker succeeded")
+		encoder := new(PictureEncoder)
+		encoder.session, encoder.owned = graphruntime.NewResidentSessionOn(worker, nil), true
+		for range 2 {
+			testcheck.NoError(t, encoder.Close())
 		}
-		if len(previous) != len(programs) || held(programs) != len(programs) {
-			t.Fatalf("a refused hand-over left %d of %d programs to release; want all kept for the sampling's exit", len(previous), len(programs))
+		if err := worker.Do(t.Context(), func(*device.State) error { return nil }); err == nil {
+			t.Fatal("the encoder kept its own worker running")
 		}
 	})
 	t.Run("pipeline close", func(t *testing.T) {
 		worker := hostworker.New()
 		pipeline := &ResidentImagePipeline{runtime: graphruntime.NewResidentSessionOn(worker, nil)}
-		testcheck.NoError(t, pipeline.Close())
+		sections := newPictureSections("", 1, 1, pipeline.runtime)
+		program := hostPrograms(t, 1)[0]
+		sections.encoder = &PictureEncoder{program: program}
+		sections.encoder.session = pipeline.runtime
+		for range 2 {
+			testcheck.NoError(t, sections.close())
+			testcheck.NoError(t, worker.Do(t.Context(), func(*device.State) error { return nil }))
+		}
+		if program.Graph != nil {
+			t.Fatal("borrowed encoder retained its graph")
+		}
+		for range 2 {
+			testcheck.NoError(t, pipeline.Close())
+		}
 		if err := worker.Do(t.Context(), func(*device.State) error { return nil }); err == nil {
 			t.Fatal("the pipeline's worker still runs after its close")
 		}

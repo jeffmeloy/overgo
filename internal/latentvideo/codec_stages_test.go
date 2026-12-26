@@ -42,11 +42,10 @@ func TestAVideoStageLeavesNoScratchForTheNext(t *testing.T) {
 	clip := func() []float32 {
 		t.Helper()
 		var frames []float32
-		if _, err := generator.Generate(t.Context(), GenerateRequest{
+		if _, err := generator.Generate(t.Context(), DenoiseRequest{
 			Steps: stageClipSteps, Shift: stageClipShift, GuideScale: stageClipGuide,
 			CondContext: condition, UncondContext: make([]float32, len(condition)), InitialSample: initial,
-			Sink: func(_ int, frame []float32, _, _ int) error { frames = append(frames, frame...); return nil },
-		}); err != nil {
+		}, func(_ int, frame []float32, _, _ int) error { frames = append(frames, frame...); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		metrics := testcheck.Must(generator.denoiser.cuda.Metrics(t.Context()))(t)

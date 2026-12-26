@@ -130,24 +130,23 @@ func measureWanPlacement(t *testing.T) wanPlacement {
 	frames := sha256.New()
 	means := make([]float64, len(clip.Means))
 	side := own.Square
-	result := testcheck.Must(g.Generate(ctx, GenerateRequest{
+	result := testcheck.Must(g.Generate(ctx, DenoiseRequest{
 		Steps: req.Steps, Shift: req.Shift, GuideScale: req.GuideScale, Sampler: req.Sampler, Schedule: req.Schedule,
 		CondContext: positive, UncondContext: negative, Noise: plan,
-		Sink: func(i int, frame []float32, h, w int) error {
-			if h != req.Height || w != req.Width || len(frame) != media.RGBChannels*h*w || len(frame)*req.Frames != len(means)*side*side {
-				return fmt.Errorf("unexpected Wan frame %d geometry %dx%d", i, w, h)
-			}
-			if !checked.AllFinite32(frame) {
-				return fmt.Errorf("non-finite Wan frame %d", i)
-			}
-			frames.Write(driver.Bytes(frame))
-			for j, pixel := range frame {
-				c, y, x := j/(h*w), j/w%h, j%w
-				block := (i*h/side+y/side)*(w/side) + x/side
-				means[block*media.RGBChannels+c] += float64(media.SignedUnitF32ToU8(pixel)) / float64(side*side)
-			}
-			return nil
-		},
+	}, func(i int, frame []float32, h, w int) error {
+		if h != req.Height || w != req.Width || len(frame) != media.RGBChannels*h*w || len(frame)*req.Frames != len(means)*side*side {
+			return fmt.Errorf("unexpected Wan frame %d geometry %dx%d", i, w, h)
+		}
+		if !checked.AllFinite32(frame) {
+			return fmt.Errorf("non-finite Wan frame %d", i)
+		}
+		frames.Write(driver.Bytes(frame))
+		for j, pixel := range frame {
+			c, y, x := j/(h*w), j/w%h, j%w
+			block := (i*h/side+y/side)*(w/side) + x/side
+			means[block*media.RGBChannels+c] += float64(media.SignedUnitF32ToU8(pixel)) / float64(side*side)
+		}
+		return nil
 	}))(t)
 	if result.Decode.OutputFrames != req.Frames || len(result.Denoise.Latent) != g.Geometry().Elements() {
 		t.Fatal("incomplete Wan clip")

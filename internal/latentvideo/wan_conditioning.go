@@ -39,30 +39,24 @@ const (
 // EncodeClipLatent and GPU vaeEncoderCUDASession.Encode).
 type WanVideoEncoder func(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, error)
 
-// WanConditioningInput carries optional visual conditioning slots (start/end
-// pictures or control clip) and CLIP Vision checkpoint/image bytes attached to
-// a WanRequest for conditioned Wan 2.1 Fun checkpoints.
-type WanConditioningInput struct {
-	Mode           WanConditioningMode
-	StartImages    []image.Image
-	EndImages      []image.Image
-	ControlFrames  []image.Image
-	CLIPVisionPath string
-	StartImagePNG  []byte
-	CameraMove     string
-	CameraSpeed    float64
+// WanConditioningRequest holds the resolved visual inputs. The resident
+// profile and requested geometry determine the canvas used for encoding.
+type WanConditioningRequest struct {
+	Mode                                  WanConditioningMode
+	Profile                               SourceCodecProfile
+	Width, Height, Frames                 int
+	StartImages, EndImages, ControlFrames []image.Image
+	CLIPVisionPath                        string
+	StartImagePNG                         []byte
+	CameraMove                            string
+	CameraSpeed                           float64
 }
 
-// WanConditioningRequest specifies the target clip geometry and optional image
-// or control-clip slots for one conditioned Wan run.
-type WanConditioningRequest struct {
-	Mode          WanConditioningMode
-	Profile       SourceCodecProfile
-	Width, Height int
-	Frames        int
-	StartImages   []image.Image
-	EndImages     []image.Image
-	ControlFrames []image.Image
+func (p Profile) codecProfile() SourceCodecProfile {
+	return SourceCodecProfile{
+		InputChannels: media.RGBChannels, LatentChannels: len(p.LatentStats.Mean),
+		Stride: p.Policy.VAEStride, LatentStats: p.LatentStats,
+	}
 }
 
 // WanConditioning holds the normalized conditioning latent, optional ComfyUI

@@ -38,6 +38,30 @@ func newVAEEncoderCUDASession(checkpoint string, plan vaeEncoderPlan, ordinal in
 	return &vaeEncoderCUDASession{Plan: plan, codec: codec}, nil
 }
 
+func (p vaeEncoderPlan) sourcePlan(stats VAELatentStats, source SourceVideoShape) (sourceCodecPlan, error) {
+	return CompileSourceCodecBoundary(SourceCodecProfile{
+		InputChannels: p.InputChannels, LatentChannels: p.LatentChannels, Stride: p.Stride, LatentStats: stats,
+	}, source)
+}
+
+// encodeStage gives the workspace back before another stage grows its own.
+// Visual conditioning may encode several inputs in one stage.
+func (s *vaeEncoderCUDASession) encodeStage(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, sourceEncodeStats, error) {
+	latent, stats, err := s.Encode(ctx, plan, source)
+	return latent, stats, errors.Join(err, s.codec.releaseWorkspace())
+}
+
+func (s *vaeEncoderCUDASession) conditioning(ctx context.Context, request WanConditioningRequest) (WanConditioning, error) {
+	built, err := BuildWanConditioning(ctx, func(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
+		latent, _, err := s.Encode(ctx, plan, source)
+		return latent, err
+	}, request)
+	if err = errors.Join(err, s.codec.releaseWorkspace()); err != nil {
+		return WanConditioning{}, err
+	}
+	return built, nil
+}
+
 func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan, source []float32) ([]float32, sourceEncodeStats, error) {
 	var stats sourceEncodeStats
 	if s == nil || s.codec == nil {
@@ -45,6 +69,9 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, stats, err
 	}
 	sourceElements, err := plan.SourceElements()
 	if err != nil || !checked.Equal(len(source), sourceElements) || !checked.Equal(s.Plan.InputChannels, plan.Source.Channels) ||
@@ -86,23 +113,11 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 		}
 		producedFrames := tensor.FirstOffset
 		err = s.codec.worker.Do(ctx, func(state *device.State) error {
-			x, allocErr := s.codec.buffer(state, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, tensor.FirstOffset), len(staging))
-			if allocErr != nil {
-				return allocErr
-			}
-			if copyErr := state.Driver.MemcpyHtoD(x, driver.Bytes(staging)); copyErr != nil {
-				return copyErr
-			}
-			actIndex := tensor.FirstOffset
-			volume, _, runErr := media.ExecuteCodecChunk("source codec CUDA", stream, chunkIndex, sourceFrame, media.CodecVolume[driver.DevicePtr]{
-				Storage: x, Channels: plan.Source.Channels, Frames: chunkFrames, Height: plan.Source.Height, Width: plan.Source.Width,
-			}, func(index int, operation media.CodecOperation[pytorchzip.TensorBinding], opState *vaeDeviceOpState, current media.CodecVolume[driver.DevicePtr]) (media.CodecVolume[driver.DevicePtr], error) {
-				actIndex = tensor.SingletonExtent - actIndex
-				next, frames, height, width, stepErr := s.codec.runOp(ctx, state, index, chunkIndex, operation, s.codec.weights[index], opState, current.Storage, media.ProgramCodecWorkspace(media.CodecWorkspaceActivation, actIndex), current.Frames, current.Height, current.Width)
-				return media.CodecVolume[driver.DevicePtr]{Storage: next, Channels: operation.OutputChannels, Frames: frames, Height: height, Width: width}, stepErr
+			volume, err := s.codec.runChunk(ctx, state, "source codec CUDA", stream, chunkIndex, sourceFrame, staging, media.CodecVolume[driver.DevicePtr]{
+				Channels: plan.Source.Channels, Frames: chunkFrames, Height: plan.Source.Height, Width: plan.Source.Width,
 			})
-			if runErr != nil {
-				return fmt.Errorf("source codec CUDA chunk %d: %w", chunkIndex, runErr)
+			if err != nil {
+				return err
 			}
 			x, frames, height, width := volume.Storage, volume.Frames, volume.Height, volume.Width
 			if !checked.Equal(height, plan.Latent.Height) || !checked.Equal(width, plan.Latent.Width) || !checked.PositiveInts(frames) {

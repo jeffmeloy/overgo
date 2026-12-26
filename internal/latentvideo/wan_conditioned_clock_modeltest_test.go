@@ -141,12 +141,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 		},
 	}
 
-	codecProfile := SourceCodecProfile{
-		InputChannels:  media.RGBChannels,
-		LatentChannels: len(profile.LatentStats.Mean),
-		Stride:         profile.Policy.VAEStride,
-		LatentStats:    profile.LatentStats,
-	}
+	codecProfile := profile.codecProfile()
 
 	sitting := func(b *testing.B, speed string, tc conditionedCase) {
 		budget, ok := budgets[tc.variant]
@@ -342,17 +337,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 						condReq.EndImages = []image.Image{tc.endImg}
 					}
 					condBuilt, err := visualMemo.conditioning(condReq, func() (WanConditioning, error) {
-						built, err := BuildWanConditioning(staged, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-							lat, _, encErr := vaeEncoder.Encode(c, plan, source)
-							return lat, encErr
-						}, condReq)
-						if err != nil {
-							return WanConditioning{}, err
-						}
-						if err := vaeEncoder.codec.releaseWorkspace(); err != nil {
-							return WanConditioning{}, err
-						}
-						return built, nil
+						return vaeEncoder.conditioning(staged, condReq)
 					})
 					if err != nil {
 						condStage()

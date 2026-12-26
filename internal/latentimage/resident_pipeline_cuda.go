@@ -80,7 +80,10 @@ func NewResidentImagePipeline(
 	timestepEncoding media.SinusoidalProgram,
 	modelDir string,
 	ordinal int,
-) (pipeline *ResidentImagePipeline, err error) {
+) (_ *ResidentImagePipeline, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if encoder == nil || fusion == nil || denoiser == nil || vae == nil || timestepEncoding.Validate() != nil {
 		return nil, errors.New("resident image pipeline: program is nil")
 	}
@@ -92,7 +95,7 @@ func NewResidentImagePipeline(
 	if err != nil {
 		return nil, fmt.Errorf("resident image pipeline: device: %w", err)
 	}
-	pipeline = &ResidentImagePipeline{
+	pipeline := &ResidentImagePipeline{
 		Encoder: encoder, Fusion: fusion, Denoiser: denoiser, VAE: vae, runtime: runtime,
 		timestepEncoding: timestepEncoding, modelDir: modelDir,
 	}

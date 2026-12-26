@@ -20,12 +20,16 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
+	"overgo/internal/workflowruntime"
 )
 
 // latentVideoGeneration selects a reference shot's fileset or packed output before opening a Wan text pipeline. A
 // shot's recipe binds no component, as a Wan recipe binds none, so its fileset tells it apart.
 func latentVideoGeneration() capabilityruntime.Executor {
-	wan := wanVideoExecutor(generationExecutor(lazyExecutor(wanExecutor), lazyExecutor(studentExecutor)), heldfile.Session)
+	wanSessions := wanFactory(latentvideo.LoadWanRuntime, latentvideo.RegisterWanRuntime)
+	studentSessions := wanFactory(latentvideo.LoadWanStudentRuntime, latentvideo.RegisterWanStudentRuntime)
+
+	wan := wanVideoExecutor(generationExecutor(lazyWan(wanSessions), lazyWan(studentSessions)), heldfile.Session)
 	packed := lazyExecutor(packedVideoExecutor)
 	shot := lazyExecutor(ref2vaShotExecutor)
 	return func(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
@@ -122,8 +126,10 @@ func ref2vaShotExecutor() capabilityruntime.Executor {
 	}
 }
 
-func wanExecutor() capabilityruntime.Executor     { return sessionExecutor(wanSessions()) }
-func studentExecutor() capabilityruntime.Executor { return sessionExecutor(studentSessions()) }
+// Construct only the director chosen for this request, once per model family.
+func lazyWan[M any](sessions func() (*capabilityruntime.ModelSessionDirector[latentvideo.WanRequest, M, latentvideo.EncodedVideo], error)) capabilityruntime.Executor {
+	return lazyExecutor(func() capabilityruntime.Executor { return sessionExecutor(sessions()) })
+}
 
 func videoEdit() capabilityruntime.Executor {
 	return editVideoExecutor(editExecutor(editSessions()), heldfile.Session)
@@ -196,23 +202,29 @@ func editVideoFiles(_ context.Context, _ artifact.Repository, path string, _ mod
 	return request.Beside(path)
 }
 
+// resetVideo checks cancellation before asking a resident model to admit
+// another request. Each model decides which changes require a reload.
+func resetVideo[Input any, Model interface{ Reset(Input) error }](ctx context.Context, model Model, input Input) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return model.Reset(input)
+}
+
 // wanDirector directs sessions of a Wan model.
 type wanDirector = capabilityruntime.ModelSessionDirector[latentvideo.WanRequest, *latentvideo.WanRuntime, latentvideo.EncodedVideo]
 
-// wanSessions makes a director of Wan sessions. A session is reset for each
-// request it serves.
-func wanSessions() (*wanDirector, error) {
-	return capabilityruntime.NewModelSessionDirector[latentvideo.WanRequest, *latentvideo.WanRuntime, latentvideo.EncodedVideo](
-		"video-gen", imageDevice, imageSessionCapacity,
-		latentvideo.ValidateWanRequestForm,
-		func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, request latentvideo.WanRequest) (*latentvideo.WanRuntime, error) {
-			return latentvideo.LoadWanRuntime(ctx, store, path, program, request)
-		},
-		func(ctx context.Context, runtime *latentvideo.WanRuntime, request latentvideo.WanRequest) error {
-			return runtime.Reset(request)
-		},
-		latentvideo.RegisterWanRuntime,
-	)
+// Both Wan families use the same request contract and reset policy.
+func wanFactory[M interface {
+	Reset(latentvideo.WanRequest) error
+}](
+	load func(context.Context, artifact.Repository, string, recipe.Program, latentvideo.WanRequest) (M, error),
+	bind func(*workflowruntime.Runtime, artifact.ID, M) error,
+) func() (*capabilityruntime.ModelSessionDirector[latentvideo.WanRequest, M, latentvideo.EncodedVideo], error) {
+	return func() (*capabilityruntime.ModelSessionDirector[latentvideo.WanRequest, M, latentvideo.EncodedVideo], error) {
+		return capabilityruntime.NewModelSessionDirector[latentvideo.WanRequest, M, latentvideo.EncodedVideo](
+			"video-gen", imageDevice, imageSessionCapacity, latentvideo.ValidateWanRequestForm, load, resetVideo, bind)
+	}
 }
 
 // generationExecutor serves a text-to-video request by the model it names: a few-step student of Wan through its own
@@ -224,23 +236,6 @@ func generationExecutor(wan, student capabilityruntime.Executor) capabilityrunti
 		}
 		return wan(ctx, store, path, selection, input)
 	}
-}
-
-// studentDirector directs sessions of a few-step student of Wan.
-type studentDirector = capabilityruntime.ModelSessionDirector[latentvideo.WanRequest, *latentvideo.WanStudentRuntime, latentvideo.EncodedVideo]
-
-// studentSessions makes a director of student sessions. A session is compiled for a clip's geometry and serves any
-// prompt and seed; a request of another geometry is refused at its reset, and another session loads for it.
-func studentSessions() (*studentDirector, error) {
-	return capabilityruntime.NewModelSessionDirector[latentvideo.WanRequest, *latentvideo.WanStudentRuntime, latentvideo.EncodedVideo](
-		"video-gen", imageDevice, imageSessionCapacity,
-		latentvideo.ValidateWanRequestForm,
-		latentvideo.LoadWanStudentRuntime,
-		func(ctx context.Context, runtime *latentvideo.WanStudentRuntime, request latentvideo.WanRequest) error {
-			return runtime.Reset(request)
-		},
-		latentvideo.RegisterWanStudentRuntime,
-	)
 }
 
 // editDirector directs sessions of a LiveEdit model.
@@ -256,28 +251,9 @@ func editSessions() (*editDirector, error) {
 		func(ctx context.Context, store artifact.Repository, path string, program recipe.Program, request latentvideo.ReferenceEditRequest) (*latentvideo.LiveEditRuntime, error) {
 			return latentvideo.LoadLiveEditRuntime(ctx, store, path, program, request)
 		},
-		func(ctx context.Context, runtime *latentvideo.LiveEditRuntime, request latentvideo.ReferenceEditRequest) error {
-			return runtime.Reset(request)
-		},
+		resetVideo,
 		latentvideo.RegisterLiveEditRuntime,
-		func(request latentvideo.ReferenceEditRequest) (map[recipe.PortName]capabilityruntime.MappedInput, error) {
-			// The conditioning's text context and the source clip's decoded
-			// pixels are bulk: each is recorded as its settings and the digest
-			// of its tensors' bytes, so a clip of any size the device holds is
-			// one the workflow records, and records without writing it out.
-			condition, err := capabilityruntime.InputContent("overgo.liveedit-conditioning-record.v1", request.Condition.Record())
-			if err != nil {
-				return nil, err
-			}
-			source, err := capabilityruntime.InputContent("overgo.source-video-record.v1", request.Source.Record())
-			if err != nil {
-				return nil, err
-			}
-			return map[recipe.PortName]capabilityruntime.MappedInput{
-				"condition": {Value: request.Condition, Content: condition},
-				"source":    {Value: request.Source, Content: source},
-			}, nil
-		},
+		latentvideo.ReferenceEditRequest.Inputs,
 	)
 }
 
@@ -400,9 +376,7 @@ func deviceReconstruction() capabilityruntime.Executor {
 		"reconstruction", imageDevice, imageSessionCapacity,
 		latentvideo.ValidateReconstructionRequest,
 		capabilityruntime.IgnoreInput[latentvideo.ReconstructionRequest](latentvideo.LoadAutoencoderRuntime),
-		func(ctx context.Context, runtime *latentvideo.AutoencoderRuntime, request latentvideo.ReconstructionRequest) error {
-			return runtime.Reset(request)
-		},
+		resetVideo,
 		latentvideo.RegisterAutoencoderRuntime,
 	)
 	return sessionExecutor(director, err)

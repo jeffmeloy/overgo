@@ -33,7 +33,7 @@ func TestClipFormRunRetainsItsRequest(t *testing.T) {
 	resolved := latentvideo.ReferenceEditRequest{
 		Condition: latentvideo.ReferenceEditCondition{
 			TextContext: []float32{0.5}, FramesPerChunk: 3, LocalAttention: 6,
-			Timesteps: []int64{1000}, Sigmas: []float32{1}, Seed: clip.Seed,
+			Timesteps: []int64{1000}, Sigmas: []float32{1}, Seed: clip.Seed, Warp: true,
 		},
 		Source: latentvideo.SourceVideo{Pixels: make([]float32, 3*21*16*32), Channels: 3, Frames: 21, Height: 16, Width: 32},
 	}
@@ -51,6 +51,23 @@ func TestClipFormRunRetainsItsRequest(t *testing.T) {
 	value := func(_ context.Context, _ artifact.Repository, _ string, _ modelrecipe.CapabilityEvidenceSelection, request latentvideo.ReferenceEditRequest, kept artifact.Content) (any, error) {
 		if !reflect.DeepEqual(request, resolved) {
 			return nil, errors.New("the director was handed another request than the resolved one")
+		}
+		ports, err := request.Inputs()
+		if err != nil {
+			return nil, err
+		}
+		if len(ports) != 2 || !reflect.DeepEqual(ports["condition"].Value, resolved.Condition) || !reflect.DeepEqual(ports["source"].Value, resolved.Source) {
+			return nil, errors.New("workflow inputs differ from the resolved edit")
+		}
+		var record struct {
+			Pixels struct {
+				Elements int
+				SHA256   string
+			}
+		}
+		if json.Unmarshal(ports["source"].Content.Data, &record) != nil || record.Pixels.Elements != len(resolved.Source.Pixels) ||
+			record.Pixels.SHA256 != artifact.SHA256Hex(make([]byte, len(resolved.Source.Pixels)*4)) {
+			return nil, errors.New("the source port did not record the planar tensor by digest")
 		}
 		return capabilityruntime.Measured{Output: "edited clip", Input: kept}, nil
 	}

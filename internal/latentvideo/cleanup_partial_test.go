@@ -1,6 +1,8 @@
 package latentvideo
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
+	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -40,12 +43,66 @@ func (m *hostMemory) MemcpyHtoD(driver.DevicePtr, []byte) error {
 	return nil
 }
 
-// TestVideoCleanupSurvivesCancellationAndPartialConstruction gives a video session's device state back whatever
+// TestMediaRuntimeOwnership gives a video session's device state back whatever
 // stopped it (SQA-782). An autoencoder's weight upload that fails at an allocation or a copy, part way through an
 // operation's weights or after some, leaves every allocation it made in the session's hold, which its Close frees, and
 // an upload that succeeds holds each once, which a binding failing after it leaves held too. A camera adapter's close
 // releases its programs and stops its session's worker.
-func TestVideoCleanupSurvivesCancellationAndPartialConstruction(t *testing.T) {
+func TestMediaRuntimeOwnership(t *testing.T) {
+	t.Run("cancel before model lookup", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := LoadWanRuntime(ctx, nil, "", recipe.Program{}, WanRequest{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled load reached the model: %v", err)
+		}
+	})
+	t.Run("partial sessions", func(t *testing.T) {
+		worker := hostworker.New()
+		edit := new(referenceEditDenoiserCUDASession)
+		edit.worker = worker
+		for _, session := range []interface{ Close() error }{
+			&Generator{denoiser: new(DenoiserCUDASession)},
+			&referenceEditRuntime{denoiser: edit, encoder: new(vaeEncoderCUDASession)},
+			&AutoencoderRuntime{decoder: new(vaeDecoderCUDASession)},
+		} {
+			for range 2 {
+				if err := session.Close(); err != nil {
+					t.Errorf("close of partially loaded %T: %v", session, err)
+				}
+			}
+		}
+		if err := worker.Do(t.Context(), func(*device.State) error { return nil }); err == nil {
+			t.Fatal("partial initialization left the denoiser worker running")
+		}
+		if _, err := edit.MemoryStats(); err == nil {
+			t.Error("closed denoiser reported memory")
+		}
+		if _, err := edit.ExecutionStats(); err == nil {
+			t.Error("closed denoiser reported execution")
+		}
+	})
+	t.Run("edit schedule identity", func(t *testing.T) {
+		request := ReferenceEditRequest{Condition: ReferenceEditCondition{
+			Timesteps: []int64{900}, Sigmas: []float32{0.8}, FramesPerChunk: 1, LocalAttention: 2,
+		}}
+		key := testcheck.Must(request.SessionKey())(t)
+		request.Condition.Seed++
+		request.Condition.TextContext = []float32{1}
+		request.Condition.InitialNoise = []float32{2}
+		request.Source.Pixels = []float32{3}
+		if testcheck.Must(request.SessionKey())(t) != key {
+			t.Fatal("request tensors or seed changed the resident schedule")
+		}
+		request.Condition.Warp = true
+		if testcheck.Must(request.SessionKey())(t) == key {
+			t.Error("warped network timesteps reused an unwarped session")
+		}
+		var recorded struct{ Warp bool }
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(request.Condition.Record()))(t), &recorded))
+		if !recorded.Warp {
+			t.Error("the mapped condition lost its timestep warp")
+		}
+	})
 	values := [][]float32{{1, 2}, {3}, {4, 5, 6}}
 	for _, test := range []struct {
 		name                string
@@ -84,7 +141,16 @@ func TestVideoCleanupSurvivesCancellationAndPartialConstruction(t *testing.T) {
 			session:  graphruntime.NewResidentSessionOn(worker, nil),
 			programs: map[[2]int]*wanCamAdapterProgram{{1, 1}: {resident: program, input: input, output: output}},
 		}
-		testcheck.NoError(t, adapter.Close())
+		runtime := &WanRuntime{camAdapter: adapter}
+		released := errors.New("injected release error")
+		runtime.held = func() error { return released }
+		err := context.Canceled
+		partial := runtime
+		closeOnError(&partial, &err)
+		if partial != nil || !errors.Is(err, context.Canceled) || !errors.Is(err, released) {
+			t.Fatalf("canceled load returned runtime %p and error %v", partial, err)
+		}
+		testcheck.NoError(t, runtime.Close())
 		if program.Graph != nil || len(adapter.programs) != 0 {
 			t.Fatal("a close left the adapter's program holding its graph")
 		}

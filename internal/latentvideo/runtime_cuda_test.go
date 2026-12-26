@@ -16,7 +16,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateRequest, []float32) {
+func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, DenoiseRequest, []float32) {
 	t.Helper()
 	manifest, fixtureDirectory := loadDenoiseManifest(t, fixture)
 	generator := testcheck.Must(NewGenerator(GeneratorConfig{
@@ -31,7 +31,7 @@ func newWanRuntimeCase(t *testing.T, fixture string) (*Generator, GenerateReques
 		}
 	})
 	contextElements := generator.ContextElements()
-	request := GenerateRequest{
+	request := DenoiseRequest{
 		Steps: manifest.Request.Steps, Shift: manifest.Request.Shift, GuideScale: manifest.Request.GuideScale,
 		CondContext:   loadRawContext(t, fixtureDirectory, manifest.Request.CondContext, contextElements),
 		UncondContext: loadRawContext(t, fixtureDirectory, manifest.Request.UncondContext, contextElements),
@@ -49,11 +49,11 @@ func TestWanProductionRuntime(t *testing.T) {
 	var firstMemory, previousInstantiations, previousUpdates, warmInstantiated, warmUpdated uint64
 	for run := range 3 {
 		var frames [][]float32
-		request.Sink = func(index int, frame []float32, height, width int) error {
+		sink := func(index int, frame []float32, height, width int) error {
 			frames = append(frames, append([]float32(nil), frame...))
 			return nil
 		}
-		result := testcheck.Must(generator.Generate(context.Background(), request))(t)
+		result := testcheck.Must(generator.Generate(context.Background(), request, sink))(t)
 		requireParity(t, "resident final latent", result.Denoise.Latent, wantLatent, goldenFinalTolerance)
 		if len(frames) != result.Decode.OutputFrames || len(frames) != 1 || result.WeightBytes == 0 {
 			t.Fatalf("run %d result=%+v frames=%d", run, result, len(frames))
@@ -94,8 +94,8 @@ func TestWanPartialInitialization(t *testing.T) {
 
 func TestWanChangedNegativeConditioning(t *testing.T) {
 	reused, request, _ := newWanRuntimeCase(t, "g3_denoise.json")
-	request.Sink = func(int, []float32, int, int) error { return nil }
-	if _, err := reused.Generate(t.Context(), request); err != nil {
+	sink := func(int, []float32, int, int) error { return nil }
+	if _, err := reused.Generate(t.Context(), request, sink); err != nil {
 		t.Fatal(err)
 	}
 	request.UncondContext = make([]float32, reused.ContextElements())
@@ -115,9 +115,9 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	if len(reused.branches) != tensor.PairedExtent || len(reused.denoiser.branches) != tensor.PairedExtent {
 		t.Fatal("changed guidance pair retained obsolete projections")
 	}
-	got := testcheck.Must(reused.Generate(t.Context(), request))(t)
+	got := testcheck.Must(reused.Generate(t.Context(), request, sink))(t)
 	fresh, _, _ := newWanRuntimeCase(t, "g3_denoise.json")
-	want := testcheck.Must(fresh.Generate(t.Context(), request))(t)
+	want := testcheck.Must(fresh.Generate(t.Context(), request, sink))(t)
 	requireParity(t, "changed-negative retained vs fresh latent", got.Denoise.Latent, want.Denoise.Latent, goldenFinalTolerance)
 	cond, uncond, err = reused.ProjectBranchContexts(t.Context(), request.CondContext, request.CondContext)
 	if err != nil || cond != uncond || len(reused.branches) != tensor.SingletonExtent || len(reused.denoiser.branches) != tensor.SingletonExtent {
@@ -129,7 +129,7 @@ func TestWanChangedNegativeConditioning(t *testing.T) {
 	if len(reused.branches) != 0 || len(reused.denoiser.branches) != 0 {
 		t.Fatal("failed guidance pair retained a partial projection")
 	}
-	recovered := testcheck.Must(reused.Generate(t.Context(), request))(t)
+	recovered := testcheck.Must(reused.Generate(t.Context(), request, sink))(t)
 	requireParity(t, "failed-pair recovery vs fresh latent", recovered.Denoise.Latent, want.Denoise.Latent, goldenFinalTolerance)
 	// t.Context is canceled before cleanup; both sessions must still close.
 }
@@ -140,9 +140,8 @@ func TestWanDecodeCancellation(t *testing.T) {
 		t.Helper()
 		var result GenerationResult
 		frames, _ := decodeVAEFrames(t, func(sink VideoFrameSink) (VAEDecodeStats, error) {
-			request.Sink = sink
 			var err error
-			result, err = generator.Generate(t.Context(), request)
+			result, err = generator.Generate(t.Context(), request, sink)
 			return result.Decode, err
 		})
 		return frames, result
@@ -158,12 +157,12 @@ func TestWanDecodeCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(context.Canceled)
 	frames := 0
-	request.Sink = func(int, []float32, int, int) error {
+	sink := func(int, []float32, int, int) error {
 		frames++
 		cancel(context.Canceled)
 		return nil
 	}
-	_, err := generator.Generate(ctx, request)
+	_, err := generator.Generate(ctx, request, sink)
 	if !errors.Is(err, context.Canceled) || frames != tensor.SingletonExtent {
 		t.Fatalf("decode cancellation returned %v after %d frames", err, frames)
 	}

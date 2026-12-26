@@ -26,6 +26,37 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
+// clipSession counts only clips that finished writing. Each runtime chooses
+// its own pixel range and holds its model files until its stages close.
+type clipSession struct {
+	profile Profile
+	held    func() error
+	runs    int
+}
+
+func (s *clipSession) write(ctx context.Context, format ClipFormat, finish ClipFinish, pixels PixelRange, draw func(VideoFrameSink) error) (EncodedVideo, error) {
+	if err := ctx.Err(); err != nil {
+		return EncodedVideo{}, err
+	}
+	video, err := WriteClip(ctx, format, finish, s.profile.SampleFPS, pixels, draw)
+	if err == nil {
+		s.runs++
+		video.ResidentRun = s.runs
+	}
+	return video, err
+}
+
+func (s *clipSession) admitGeometry(request WanRequest, latent LatentGeometry) error {
+	volume, err := media.DownsampledVolume(request.Frames, request.Height, request.Width, s.profile.Policy.VAEStride)
+	if err != nil {
+		return err
+	}
+	if volume != (media.VolumeGeometry{Frames: latent.LatentFrames, Height: latent.LatentHeight, Width: latent.LatentWidth}) {
+		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
+	}
+	return nil
+}
+
 // WanRuntime retains one generator across compatible requests, the text
 // pipeline that resolves a prompt-form request, the device occupancy its
 // noise plans compile against, the last prompt pair's contexts, any resident
@@ -35,8 +66,8 @@ import (
 // its one read of a new start picture: its 2.4 GiB had stayed there through the
 // decode, whose workspace sets a request's peak.
 type WanRuntime struct {
-	generator    *Generator
-	profile      Profile
+	generator *Generator
+	clipSession
 	store        artifact.Reader
 	modelRoot    string
 	artifacts    wanArtifacts
@@ -50,19 +81,12 @@ type WanRuntime struct {
 	camAdapter   *WanCamAdapter
 	depthSession *graphruntime.ResidentSession
 	depthCard    *vitencoder.DepthCard
-	held         func() error
-	runs         int
 }
 
-// LoadWanRuntime loads the generator a request is served by. A request that
-// names a prompt has its prompts encoded on the host while the generator
-// loads on the device, since neither waits on the other: the encoder keeps
-// their rows, and the request finds them when it resolves, or is told what
-// the encoding failed with. A load that fails leaves none of it running. The rows of the
-// negative prompt every such request carries are kept in the store, under
-// the identity of this package's code where the build counted one, so that a
-// process encodes that prompt only when no process before it has.
-func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string, program recipe.Program, request WanRequest) (*WanRuntime, error) {
+// LoadWanRuntime encodes a prompt pair before loading the generator so
+// UMT5 and the denoiser never share the cold-start peak. The common negative
+// prompt's rows are kept under the execution identity when available.
+func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string, program recipe.Program, request WanRequest) (_ *WanRuntime, err error) {
 	profile, err := readProgramProfile(ctx, store, program)
 	if err != nil {
 		return nil, err
@@ -99,6 +123,11 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 	if err != nil {
 		return nil, err
 	}
+	rt := &WanRuntime{
+		clipSession: clipSession{profile: profile, held: release},
+		store:       store, modelRoot: path, artifacts: artifacts, text: text,
+	}
+	defer closeOnError(&rt, &err)
 	// Encode the first request's prompts on the card and release UMT5 before
 	// loading the denoiser so cold-start peak VRAM never stacks UMT5 alongside
 	// the denoiser and VAE sessions; prompt rows stay cached in host memory.
@@ -106,11 +135,11 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 		_, _, _, err := encodePrompts(ctx, text, request.Prompt, request.NegativePrompt)
 		_, releaseErr := ReleaseCardEncoders(ctx)
 		if err := errors.Join(err, releaseErr); err != nil {
-			return nil, errors.Join(err, release())
+			return nil, err
 		}
 	}
 	ordinal := device.DefaultOrdinal()
-	generator, err := NewGenerator(GeneratorConfig{
+	rt.generator, err = NewGenerator(GeneratorConfig{
 		ModelDirectory: artifacts.denoiserPath, VAEPath: artifacts.vaePath,
 		Policy: profile.Policy, LatentStats: profile.LatentStats,
 		Frames: request.Frames, Width: request.Width, Height: request.Height,
@@ -120,50 +149,36 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 		}, DeviceOrdinal: ordinal, CodecLibrary: true,
 	})
 	if err != nil {
-		return nil, errors.Join(err, release())
+		return nil, err
 	}
-	occupancy, err := newEditNoiseStream(0, ordinal)
+	rt.occupancy, err = newEditNoiseStream(0, ordinal)
 	if err != nil {
-		return nil, errors.Join(err, generator.Close(), release())
-	}
-	rt := &WanRuntime{
-		generator: generator, profile: profile, store: store, modelRoot: path, artifacts: artifacts,
-		text: text, occupancy: occupancy, held: release,
+		return nil, err
 	}
 	projWeights, projBytes, err := loadProjectionWeights(artifacts.denoiserPath)
 	if err != nil {
-		return nil, errors.Join(err, generator.Close(), release())
+		return nil, err
 	}
 	rt.memo.proj = &projWeights
 	rt.memo.projBytes = projBytes
 	if artifacts.mode != "" {
-		metas, err := readWanCatalog(artifacts.vaePath)
-		if err != nil {
-			return nil, errors.Join(err, rt.Close())
+		if err := rt.ensureEncoder(); err != nil {
+			return nil, err
 		}
-		encPlan, err := CompileVAEEncoderPlan(metas)
-		if err != nil {
-			return nil, errors.Join(err, rt.Close())
-		}
-		rt.vaeEncoder, err = newVAEEncoderCUDASession(artifacts.vaePath, encPlan, ordinal)
-		if err != nil {
-			return nil, errors.Join(err, rt.Close())
-		}
-		rt.vaeEncoder.codec.adoptLibrary(libraryClipValues)
 		if config.HasImageBranch && artifacts.clipVisionPath != "" {
 			rt.clipEncoder, err = vitencoder.LoadCLIPVision(artifacts.clipVisionPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close())
+				return nil, err
 			}
 			rt.imgProj, err = LoadWanImageProjector(artifacts.denoiserPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close())
+				return nil, err
 			}
 		}
 		if artifacts.mode == WanConditioningCamera && config.HasCameraAdapter {
 			rt.camAdapter, err = LoadWanCamAdapter(artifacts.denoiserPath)
 			if err != nil {
-				return nil, errors.Join(err, rt.Close())
+				return nil, err
 			}
 		}
 	}
@@ -304,7 +319,7 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 		if err != nil {
 			return WanRequest{}, err
 		}
-		cond := &WanConditioningInput{
+		cond := &WanConditioningRequest{
 			Mode:           r.artifacts.mode,
 			StartImages:    []image.Image{startImg},
 			StartImagePNG:  startRaw,
@@ -353,7 +368,7 @@ func (r *WanRuntime) resolve(ctx context.Context, request WanRequest) (WanReques
 				return WanRequest{}, err
 			}
 		}
-		cond := &WanConditioningInput{
+		cond := &WanConditioningRequest{
 			Mode:           WanConditioningControl,
 			ControlFrames:  controlFrames,
 			CLIPVisionPath: r.artifacts.clipVisionPath,
@@ -382,19 +397,8 @@ func (r *WanRuntime) Reset(request WanRequest) error {
 	if err != nil {
 		return err
 	}
-	geometry := r.generator.Geometry()
-	volume, err := media.DownsampledVolume(request.Frames, request.Height, request.Width, r.profile.Policy.VAEStride)
-	if err != nil {
+	if err := r.admitGeometry(request, r.generator.Geometry()); err != nil {
 		return err
-	}
-	if !checked.Equal(geometry.LatentFrames, volume.Frames) {
-		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
-	}
-	if !checked.Equal(geometry.LatentHeight, volume.Height) {
-		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
-	}
-	if !checked.Equal(geometry.LatentWidth, volume.Width) {
-		return fmt.Errorf("latent video: request differs from resident Wan geometry (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	return r.admitsAttention(request)
 }
@@ -421,14 +425,10 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 	if err := r.admitsAttention(request); err != nil {
 		return EncodedVideo{}, err
 	}
-	encoder, err := newServedEncoder(ctx, request.Format, request.ClipFinish, r.profile.SampleFPS, SignedUnitPixels)
-	if err != nil {
-		return EncodedVideo{}, err
-	}
-	video, err := writeClip(ctx, encoder, func(sink VideoFrameSink) error { return r.draw(ctx, request, sink) })
+	video, err := r.write(ctx, request.Format, request.ClipFinish, SignedUnitPixels, func(sink VideoFrameSink) error {
+		return r.draw(ctx, request, sink)
+	})
 	if err == nil {
-		r.runs++
-		video.ResidentRun = r.runs
 		video.Preset = media.Preset{Width: request.Width, Height: request.Height, Frames: request.Frames, Steps: request.Steps,
 			Guidance: request.GuideScale, Sampler: samplingCfg.recordedSampler(), Shift: request.Shift, EightBitAttention: request.EightBitAttention}
 		if request.SourceClip != (artifact.ID{}) {
@@ -443,67 +443,50 @@ func (r *WanRuntime) Generate(ctx context.Context, request WanRequest) (EncodedV
 	return video, err
 }
 
+func (r *WanRuntime) ensureEncoder() error {
+	if r.vaeEncoder != nil {
+		return nil
+	}
+	metadata, err := readWanCatalog(r.artifacts.vaePath)
+	if err != nil {
+		return err
+	}
+	plan, err := CompileVAEEncoderPlan(metadata)
+	if err != nil {
+		return err
+	}
+	r.vaeEncoder, err = newVAEEncoderCUDASession(r.artifacts.vaePath, plan, device.DefaultOrdinal())
+	if err == nil {
+		r.vaeEncoder.codec.adoptLibrary(libraryClipValues)
+	}
+	return err
+}
+
 // draw denoises a resolved request's clip and decodes its frames into sink.
 func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFrameSink) error {
-	var conditioningLatent, cameraBias []float32
+	input := request.denoise()
 	if request.Conditioning != nil {
-		condReq := WanConditioningRequest{
-			Mode: request.Conditioning.Mode,
-			Profile: SourceCodecProfile{
-				InputChannels:  media.RGBChannels,
-				LatentChannels: len(r.profile.LatentStats.Mean),
-				Stride:         r.profile.Policy.VAEStride,
-				LatentStats:    r.profile.LatentStats,
-			},
-			Width:         request.Width,
-			Height:        request.Height,
-			Frames:        request.Frames,
-			StartImages:   request.Conditioning.StartImages,
-			EndImages:     request.Conditioning.EndImages,
-			ControlFrames: request.Conditioning.ControlFrames,
-		}
-		cond, err := r.visualMemo.conditioning(condReq, func() (WanConditioning, error) {
-			encSession := r.vaeEncoder
-			if encSession == nil {
-				metas, err := readWanCatalog(r.artifacts.vaePath)
-				if err != nil {
-					return WanConditioning{}, err
-				}
-				encPlan, err := CompileVAEEncoderPlan(metas)
-				if err != nil {
-					return WanConditioning{}, err
-				}
-				encSession, err = newVAEEncoderCUDASession(r.artifacts.vaePath, encPlan, device.DefaultOrdinal())
-				if err != nil {
-					return WanConditioning{}, err
-				}
-				encSession.codec.adoptLibrary(libraryClipValues)
-				r.vaeEncoder = encSession
-			}
-			built, err := BuildWanConditioning(ctx, func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-				lat, _, encErr := encSession.Encode(c, plan, source)
-				return lat, encErr
-			}, condReq)
-			// Release transient VAE encoder activation/cuDNN workspaces before
-			// denoising allocates its own workspace, an encode that failed or was
-			// cancelled among them; encoder weights stay resident.
-			if err = errors.Join(err, encSession.codec.releaseWorkspace()); err != nil {
+		visual := *request.Conditioning
+		visual.Profile = r.profile.codecProfile()
+		visual.Width, visual.Height, visual.Frames = request.Width, request.Height, request.Frames
+		cond, err := r.visualMemo.conditioning(visual, func() (WanConditioning, error) {
+			if err := r.ensureEncoder(); err != nil {
 				return WanConditioning{}, err
 			}
-			return built, nil
+			return r.vaeEncoder.conditioning(ctx, visual)
 		})
 		if err != nil {
 			return err
 		}
-		conditioningLatent = cond.ModelInput
+		input.ConditioningLatent = cond.ModelInput
 		if r.generator.denoiser.Program.Config.HasImageBranch {
 			var imgTokens []float32
-			if request.Conditioning.CLIPVisionPath != "" && len(request.Conditioning.StartImagePNG) > 0 {
+			if visual.CLIPVisionPath != "" && len(visual.StartImagePNG) > 0 {
 				var err error
-				imgTokens, err = r.visualMemo.clipTokens(request.Conditioning.CLIPVisionPath, r.artifacts.denoiserPath, request.Conditioning.StartImagePNG, func() ([]float32, error) {
+				imgTokens, err = r.visualMemo.clipTokens(visual.CLIPVisionPath, r.artifacts.denoiserPath, visual.StartImagePNG, func() ([]float32, error) {
 					if r.clipEncoder == nil {
 						var err error
-						r.clipEncoder, err = vitencoder.LoadCLIPVision(request.Conditioning.CLIPVisionPath)
+						r.clipEncoder, err = vitencoder.LoadCLIPVision(visual.CLIPVisionPath)
 						if err != nil {
 							return nil, err
 						}
@@ -515,7 +498,7 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 							return nil, err
 						}
 					}
-					penultimate, err := r.clipEncoder.ReadPenultimate(ctx, device.DefaultOrdinal(), request.Conditioning.StartImagePNG)
+					penultimate, err := r.clipEncoder.ReadPenultimate(ctx, device.DefaultOrdinal(), visual.StartImagePNG)
 					if err != nil {
 						return nil, err
 					}
@@ -528,16 +511,16 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 				cfg := r.generator.denoiser.Program.Config
 				imgTokens = make([]float32, cfg.ImageContextLen*cfg.Dim)
 			}
-			request.CondContext = slices.Concat(imgTokens, request.CondContext)
-			request.UncondContext = slices.Concat(imgTokens, request.UncondContext)
+			input.CondContext = slices.Concat(imgTokens, input.CondContext)
+			input.UncondContext = slices.Concat(imgTokens, input.UncondContext)
 		}
-		if r.generator.denoiser.Program.Config.HasCameraAdapter && request.Conditioning.CameraMove != "" {
-			speed := request.Conditioning.CameraSpeed
+		if r.generator.denoiser.Program.Config.HasCameraAdapter && visual.CameraMove != "" {
+			speed := visual.CameraSpeed
 			if speed == 0 {
 				speed = 1.0
 			}
 			var err error
-			cameraBias, err = r.visualMemo.cameraBias(r.artifacts.denoiserPath, request.Conditioning.CameraMove, speed, request.Width, request.Height, request.Frames, func() ([]float32, error) {
+			input.CameraBias, err = r.visualMemo.cameraBias(r.artifacts.denoiserPath, visual.CameraMove, speed, request.Width, request.Height, request.Frames, func() ([]float32, error) {
 				if r.camAdapter == nil {
 					var err error
 					r.camAdapter, err = LoadWanCamAdapter(r.artifacts.denoiserPath)
@@ -545,7 +528,7 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 						return nil, err
 					}
 				}
-				camEmb, err := WanCameraEmbedding(request.Conditioning.CameraMove, request.Width, request.Height, request.Frames, speed)
+				camEmb, err := WanCameraEmbedding(visual.CameraMove, request.Width, request.Height, request.Frames, speed)
 				if err != nil {
 					return nil, err
 				}
@@ -556,13 +539,7 @@ func (r *WanRuntime) draw(ctx context.Context, request WanRequest, sink VideoFra
 			}
 		}
 	}
-	_, err := r.generator.Generate(ctx, GenerateRequest{
-		Steps: request.Steps, Shift: request.Shift, GuideScale: request.GuideScale,
-		Sampler: request.Sampler, Schedule: request.Schedule,
-		Guidance: request.Guidance, CondContext: request.CondContext, UncondContext: request.UncondContext,
-		ConditioningLatent: conditioningLatent, CameraBias: cameraBias,
-		InitialSample: request.InitialSample, Noise: request.Noise, Sink: sink,
-	})
+	_, err := r.generator.Generate(ctx, input, sink)
 	return err
 }
 
@@ -583,30 +560,9 @@ func (r *WanRuntime) Close() error {
 	if r == nil {
 		return nil
 	}
-	var errs []error
-	if r.camAdapter != nil {
-		errs = append(errs, r.camAdapter.Close())
-		r.camAdapter = nil
-	}
-	if r.depthCard != nil {
-		errs = append(errs, r.depthCard.Close())
-		r.depthCard = nil
-	}
-	if r.depthSession != nil {
-		errs = append(errs, r.depthSession.Close())
-		r.depthSession = nil
-	}
-	r.clipEncoder = nil
-	if r.vaeEncoder != nil {
-		errs = append(errs, r.vaeEncoder.Close())
-		r.vaeEncoder = nil
-	}
-	if r.generator != nil {
-		errs = append(errs, r.generator.Close())
-		r.generator = nil
-	}
-	errs = append(errs, releaseHeld(&r.held))
-	return errors.Join(errs...)
+	r.clipEncoder, r.imgProj = nil, nil
+	return errors.Join(closeField(&r.camAdapter), closeField(&r.depthCard), closeField(&r.depthSession),
+		closeField(&r.vaeEncoder), closeField(&r.generator), releaseHeld(&r.held))
 }
 
 func RegisterWanRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, model *WanRuntime) error {
@@ -617,11 +573,12 @@ func RegisterWanRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, m
 }
 
 // LiveEditRuntime retains source codec, denoiser history graphs, and decoder.
-type LiveEditRuntime struct {
+type LiveEditRuntime struct{ editSession }
+
+// LiveEdit and the causal student own the same denoiser and codec lifetime.
+type editSession struct {
+	clipSession
 	runtime *referenceEditRuntime
-	profile Profile
-	held    func() error
-	runs    int
 }
 
 func LoadLiveEditRuntime(ctx context.Context, store artifact.Reader, path string, program recipe.Program, request ReferenceEditRequest) (*LiveEditRuntime, error) {
@@ -638,20 +595,12 @@ func LoadLiveEditRuntime(ctx context.Context, store artifact.Reader, path string
 	if err != nil {
 		return nil, err
 	}
-	source := request.Source
-	condition := request.Condition
-	runtime, err := NewReferenceEditRuntime(ReferenceEditRuntimeConfig{
-		WanDirectory: wanDirectory, EditCheckpoint: editCheckpoint,
-		Policy: profile.Policy, LatentStats: profile.LatentStats,
-		Source:         SourceVideoShape{Channels: source.Channels, Frames: source.Frames, Height: source.Height, Width: source.Width},
-		FramesPerChunk: condition.FramesPerChunk, LocalAttentionFrames: condition.LocalAttention,
-		Timesteps: condition.Timesteps, Sigmas: condition.Sigmas, ContextTimestep: condition.ContextTimestep, Warp: condition.Warp,
-		Layers: base.NumLayers, DeviceOrdinal: device.DefaultOrdinal(), CodecLibrary: true,
-	})
+	config := request.Condition.runtimeConfig(wanDirectory, editCheckpoint, profile, request.Source.shape(), base.NumLayers, device.DefaultOrdinal())
+	runtime, err := NewReferenceEditRuntime(config)
 	if err != nil {
 		return nil, errors.Join(err, release())
 	}
-	return &LiveEditRuntime{runtime: runtime, profile: profile, held: release}, nil
+	return &LiveEditRuntime{editSession{runtime: runtime, clipSession: clipSession{profile: profile, held: release}}}, nil
 }
 
 func (r *LiveEditRuntime) Reset(ReferenceEditRequest) error {
@@ -667,17 +616,13 @@ func (r *LiveEditRuntime) Reset(ReferenceEditRequest) error {
 // read as -1 to 1 they come out washed, every black lifted to grey.
 func (r *LiveEditRuntime) Generate(ctx context.Context, request ReferenceEditRequest) (EncodedVideo, error) {
 	condition := request.Condition
-	encoder, err := newServedEncoder(ctx, condition.Format, condition.ClipFinish, r.profile.SampleFPS, UnitPixels)
-	if err != nil {
-		return EncodedVideo{}, err
-	}
-	video, err := writeClip(ctx, encoder, func(sink VideoFrameSink) error {
-		_, err := r.runtime.Run(ctx, condition.TextContext, condition.Seed, request.Source.Pixels, condition.InitialNoise, sink)
+	video, err := r.write(ctx, condition.Format, condition.ClipFinish, UnitPixels, func(sink VideoFrameSink) error {
+		_, err := r.runtime.Run(ctx, editInputs{
+			text: condition.TextContext, seed: condition.Seed, source: request.Source.Pixels, initialNoise: condition.InitialNoise,
+		}, sink)
 		return err
 	})
 	if err == nil {
-		r.runs++
-		video.ResidentRun = r.runs
 		video.Preset = media.Preset{Width: video.Width, Height: video.Height, Frames: video.Frames, Steps: len(condition.Timesteps), Sampler: chunkCausalSampler}
 	}
 	return video, err
@@ -701,16 +646,11 @@ func (r *LiveEditRuntime) Close() error {
 	if r == nil {
 		return nil
 	}
-	return closeHeldRuntime(&r.runtime, &r.held)
+	return r.editSession.close()
 }
 
-func closeHeldRuntime(runtime **referenceEditRuntime, held *func() error) error {
-	var err error
-	if *runtime != nil {
-		err = (*runtime).Close()
-		*runtime = nil
-	}
-	return errors.Join(err, releaseHeld(held))
+func (r *editSession) close() error {
+	return errors.Join(closeField(&r.runtime), releaseHeld(&r.held))
 }
 
 func releaseHeld(held *func() error) error {
@@ -730,6 +670,9 @@ func RegisterLiveEditRuntime(runtime *workflowruntime.Runtime, modelID artifact.
 }
 
 func readProgramProfile(ctx context.Context, store artifact.Reader, program recipe.Program) (Profile, error) {
+	if err := ctx.Err(); err != nil {
+		return Profile{}, err
+	}
 	profileID, ok := program.Definition().PrimaryDependency(recipe.DependencyProfile)
 	if !ok {
 		return Profile{}, errors.New("latent video: compiled recipe has no profile")

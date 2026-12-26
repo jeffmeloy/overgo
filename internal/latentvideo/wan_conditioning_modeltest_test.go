@@ -3,17 +3,15 @@
 package latentvideo
 
 import (
-	"context"
 	"encoding/json"
 	"image"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -62,18 +60,9 @@ func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
 	encSession := testcheck.Must(newVAEEncoderCUDASession(vaePath, encPlan, 0))(t)
 	t.Cleanup(func() { testcheck.NoError(t, encSession.Close()) })
 
-	encode := func(c context.Context, plan sourceCodecPlan, source []float32) ([]float32, error) {
-		lat, _, err := encSession.Encode(c, plan, source)
-		return lat, err
-	}
-	codecProfile := SourceCodecProfile{
-		InputChannels:  media.RGBChannels,
-		LatentChannels: len(profile.LatentStats.Mean),
-		Stride:         profile.Policy.VAEStride,
-		LatentStats:    profile.LatentStats,
-	}
+	codecProfile := profile.codecProfile()
 
-	readCondFiles := func(section string) (rec wanRecordingReceipt, condSrc *safetensors.Source) {
+	readCondFiles := func(t *testing.T, section string) (rec wanRecordingReceipt, condSrc *safetensors.Source) {
 		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
 		for _, f := range rec.Files {
@@ -86,156 +75,72 @@ func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
 		return rec, nil
 	}
 
-	checkMaskExact := func(t *testing.T, got, want []float32) {
-		t.Helper()
-		if len(got) != len(want) {
-			t.Fatalf("mask len=%d, want %d", len(got), len(want))
-		}
-		maxDiff := 0.0
-		for i := range want {
-			if d := math.Abs(float64(got[i] - want[i])); d > maxDiff {
-				maxDiff = d
+	// Keep each recording's own source, expected channel layout and tensors.
+	for _, tc := range []struct {
+		name, section, start                           string
+		mode                                           WanConditioningMode
+		width, height, frames, channels, modelChannels int
+	}{
+		{"inp-start-and-end", "inp-published", "inp", WanConditioningInP, 480, 768, 81, 16, 20},
+		{"inp-start-only", "inp-start-only", "inp", WanConditioningInP, 480, 768, 81, 16, 20},
+		{"control-clip-and-start", "control-published", "control", WanConditioningControl, 960, 544, 77, 32, 32},
+		{"camera-start", "camera-zoom-in", "camera", WanConditioningCamera, 832, 480, 81, 16, 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, condSrc := readCondFiles(t, tc.section)
+			defer condSrc.Close()
+			req := WanConditioningRequest{
+				Mode: tc.mode, Profile: codecProfile, Width: tc.width, Height: tc.height, Frames: tc.frames,
+				StartImages: []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_"+tc.start+"_start.png"))},
 			}
-		}
-		if maxDiff != 0 {
-			t.Fatalf("mask max abs diff = %g; want 0 (bit-exact)", maxDiff)
-		}
+			if tc.section == "inp-published" {
+				req.EndImages = []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png"))}
+			}
+			if tc.mode == WanConditioningControl {
+				for _, f := range rec.Files {
+					if f.Node == "overgo-save-canny" {
+						req.ControlFrames = append(req.ControlFrames, loadPNGImage(t, filepath.Join(refRoot, "pass-1", tc.section, f.Name)))
+					}
+				}
+				if len(req.ControlFrames) != tc.frames {
+					t.Fatalf("expected %d recorded canny frames, got %d", tc.frames, len(req.ControlFrames))
+				}
+			}
+			got := testcheck.Must(encSession.conditioning(ctx, req))(t)
+			plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
+			wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
+			want := normalizeRecordedLatent(wantRaw, profile.LatentStats, tc.channels, plane)
+			check := func(part string, values, reference []float32) {
+				t.Helper()
+				db := testcheck.Must(testutil.LatentDecibels(values, reference))(t)
+				t.Logf("%s %s parity %.2f dB", tc.section, part, db)
+				if db < 35.0 {
+					t.Errorf("%s parity %.2f dB < 35.0 dB", part, db)
+				}
+			}
+			check("conditioning latent", got.Latent, want)
+			if len(got.ModelInput) != tc.modelChannels*plane {
+				t.Fatalf("ModelInput len=%d, want %d", len(got.ModelInput), tc.modelChannels*plane)
+			}
+			if tc.mode == WanConditioningControl {
+				if got.Mask != nil {
+					t.Fatalf("control conditioning must have no mask, got len=%d", len(got.Mask))
+				}
+				check("control", got.Latent[:16*plane], want[:16*plane])
+				check("start", got.Latent[16*plane:], want[16*plane:])
+				return
+			}
+			mask := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_mask"]))(t)
+			if !slices.Equal(got.Mask, mask) {
+				t.Fatalf("mask differs from %s (%d values, want %d)", tc.section, len(got.Mask), len(mask))
+			}
+			if tc.mode == WanConditioningInP {
+				for i, value := range mask {
+					if got.ModelInput[i] != 1-value {
+						t.Fatalf("inp ModelInput mask channel[%d]=%g, want %g", i, got.ModelInput[i], 1-value)
+					}
+				}
+			}
+		})
 	}
-
-	t.Run("inp-start-and-end", func(t *testing.T) {
-		_, condSrc := readCondFiles("inp-published")
-		defer condSrc.Close()
-		startImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_start.png"))
-		endImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png"))
-
-		got := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
-			Mode:        WanConditioningInP,
-			Profile:     codecProfile,
-			Width:       480,
-			Height:      768,
-			Frames:      81,
-			StartImages: []image.Image{startImg},
-			EndImages:   []image.Image{endImg},
-		}))(t)
-
-		wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
-		wantMask := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_mask"]))(t)
-		plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
-		wantNorm := normalizeRecordedLatent(wantRaw, profile.LatentStats, 16, plane)
-
-		checkMaskExact(t, got.Mask, wantMask)
-		db := testcheck.Must(testutil.LatentDecibels(got.Latent, wantNorm))(t)
-		t.Logf("inp-published conditioning latent parity: %.2f dB, mask exact (len=%d, modelInput=%d)", db, len(got.Mask), len(got.ModelInput))
-		if db < 35.0 {
-			t.Errorf("inp-published conditioning latent parity %.2f dB < 35.0 dB", db)
-		}
-		if len(got.ModelInput) != 20*plane {
-			t.Errorf("inp-published ModelInput len=%d, want %d", len(got.ModelInput), 20*plane)
-		}
-		for i := range len(got.Mask) {
-			if got.ModelInput[i] != 1.0-got.Mask[i] {
-				t.Fatalf("inp ModelInput mask channel[%d]=%g, want %g", i, got.ModelInput[i], 1.0-got.Mask[i])
-			}
-		}
-	})
-
-	t.Run("inp-start-only", func(t *testing.T) {
-		_, condSrc := readCondFiles("inp-start-only")
-		defer condSrc.Close()
-		startImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_start.png"))
-
-		got := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
-			Mode:        WanConditioningInP,
-			Profile:     codecProfile,
-			Width:       480,
-			Height:      768,
-			Frames:      81,
-			StartImages: []image.Image{startImg},
-		}))(t)
-
-		wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
-		wantMask := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_mask"]))(t)
-		plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
-		wantNorm := normalizeRecordedLatent(wantRaw, profile.LatentStats, 16, plane)
-
-		checkMaskExact(t, got.Mask, wantMask)
-		db := testcheck.Must(testutil.LatentDecibels(got.Latent, wantNorm))(t)
-		t.Logf("inp-start-only conditioning latent parity: %.2f dB, mask exact", db)
-		if db < 35.0 {
-			t.Errorf("inp-start-only conditioning latent parity %.2f dB < 35.0 dB", db)
-		}
-	})
-
-	t.Run("control-clip-and-start", func(t *testing.T) {
-		rec, condSrc := readCondFiles("control-published")
-		defer condSrc.Close()
-		var cannyFrames []image.Image
-		for _, f := range rec.Files {
-			if f.Node == "overgo-save-canny" {
-				cannyFrames = append(cannyFrames, loadPNGImage(t, filepath.Join(refRoot, "pass-1", "control-published", f.Name)))
-			}
-		}
-		if len(cannyFrames) != 77 {
-			t.Fatalf("expected 77 recorded canny frames, got %d", len(cannyFrames))
-		}
-		startImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_control_start.png"))
-
-		got := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
-			Mode:          WanConditioningControl,
-			Profile:       codecProfile,
-			Width:         960,
-			Height:        544,
-			Frames:        77,
-			StartImages:   []image.Image{startImg},
-			ControlFrames: cannyFrames,
-		}))(t)
-
-		if got.Mask != nil {
-			t.Fatalf("control conditioning must have no mask, got len=%d", len(got.Mask))
-		}
-		wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
-		plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
-		wantNorm := normalizeRecordedLatent(wantRaw, profile.LatentStats, 32, plane)
-
-		db := testcheck.Must(testutil.LatentDecibels(got.Latent, wantNorm))(t)
-		ctrlDB := testcheck.Must(testutil.LatentDecibels(got.Latent[:16*plane], wantNorm[:16*plane]))(t)
-		startDB := testcheck.Must(testutil.LatentDecibels(got.Latent[16*plane:], wantNorm[16*plane:]))(t)
-		t.Logf("control-published conditioning latent parity: total=%.2f dB (control=%.2f dB, start=%.2f dB)", db, ctrlDB, startDB)
-		if db < 35.0 || ctrlDB < 35.0 || startDB < 35.0 {
-			t.Errorf("control-published conditioning parity fell below 35.0 dB: total=%.2f ctrl=%.2f start=%.2f", db, ctrlDB, startDB)
-		}
-		if len(got.ModelInput) != 32*plane {
-			t.Errorf("control-published ModelInput len=%d, want %d", len(got.ModelInput), 32*plane)
-		}
-	})
-
-	t.Run("camera-start", func(t *testing.T) {
-		_, condSrc := readCondFiles("camera-zoom-in")
-		defer condSrc.Close()
-		startImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_camera_start.png"))
-
-		got := testcheck.Must(BuildWanConditioning(ctx, encode, WanConditioningRequest{
-			Mode:        WanConditioningCamera,
-			Profile:     codecProfile,
-			Width:       832,
-			Height:      480,
-			Frames:      81,
-			StartImages: []image.Image{startImg},
-		}))(t)
-
-		wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
-		wantMask := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_mask"]))(t)
-		plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
-		wantNorm := normalizeRecordedLatent(wantRaw, profile.LatentStats, 16, plane)
-
-		checkMaskExact(t, got.Mask, wantMask)
-		db := testcheck.Must(testutil.LatentDecibels(got.Latent, wantNorm))(t)
-		t.Logf("camera-zoom-in conditioning latent parity: %.2f dB, mask exact (modelInput=%d)", db, len(got.ModelInput))
-		if db < 35.0 {
-			t.Errorf("camera-zoom-in conditioning latent parity %.2f dB < 35.0 dB", db)
-		}
-		if len(got.ModelInput) != 16*plane {
-			t.Errorf("camera-zoom-in ModelInput len=%d, want %d", len(got.ModelInput), 16*plane)
-		}
-	})
 }

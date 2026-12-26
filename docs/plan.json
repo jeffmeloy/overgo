@@ -8,6 +8,20 @@
   },
   "items": [
     {
+      "id": "verification-qsa",
+      "title": "Shorten GPU verification waits by computing independent QSA reference rows in parallel with bounded scratch and unchanged output bits.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Shorten GPU verification waits by computing independent QSA reference rows in parallel with bounded scratch and unchanged output bits.",
+          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestQSAReferenceRows$'",
+          "files": [
+            "internal/tensor/reference"
+          ]
+        }
+      ]
+    },
+    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [

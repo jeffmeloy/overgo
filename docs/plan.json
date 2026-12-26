@@ -8,6 +8,38 @@
   },
   "items": [
     {
+      "id": "avatar-playback-clock",
+      "title": "Make synthetic playback independent of browser timer jitter.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Run the browser player on a controlled clock and test a missed refresh.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowserAvatarPlaybackClock|WebUIBrowserLongAvatarPlayback|AvatarPlaybackDeadlines)$'",
+          "files": [
+            "internal/server/avatar_playback_test.go",
+            "internal/server/avatar_conversation_model_test.go"
+          ],
+          "rationale": "SQA-1050. Keep real HTTP, canvas, ordered PCM and checked pixels. Drive arrivals and output from the same clock for the browser fixtures. Reject coalescing a frame without a stall and displaying stale frames after a stall. Check exact sample spacing, bounded queues, duplicate detection, cancellation and restart. Preserve the native Web Audio device and strict wall deadlines for live model trials."
+        }
+      ]
+    },
+    {
+      "id": "camera-chunks",
+      "title": "Show camera recording progress while the capture is still running.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Request a keyframe per recorder slice for progress and byte checks.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserVideoCapture$'",
+          "files": [
+            "internal/server/webui/media_capture.js",
+            "internal/server/webui_browser_video_capture_test.go"
+          ],
+          "rationale": "Chromium held the first MP4 update for over ten seconds at ten frames per second despite a one-second slice. Match the keyframe request to the existing slice and observe the native recorder. Keep the real preview, retake, attachment, oversize refusal and device cleanup. Enforce the actual byte bound even if a browser ignores the hint."
+        }
+      ]
+    },
+    {
       "id": "studio-render",
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [
@@ -268,6 +300,21 @@
       ]
     },
     {
+      "id": "studio-fixtures",
+      "title": "Keep independent Studio test projects off the process environment.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Use the package media root and run isolated Studio and Fantasi checks in parallel.",
+          "verify": "go test -count=1 ./internal/server -run '^Test(AvatarClientRoundTrip|BookStudioIntegratedSlices)$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "The server test entry point already provides an isolated FFmpeg lookup root. The fixture needs a temporary store per project but no process-wide directory switch. Prove the affected tests can run together with the race detector and shuffled order. Keep every original browser assertion, HTTP route and media check."
+        }
+      ]
+    },
+    {
       "id": "agent-connect",
       "title": "Check a running Overgo server and configure coding agents without replacing existing settings.",
       "steps": [
@@ -361,6 +408,246 @@
           "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
           "depends_on": [
             "bookstudio-writer/source"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "control-vectors",
+      "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
+      "steps": [
+        {
+          "id": "shared-basis-and-gguf",
+          "title": "Read and write GGUF directions and share the FP64 basis calculation with Muon.",
+          "verify": "go test -count=1 ./internal/hostoptimizer -run '^TestNewtonSchulzMatchesSerialForm$' \u0026\u0026 go test -count=1 ./internal/controlvector -run '^TestControlVectorBasisAndGGUF$'",
+          "files": [
+            "internal/hostmath",
+            "internal/hostoptimizer",
+            "internal/gguf",
+            "internal/controlvector"
+          ],
+          "rationale": "Share FP64 Newton–Schulz and preserve Muon output bit for bit. Fixed iterations alone cannot certify a basis. Check the Gram residual, reject non-finite, deficient and ill-conditioned input, remove protected components and recheck after conversion. Test standard controlvector GGUF metadata and direction.\u003cil\u003e F32 vectors against an independent fixture. Keep multi-direction extensions distinct from the portable format. Use original code and prompts."
+        },
+        {
+          "id": "runtime-residual-projection",
+          "title": "Apply add, project and project-pos on selected residual layers in host and CUDA inference.",
+          "verify": "go test -count=1 ./internal/inference -run '^TestResidualControlVector$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestResidualControlVectorProjection$'",
+          "files": [
+            "internal/controlvector",
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/cuda/kernel"
+          ],
+          "rationale": "Zero strength or disabled control must produce the stock graph, cache keys and logits. For active layers bind the vector digest, mode, strength and inclusive layer range to all prefill, draft, session, answer and KV cache entries. Match scalar reference calculations on mixed-sign and zero coefficients. Refuse unsupported architectures, invalid scales and incompatible dimensions. Keep an explicit ordered basis for project-pos because clipping coefficients depends on the basis.",
+          "depends_on": [
+            "control-vectors/shared-basis-and-gguf"
+          ]
+        },
+        {
+          "id": "extract-and-serve",
+          "title": "Extract from supplied examples and bind a named map to one session or request.",
+          "verify": "go test -count=1 ./internal/server -run '^TestControlVectorServeAndExtract$'",
+          "files": [
+            "internal/controlvector",
+            "internal/server",
+            "cmd/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Reuse hidden-state capture and the model catalog with supplied contrast and preservation examples. Store maps and provenance in OvergoDB. Resolve by artifact ID through the serving policy and confine local file import to the operator. Test cancellation, invalid metadata, concurrent requests and resetting a control. Leave the base file unchanged.",
+          "depends_on": [
+            "control-vectors/runtime-residual-projection"
+          ]
+        },
+        {
+          "id": "capability-preservation-check",
+          "title": "Measure steering, retention and cost before exposing a control.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector"
+          ],
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.",
+          "depends_on": [
+            "control-vectors/extract-and-serve"
+          ]
+        },
+        {
+          "id": "studio-and-chat",
+          "title": "Choose a steering map and strength for a project or chat, with preview and reset.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioControlVector$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Share one optional control in Chat and Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged.",
+          "depends_on": [
+            "control-vectors/capability-preservation-check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "acestep-intake-and-reference",
+      "title": "Pin ACE-Step inputs and reference outputs before building the native path.",
+      "steps": [
+        {
+          "id": "weights-and-recipe",
+          "title": "Register ACE-Step 1.5 Turbo weights, digests, licenses and multi-component recipe in Overgo.",
+          "verify": "go test -count=1 ./internal/modelrecipe -run '^TestACEStepRecipeAndInventory$'",
+          "files": [
+            "internal/modelrecipe",
+            "internal/recipe",
+            "internal/hfhub",
+            "internal/modelintake"
+          ],
+          "rationale": "Resolve a pinned 1.5 Turbo release and its actual component configs, licenses and digests. Check the 5 Hz planner, caption encoder, conditioning and tokenizer assets, DiT, silence latents and stereo codec against a local inventory. Exercise missing and incompatible assets on host fixtures. Keep the recipe inactive without authorized staged weights. Do not download from an ordinary test."
+        },
+        {
+          "id": "reference-capture",
+          "title": "Capture pinned fixed-seed upstream reference tensors and stereo audio for one vocal song and one instrumental track.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestACEStepReferenceCapturePresent$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/parity"
+          ],
+          "rationale": "Use a pinned reference build and two original, authorized 30 s fixtures, one vocal and one instrumental. Freeze seeds, prompts, input noise, schedule, tolerances, hardware and numerical precision. Bind the blueprint, 5 Hz codes, conditioning, step zero and final latents, decoded 48 kHz stereo PCM, wall time and peak VRAM to the actual inputs. Compare independently before enabling a runtime. No external worker in serving.",
+          "depends_on": [
+            "acestep-intake-and-reference/weights-and-recipe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "acestep-native-components",
+      "title": "Implement native music inference with the existing Qwen3 and CUDA execution paths.",
+      "steps": [
+        {
+          "id": "lm-planner",
+          "title": "Plan lyrics, tempo and 5 Hz codes with the shared Qwen3 engine.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepLMPlannerParity$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/latentmusic"
+          ],
+          "rationale": "Reuse Overgo's authoritative Qwen3 transformer and tokenizer (zero duplicated LLM code) to execute the 5Hz LM planner given caption, optional lyrics, target duration, and plain ISO vocal_language code (e.g. 'en', 'pt'). Parse structured output (BPM, key, caption CoT, lyrics, and 5Hz acoustic code sequence) and verify greedy token/code parity against the pinned reference plus clean host-only parser unit tests.",
+          "depends_on": [
+            "acestep-intake-and-reference/reference-capture"
+          ]
+        },
+        {
+          "id": "text-lyric-encoder",
+          "title": "Run the Qwen3-Embedding-0.6B caption and lyric encoder on Overgo's existing Qwen3 path with hidden-state parity.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepTextLyricEncoderParity$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/latentmusic"
+          ],
+          "rationale": "Encode song captions, metadata, and structured lyrics (including [verse]/[chorus]/[Instrumental] markers) through Overgo's existing Qwen3 encoder/embedding path into DiT conditioning tensors. Verify cosine/Linf hidden-state parity against the pinned reference without introducing a second Qwen3 implementation.",
+          "depends_on": [
+            "acestep-intake-and-reference/reference-capture"
+          ]
+        },
+        {
+          "id": "oobleck-audio-vae",
+          "title": "Implement the AutoencoderOobleck 25 Hz stereo audio VAE decoder (and encoder seam) on Overgo's CUDA executor with waveform parity.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepOobleckVAEParity$'",
+          "files": [
+            "internal/latentmusic",
+            "internal/cuda/executor",
+            "internal/audiodsp",
+            "internal/media"
+          ],
+          "rationale": "Reuse CUDA operators for the 1D audio codec, snake activations and transposed convolutions. Compare full and bounded chunk decoding against the pinned output including duration, overlap boundaries, amplitude and both channels. Scale to longer tracks only after the short comparison. Defer encoding until a real caller needs it.",
+          "depends_on": [
+            "acestep-intake-and-reference/reference-capture"
+          ]
+        },
+        {
+          "id": "turbo-dit-denoiser",
+          "title": "Match the Turbo denoiser and verify complete stereo output.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepTurboEndToEndParity$'",
+          "files": [
+            "internal/latentmusic",
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "internal/media"
+          ],
+          "rationale": "Read the actual distillation schedule, step count and shift from the pinned Turbo recipe. Match intermediate and final latents against reference noise and conditions. Measure end-to-end stereo output, cold and warm time and peak memory. Avoid redundant guidance passes. Test cancellation between steps and release before the next job.",
+          "depends_on": [
+            "acestep-native-components/lm-planner",
+            "acestep-native-components/text-lyric-encoder",
+            "acestep-native-components/oobleck-audio-vae"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "acestep-serving-and-fantasi",
+      "title": "Serve one registered music capability to Studio, BookStudio and Fantasi.",
+      "steps": [
+        {
+          "id": "mediacapability-and-http",
+          "title": "Wire ACE-Step 1.5 Turbo into internal/mediacapability, OvergoDB artifact storage, GPU scheduler, and Overgo's HTTP generation API.",
+          "verify": "go test -count=1 ./internal/server -run '^TestMusicGenerationCapabilityAndRoute$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/server",
+            "internal/apimanifest",
+            "internal/artifact"
+          ],
+          "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability.",
+          "depends_on": [
+            "acestep-native-components/turbo-dit-denoiser"
+          ]
+        },
+        {
+          "id": "fantasi-music-gateway",
+          "title": "Expose music models in internal/server/fantasi.go and implement Fantasi's /lm, /synth, and /job protocol end-to-end.",
+          "verify": "go test -count=1 ./internal/server -run '^TestFantasiMusicGateway$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Match Fantasi’s client. Advertise active music and vocal support. Submit vocals through POST /lm, return a one-element blueprint array and accept that object at POST /synth. Send instrumentals straight to /synth. Poll GET /job?id=…, return MP3 in the first multipart part for result=1 and support POST cancel=1. Test malformed input, unauthorized requests, cancellation and failed jobs without duplicating rendering or storage.",
+          "depends_on": [
+            "acestep-serving-and-fantasi/mediacapability-and-http"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "acestep-studio-and-scorecard",
+      "title": "Verify original soundtracks and use the same artifact in Studio and BookStudio.",
+      "steps": [
+        {
+          "id": "studio-and-bookstudio-music",
+          "title": "Allow Overgo Studio and BookStudio to generate and attach ACE-Step tracks directly as project soundtracks and scene underscores.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGenerateSong$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Use the existing audio picker, timeline and scene mixer for songs and underscores. Keep vocal guide and delivered mix separate. Verify saved metadata, reuse, undo, missing model behavior and independent speech levels. Usable music generation does not qualify full-song lip sync.",
+          "depends_on": [
+            "acestep-serving-and-fantasi/mediacapability-and-http"
+          ]
+        },
+        {
+          "id": "scorecard-and-quality-gate",
+          "title": "Measure latency, memory and vocal and instrumental quality on the scorecard.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestACEStepScorecardQualityAndSpeed$'",
+          "files": [
+            "cmd/validate",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Measure cold and warm 30 s and 60 s paired runs with identical inputs, peak memory, failures and first output. Check stereo duration, silence, clipping, finite samples and alignment with known lyrics. Use separate vocal and instrumental controls and independent listening checks. An empty ASR result alone cannot establish that the track is instrumental.",
+          "depends_on": [
+            "acestep-serving-and-fantasi/fantasi-music-gateway",
+            "acestep-studio-and-scorecard/studio-and-bookstudio-music"
           ]
         }
       ]

@@ -8,6 +8,25 @@
   },
   "items": [
     {
+      "id": "bookstudio-integration",
+      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
+      "steps": [
+        {
+          "id": "endless-take",
+          "title": "Let a take go on for as many shots as its scene has.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTheReviewFindsWhatWouldGoWrong$'",
+          "files": [
+            "internal/bookstudio/limits.go",
+            "internal/bookstudio/limits.json",
+            "internal/bookstudio/outline.go",
+            "internal/bookstudio/review.go",
+            "internal/bookstudio/script_test.go"
+          ],
+          "rationale": "The owner on 12-25: chaining is to be continuous and without a limit, and how many hops were tried is none. The port ends a take after seven shots, a number decided for the first film and never measured, and warns of a longer one in a finished script. Each shot is now held to the first one's colours, to the finished frames before it and to the pictures of who is in it. The planner's five shots a scene go with BookStudio's planner."
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

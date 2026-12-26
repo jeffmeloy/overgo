@@ -43,6 +43,7 @@ type model struct {
 	asked   []string
 	said    []string // what the run told whoever listens
 	book    string   // the story it is asked about: the ferry's when empty
+	shots   int      // how many are asked for: the ferry's six when zero
 }
 
 func (m *model) ask(_ context.Context, rules, about string, schema map[string]any, _ ...string) (string, error) {
@@ -87,6 +88,10 @@ func ferryModel(t *testing.T) *model {
 			  {"name":"Tomas","description":"her brother","seen":true,"speaks":true,"animal":false,"tells":false,"look":"a boy of 12","voice":"12-year-old boy, quick","tone":"eager","sample":"Nobody ever believes me about the bell."}]}`,
 			`{"title":"","people":[{"name":"Harbour Speaker","description":"the loudspeaker","seen":false,"speaks":true,"animal":false,"tells":false,"look":"","voice":"adult man, flat","tone":"cold","sample":"Attention, the last ferry leaves at nine."}]}`,
 		},
+		opening(talkRules): {
+			`{"quotes":[{"quote":1,"who":"tomas"},{"quote":2,"who":"tomas"}]}`,
+			`{"quotes":[{"quote":1,"who":"harbour-speaker"}]}`,
+		},
 		opening(outfitRules): {
 			// The first answer has the coat in both, as models do when a story opens with it.
 			`{"outfits":[{"name":"night","paragraph":2,"garments":["white nightshirt","green coat"],"put_on":[],"look":"a woman in a nightshirt and a coat"},{"name":"coat","paragraph":6,"garments":["white nightshirt","green coat"],"put_on":["green coat"],"look":"a woman in a green coat"}]}`,
@@ -101,21 +106,26 @@ func ferryModel(t *testing.T) *model {
 			`{"points":[{"paragraph":7,"told":"announced","summary":"The last ferry leaves at nine."}]}`,
 		},
 		opening(shotRules): {
-			`{"title":"Gone","shots":[{"first":3,"events":["Ines looks at the water"],"cast":["ines"],"continues":false}]}`,
-			`{"title":"The bell","shots":[{"first":3,"events":["Ines wakes"],"cast":["ines","tomas"],"continues":false},{"first":5,"events":["Tomas points"],"cast":["ines"],"continues":true},{"first":6,"events":["Ines takes the lantern from Tomas"],"cast":["ines"],"continues":true}]}`,
-			`{"title":"Too late","shots":[{"first":7,"events":["They run"],"cast":["ines","tomas"],"continues":true},{"first":8,"events":["Ines stops"],"cast":["ines"],"continues":true}]}`,
+			`{"title":"Gone","shots":[{"events":["Ines looks at the water"],"cast":["ines"],"later":false}]}`,
+			`{"title":"The bell","shots":[{"events":["Ines wakes"],"cast":["ines","tomas"],"later":false},{"events":["Tomas points"],"cast":["ines"],"later":false},{"events":["Ines takes the lantern from Tomas"],"cast":["ines"],"later":false}]}`,
+			`{"title":"Too late","shots":[{"events":["They run"],"cast":["ines","tomas"],"later":false},{"events":["Ines stops"],"cast":["ines"],"later":false}]}`,
 		},
 		opening(stageRules): {
 			stageOf(stageRow("ines")),
 			// The first shot is continued, so its camera keeps its distance.
 			stageOf(strings.NewReplacer("wide", "medium", "pale fog", "empty").Replace(stageRow("ines", "tomas")), stageRow("ines", "tomas"), strings.Replace(stageRow("ines", "tomas"), "pale fog", "", 1)),
-			stageOf(stageRow("ines", "tomas"), stageRow("ines")),
+			stageOf(strings.Replace(stageRow("ines", "tomas"), "wide", "medium", 1), stageRow("ines", "tomas")),
 		},
 	}}
 }
 
 func outlined(t *testing.T, m *model) *Script {
-	return testcheck.Must(Outline(context.Background(), testcheck.Must(ReadBook(cmp.Or(m.book, ferry)))(t), Wishes{Look: Look{Medium: "ink drawing"}, Notes: "The coat is green."}, m.ask, func(line string) { m.said = append(m.said, line) }))(t)
+	defer func() {
+		if t.Failed() {
+			t.Log(m.said)
+		}
+	}()
+	return testcheck.Must(Outline(context.Background(), testcheck.Must(ReadBook(cmp.Or(m.book, ferry)))(t), Wishes{Look: Look{Medium: "ink drawing"}, Notes: "The coat is green.", Shots: cmp.Or(m.shots, 6)}, m.ask, func(line string) { m.said = append(m.said, line) }))(t)
 }
 
 // changes are what the questions after the first say has to change in the answer before them: of each, the first sentence
@@ -134,14 +144,21 @@ func changes(asked []string) []string {
 	return all
 }
 
-// sceneOf is the one scene a stretch is divided into, which it puts into the script as Outline does before it plans it.
-func (o *outliner) sceneOf(t *testing.T, each stretch) *Scene {
-	scenes := testcheck.Must(o.divide(context.Background(), each, map[int][]string{}))(t)
-	if len(scenes) != 1 {
-		t.Fatalf("%d scenes for %d shots", len(scenes), each.shots)
+// of cuts a stretch into that many shots of one paragraph each, the last with all that is left.
+func (each stretch) of(shots int) stretch {
+	each.shots = nil
+	for n := range shots {
+		each.shots = append(each.shots, share{paragraphs: each.paragraphs[n : n+1]})
 	}
-	o.script.Scenes = append(o.script.Scenes, scenes[0].scene)
-	return &scenes[0].scene
+	each.shots[shots-1].paragraphs = each.paragraphs[shots-1:]
+	return each
+}
+
+// sceneOf is the scene a stretch is divided into, which it puts into the script as Outline does before it plans it.
+func (o *outliner) sceneOf(t *testing.T, each stretch) *Scene {
+	scene := testcheck.Must(o.divide(context.Background(), each, map[int][]string{}))(t)
+	o.script.Scenes = append(o.script.Scenes, *scene)
+	return scene
 }
 
 // writeAll has every shot written that is not, as the steps of a film do it one by one, and counts them.
@@ -178,8 +195,10 @@ func TestABookBecomesPlannedShots(t *testing.T) {
 		"ch1-sc2-sh02 boathouse take [{ines night} {tomas }] [point-2] a medium view, waist up, of Ines from the side",
 		// Her clothes change, so the take ends whatever the model wants.
 		"ch1-sc2-sh03 boathouse cut [{ines coat} {tomas }] [] a wide view that takes in the place around Ines from the front",
-		"ch2-sc1-sh01 the-jetty fade [{ines coat} {tomas }] [point-3] a wide view that takes in the place around Ines from the front",
-		"ch2-sc1-sh02 the-jetty cut [{ines coat}] [] a wide view that takes in the place around Ines from the front",
+		// Tomas is not in the cast that the model gives the last shot, and has not left the take. A loudspeaker's line and one
+		// that is said on screen are two shots.
+		"ch2-sc1-sh01 the-jetty fade [{ines coat} {tomas }] [point-3] a medium view, waist up, of Ines from the front",
+		"ch2-sc1-sh02 the-jetty take [{ines coat} {tomas }] [] a medium view, waist up, of Ines from the side",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -211,10 +230,10 @@ func TestABookBecomesPlannedShots(t *testing.T) {
 		t.Errorf("a place is described with what H3 draws badly: %q", look)
 	}
 	// The model is told why its first list of clothes was not taken, and what the director wants.
-	if again := m.asked[2]; !strings.Contains(again, `"night" has the coat, which is put on later, in paragraph 6`) || !strings.HasPrefix(again, "THE DIRECTOR'S NOTES") {
+	if again := m.asked[3]; !strings.Contains(again, `"night" has the coat, which is put on later, in paragraph 6`) || !strings.HasPrefix(again, "THE DIRECTOR'S NOTES") {
 		t.Errorf("the second question about clothes: %s", again)
 	}
-	if places := m.asked[3]; !strings.Contains(places, `Paragraph 3 says "hour earlier"`) {
+	if places := m.asked[4]; !strings.Contains(places, `Paragraph 3 says "hour earlier"`) {
 		t.Errorf("the places are asked for without the jump in time: %s", places)
 	}
 }
@@ -447,11 +466,6 @@ func TestANumberOfAnAnswerIsOneOfItsQuestions(t *testing.T) {
 			func(o *outliner) error { return o.points(context.Background(), part, map[int][]string{}) }},
 		"outfits": {outfitRules, `{"outfits":[{"name":"coat","paragraph":3,"garments":["green coat","scarf"],"put_on":[],"look":"a woman in a green coat"},{"name":"scarf","paragraph":%d,"garments":["green coat","scarf"],"put_on":["scarf"],"look":"a woman in a coat and a scarf"}]}`,
 			func(o *outliner) error { return o.dress(context.Background(), part) }},
-		"shots": {shotRules, `{"title":"Fog","shots":[{"first":3,"events":["Ines waits"],"cast":["ines"],"continues":false,"leaves":[]},{"first":%d,"events":["Tomas nods"],"cast":["tomas"],"continues":false,"leaves":[]}]}`,
-			func(o *outliner) error {
-				_, err := o.divide(context.Background(), stretch{chapter: 1, place: "room", people: []string{"ines", "tomas"}, paragraphs: part, shots: 2}, map[int][]string{})
-				return err
-			}},
 	} {
 		for number, one := range map[int]bool{5: true, 6: true, 2: false, 7: false, 0: false, -5: false, 5000: false} {
 			answer := fmt.Sprintf(asks.answer, number)
@@ -475,21 +489,6 @@ func TestANumberOfAnAnswerIsOneOfItsQuestions(t *testing.T) {
 	}
 }
 
-func TestShotsGoWhereTheBookNeedsThem(t *testing.T) {
-	t.Parallel()
-	prose := func(words int) []Paragraph { return []Paragraph{{Text: strings.Repeat("word ", words)}} }
-	stretches := []stretch{{paragraphs: prose(10)}, {paragraphs: prose(400)}, {paragraphs: prose(3000)}}
-	if got := shotsFor(stretches, 0); !slices.Equal(got, []int{1, 3, 19}) {
-		t.Errorf("for the whole book: %v", got)
-	}
-	if got := shotsFor(stretches, 100); !slices.Equal(got, []int{1, 7, 47}) {
-		t.Errorf("for more shots than the book fills: %v", got)
-	}
-	if got := shotsFor(stretches, 5); !slices.Equal(got, []int{1, 1, 3}) {
-		t.Errorf("for five shots: %v", got)
-	}
-}
-
 // A picture of someone out of view was sent with every shot, and H3 was told to show them. Who acts out of view, and two in one
 // chair, are asked for again.
 func TestAShotHasWhoeverTheCameraSees(t *testing.T) {
@@ -501,7 +500,7 @@ func TestAShotHasWhoeverTheCameraSees(t *testing.T) {
 		cast                      int
 		found                     []string
 	}{
-		{InTake, "Ines sings", "in the chair", "in the armchair, out of view", 1, nil},
+		{InTake, "Ines sings", "in the chair", "in the armchair, out of view", 1, []string{"someone_is_gone"}},
 		{InTake, "Old Tomas sings", "in the chair", "off-screen, on the left", 2, []string{"acts_out_of_view"}},
 		{InTake, "Old Tomas sits down", "in the chair, beside old-tomas", "out of view at first, then in the picture", 2, nil},
 		{ByCut, "Ines sings to Old Tomas", "in the chair", "", 2, nil},
@@ -512,13 +511,13 @@ func TestAShotHasWhoeverTheCameraSees(t *testing.T) {
 		scene := &s.Scenes[0]
 		scene.Shots[1].Opens, scene.Shots[1].Events = row.opens, []string{row.event}
 		answer := stageAnswer{Shots: []rowAnswer{{At: []whereAnswer{{Who: "ines", Place: "at the door"}, {Who: "old-tomas", Place: "at the door"}}}, {At: []whereAnswer{{Who: "ines", Place: row.ines}, {Who: "old-tomas", Place: row.tomas}}}}}
-		planned := answer.apply(s, scene, []Cast{{Who: "ines"}, {Who: "old-tomas"}}, "", nil)
+		planned := answer.apply(s, scene, [][]Cast{two.Cast, two.Cast}, "", nil)
 		shot := planned.Shots[1]
 		var found []string
 		for _, f := range s.reviewPlan(planned, 1) {
 			found = append(found, f.Code)
 		}
-		if len(shot.Cast) != row.cast || !slices.Equal(found, row.found) || shot.Opens == InTake != (row.opens == InTake && row.cast == 2) {
+		if len(shot.Cast) != row.cast || !slices.Equal(found, row.found) || shot.Opens != row.opens {
 			t.Errorf("row %d: %d people, opened by a %s, and found %v", i, len(shot.Cast), shot.Opens, found)
 		}
 		if i == 2 && shot.Places[0].Place != "in the chair, beside Old Tomas" {
@@ -684,9 +683,9 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	}
 	// Who has gone when a shot ends is what the division says: its events are not read for it. "The visitor" is the one
 	// whose name begins with that word.
-	parted := &model{t: t, answers: map[string][]string{opening(shotRules): {`{"title":"The door","shots":[{"first":1,"events":["Ines watches as Tomas leaves"],"cast":["ines","tomas"],"continues":false,"leaves":["tomas"]}]}`}}}
+	parted := &model{t: t, answers: map[string][]string{opening(shotRules): {`{"title":"The door","shots":[{"events":["Ines watches as Tomas leaves"],"cast":["ines","tomas"],"later":false,"leaves":["tomas"]}]}`}}}
 	dividing := &outliner{ask: parted.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places}}
-	scene := dividing.sceneOf(t, stretch{chapter: 1, place: "room", people: []string{"ines", "tomas"}, paragraphs: []Paragraph{{Number: 1, Text: "Tomas left."}}, shots: 1})
+	scene := dividing.sceneOf(t, stretch{chapter: 1, place: "room", people: []string{"ines", "tomas"}, paragraphs: []Paragraph{{Number: 1, Text: "Tomas left."}}}.of(1))
 	if !slices.Equal(scene.Shots[0].Leaves, []string{"tomas"}) || !strings.Contains(parted.asked[0], "\nGONE: nobody\n") {
 		t.Errorf("who has left: %v after %s", scene.Shots[0].Leaves, parted.asked[0])
 	}
@@ -694,24 +693,21 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	// door through two of them. Who has left is in a shot again when an event begins with them, or its cast lists them: the
 	// first answer that only lists them is asked about. To be talked about is not to be there.
 	shotOf := func(event, cast, leaves string) string {
-		return `{"first":1,"events":["` + event + `"],"cast":[` + cast + `],"continues":false,"leaves":[` + leaves + `]}`
+		return `{"events":["` + event + `"],"cast":[` + cast + `],"later":false,"leaves":[` + leaves + `]}`
 	}
 	answerOf := func(shots ...string) string {
-		for i := range shots {
-			shots[i] = strings.Replace(shots[i], `"first":1`, fmt.Sprintf(`"first":%d`, i+2), 1)
-		}
 		return `{"title":"After","shots":[` + strings.Join(shots, ",") + `]}`
 	}
 	const both, she = `"ines","tomas"`, `"ines"`
 	talked := shotOf("Ines talks about Tomas", she, "")
 	stays := answerOf(talked, shotOf("Ines waits", both, `"tomas"`), shotOf("Ines hands Tomas the lamp", she, ""), shotOf("Tomas comes back in", she, she), shotOf("Tomas waits", both, ""))
-	parted.answers[opening(shotRules)] = []string{answerOf(talked, shotOf("Ines waits", both, ""), shotOf("Ines goes out", she, she), shotOf("The lamp burns", she, "")), stays, stays}
-	after := stretch{chapter: 1, place: "room", people: []string{"ines", "tomas"}, shots: 5, follows: true}
+	parted.answers[opening(shotRules)] = []string{answerOf(talked, shotOf("Ines waits", both, ""), shotOf("Ines goes out", she, she), shotOf("The lamp burns", she, ""), shotOf("The lamp goes out", "", "")), stays, stays}
+	after := stretch{chapter: 1, place: "room", people: []string{"ines", "tomas"}, follows: true}
 	for n := range 5 {
 		after.paragraphs = append(after.paragraphs, Paragraph{Number: n + 2, Text: "She waited by the lamp for a while."})
 	}
 	parted.asked = nil
-	scene = dividing.sceneOf(t, after)
+	scene = dividing.sceneOf(t, after.of(5))
 	if len(parted.asked) != 3 || !strings.Contains(parted.asked[0], "\nGONE: tomas\n") {
 		t.Fatalf("the scene after somebody left is asked %d times: %q", len(parted.asked), parted.asked)
 	}
@@ -800,15 +796,15 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	// An answer that talks about somebody who has left is right as it is, and so is one that begins an event with them: also
 	// after its own leaves, where shot 5 names Tomas, who came back in shot 4 and is in it.
 	quiet := &model{t: t, answers: map[string][]string{opening(shotRules): {answerOf(talked, shotOf("Tomas comes back in", both, ""), shotOf("Tomas goes out", both, `"tomas"`), shotOf("Tomas comes back in", she, ""), shotOf("Ines hands Tomas the lamp", she, ""))}}}
-	scene = (&outliner{ask: quiet.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, after)
+	scene = (&outliner{ask: quiet.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, after.of(5))
 	if len(quiet.asked) != 1 || !strings.Contains(quiet.asked[0], "\nGONE: tomas\n") || scene.Shots[0].has("tomas") || !scene.Shots[1].has("tomas") || !scene.Shots[4].has("tomas") {
 		t.Errorf("somebody who has left is talked about: %+v after %d questions", scene.Shots[0].Cast, len(quiet.asked))
 	}
 	// The first scene of the room in another light is told who left it in the light before.
 	dark := after
-	dark.place, dark.shots = "room-in-darkness", 1
+	dark.place = "room-in-darkness"
 	darkened := &model{t: t, answers: map[string][]string{opening(shotRules): {`{"title":"Dark","shots":[` + talked + `]}`}}}
-	scene = (&outliner{ask: darkened.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: lights, Scenes: before}}).sceneOf(t, dark)
+	scene = (&outliner{ask: darkened.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: lights, Scenes: before}}).sceneOf(t, dark.of(1))
 	if !strings.Contains(darkened.asked[0], "PLACE: The Room in Darkness: ") || !strings.Contains(darkened.asked[0], "\nGONE: tomas\n") || scene.Shots[0].has("tomas") {
 		t.Errorf("who left the room before its lamp went out: %+v after %s", scene.Shots[0].Cast, darkened.asked[0])
 	}
@@ -825,7 +821,7 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	later := after
 	later.people = []string{"ines", "tomas", "visitor"}
 	left := []Scene{{ID: "a", Chapter: 1, Place: "room", Shots: []Shot{{Leaves: []string{"tomas", "visitor"}}}}}
-	scene = (&outliner{ask: guests.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: left}}).sceneOf(t, later)
+	scene = (&outliner{ask: guests.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: left}}).sceneOf(t, later.of(5))
 	if len(guests.asked) != 3 || !strings.Contains(guests.asked[0], "\nGONE: tomas, visitor\n") {
 		t.Fatalf("two who have left, listed in one answer after the other, are asked about %d times: %q", len(guests.asked), guests.asked)
 	}
@@ -858,20 +854,16 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	} {
 		same := &model{t: t, answers: map[string][]string{opening(shotRules): slices.Repeat([]string{answerOf(row.shots...)}, limitsNow().Answers.count())}}
 		short := after
-		short.paragraphs, short.shots = after.paragraphs[:len(row.shots)], len(row.shots)
-		(&outliner{ask: same.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, short)
+		(&outliner{ask: same.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, short.of(len(row.shots)))
 		if again := changes(same.asked); !slices.Equal(again, row.again) {
 			t.Errorf("row %d is to change: %q", n, again)
 		}
 	}
-	// An answer that is refused has put no question: its shots are out of order, and the next one is asked about Tomas.
-	// Its second shot starts three past the last paragraph, and the stretch holds nothing after that one: such an answer
-	// was read past the paragraphs before its order was checked, and the run ended there.
-	after.paragraphs = slices.Clip(after.paragraphs)
+	// An answer that is refused has put no question: it has one entry for two shots, and the next one is asked about Tomas.
 	ordered := answerOf(shotOf("Ines waits", both, ""), shotOf("The lamp burns", she, ""))
-	refused := &model{t: t, answers: map[string][]string{opening(shotRules): {strings.Replace(ordered, `"first":3`, `"first":9`, 1), ordered, ordered}}}
-	(&outliner{ask: refused.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, after)
-	if len(refused.asked) != 3 || !strings.Contains(refused.asked[1], "shot 2 starts at paragraph 9") || !strings.Contains(refused.asked[2], "shot 1 has Tomas in its cast, who left before these paragraphs") {
+	refused := &model{t: t, answers: map[string][]string{opening(shotRules): {answerOf(shotOf("Ines waits", both, "")), ordered, ordered}}}
+	(&outliner{ask: refused.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places, Scenes: before}}).sceneOf(t, after.of(2))
+	if len(refused.asked) != 3 || !strings.Contains(refused.asked[1], "there are 1 entries for 2 shots") || !strings.Contains(refused.asked[2], "shot 1 has Tomas in its cast, who left before these paragraphs") {
 		t.Errorf("somebody who has left, listed in an answer that is refused: %q", refused.asked)
 	}
 	old := &Script{Characters: []Character{{ID: "old-tomas", Name: "Old Tomas"}}}
@@ -905,10 +897,10 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 		t.Errorf("Captain Stone comes back in, and the cast is %v, asked about %v", back.Cast, unsure)
 	}
 	// A division is read with its own events: the man whom its first shot begins with is the visitor to whom its second turns.
-	turning := &model{t: t, answers: map[string][]string{opening(shotRules): {`{"title":"The guest","shots":[{"first":1,"events":["The visitor bows"],"cast":["visitor"],"continues":false,"leaves":[]},
-		{"first":2,"events":["Ines turns to the visitor"],"cast":["ines"],"continues":false,"leaves":[]}]}`}}}
+	turning := &model{t: t, answers: map[string][]string{opening(shotRules): {`{"title":"The guest","shots":[{"events":["The visitor bows"],"cast":["visitor"],"later":false,"leaves":[]},
+		{"events":["Ines turns to the visitor"],"cast":["ines"],"later":false,"leaves":[]}]}`}}}
 	hosting := &outliner{ask: turning.ask, say: func(string) {}, script: &Script{Characters: s.Characters, Places: s.Places}}
-	if hosted := hosting.sceneOf(t, stretch{chapter: 1, place: "room", people: []string{"ines", "visitor"}, paragraphs: []Paragraph{{Number: 1, Text: "He bowed."}, {Number: 2, Text: "I turned to him."}}, shots: 2}); !hosted.Shots[1].has("visitor") {
+	if hosted := hosting.sceneOf(t, stretch{chapter: 1, place: "room", people: []string{"ines", "visitor"}, paragraphs: []Paragraph{{Number: 1, Text: "He bowed."}, {Number: 2, Text: "I turned to him."}}}.of(2)); !hosted.Shots[1].has("visitor") {
 		t.Errorf("Ines turns to the visitor, and the cast is %v", hosted.Shots[1].Cast)
 	}
 	// A camera on the sidewalk is outdoors too, and a scene that was moved does not keep what was where in the other place.
@@ -942,9 +934,9 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	}
 	// A scene that is itself told ahead follows one in its time, which is not marked as told ahead.
 	early := after
-	early.follows, early.ahead, early.shots = false, 9, 1
+	early.follows, early.ahead = false, 9
 	parted.answers[opening(shotRules)], parted.asked = []string{`{"title":"Ahead","shots":[` + talked + `]}`}, nil
-	if dividing.sceneOf(t, early); strings.Contains(parted.asked[0], "told ahead") || !strings.Contains(parted.asked[0], "\nGONE: nobody\n") {
+	if dividing.sceneOf(t, early.of(1)); strings.Contains(parted.asked[0], "told ahead") || !strings.Contains(parted.asked[0], "\nGONE: nobody\n") {
 		t.Errorf("before a scene that is told ahead: %s", parted.asked[0])
 	}
 	// The look of a place that the answer has already is not used, and may say "as before".
@@ -975,7 +967,7 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 	const cat, post = `{"name":"Pilot","description":"the boathouse cat","seen":true,"speaks":false,"animal":true,"tells":false,"look":"a grey cat","voice":"","tone":"","sample":""},`, `"place":"beside the post"`
 	const inArms, unseenInArms = post + `,"held_by":"ines"`, `"place":"in her arms, out of view","held_by":"ines"`
 	second := func(event, cast, leaves string) string {
-		return "," + strings.Replace(shotOf(event, cast, leaves), `"first":1`, `"first":7`, 1)
+		return "," + shotOf(event, cast, leaves)
 	}
 	for n, row := range []struct {
 		leaves, pilot string // the boathouse's first shot: who goes out in it, and the cat's row at its first frame
@@ -1000,12 +992,16 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 		m := ferryModel(t)
 		people, places, shots, plans := m.answers[opening(peopleRules)], m.answers[opening(placeRules)], m.answers[opening(shotRules)], m.answers[opening(stageRules)]
 		people[1] = strings.Replace(people[1], `"people":[`, `"people":[`+cat, 1)
-		places[1] = `{"places":[{"name":"Boathouse","first":7,"outdoors":false,"ahead":false,"people":["ines","tomas","pilot"],"look":"as before"},{"name":"The Jetty","first":8,"outdoors":true,"ahead":false,"people":[` + row.jetty + `],"look":"as before"}]}`
+		run := 8
+		if row.then != "" {
+			m.book, m.shots, run = strings.Replace(ferry, "ATTENTION", "Nobody moved.\n\nATTENTION", 1), 7, 9
+		}
+		places[1] = `{"places":[{"name":"Boathouse","first":7,"outdoors":false,"ahead":false,"people":["ines","tomas","pilot"],"look":"as before"},{"name":"The Jetty","first":` + fmt.Sprint(run) + `,"outdoors":true,"ahead":false,"people":[` + row.jetty + `],"look":"as before"}]}`
 		shots[2] = `{"title":"The call","shots":[` + shotOf("Ines runs out", `"ines","tomas","pilot"`, row.leaves) + row.then + `]}`
 		m.answers[opening(shotRules)] = append(shots, `{"title":"Too late","shots":[`+shotOf("They run", row.jetty, "")+`]}`)
 		boathouse, first := []string{strings.Replace(stageRow("ines", "tomas", "pilot"), `"who":"pilot",`+post, `"who":"pilot",`+row.pilot, 1)}, stageRow("ines", "tomas")
 		if row.then != "" {
-			boathouse = append(boathouse, stageRow("ines", "tomas"))
+			boathouse = []string{strings.Replace(boathouse[0], "wide", "medium", 1), stageRow("ines", "tomas")}
 		}
 		if row.again != "" {
 			first = stageRow("tomas")
@@ -1022,32 +1018,6 @@ func TestWhoIsCarriedAndWhoGoesOut(t *testing.T) {
 			len(again) > 0 != comes || comes && (!strings.Contains(again[0], "shot 1 does not say where pilot is: "+cmp.Or(row.again, row.told[2:])+" from the scene before") || strings.Count(again[0], "does not say where pilot is") != 1) {
 			t.Errorf("row %d: the cat is offered to the jetty: %t, and its plan is asked %s\nand again %q", n, offered, m.asked[at+1], again)
 		}
-	}
-}
-
-// Five shots for one long conversation left most of it out. Its scenes share the film that it needs between them.
-func TestALongStretchIsSeveralScenes(t *testing.T) {
-	t.Parallel()
-	const spoken = 40 // paragraphs of ten words and a quotation, 75 words of film each
-	var long stretch
-	for n := range spoken {
-		long.paragraphs = append(long.paragraphs, Paragraph{Number: n + 1, Text: `"The bell rang by itself again," said Tomas, and sat.`})
-	}
-	shots := shotsFor([]stretch{long}, 0)[0]
-	scenes := long.scenes(shots)
-	next, sum := 1, 0
-	for n, scene := range scenes {
-		held := weight(scene.paragraphs) / float64(scene.shots)
-		if scene.paragraphs[0].Number != next || scene.goesOn != (n > 0) || scene.shots > limitsNow().ShotsPerScene.count() || held > 1.3*limitsNow().WordsPerShot.Value {
-			t.Errorf("scene %d starts at paragraph %d and has %d shots with %.0f words each", n+1, scene.paragraphs[0].Number, scene.shots, held)
-		}
-		next, sum = next+len(scene.paragraphs), sum+scene.shots
-	}
-	if next != spoken+1 || sum != shots || shots < 15 {
-		t.Errorf("%d scenes end at paragraph %d with %d of %d shots", len(scenes), next-1, sum, shots)
-	}
-	if one := (stretch{paragraphs: long.paragraphs[:1]}).scenes(9); len(one) != 1 || one[0].shots != limitsNow().ShotsPerScene.count() {
-		t.Errorf("one paragraph: %v", one)
 	}
 }
 
@@ -1077,85 +1047,47 @@ I put on my green coat and took the lantern.
 
 "Wait for me!" I called. "I have the lantern!"`
 
-// A scene that was asked for five shots and told that its fifth held 3.0 times its share came back with nine or ten, and
-// was then told that the ninth held 2.6 times its share: with more shots every share was smaller. The plan of its ten
-// shots was cut off at the most tokens a reply has, and an answer that is cut off cannot be used.
-func TestMoreShotsThanAQuestionAsksForGoOnInTheScene(t *testing.T) {
+// A room of more shots than one question asks for is planned in pieces, and is one scene and one take.
+func TestARoomOfManyShotsIsOneTake(t *testing.T) {
 	t.Parallel()
-	const nine = `{"title":"The bell","shots":[{"first":2,"events":["Ines wakes"],"cast":["ines","tomas"],"continues":false},{"first":3,"events":["Tomas looks out of the window"],"cast":["tomas"],"continues":false},
-		{"first":4,"events":["Ines shakes her head"],"cast":["ines","tomas"],"continues":false},{"first":5,"events":["Tomas points at the rope"],"cast":["ines","tomas"],"continues":false},
-		{"first":6,"events":["Tomas runs out"],"cast":["ines","tomas"],"continues":false,"leaves":["tomas"]},{"first":7,"events":["Ines waits"],"cast":["ines"],"continues":false},
-		{"first":8,"events":["Tomas comes back in"],"cast":["ines","tomas"],"continues":false},{"first":9,"events":["Ines takes the lantern"],"cast":["ines","tomas"],"continues":false},
-		{"first":11,"events":["Ines calls"],"cast":["ines","tomas"],"continues":false}]}`
-	// Five were asked for and ten came, the tenth with the last two paragraphs: 3.8 times a tenth of the scene, and 1.9
-	// times a fifth.
-	ten := strings.Replace(nine, `{"first":11,`, `{"first":10,"events":["Tomas shouts"],"cast":["ines","tomas"],"continues":false},{"first":10,`, 1)
-	// It is taken as two pieces of five, and six shots are three and three: about as many each, and not five and one. A
-	// last shot that holds too much is told what it can do with the shots asked for, also when it is the sixth of five:
-	// told to let the shots after it start earlier, of which there are none, a model added shots. An answer with fewer
-	// shots than were asked for is told both numbers. An answer that stays as it is is taken as it is.
-	at := func(first ...int) string {
-		var shots []string
-		for _, n := range first {
-			shots = append(shots, fmt.Sprintf(`{"first":%d,"events":["Ines waits"],"cast":["ines"],"continues":false}`, n))
-		}
-		return `{"title":"The bell","shots":[` + strings.Join(shots, ",") + `]}`
-	}
-	tries := limitsNow().Answers.count()
-	asked := stretch{chapter: 1, place: "boathouse", people: []string{"ines", "tomas"}, paragraphs: testcheck.Must(ReadBook(bell))(t).Chapters[0].Paragraphs, shots: 5}
-	for n, row := range []struct {
-		answers []string
-		again   []string // what has to change in each answer but the one that is taken
-		shots   []int    // of each piece
-	}{
-		{slices.Repeat([]string{ten}, tries), nil, []int{5, 5}},
-		{slices.Repeat([]string{at(2, 4, 6, 7, 8, 10)}, tries), nil, []int{3, 3}},
-		{[]string{at(2, 3, 4, 5, 6), at(2, 4, 6, 8, 10), at(2, 4, 6, 8, 10)}, []string{"shot 5 has paragraphs 6 to 11, 3.5 times its share: it is the last, and 5 were asked for: let it and the shots before it start later"}, []int{5}},
-		{slices.Repeat([]string{at(2, 3, 4, 5, 6, 7)}, tries), slices.Repeat([]string{"shot 6 has paragraphs 7 to 11, 3.0 times its share: it is the last, and 5 were asked for: let it and the shots before it start later"}, tries-1), []int{3, 3}},
-		{slices.Repeat([]string{at(2)}, tries), slices.Repeat([]string{"shot 1 has paragraphs 2 to 11, 5.0 times its share: there are 1 shots and 5 were asked for: divide it"}, tries-1), []int{1}},
-	} {
-		again := &model{t: t, answers: map[string][]string{opening(shotRules): row.answers}}
-		room := &outliner{ask: again.ask, say: func(string) {}, script: &Script{Characters: []Character{{ID: "ines", Name: "Ines"}, {ID: "tomas", Name: "Tomas"}}, Places: []Place{{ID: "boathouse", Name: "Boathouse"}}}}
-		var shots []int
-		for _, made := range testcheck.Must(room.divide(context.Background(), asked, map[int][]string{}))(t) {
-			shots = append(shots, len(made.scene.Shots))
-		}
-		if told := changes(again.asked); !slices.Equal(told, row.again) || !slices.Equal(shots, row.shots) {
-			t.Errorf("row %d: pieces of %v shots after it was asked again: %q", n, shots, told)
-		}
-	}
-	// Nine are two pieces of one scene, of five and of four, and each has a plan of its own. Tomas, who runs out in the last shot of the
-	// first, is not in the first of the second, though its event names him and its plan gives him a place: the answer is
-	// asked about that once, and stays as it is. Ines, to whom the plan of the first gives a place in a shot without her,
-	// has there what she wears in that scene, and not the coat she puts on in the next.
 	const boathouse = `{"places":[{"name":"Boathouse","first":2,"outdoors":false,"ahead":false,"people":["ines","tomas"],"look":"a wooden room"}]}`
-	named := strings.Replace(nine, "Ines waits", "Ines calls after Tomas", 1)
+	shot := func(event, cast, leaves string) string {
+		return `{"events":["` + event + `"],"cast":[` + cast + `],"later":false,"leaves":[` + leaves + `]}`
+	}
+	const ines, tomas = `"ines"`, `"tomas"`
 	m := ferryModel(t)
-	m.book = bell
+	m.book, m.shots = bell, 9
 	m.answers[opening(peopleRules)] = m.answers[opening(peopleRules)][:1]
+	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"ines"},{"quote":3,"who":"tomas"},{"quote":4,"who":"ines"},{"quote":5,"who":"ines"}]}`}
 	m.answers[opening(outfitRules)] = []string{strings.Replace(m.answers[opening(outfitRules)][1], `"paragraph":6`, `"paragraph":9`, 1)}
 	m.answers[opening(placeRules)] = []string{boathouse}
 	m.answers[opening(pointRules)] = []string{`{"points":[{"paragraph":3,"told":"spoken","summary":"The bell rings by itself."},{"paragraph":8,"told":"spoken","summary":"Nobody pulls the rope."}]}`}
-	m.answers[opening(shotRules)] = []string{named, named}
-	both := stageRow("ines", "tomas")
-	m.answers[opening(stageRules)] = []string{stageOf(both, both, both, both, both), stageOf(both, both, both, both)}
+	// Who only watches is not in the answer's casts, and stays in the take. Tomas, who runs out in the last shot of the first
+	// piece, is not in the first of the second, though its event names him and its plan gives him a place.
+	m.answers[opening(shotRules)] = []string{
+		`{"title":"The bell","shots":[` + strings.Join([]string{shot("Ines wakes", ines+","+tomas, ""), shot("Tomas looks out of the window", tomas, ""), shot("Ines shakes her head", ines, ""), shot("Tomas runs out", tomas, tomas)}, ",") + `]}`,
+		`{"title":"The bell","shots":[` + strings.Join([]string{shot("Ines calls after Tomas", ines, ""), shot("Tomas comes back in", tomas, ""), shot("Ines takes the lantern", ines, ""), shot("Tomas shouts", tomas, ""), shot("Ines runs", ines, "")}, ",") + `]}`,
+	}
+	both := strings.Replace(stageRow("ines", "tomas"), "wide", "medium", 1)
+	m.answers[opening(stageRules)] = []string{stageOf(both, both, both, both), stageOf(both, both, both, both, both)}
 	s := outlined(t, m)
 	var got []string
 	for _, scene := range s.Scenes {
 		for _, shot := range scene.Shots {
-			got = append(got, fmt.Sprintf("%s %s %v %v", shot.ID, shot.Opens, shot.Cast, shot.Points))
+			got = append(got, fmt.Sprintf("%s %s %v %v %v", shot.ID, shot.Opens, shot.Cast, shot.Points, shot.Talk))
 		}
 	}
 	want := []string{
-		"ch1-sc1-sh01 fade [{ines night} {tomas }] []",
-		"ch1-sc1-sh02 cut [{tomas } {ines night}] [point-1]",
-		"ch1-sc1-sh03 cut [{ines night} {tomas }] []",
-		"ch1-sc1-sh04 cut [{ines night} {tomas }] []",
-		"ch1-sc1-sh05 cut [{ines night} {tomas }] []",
-		"ch1-sc1-sh06 cut [{ines night}] []",
-		"ch1-sc1-sh07 cut [{ines night} {tomas }] [point-2]",
-		"ch1-sc1-sh08 cut [{ines coat} {tomas }] []",
-		"ch1-sc1-sh09 cut [{ines coat} {tomas }] []",
+		"ch1-sc1-sh01 fade [{ines night} {tomas }] [] []",
+		"ch1-sc1-sh02 take [{tomas } {ines night}] [point-1] [{tomas  The bell is ringing by itself.}]",
+		"ch1-sc1-sh03 take [{ines night} {tomas }] [] [{ines  Nobody is out there.}]",
+		"ch1-sc1-sh04 take [{tomas } {ines night}] [] [{tomas  Then who pulls the rope?} {tomas  I will look.}]",
+		"ch1-sc1-sh05 take [{ines night}] [] [{ines  He will be cold.}]",
+		"ch1-sc1-sh06 take [{tomas } {ines night}] [point-2] [{tomas  Nobody was there.}]",
+		// Her clothes change, and that ends the take.
+		"ch1-sc1-sh07 cut [{ines coat} {tomas }] [] []",
+		"ch1-sc1-sh08 take [{tomas } {ines coat}] [] [{tomas  Run! The last ferry leaves at nine!}]",
+		"ch1-sc1-sh09 take [{ines coat} {tomas }] [] [{ines  Wait for me! I have the lantern!}]",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -1166,36 +1098,36 @@ func TestMoreShotsThanAQuestionAsksForGoOnInTheScene(t *testing.T) {
 			rows = append(rows, n)
 		}
 	}
-	if next := "PEOPLE SO FAR: ines: beside the post; tomas: has left. Then: Tomas runs out\n\nSHOT 1. cast: ines. also in this scene: nobody."; !slices.Equal(rows, []int{5, 4}) || !strings.Contains(m.asked[len(m.asked)-1], next) {
+	if next := "PEOPLE SO FAR: ines: beside the post; tomas: has left. Then: Tomas runs out. The camera ended on "; !slices.Equal(rows, []int{4, 5}) || !strings.Contains(m.asked[len(m.asked)-1], next) {
 		t.Errorf("the plans have %v rows, and the last is asked: %s", rows, m.asked[len(m.asked)-1])
 	}
-	// Who runs out in the first piece of a division and does not come back is gone for the stretch after its second.
-	// Twenty paragraphs in one room are two stretches of ten: the first is answered with nine shots, and Tomas runs out in
-	// its first. All are one scene of fourteen, and the tenth goes on in the take though another question asked for it.
-	long := ferryModel(t)
-	long.book = "THE BELL\nby nobody\n\nChapter 1\n" + strings.Repeat("\n\"The bell rang by itself again,\" said Tomas, and sat.\n", 20)
-	long.answers[opening(peopleRules)] = long.answers[opening(peopleRules)][:1]
-	long.answers[opening(outfitRules)] = []string{`{"outfits":[]}`}
-	long.answers[opening(placeRules)] = []string{boathouse}
-	long.answers[opening(pointRules)] = []string{`{"points":[{"paragraph":3,"told":"spoken","summary":"The bell rings by itself."}]}`}
-	long.answers[opening(shotRules)] = []string{strings.Replace(at(2, 3, 4, 5, 6, 7, 8, 9, 10), `["Ines waits"],"cast":["ines"]`, `["Tomas runs out"],"cast":["ines","tomas"],"leaves":["tomas"]`, 1), at(12, 14, 16, 18, 20)}
-	alone := stageRow("ines")
-	long.answers[opening(stageRules)] = []string{stageOf(both, alone, alone, alone, alone), stageOf(alone, alone, alone, alone), stageOf(alone, alone, alone, alone, alone)}
-	whole := outlined(t, long).Scenes
-	var gone []string
-	for _, q := range long.asked {
-		if _, after, found := strings.Cut(q, "\nGONE: "); found {
-			who, _, _ := strings.Cut(after, "\n")
-			gone = append(gone, who)
+	// A shot of the second piece goes on from the one before it as any other of the take does.
+	if fifth := s.Scenes[0].Shots[4]; fifth.Opening.known() || !strings.Contains(m.asked[len(m.asked)-1], "SHOT 1. cast: ines. also in this scene: nobody. continues: true.") {
+		t.Errorf("the shot after the second question is %+v, and its plan is asked: %s", fifth, m.asked[len(m.asked)-1])
+	}
+}
+
+// A scene that jumps in time is no longer the same take.
+func TestATakeEndsWithTimeAndClothes(t *testing.T) {
+	t.Parallel()
+	night, coat := []Cast{{Who: "ines", Outfit: "night"}, {Who: "tomas"}}, []Cast{{Who: "ines", Outfit: "coat"}, {Who: "tomas"}}
+	for n, row := range []struct {
+		before         *Shot
+		cast           []Cast
+		later, chapter bool
+		want           string
+	}{
+		{nil, night, false, true, ByFade},
+		{nil, night, false, false, ByDissolve},
+		{&Shot{Cast: night}, night, false, false, InTake},
+		{&Shot{Cast: night}, night[:1], false, false, InTake},
+		{&Shot{Cast: night[:1]}, night, false, false, InTake},
+		{&Shot{Cast: night}, coat, false, false, ByCut},
+		{&Shot{Cast: night}, night, true, false, ByCut},
+	} {
+		if got := (&Shot{Cast: row.cast}).opens(row.before, row.later, row.chapter); got != row.want {
+			t.Errorf("row %d opens with a %s, want a %s", n, got, row.want)
 		}
-	}
-	if len(whole) != 1 || len(whole[0].Shots) != 14 || !slices.Equal(gone, []string{"nobody", "tomas"}) {
-		t.Fatalf("%d scenes, whose questions say who is gone: %q", len(whole), gone)
-	}
-	next, asks := whole[0].Shots[9], long.asked[len(long.asked)-1]
-	if next.ID != "ch1-sc1-sh10" || next.Opens != InTake || next.Opening.known() || whole[0].Shots[5].Opens != ByCut ||
-		!strings.Contains(asks, "Then: Ines waits. The camera ended on "+(&Script{Characters: []Character{{ID: "ines", Name: "Ines"}}}).framing(whole[0].Shots[8].Closing, "")+", and shot 1 goes on from there\n") || !strings.Contains(asks, "SHOT 1. cast: ines. also in this scene: nobody. continues: true.") {
-		t.Errorf("the shot after the second question is %+v, and its plan is asked: %s", next, asks)
 	}
 }
 
@@ -1217,7 +1149,7 @@ func TestAPlaceKeepsItsLayout(t *testing.T) {
 	// The last shot says where Tomas is, whom the division left out of it.
 	m = ferryModel(t)
 	stages := m.answers[opening(stageRules)]
-	stages[2] = stageOf(stageRow("ines", "tomas"), stageRow("ines", "tomas"))
+	stages[2] = stageOf(strings.Replace(stageRow("ines"), "wide", "medium", 1), stageRow("ines", "tomas"))
 	if last := outlined(t, m).Scenes[2].Shots[1]; !last.has("tomas") || len(last.Places) != 2 {
 		t.Errorf("who watches is not in the shot: %+v", last)
 	}

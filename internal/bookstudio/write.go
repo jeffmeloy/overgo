@@ -14,7 +14,7 @@ import (
 // clipAnswer is a shot as the language model writes it.
 type clipAnswer struct {
 	Action string           `json:"action" max:"1100"`
-	Beats  []beatAnswer     `json:"beats" max:"5"`
+	Beats  []beatAnswer     `json:"beats" max:"8"`
 	People []positionAnswer `json:"people" max:"6"`
 	Sound  string           `json:"sound" max:"200"`
 	Closes string           `json:"closes" max:"240"`
@@ -24,7 +24,7 @@ type beatAnswer struct {
 	Who   string `json:"who" one:"cast"`
 	Does  string `json:"does" max:"200"`
 	Feels string `json:"feels" max:"60"`
-	Line  string `json:"line" max:"260"`
+	Line  string `json:"line" max:"260" one:"lines"`
 	Voice string `json:"voice" one:"voices"`
 	Tone  string `json:"tone" max:"80"`
 }
@@ -68,6 +68,13 @@ func (s *Script) write(ctx context.Context, ask Ask, say func(string), scene *Sc
 		wrong:   wish,
 		say:     say,
 	}
+	// The lines that the book has here are said as they are, unless a person asks for something else.
+	if wish == "" && len(shot.Talk) > 0 {
+		q.choices["lines"] = []string{""}
+		for _, t := range shot.Talk {
+			q.choices["lines"] = append(q.choices["lines"], t.Line)
+		}
+	}
 	if wish != "" {
 		was := asAnswer(shot)
 		q.last = &was
@@ -78,7 +85,7 @@ func (s *Script) write(ctx context.Context, ask Ask, say func(string), scene *Sc
 		if strings.TrimSpace(answer.Action) == "" {
 			return errors.New("the action is empty")
 		}
-		written := s.apply(planned, answer, wish != "" && !scene.continues(n))
+		written := s.apply(planned, answer, wish != "", scene.continues(n))
 		*shot = written
 		found := s.reviewWriting(scene, n)
 		*shot = planned
@@ -168,10 +175,13 @@ func (s *Script) assignment(scene *Scene, n int) string {
 		paragraphs[i] = Paragraph{Number: i + 1, Text: text}
 	}
 	say("\nPARAGRAPHS:\n%s", numbered(paragraphs))
-	// The numbers stand at the end, beside the lines they are for: from the rules a model often forgets them.
+	// The lines stand at the end: from the rules a model often forgets how many words there is time for.
+	if len(shot.Talk) > 0 {
+		say("LINES, in the order in which they are said:\n%s", strings.Join(s.told(shot.Talk), "\n"))
+		return out.String()
+	}
 	now := limitsNow()
-	seconds := now.WordsAskedFor.Value * (now.room(scene.continues(n)) - now.SecondsBeforeLine.Value - now.SecondsAfterLines.Value)
-	say("LINES: at most %d words when they are said on screen, or %d when they are not", int(seconds*now.SpokenWordsPerSecond.Value), int(seconds*now.NarratedWordsPerSecond.Value))
+	say("LINES: nobody speaks aloud. What the voice that tells the story tells here has at most %d words", int(now.WordsAskedFor.Value*now.talkSeconds()*now.NarratedWordsPerSecond.Value))
 	return out.String()
 }
 
@@ -194,8 +204,9 @@ func (s *Script) lastLines(shot *Shot) []string {
 	return nil
 }
 
-// apply puts an answer into a planned shot. Where people are stays as it was planned, unless the answer moves them.
-func (s *Script) apply(shot Shot, answer *clipAnswer, moves bool) Shot {
+// apply puts an answer into a planned shot. What the book has people say, and where they are at the first frame, stays as
+// it was planned, unless a person asked for the answer; in a take, they are where the shot before it left them all the same.
+func (s *Script) apply(shot Shot, answer *clipAnswer, wished, continues bool) Shot {
 	shot.Action, shot.Sound, shot.Closes, shot.Prompt = s.steady(answer.Action), director.SteadyLight(answer.Sound), s.steady(answer.Closes), ""
 	shot.Beats, shot.Cast, shot.Places = nil, slices.Clone(shot.Cast), slices.Clone(shot.Places)
 	for _, b := range answer.Beats {
@@ -203,16 +214,21 @@ func (s *Script) apply(shot Shot, answer *clipAnswer, moves bool) Shot {
 		if beat.Line != "" {
 			beat.Voice, beat.Tone = b.Voice, b.Tone
 		}
+		shot.Beats = append(shot.Beats, beat)
+	}
+	if !wished && len(shot.Talk) > 0 {
+		shot.Beats = shot.speak(shot.Beats)
+	}
+	for _, beat := range shot.Beats {
 		if beat.Who != "" && !shot.has(beat.Who) {
 			shot.Cast = append(shot.Cast, Cast{Who: beat.Who, Outfit: s.worn(shot.ID, beat.Who)})
 		}
-		shot.Beats = append(shot.Beats, beat)
 	}
 	for _, p := range answer.People {
 		p.Place, p.Posture = s.steady(p.Place), s.steady(p.Posture)
 		if at := find(shot.Places, func(at *Position) bool { return at.Who == p.Who }); at != nil {
 			at.Posture = p.Posture
-			if moves && p.Place != "" {
+			if wished && !continues && p.Place != "" {
 				at.Place = p.Place
 			}
 		} else if p.Place != "" && shot.has(p.Who) {

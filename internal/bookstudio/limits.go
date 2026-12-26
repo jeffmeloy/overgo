@@ -42,8 +42,8 @@ type limits struct {
 	SecondsBeforeLine      limit `json:"seconds_before_line"`
 	SecondsAfterLines      limit `json:"seconds_after_lines"`
 	WordsPerShot           limit `json:"words_per_shot"`
-	WordsPerQuote          limit `json:"words_per_quote"`
-	ShareOfAShot           limit `json:"share_of_a_shot"`
+	WordsPerSpokenWord     limit `json:"words_per_spoken_word"`
+	PriceOfACut            limit `json:"price_of_a_cut"`
 	ShotsPerScene          limit `json:"shots_per_scene"`
 	PointsAtOnce           limit `json:"points_at_once"`
 	WordsReadAtOnce        limit `json:"words_read_at_once"`
@@ -104,6 +104,11 @@ func (l limits) room(continues bool) float64 {
 		longest -= l.held()
 	}
 	return longest
+}
+
+// talkSeconds is how long the lines of a shot that continues a take can be.
+func (l limits) talkSeconds() float64 {
+	return l.room(true) - l.SecondsBeforeLine.Value - l.SecondsAfterLines.Value
 }
 
 // lineSeconds is how long a shot's lines take, with the quiet around them.

@@ -1,0 +1,396 @@
+package bookstudio
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+)
+
+// The talk of a film is the book's. Each line is said once, word for word, by the one who says it there, and a place has
+// as many shots as its lines need. While a model chose the lines for a number of shots, half of the talk was lost, and a
+// son in his grave spoke his father's words.
+
+// Talk is a line of the book, and who says it.
+type Talk struct {
+	Who   string `json:"who,omitzero"`   // the character who says it on screen
+	Voice string `json:"voice,omitzero"` // whose voice is heard, when nobody on screen says it
+	Line  string `json:"line"`
+}
+
+func (t Talk) speaker() string { return cmp.Or(t.Who, t.Voice) }
+
+type talkAnswer struct {
+	Quotes []struct {
+		Quote int    `json:"quote" in:"quotes"`
+		Who   string `json:"who" one:"speakers"`
+	} `json:"quotes" max:"40"`
+}
+
+// quotes are where a paragraph has words that are said: its quotations, or all of a notice that has none.
+func (p Paragraph) quotes() [][]int {
+	found := quoted.FindAllStringIndex(p.Text, -1)
+	if found == nil && isNotice(p.Text) {
+		return [][]int{{0, len(p.Text)}}
+	}
+	return found
+}
+
+// saidAs is who says a quotation of the paragraph, by the name that the book puts beside it, empty where it puts none.
+func (p Paragraph) saidAs(quote []int) string { return plainWords(speaker(p.Text[quote[1]:])) }
+
+// hear finds out who says each quotation of a part of the book. The book often names them beside it; the model is asked
+// about the others.
+func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
+	s := o.script
+	var list strings.Builder
+	speakers, named := []string{""}, map[string]string{}
+	for _, v := range s.Voices {
+		if c := s.character(v.Of); c != nil {
+			speakers = append(speakers, c.ID)
+			fmt.Fprintf(&list, "- %s: %s, %s\n", c.ID, c.Name, c.Description)
+			for _, name := range s.calls(c) {
+				named[plainWords(name)] = c.ID
+			}
+		} else if !v.Tells {
+			speakers, named[plainWords(v.Name)] = append(speakers, v.ID), v.ID
+			fmt.Fprintf(&list, "- %s: %s, who is not seen: %s\n", v.ID, v.Name, v.Profile)
+		}
+	}
+	type quote struct{ in, n int } // a paragraph of the part, and a quotation of it
+	who := map[quote]string{}
+	var open []quote
+	for i, p := range part {
+		for n, at := range p.quotes() {
+			if id := named[p.saidAs(at)]; id != "" {
+				who[quote{i, n}] = id
+			} else {
+				open = append(open, quote{i, n})
+			}
+		}
+	}
+	for asked := range slices.Chunk(open, 40) {
+		// Whoever takes turns with somebody is told by the lines around theirs.
+		var text strings.Builder
+		for i := max(0, asked[0].in-6); i <= min(len(part)-1, asked[len(asked)-1].in+1); i++ {
+			p, from := part[i], 0
+			fmt.Fprintf(&text, "[%d] ", p.Number)
+			for n, at := range p.quotes() {
+				mark := who[quote{i, n}]
+				if number := slices.Index(asked, quote{i, n}); number >= 0 {
+					mark = fmt.Sprint(number + 1)
+				}
+				if text.WriteString(p.Text[from:at[0]]); mark != "" {
+					text.WriteString("(" + mark + ") ")
+				}
+				from = at[0]
+			}
+			text.WriteString(p.Text[from:] + "\n")
+		}
+		_, err := put(ctx, o, question[talkAnswer]{
+			rules:   talkRules,
+			about:   "CAST:\n" + list.String() + "\nPARAGRAPHS:\n" + text.String(),
+			choices: map[string][]string{"speakers": speakers},
+			spans:   map[string][2]int{"quotes": {1, len(asked)}},
+			check: func(a *talkAnswer) error {
+				told := map[int]bool{}
+				for _, q := range a.Quotes {
+					if q.Quote < 1 || q.Quote > len(asked) || !slices.Contains(speakers, q.Who) {
+						return fmt.Errorf("the quotations are 1 to %d, and %q is said to say %d", len(asked), q.Who, q.Quote)
+					}
+					who[asked[q.Quote-1]], told[q.Quote] = q.Who, true
+				}
+				for n := range asked {
+					if !told[n+1] {
+						return fmt.Errorf("quotation %d has no entry", n+1)
+					}
+				}
+				return nil
+			},
+		})
+		if err != nil {
+			return err
+		}
+	}
+	for i, p := range part {
+		var said []Talk
+		for n, at := range p.quotes() {
+			id := who[quote{i, n}]
+			line := strings.Trim(p.Text[at[0]:at[1]], "\"“”[]<>*_ ")
+			switch last := len(said) - 1; {
+			case id == "":
+			case last >= 0 && said[last].speaker() == id:
+				said[last].Line += " " + line
+			case s.character(id) == nil:
+				said = append(said, Talk{Voice: id, Line: line})
+			default:
+				said = append(said, Talk{Who: id, Line: line})
+			}
+		}
+		for n := range said {
+			said[n].Line = spokenLine(said[n].Line)
+		}
+		o.talk[p.Number] = slices.DeleteFunc(said, func(t Talk) bool { return t.Line == "" })
+	}
+	return nil
+}
+
+// sentencesUpTo cuts a text into its sentences, and one of more words than that after a comma.
+func sentencesUpTo(most int, text string) []string {
+	var found []string
+	words := strings.Fields(text)
+	from := 0
+	for i, word := range words {
+		if i+1 < len(words) && (!sentenceEnd.MatchString(word) || titleEnd.MatchString(word)) {
+			continue
+		}
+		for i+1-from > most {
+			to := from + most
+			for n := to; n > from+most/3; n-- {
+				if strings.HasSuffix(words[n-1], ",") || strings.HasSuffix(words[n-1], ";") || strings.HasSuffix(words[n-1], ":") {
+					to = n
+					break
+				}
+			}
+			found, from = append(found, strings.Join(words[from:to], " ")), to
+		}
+		found, from = append(found, strings.Join(words[from:i+1], " ")), i+1
+	}
+	return found
+}
+
+// piece is the least that a shot can tell of the book: a paragraph, or a sentence of a long one or of a long speech.
+type piece struct {
+	Paragraph
+	talk    Talk    // without a line where nobody says anything
+	seconds float64 // how long the line takes
+	weight  float64 // how much film the piece needs, in words of prose
+	worn    string  // what everybody has on
+	joined  bool    // whether it belongs with the one before it: the same speech, or a question and its answer
+}
+
+// pieces are what the shots of a stretch are made of.
+func (o *outliner) pieces(each stretch) []piece {
+	now := limitsNow()
+	var all []piece
+	asked := false
+	for _, p := range each.paragraphs {
+		var worn strings.Builder
+		for _, who := range each.people {
+			worn.WriteString(o.wears(who, max(each.ahead, p.Number)) + "\n")
+		}
+		first, told := len(all), float64(len(strings.Fields(p.Text)))
+		for i, t := range o.talk[p.Number] {
+			perSecond := now.SpokenWordsPerSecond.Value
+			if t.Voice != "" {
+				perSecond = now.NarratedWordsPerSecond.Value
+			}
+			lines := []string{t.Line}
+			if most := int(now.talkSeconds() * perSecond); len(strings.Fields(t.Line)) > most {
+				lines = sentencesUpTo(most, t.Line)
+			}
+			for n, line := range lines {
+				words := float64(len(strings.Fields(line)))
+				all = append(all, piece{Paragraph: p, talk: Talk{t.Who, t.Voice, line}, seconds: words / perSecond, weight: words * now.WordsPerSpokenWord.Value, worn: worn.String(), joined: i > 0 || n > 0 || asked})
+				told -= words
+			}
+			asked = strings.HasSuffix(t.Line, "?")
+		}
+		if len(all) > first {
+			all[first].weight += max(0, told)
+			continue
+		}
+		texts := []string{p.Text}
+		if told > now.WordsPerShot.Value {
+			texts = sentencesUpTo(now.WordsPerShot.count(), p.Text)
+		}
+		for n, text := range texts {
+			all = append(all, piece{Paragraph: Paragraph{p.Number, text}, weight: float64(len(strings.Fields(text))), worn: worn.String(), joined: n > 0})
+		}
+		asked = false
+	}
+	return all
+}
+
+// share is what one shot tells of the book: its paragraphs, and the lines that are said in it.
+type share struct {
+	paragraphs []Paragraph
+	talk       []Talk
+}
+
+// last is the number of the last paragraph a shot tells.
+func (s share) last() int { return s.paragraphs[len(s.paragraphs)-1].Number }
+
+// shotsFor cuts each stretch into its shots: as many as its talk and its prose need, or about as many as a person asks
+// for in all, where the book has the most to tell in each. Its talk is never cut short for that.
+func (o *outliner) shotsFor(stretches []stretch, wanted int) {
+	now := limitsNow()
+	least := now.WordsPerShot.Value
+	if wanted > 0 {
+		least = 0
+	}
+	pieces, needs, counts, total := make([][]piece, len(stretches)), make([]float64, len(stretches)), make([]int, len(stretches)), 0
+	for i, each := range stretches {
+		pieces[i] = o.pieces(each)
+		seconds := 0.0
+		for _, p := range pieces[i] {
+			needs[i], seconds = needs[i]+p.weight, seconds+p.seconds
+		}
+		counts[i] = min(max(1, int(math.Ceil(seconds/(now.talkSeconds()*now.WordsAskedFor.Value)))), len(pieces[i]))
+		total += counts[i]
+	}
+	if wanted > 0 && total > wanted {
+		o.say(fmt.Sprintf("%d shots are asked for, and the talk of the book needs %d", wanted, total))
+	}
+	for ; wanted == 0 || total < wanted; total++ {
+		neediest, most := -1, least
+		for i := range stretches {
+			if words := needs[i] / float64(counts[i]); words > most && counts[i] < len(pieces[i]) {
+				neediest, most = i, words
+			}
+		}
+		if neediest < 0 {
+			break
+		}
+		counts[neediest]++
+	}
+	for i := range stretches {
+		stretches[i].shots = cut(pieces[i], counts[i])
+	}
+}
+
+// cut divides pieces into that many shots with about as much to tell in each, and into more where one would have more talk
+// than it has time for, more speakers than H3 takes, lips that move under a voice from elsewhere, or a change of clothes.
+func cut(pieces []piece, shots int) []share {
+	now, n := limitsNow(), len(pieces)
+	// reach is where the longest shot ends that begins with a piece.
+	reach, before := make([]int, n), make([]float64, n+1)
+	for i, first := range pieces {
+		before[i+1] = before[i] + first.weight
+		var speak []string
+		seconds, heard := 0.0, false
+		for reach[i] = i; reach[i] < n; reach[i]++ {
+			p := pieces[reach[i]]
+			if seconds += p.seconds; p.talk.Voice != "" {
+				heard = true
+			} else if p.talk.Who != "" && !slices.Contains(speak, p.talk.Who) {
+				speak = append(speak, p.talk.Who)
+			}
+			if reach[i] > i && (seconds > now.talkSeconds() || len(speak) > now.Voices.count() || heard && len(speak) > 0 || p.worn != first.worn) {
+				break
+			}
+		}
+	}
+	fewest := 0
+	for at := 0; at < n; at = reach[at] {
+		fewest++
+	}
+	shots = max(shots, fewest)
+	// least[k][j] is what the first j pieces cost as k shots, and from[k][j] where the last of these begins.
+	least, from := make([][]float64, shots+1), make([][]int, shots+1)
+	for k := range least {
+		least[k], from[k] = slices.Repeat([]float64{math.Inf(1)}, n+1), make([]int, n+1)
+	}
+	least[0][0] = 0
+	for k := 1; k <= shots; k++ {
+		for j := k; j <= n; j++ {
+			for i := j - 1; i >= k-1 && reach[i] >= j; i-- {
+				tells := before[j] - before[i]
+				cost := least[k-1][i] + tells*tells
+				if pieces[i].joined {
+					cost += now.PriceOfACut.Value * now.PriceOfACut.Value
+				}
+				if cost < least[k][j] {
+					least[k][j], from[k][j] = cost, i
+				}
+			}
+		}
+	}
+	found := make([]share, shots)
+	for k, to := shots, n; k > 0; k-- {
+		at := from[k][to]
+		found[k-1], to = shareOf(pieces[at:to]), at
+	}
+	return found
+}
+
+// shareOf puts the pieces of one shot together again.
+func shareOf(pieces []piece) share {
+	var whole share
+	for i, p := range pieces {
+		same := i > 0 && pieces[i-1].Number == p.Number
+		if last := len(whole.paragraphs) - 1; !same {
+			whole.paragraphs = append(whole.paragraphs, p.Paragraph)
+		} else if p.talk.Line == "" {
+			whole.paragraphs[last].Text += " " + p.Text
+		}
+		if last := len(whole.talk) - 1; same && last >= 0 && whole.talk[last].speaker() == p.talk.speaker() {
+			whole.talk[last].Line += " " + p.talk.Line
+		} else if p.talk.Line != "" {
+			whole.talk = append(whole.talk, p.talk)
+		}
+	}
+	return whole
+}
+
+// scenes divides a stretch into pieces of a few shots each, which one question can ask about.
+func (each stretch) scenes() []stretch {
+	most, shots := limitsNow().ShotsPerScene.count(), len(each.shots)
+	found := make([]stretch, (shots+most-1)/most)
+	for n := range found {
+		found[n] = each
+		found[n].shots, found[n].goesOn = each.shots[n*shots/len(found):(n+1)*shots/len(found)], n > 0
+	}
+	return found
+}
+
+// told are lines as a question has them, each with who says it.
+func (s *Script) told(talk []Talk) []string {
+	var lines []string
+	for _, t := range talk {
+		if t.Voice != "" {
+			lines = append(lines, fmt.Sprintf("- %s, who is heard and not seen: %s", t.Voice, t.Line))
+		} else {
+			lines = append(lines, fmt.Sprintf("- %s: %s", t.Who, t.Line))
+		}
+	}
+	return lines
+}
+
+// speak puts the lines of a shot into the beats that were written for it: each once, in their order, by the one who says
+// it in the book. What somebody else does in the beat of a line is a beat of its own.
+func (shot *Shot) speak(written []Beat) []Beat {
+	var beats []Beat
+	next := 0
+	say := func(beat Beat) {
+		line := shot.Talk[next]
+		beat.Who, beat.Voice, beat.Line = line.Who, line.Voice, line.Line
+		beats, next = append(beats, beat), next+1
+	}
+	for _, beat := range written {
+		at := next + slices.IndexFunc(shot.Talk[next:], func(t Talk) bool { return plainWords(t.Line) == plainWords(beat.Line) })
+		silent := Beat{Who: beat.Who, Does: beat.Does, Feels: beat.Feels}
+		if at < next {
+			if beat.Does != "" {
+				beats = append(beats, silent)
+			}
+			continue
+		}
+		for next < at {
+			say(Beat{})
+		}
+		if beat.Who != shot.Talk[at].Who {
+			if beat.Who != "" && beat.Does != "" {
+				beats = append(beats, silent)
+			}
+			beat = Beat{Tone: beat.Tone}
+		}
+		say(beat)
+	}
+	for next < len(shot.Talk) {
+		say(Beat{})
+	}
+	return beats
+}

@@ -26,10 +26,10 @@ type stretch struct {
 	place      string
 	people     []string // who is there in person
 	paragraphs []Paragraph
-	ahead      int  // the last paragraph of the part it opens, when it is told ahead of what follows
-	shots      int  // how many it is asked to be divided into
-	goesOn     bool // whether it goes on where the scene before it stops
-	follows    bool // whether it plays right after the scene before it, also in another place
+	ahead      int     // the last paragraph of the part it opens, when it is told ahead of what follows
+	shots      []share // what each of its shots tells
+	goesOn     bool    // whether it goes on where the scene before it stops
+	follows    bool    // whether it plays right after the scene before it, also in another place
 }
 
 // carry is somebody whom another one has in their arms, or an animal that goes out of a place with them.
@@ -58,6 +58,7 @@ type outliner struct {
 	say     func(string)
 	script  *Script
 	changes map[string][]change // by character, in the order of the book
+	talk    map[int][]Talk      // the lines that are said in each paragraph
 	carried []carry             // whom somebody holds or has with them at the end of the scene before
 	anew    map[string]bool     // the scenes that do not play right after the one before them
 }
@@ -65,7 +66,7 @@ type outliner struct {
 // Outline casts a book, chooses its places, lists what the film has to tell, and divides it into planned shots. Write
 // writes them.
 func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(string)) (*Script, error) {
-	o := outliner{ask: ask, say: say, changes: map[string][]change{}, anew: map[string]bool{}, script: &Script{Title: wishes.Title, Look: wishes.Look, Notes: wishes.Notes}}
+	o := outliner{ask: ask, say: say, changes: map[string][]change{}, talk: map[int][]Talk{}, anew: map[string]bool{}, script: &Script{Title: wishes.Title, Look: wishes.Look, Notes: wishes.Notes}}
 	var stretches []stretch
 	points := map[int][]string{}
 	for i, chapter := range book.Chapters {
@@ -75,6 +76,10 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 			say(where + ": people")
 			if err := o.cast(ctx, part); err != nil {
 				return nil, fmt.Errorf("the people of %s: %w", where, err)
+			}
+			say(where + ": who says what")
+			if err := o.hear(ctx, part); err != nil {
+				return nil, fmt.Errorf("the talk of %s: %w", where, err)
 			}
 			say(where + ": clothes")
 			if err := o.dress(ctx, part); err != nil {
@@ -95,27 +100,24 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 	if o.script.teller() == nil {
 		return nil, errors.New("nobody tells the story")
 	}
-	counts := shotsFor(stretches, wishes.Shots)
+	o.shotsFor(stretches, wishes.Shots)
 	for i, whole := range stretches {
-		for _, each := range whole.scenes(counts[i]) {
+		for _, each := range whole.scenes() {
 			// What is told ahead does not go on in the scene after it, which plays earlier.
 			if each.follows = each.goesOn || i > 0 && stretches[i-1].ahead == whole.ahead; each.follows {
 				each.people = o.held(each)
 			}
-			scenes, err := o.divide(ctx, each, points)
+			scene, err := o.divide(ctx, each, points)
 			if err != nil {
 				return nil, err
 			}
-			// stage plans the last scene of the script, so each is planned before the next is added.
-			for _, made := range scenes {
-				o.script.Scenes = append(o.script.Scenes, made.scene)
-				o.anew[made.scene.ID] = !made.follows
-				if err := o.stage(ctx, &o.script.Scenes[len(o.script.Scenes)-1], made.stretch); err != nil {
-					return nil, err
-				}
-				if made.goesOn {
-					o.script.rejoin()
-				}
+			o.script.Scenes = append(o.script.Scenes, *scene)
+			o.anew[scene.ID] = !each.follows
+			if err := o.stage(ctx, &o.script.Scenes[len(o.script.Scenes)-1], each); err != nil {
+				return nil, err
+			}
+			if each.goesOn {
+				o.script.rejoin()
 			}
 		}
 	}
@@ -123,14 +125,12 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 }
 
 // rejoin puts the last scene back into the one before it, which it goes on from: a place is planned in pieces to keep each
-// question short, and a take goes on over them. Its first shot may have lost somebody to its plan, who ends the take.
+// question short, and a take goes on over them.
 func (s *Script) rejoin() {
 	n := len(s.Scenes) - 1
 	whole, piece := &s.Scenes[n-1], s.Scenes[n].Shots
-	if first := &piece[0]; first.Opens == InTake {
-		if first.Opens = first.opens(&whole.Shots[len(whole.Shots)-1], true, false); first.Opens == InTake {
-			first.Opening = Framing{}
-		}
+	if piece[0].Opens == InTake {
+		piece[0].Opening = Framing{}
 	}
 	for _, shot := range piece {
 		shot.ID = whole.shotID()
@@ -212,6 +212,9 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			for i := range a.People {
 				p := &a.People[i]
 				p.Look = director.Steady(p.Look)
+				p.Speaks = p.Speaks || slices.ContainsFunc(part, func(said Paragraph) bool {
+					return slices.ContainsFunc(said.quotes(), func(at []int) bool { return said.saidAs(at) == plainWords(p.Name) })
+				})
 				switch {
 				case slug(p.Name) == "":
 					return errors.New("a person has no name")
@@ -415,12 +418,15 @@ func nameAt(text, name string) int {
 }
 
 // part is what someone has to do with what happens in a shot: whether it names them, as "Tomas pulls Ines's sleeve" does
-// both, and whether they do some of it, as Tomas does. article is that somebody of a one-word name does it only as "The
+// both, and whether they do some of it, as Tomas does. Who says a line of it does. article is that somebody of a one-word name does it only as "The
 // visitor": "The rose wilts on the sill" begins like that with a Rose in the cast.
 func (s *Script) part(shot *Shot, who string) (named, acts, article bool) {
 	c := s.character(who)
 	if c == nil {
 		return false, false, false
+	}
+	if slices.ContainsFunc(shot.Talk, func(t Talk) bool { return t.Who == who }) {
+		return true, true, false
 	}
 	whole, names := onlyWords(c.Name), s.calls(c)
 	// Somebody else's name that holds one of theirs is not theirs: "Visitor from the Harbour nods" named a cast of the one
@@ -632,6 +638,13 @@ func (o *outliner) places(ctx context.Context, chapter int, part []Paragraph) ([
 			to = answer.Places[i+1].First
 		}
 		here := stretch{chapter: chapter, place: place.ID, people: each.People, paragraphs: part[each.First-first : to-first]}
+		for _, p := range here.paragraphs {
+			for _, t := range o.talk[p.Number] {
+				if t.Who != "" && !slices.Contains(here.people, t.Who) {
+					here.people = append(here.people, t.Who)
+				}
+			}
+		}
 		if each.Ahead {
 			here.ahead = last
 		}
@@ -682,64 +695,13 @@ func (o *outliner) points(ctx context.Context, part []Paragraph, at map[int][]st
 	return nil
 }
 
-// shotsFor divides shots between stretches by how much film each needs. Every one gets at least one. When a person asks
-// for more than the book fills, no shot is left with less than one line's worth of it.
-func shotsFor(stretches []stretch, wanted int) []int {
-	now := limitsNow()
-	least := now.WordsPerShot.Value
-	if wanted > 0 {
-		least = now.WordsPerQuote.Value
-	}
-	counts := make([]int, len(stretches))
-	for i := range counts {
-		counts[i] = 1
-	}
-	for total := len(stretches); wanted == 0 || total < wanted; total++ {
-		neediest, most := -1, least
-		for i, each := range stretches {
-			if words := weight(each.paragraphs) / float64(counts[i]); words > most {
-				neediest, most = i, words
-			}
-		}
-		if neediest < 0 {
-			break
-		}
-		counts[neediest]++
-	}
-	return counts
-}
-
-// scenes divides a stretch between paragraphs into scenes of a few shots each, with about as much film in each shot. One
-// question about a long conversation got five shots for it, and the last of them had six points of the story and two lines.
-func (each stretch) scenes(shots int) []stretch {
-	most := limitsNow().ShotsPerScene.count()
-	number := min((shots+most-1)/most, len(each.paragraphs))
-	needed, told := weight(each.paragraphs)/float64(number), 0.0
-	var found []stretch
-	from := 0
-	for n := range number {
-		to, left := from+1, number-n-1
-		told += weight(each.paragraphs[from:to])
-		for to < len(each.paragraphs)-left && (left == 0 || told < needed*float64(n+1)) {
-			told += weight(each.paragraphs[to : to+1])
-			to++
-		}
-		scene := each
-		scene.paragraphs, scene.goesOn = each.paragraphs[from:to], n > 0
-		scene.shots = min(most, shots*(n+1)/number-shots*n/number)
-		found, from = append(found, scene), to
-	}
-	return found
-}
-
 type shotAnswer struct {
 	Title string `json:"title" max:"60"`
 	Shots []struct {
-		First     int      `json:"first" in:"paragraphs"`
-		Events    []string `json:"events" max:"8" each:"100"`
-		Cast      []string `json:"cast" max:"6" one:"cast"`
-		Continues bool     `json:"continues"`
-		Leaves    []string `json:"leaves" max:"6" one:"cast"`
+		Events []string `json:"events" max:"8" each:"100"`
+		Cast   []string `json:"cast" max:"6" one:"cast"`
+		Later  bool     `json:"later"`
+		Leaves []string `json:"leaves" max:"6" one:"cast"`
 	} `json:"shots" max:"10"`
 }
 
@@ -843,17 +805,9 @@ func (o *outliner) gone(before []Scene, each stretch) (last map[string]string, a
 	return last, away
 }
 
-// division is one scene that a stretch was divided into, with the paragraphs and the people its plan is made from.
-type division struct {
-	stretch
-	scene Scene
-}
-
-// divide makes the scenes of a stretch of the book: their shots, with who is in them and what happens. It is one scene
-// unless the answer has more shots than a scene holds. A scene that was asked for five shots came back with ten, and the
-// plan of the ten was cut off at the most tokens a reply has: such an answer is several scenes with about as many shots
-// each, which go on from one another as those of a long stretch do (rejoin). The script has none of them yet.
-func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]string) ([]division, error) {
+// divide makes a scene of a stretch of the book, which is cut into shots already: who is in them and what happens. The
+// script does not have it yet.
+func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]string) (*Scene, error) {
 	s := o.script
 	place := s.place(each.place)
 	number := 1
@@ -862,7 +816,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 			number++
 		}
 	}
-	scene := Scene{ID: fmt.Sprintf("ch%d-sc%d", each.chapter, number), Chapter: each.chapter, Place: each.place}
+	scene := &Scene{ID: fmt.Sprintf("ch%d-sc%d", each.chapter, number), Chapter: each.chapter, Place: each.place}
 	before := "the film starts here"
 	if n := len(s.Scenes); n > 0 {
 		last := s.Scenes[n-1].Shots[len(s.Scenes[n-1].Shots)-1]
@@ -878,8 +832,11 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	}
 	cast, ids := s.castList(each.people)
 	_, away := o.gone(s.Scenes, each)
-	first, last := each.paragraphs[0].Number, each.paragraphs[len(each.paragraphs)-1].Number
-	o.say(fmt.Sprintf("%s, %s: %d shots", scene.ID, place.Name, each.shots))
+	o.say(fmt.Sprintf("%s, %s: %d shots", scene.ID, place.Name, len(each.shots)))
+	var shots strings.Builder
+	for i, shot := range each.shots {
+		fmt.Fprintf(&shots, "SHOT %d\nLINES:\n%s\n%s\n", i+1, cmp.Or(strings.Join(s.told(shot.talk), "\n"), "none"), numbered(shot.paragraphs))
+	}
 	// Each of them is asked about once, and an answer that stays as it is after that says how it is. Asked once for the whole
 	// scene, a later answer that listed somebody else who had left was taken without a question. spoken are those in the
 	// leaves of a shot whom an event of a later one names while they are not in it: shot 2 had Tomas in its leaves though he
@@ -898,25 +855,13 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	}
 	answer, err := put(ctx, o, question[shotAnswer]{
 		rules:   shotRules,
-		about:   fmt.Sprintf("PLACE: %s: %s\nSHOTS: %d\nBEFORE: %s\nGONE: %s\nCAST:\n%s\nPARAGRAPHS:\n%s", place.Name, place.Look, each.shots, before, cmp.Or(strings.Join(slices.Sorted(maps.Keys(away)), ", "), "nobody"), cast, numbered(each.paragraphs)),
+		about:   fmt.Sprintf("PLACE: %s: %s\nBEFORE: %s\nGONE: %s\nCAST:\n%s\n%s", place.Name, place.Look, before, cmp.Or(strings.Join(slices.Sorted(maps.Keys(away)), ", "), "nobody"), cast, shots.String()),
 		choices: map[string][]string{"cast": ids},
-		spans:   map[string][2]int{"paragraphs": {first, last}},
 		check: func(a *shotAnswer) error {
-			if len(a.Shots) == 0 {
-				return errors.New("there are no shots")
-			}
-			a.Shots[0].First, a.Shots[0].Continues = first, each.goesOn
-			// Before anything is read by these numbers: a next shot at paragraph 5000 was the end of a slice of the scene's
-			// seven, and the panic ended the server with every request it held.
-			for i, shot := range a.Shots {
-				if i > 0 && shot.First < a.Shots[i-1].First || shot.First > last {
-					return fmt.Errorf("shot %d starts at paragraph %d: shots are in the order of the paragraphs, %d to %d", i+1, shot.First, first, last)
-				}
+			if len(a.Shots) != len(each.shots) {
+				return fmt.Errorf("there are %d entries for %d shots", len(a.Shots), len(each.shots))
 			}
 			var crowded []error
-			// Of the shots asked for: told that its fifth shot held 3.0 times its share, a model answered ten shots for five,
-			// and was told that the ninth held 2.6 times a tenth. With every shot it added the share was smaller.
-			share := weight(each.paragraphs) / float64(each.shots)
 			// Whom this answer is asked about has been asked when the question is put. They stay away through the rest of it, so that every shot that only lists them
 			// has its line: asked about the first alone, an answer with Tomas out of that one cast was taken with him in the
 			// four after it. was is who was away before a shot: a guest who had gone, in the leaves of a shot without them,
@@ -926,7 +871,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 			listed, talked := map[string]bool{}, map[string]bool{}
 			still, since := maps.Clone(away), map[string]int{}
 			for i, shot := range a.Shots {
-				told := Shot{Events: shot.Events, Leaves: shot.Leaves}
+				told := Shot{Events: shot.Events, Leaves: shot.Leaves, Talk: each.shots[i].talk}
 				was := maps.Clone(still)
 				for _, who := range read.shows(&told, shot.Cast, each.people, still) {
 					name, n := s.name(who), since[who]
@@ -952,24 +897,8 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 						since[who] = i + 1
 					}
 				}
-				if now := limitsNow(); float64(len(shot.Events))*now.SecondsPerEvent.Value > now.room(shot.Continues) {
-					crowded = append(crowded, fmt.Errorf("shot %d shows %d events, and a clip has time for %d: divide it", i+1, len(shot.Events), int(now.room(shot.Continues)/now.SecondsPerEvent.Value)))
-				}
-				to := last
-				if i+1 < len(a.Shots) {
-					to = max(a.Shots[i+1].First-1, shot.First)
-				}
-				if holds := weight(each.paragraphs[shot.First-first : to-first+1]); to > shot.First && holds > share*limitsNow().ShareOfAShot.Value {
-					// What it is told can be done with the shots asked for. Told to let the shots after it start earlier, a last
-					// shot has none, and an answer with fewer shots than were asked for cannot bring a share down that way.
-					mend := "let the shots after it start earlier"
-					switch {
-					case len(a.Shots) < each.shots:
-						mend = fmt.Sprintf("there are %d shots and %d were asked for: divide it", len(a.Shots), each.shots)
-					case i+1 == len(a.Shots):
-						mend = fmt.Sprintf("it is the last, and %d were asked for: let it and the shots before it start later", each.shots)
-					}
-					crowded = append(crowded, fmt.Errorf("shot %d has paragraphs %d to %d, %.1f times its share: %s", i+1, shot.First, to, holds/share, mend))
+				if now := limitsNow(); float64(len(shot.Events))*now.SecondsPerEvent.Value > now.room(true) {
+					crowded = append(crowded, fmt.Errorf("shot %d shows %d events, and a clip has time for %d: list those that matter most", i+1, len(shot.Events), int(now.room(true)/now.SecondsPerEvent.Value)))
 				}
 			}
 			maps.Copy(asked, listed)
@@ -984,57 +913,51 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		return nil, fmt.Errorf("the shots of %s: %w", scene.ID, err)
 	}
 	scene.Title = cmp.Or(answer.Title, place.Name)
-	most := limitsNow().ShotsPerScene.count()
-	scenes := make([]division, (len(answer.Shots)+most-1)/most)
 	still, read := maps.Clone(away), with(&answer)
-	from := 0       // where the scene begins that the shot is in
 	var ended *Shot // the shot before, where the next goes on from it
 	if each.goesOn {
 		ended = s.lastShot()
 	}
 	for i, planned := range answer.Shots {
-		to := last + 1
-		if i+1 < len(answer.Shots) {
-			to = max(answer.Shots[i+1].First, planned.First+1)
-		}
-		later := i * len(scenes) / len(answer.Shots)
-		in := &scenes[later]
-		at := len(in.scene.Shots)
-		if at == 0 {
-			from = planned.First - first
-			in.stretch, in.scene = each, scene
-			in.scene.ID = fmt.Sprintf("ch%d-sc%d", each.chapter, number+later)
-			in.goesOn, in.follows = each.goesOn || later > 0, each.follows || later > 0
-		}
-		in.paragraphs = each.paragraphs[from : to-first]
-		paragraphs := each.paragraphs[planned.First-first : to-first]
-		shot := Shot{ID: in.scene.shotID(), Events: planned.Events, Leaves: planned.Leaves}
+		tells := each.shots[i]
+		shot := Shot{ID: scene.shotID(), Events: planned.Events, Leaves: planned.Leaves, Talk: tells.talk}
 		var source []string
-		for _, p := range paragraphs {
+		for _, p := range tells.paragraphs {
 			source = append(source, p.Text)
 			shot.Points = append(shot.Points, points[p.Number]...)
 			delete(points, p.Number)
 		}
 		shot.Source = strings.Join(source, "\n\n")
 		read.shows(&shot, planned.Cast, each.people, still)
-		for n := range shot.Cast {
-			shot.Cast[n].Outfit = o.wears(shot.Cast[n].Who, max(each.ahead, to-1))
+		later := planned.Later && i > 0
+		// The take shows whoever was in it until they leave, also when the answer has only who does something in the shot.
+		if ended != nil && !later {
+			for _, member := range ended.Cast {
+				if !shot.has(member.Who) && !slices.Contains(ended.Leaves, member.Who) {
+					shot.Cast = append(shot.Cast, member)
+				}
+			}
 		}
-		shot.Opens = shot.opens(ended, planned.Continues, number == 1)
-		in.scene.Shots, ended = append(in.scene.Shots, shot), &shot
+		for n := range shot.Cast {
+			shot.Cast[n].Outfit = o.wears(shot.Cast[n].Who, max(each.ahead, tells.last()))
+		}
+		shot.Opens = shot.opens(ended, later, number == 1)
+		scene.Shots, ended = append(scene.Shots, shot), &shot
 	}
-	return scenes, nil
+	return scene, nil
 }
 
-// opens decides how a new shot follows the one it goes on from, which one in a new place has none of. A take ends when
-// someone in it changes clothes or is gone, and has no limit of shots.
-func (shot *Shot) opens(before *Shot, continues, chapter bool) string {
+// opens decides how a new shot follows the one it goes on from, which one in a new place has none of. A stay in one place
+// is one take, however many shots it has. It ends when time has passed, and when someone in it changes clothes.
+func (shot *Shot) opens(before *Shot, later, chapter bool) string {
 	switch {
 	case before == nil && chapter:
 		return ByFade
 	case before == nil:
 		return ByDissolve
-	case !continues || slices.ContainsFunc(before.Cast, func(member Cast) bool { return !slices.Contains(shot.Cast, member) }):
+	case later || slices.ContainsFunc(before.Cast, func(member Cast) bool {
+		return shot.has(member.Who) && !slices.Contains(shot.Cast, member)
+	}):
 		return ByCut
 	}
 	return InTake
@@ -1089,10 +1012,15 @@ func (row rowAnswer) where(who string) string {
 func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error {
 	s := o.script
 	place := s.place(scene.Place)
-	last := each.paragraphs[len(each.paragraphs)-1].Number
-	var here []Cast
-	for _, who := range each.people {
-		here = append(here, Cast{Who: who, Outfit: o.wears(who, max(each.ahead, last))})
+	here := make([][]Cast, len(scene.Shots)) // for each shot, everyone of the scene in what they wear in it
+	for i := range here {
+		at := each.paragraphs[len(each.paragraphs)-1].Number
+		if i < len(each.shots) {
+			at = each.shots[i].last()
+		}
+		for _, who := range each.people {
+			here[i] = append(here[i], Cast{Who: who, Outfit: o.wears(who, max(each.ahead, at))})
+		}
 	}
 	// A couple struggled at the door in the last shot of one scene, and at the grate in the first of the next.
 	were := "the scene starts with these shots"
@@ -1311,7 +1239,7 @@ func (o *outliner) laidOut(place *Place) []Landmark {
 // the others do something: someone who sits by the fire was gone in the next shot and back in the one after it. Who is out of
 // view is not in the shot: H3 is sent the picture of everyone who is, and told to show them. Neither is who has left when
 // it begins, whatever place the plan gives them: absent has them for each shot.
-func (a *stageAnswer) apply(s *Script, divided *Scene, here []Cast, light string, absent []map[string]bool) *Scene {
+func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light string, absent []map[string]bool) *Scene {
 	scene := *divided
 	scene.Shots = slices.Clone(scene.Shots)
 	light = cmp.Or(answered(a.Light), light)
@@ -1320,12 +1248,9 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here []Cast, light string
 		shot.Cast = slices.DeleteFunc(slices.Clone(shot.Cast), func(member Cast) bool {
 			at := row.where(member.Who)
 			named, acts, _ := s.part(shot, member.Who)
-			return at == "" && !named || unseen(at) && !acts
+			stays := scene.continues(i) && scene.Shots[i-1].has(member.Who)
+			return at == "" && !named && !stays || unseen(at) && !acts
 		})
-		// A take does not go on without someone who was in it.
-		if scene.continues(i) && slices.ContainsFunc(divided.Shots[i].Cast, func(member Cast) bool { return scene.Shots[i-1].has(member.Who) && !shot.has(member.Who) }) {
-			shot.Opens = ByCut
-		}
 		shot.Camera, shot.Readable = s.steady(row.Camera), row.Readable
 		// Told anew for each shot, one firelight was dark in the first and bright in the next. A lamp that went out stays out.
 		light = cmp.Or(answered(row.Light), light)
@@ -1335,7 +1260,7 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here []Cast, light string
 			shot.Opening = Framing(row.Opening)
 		}
 		for _, at := range row.At {
-			if member := find(here, func(c *Cast) bool { return c.Who == at.Who }); member != nil && at.Place != "" && !unseen(at.Place) && !shot.has(at.Who) && !(i < len(absent) && absent[i][at.Who]) {
+			if member := find(here[i], func(c *Cast) bool { return c.Who == at.Who }); member != nil && at.Place != "" && !unseen(at.Place) && !shot.has(at.Who) && !(i < len(absent) && absent[i][at.Who]) {
 				shot.Cast = append(shot.Cast, *member)
 			}
 			if shot.has(at.Who) {

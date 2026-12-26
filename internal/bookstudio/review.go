@@ -238,14 +238,18 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 	}
 	lines := 0
 	for _, beat := range shot.Beats {
+		// What the book has in this shot is not the writer's to change.
+		given := slices.Contains(shot.Talk, Talk{beat.Who, beat.Voice, beat.Line})
 		if beat.Line != "" {
 			lines++
+		}
+		if beat.Line != "" && !given {
 			s.reviewSpeaker(shot, beat, report)
 		}
-		if shot.Source != "" && strings.Count(plainWords(beat.Line), " ") >= 3 && wordsHeard(beat.Line, shot.Source) < now.WordsOfTheBook.Value {
+		if !given && shot.Source != "" && strings.Count(plainWords(beat.Line), " ") >= 3 && wordsHeard(beat.Line, shot.Source) < now.WordsOfTheBook.Value {
 			report("not_of_the_book", false, "Take a line from the paragraphs. What nobody says aloud in them, the voice that tells the story can tell.", "The paragraphs do not have the line %q", beat.Line)
 		}
-		if said := plainWords(beat.Line); strings.Count(said, " ") >= 3 && slices.ContainsFunc(heard, func(summary string) bool { return strings.Contains(plainWords(summary), said) }) {
+		if said := plainWords(beat.Line); !given && strings.Count(said, " ") >= 3 && slices.ContainsFunc(heard, func(summary string) bool { return strings.Contains(plainWords(summary), said) }) {
 			report("point_recited", false, "Tell it in the words of the paragraphs.", "The line %q is the point itself, and not of the book", beat.Line)
 		}
 		switch {
@@ -257,14 +261,14 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 			report("no_such_voice", true, "Choose one of the script's voices.", "%q is said by the voice %q, which the script does not have", beat.Line, beat.Voice)
 		}
 		// Narration may tell who said something.
-		if words := saidInside.FindString(beat.Line); words != "" && beat.spoken() {
+		if words := saidInside.FindString(beat.Line); words != "" && beat.spoken() && !given {
 			report("book_in_the_line", false, "Leave out who said it and how.", "The line %q has the book's %q", beat.Line, strings.Trim(words, ", "))
 		}
-		if earlier := s.saidBefore(shot, beat.Line); earlier != "" {
+		if earlier := s.saidBefore(shot, beat.Line); earlier != "" && !given {
 			report("said_before", false, "Say something new, or say nothing.", "%q was said in %s", beat.Line, earlier)
 		}
 	}
-	if len(heard) > lines {
+	if len(heard) > lines && len(shot.Talk) == 0 {
 		report("point_not_heard", false, "Give each a line, in the words of the paragraphs.", "%d points have to be heard, and %d beats have a line: %s", len(heard), lines, strings.Join(heard, " "))
 	}
 	spoken, narrated := shot.words()
@@ -336,7 +340,7 @@ func (s *Script) reviewTake(sc *Scene, n int, report reporter) {
 	for _, member := range before.Cast {
 		here := find(shot.Cast, func(c *Cast) bool { return c.Who == member.Who })
 		switch {
-		case here == nil && !leaves.MatchString(before.Action+" "+before.Closes):
+		case here == nil && !slices.Contains(before.Leaves, member.Who) && !leaves.MatchString(before.Action+" "+before.Closes):
 			report("someone_is_gone", false, "Keep them in the shot, let them leave in the one before, or open it with a cut.", "%s is in the shot before it and not in this one, in one take", s.name(member.Who))
 		case here != nil && here.Outfit != member.Outfit:
 			report("clothes_change_in_a_take", true, "Open it with a cut.", "%s wears %q in the shot before it and %q in this one, in one take", s.name(member.Who), member.Outfit, here.Outfit)

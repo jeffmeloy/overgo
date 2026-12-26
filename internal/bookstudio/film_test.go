@@ -699,7 +699,7 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 		testcheck.NoError(t, json.Unmarshal([]byte(body), &asked))
 		return testcheck.Must(planner.ask(context.Background(), asked.Messages[0].Content, asked.Messages[1].Content, asked.Format.JSON.Schema))(t)
 	}
-	film := testcheck.Must(m.Create(context.Background(), Film{Script: Script{Title: "Ferry", Look: Look{Medium: "ink drawing"}}}, ferry))(t)
+	film := testcheck.Must(m.Create(context.Background(), Film{Shots: 6, Script: Script{Title: "Ferry", Look: Look{Medium: "ink drawing"}}}, ferry))(t)
 	if err := m.run(film.ID, Writing); err == nil || !strings.Contains(err.Error(), "script: Ferry: no model is chosen that writes") {
 		t.Errorf("without a model: %v", err)
 	}

@@ -12,15 +12,6 @@
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
-          "id": "book-dialogue",
-          "title": "Carry each quotation into the film once with its speaker and join consecutive shots at the same place.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestEveryLineOfTheBookHasItsShot|TestATakeEndsWithTimeAndClothes|TestARoomOfManyShotsIsOneTake)$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Integrate the BookStudio script writer on bookstudio-talk. Preserve the book’s words while the model directs the picture. Cover SQA-1027 with the actual departure and continuity rules. A change of cast alone need not cut a take when an exit is scripted. Check elapsed time and costume changes separately."
-        },
-        {
           "id": "production-mode",
           "title": "Choose Movie, Avatar Reads Script or Avatar Follows Audio in New Project and Project Settings.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioProductionModes$'",

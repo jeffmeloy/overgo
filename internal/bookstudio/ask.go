@@ -170,7 +170,7 @@ func trim(v reflect.Value, tag reflect.StructTag) {
 			v.SetString("")
 			return
 		}
-		if most, err := strconv.Atoi(tag.Get("max")); err != nil || tag.Get("one") != "" || utf8.RuneCountInString(text) < most || strings.HasSuffix(text, ".") {
+		if most, err := strconv.Atoi(tag.Get("max")); err != nil || utf8.RuneCountInString(text) < most || strings.HasSuffix(text, ".") {
 			return
 		}
 		at := strings.LastIndexAny(text, ".;,")
@@ -239,7 +239,8 @@ func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string,
 	case reflect.Float64:
 		return map[string]any{"type": "number"}
 	}
-	if set := tag.Get("one"); set != "" {
+	// A field that has a longest length too is free where a question gives it no choices.
+	if set := tag.Get("one"); set != "" && (choices[set] != nil || most == "") {
 		return map[string]any{"type": "string", "enum": slices.Compact(slices.Sorted(slices.Values(choices[set])))}
 	}
 	return limit(map[string]any{"type": "string"}, "maxLength")

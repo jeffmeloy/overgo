@@ -128,6 +128,7 @@ type Shot struct {
 	Readable []string `json:"readable,omitzero"` // words the audience has to read, drawn over the finished clip
 	Points   []string `json:"points,omitzero"`
 	Source   string   `json:"source,omitzero"` // the paragraphs of the book it tells
+	Talk     []Talk   `json:"talk,omitzero"`   // the lines that are said in them, which its beats have
 
 	Prompt string `json:"prompt,omitzero"` // written by a person, in place of the one its other fields give
 }

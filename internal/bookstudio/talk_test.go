@@ -1,0 +1,190 @@
+package bookstudio
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"overgo/internal/testcheck"
+)
+
+// Half of a story's talk was not in its film, and lines were said by others than in the book.
+func TestTheBookSaysWhoSpeaks(t *testing.T) {
+	t.Parallel()
+	part := []Paragraph{
+		{1, `"Hark at the wind," said Captain Stone.`},
+		{2, `"I'm listening," he said, "and I hear nothing."`},
+		{3, `The "Seagull" lay at the quay.`},
+		{4, `"First, a story that is not over,`},
+		{5, `"and goes on here." The visitor was silent.`},
+		{6, `ATTENTION ALL PASSENGERS.`},
+	}
+	m := &model{t: t, answers: map[string][]string{opening(talkRules): {
+		`{"quotes":[{"quote":1,"who":"visitor"}]}`,
+		`{"quotes":[{"quote":1,"who":"visitor"},{"quote":2,"who":"visitor"},{"quote":3,"who":""},{"quote":4,"who":"visitor"},{"quote":5,"who":"visitor"},{"quote":6,"who":"speaker"}]}`,
+	}}}
+	o := &outliner{ask: m.ask, say: func(string) {}, talk: map[int][]Talk{}, script: &Script{
+		Characters: []Character{{ID: "stone", Name: "Captain Stone"}, {ID: "visitor", Name: "Visitor"}, {ID: "cat", Name: "Pilot"}},
+		Voices:     []Voice{{ID: "stone", Name: "Captain Stone", Of: "stone"}, {ID: "visitor", Name: "Visitor", Of: "visitor"}, {ID: "speaker", Name: "Harbour Speaker"}, {ID: "teller", Name: "Narrator", Tells: true}},
+	}}
+	testcheck.NoError(t, o.hear(context.Background(), part))
+	want := map[int][]Talk{
+		1: {{Who: "stone", Line: "Hark at the wind."}},
+		2: {{Who: "visitor", Line: "I'm listening, and I hear nothing."}},
+		4: {{Who: "visitor", Line: "First, a story that is not over."}},
+		5: {{Who: "visitor", Line: "and goes on here."}},
+		6: {{Voice: "speaker", Line: "ATTENTION ALL PASSENGERS."}},
+	}
+	for _, p := range part {
+		if !slices.Equal(o.talk[p.Number], want[p.Number]) {
+			t.Errorf("paragraph %d says %v, want %v", p.Number, o.talk[p.Number], want[p.Number])
+		}
+	}
+	if q := m.asked[0]; !strings.Contains(q, `[1] (stone) "Hark at the wind," said`) || !strings.Contains(q, `[2] (1) "I'm listening," he said, (2) "and I hear`) || strings.Contains(q, "Pilot") || strings.Contains(q, "Narrator") {
+		t.Errorf("asked %s", q)
+	}
+	if len(m.asked) != 2 || !strings.Contains(m.asked[1], "quotation 2 has no entry") {
+		t.Errorf("an answer that leaves quotations out: %q", m.asked)
+	}
+}
+
+// saying is a stretch in which Ines and Tomas take turns with lines of so many words.
+func saying(o *outliner, words ...int) stretch {
+	each := stretch{people: []string{"ines", "tomas"}}
+	for n, count := range words {
+		p := Paragraph{Number: n + 1, Text: strings.TrimSpace(strings.Repeat("word ", count))}
+		each.paragraphs = append(each.paragraphs, p)
+		o.talk[p.Number] = []Talk{{Who: each.people[n%2], Line: p.Text}}
+	}
+	return each
+}
+
+func TestShotsGoWhereTheBookNeedsThem(t *testing.T) {
+	t.Parallel()
+	o := &outliner{say: func(string) {}, talk: map[int][]Talk{}, changes: map[string][]change{}}
+	prose := func(sentences int) stretch {
+		return stretch{paragraphs: []Paragraph{{Number: 100, Text: strings.TrimSpace(strings.Repeat("The bell rang over the water again and again. ", sentences))}}}
+	}
+	for wanted, want := range map[int][]int{0: {1, 3, 19, 3}, 100: {1, 12, 83, 4}, 5: {1, 1, 1, 3}} {
+		stretches := []stretch{prose(1), prose(45), prose(334), saying(o, 20, 20, 20, 5)}
+		o.shotsFor(stretches, wanted)
+		var got []int
+		for _, each := range stretches {
+			got = append(got, len(each.shots))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("for %d shots: %v, want %v", wanted, got, want)
+		}
+	}
+}
+
+func TestEveryLineOfTheBookHasItsShot(t *testing.T) {
+	t.Parallel()
+	o := &outliner{say: func(string) {}, talk: map[int][]Talk{}, changes: map[string][]change{"ines": {{paragraph: 7, outfit: "coat"}}}}
+	one := []stretch{saying(o, 12, 8, 14, 90, 3, 9, 4, 6, 30, 30)}
+	o.talk[8] = []Talk{{Voice: "speaker", Line: "The ferry leaves."}}
+	speech := "One bell rang, and nobody pulled the rope of it. "
+	o.talk[4] = []Talk{{Who: "tomas", Line: strings.TrimSpace(strings.Repeat(speech, 9))}}
+	o.shotsFor(one, 0)
+	now := limitsNow()
+	var said [11]string
+	next := 1
+	for n, shot := range one[0].shots {
+		seconds, lips, heard := 0.0, false, false
+		for _, line := range shot.talk {
+			rate := now.SpokenWordsPerSecond.Value
+			if line.Voice != "" {
+				rate = now.NarratedWordsPerSecond.Value
+			}
+			lips, heard = lips || line.Who != "", heard || line.Voice != ""
+			seconds += float64(len(strings.Fields(line.Line))) / rate
+		}
+		first, last := shot.paragraphs[0].Number, shot.last()
+		if seconds > now.talkSeconds() || lips && heard || first != next && first != next-1 || first < 7 && last >= 7 {
+			t.Errorf("shot %d has paragraphs %d to %d and %.1f seconds of talk: %v", n+1, first, last, seconds, shot.talk)
+		}
+		// A shot's lines are those of its own paragraphs, and a speech that one shot has no time for goes on in the next.
+		at := 0
+		for _, p := range shot.paragraphs {
+			for at < len(shot.talk) && strings.Contains(p.Text+" "+o.talk[p.Number][0].Line, shot.talk[at].Line) && o.talk[p.Number][0].speaker() == shot.talk[at].speaker() {
+				said[p.Number] = strings.TrimSpace(said[p.Number] + " " + shot.talk[at].Line)
+				at++
+				break
+			}
+		}
+		if at != len(shot.talk) {
+			t.Errorf("shot %d says what its paragraphs do not: %v", n+1, shot.talk)
+		}
+		next = last + 1
+	}
+	for number, lines := range o.talk {
+		if said[number] != lines[0].Line {
+			t.Errorf("of paragraph %d the film says %q, and the book %q", number, said[number], lines[0].Line)
+		}
+	}
+	if next != 11 {
+		t.Errorf("the shots end at paragraph %d of 10", next-1)
+	}
+	// The pieces that one question asks about have all of them, and at most as many as it takes.
+	var sizes []int
+	for n, scene := range one[0].scenes() {
+		if sizes = append(sizes, len(scene.shots)); scene.goesOn != (n > 0) || len(scene.shots) > now.ShotsPerScene.count() {
+			t.Errorf("piece %d has %d shots, and goes on: %t", n+1, len(scene.shots), scene.goesOn)
+		}
+	}
+	if len(one[0].shots) < 9 || len(sizes) < 2 {
+		t.Errorf("%d shots in pieces of %v", len(one[0].shots), sizes)
+	}
+}
+
+// The writer has the picture and the acting; the lines are the book's, whatever it answers.
+func TestTheLinesOfAShotAreTheBooks(t *testing.T) {
+	t.Parallel()
+	const bell, who, look = "The bell is ringing.", "Who pulls the rope?", "I will look."
+	shot := Shot{Talk: []Talk{{Who: "tomas", Line: bell}, {Who: "ines", Line: who}, {Voice: "speaker", Line: look}}}
+	for n, row := range []struct {
+		beats []Beat
+		want  []string
+	}{
+		{nil, []string{"tomas//" + bell, "ines//" + who, "/speaker/" + look}},
+		{[]Beat{{Who: "tomas", Does: "points", Line: bell}, {Who: "ines", Does: "turns", Line: who}, {Voice: "speaker", Line: look}, {Who: "tomas", Does: "nods"}},
+			[]string{"tomas/points//" + bell, "ines/turns//" + who, "/speaker/" + look, "tomas/nods"}},
+		// A line given to somebody else, one that is left out, one said twice and one that is not in the book.
+		{[]Beat{{Who: "ines", Does: "kneels", Line: who}, {Who: "ines", Does: "waits", Line: bell}, {Who: "tomas", Line: "Hello."}},
+			[]string{"tomas//" + bell, "ines/kneels//" + who, "ines/waits", "/speaker/" + look}},
+		{[]Beat{{Who: "ines", Does: "listens", Line: bell, Tone: "low"}},
+			[]string{"ines/listens", "tomas//" + bell, "ines//" + who, "/speaker/" + look}},
+	} {
+		var got []string
+		for _, b := range shot.speak(row.beats) {
+			said := b.Who
+			if b.Does != "" {
+				said += "/" + b.Does
+			}
+			if b.Line != "" {
+				said += "/" + b.Voice + "/" + b.Line
+			}
+			got = append(got, said)
+		}
+		if !slices.Equal(got, row.want) {
+			t.Errorf("row %d: %q, want %q", n, got, row.want)
+		}
+	}
+	// Asked for a shot, the model can choose no other words, and the review does not ask it to change the book's.
+	m := ferryModel(t)
+	s := outlined(t, m)
+	m.answers[opening(clipRules)], m.asked = []string{written}, nil
+	testcheck.NoError(t, s.write(context.Background(), m.ask, nil, &s.Scenes[1], 1, ""))
+	says := s.Scenes[1].Shots[1].Beats
+	if len(m.asked) != 1 || !strings.Contains(m.asked[0], "LINES, in the order in which they are said:\n- tomas: The bell, it is ringing by itself.\n") || fmt.Sprint(says) != "[{ines waits calm   } {tomas   The bell, it is ringing by itself.  }]" {
+		t.Errorf("the shot has the beats %v after %q", says, m.asked)
+	}
+	// A person may have a line changed.
+	m.answers[opening(clipRules)] = []string{strings.Replace(written, `"line":""`, `"line":"The bell rings."`, 1)}
+	testcheck.NoError(t, s.Rewrite(context.Background(), m.ask, "ch1-sc2-sh02", "Let Ines say that the bell rings."))
+	if says := s.Scenes[1].Shots[1].says(); !slices.Equal(says, []string{"The bell rings."}) {
+		t.Errorf("rewritten, it says %q", says)
+	}
+}

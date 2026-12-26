@@ -20,7 +20,8 @@ const amount = `([£$€]?\d[\d,.:]*(st|nd|rd|th|s)?\b|\b((twen|thir|for|fif|six
 
 var (
 	heading = regexp.MustCompile(`(?i)^(#+\s+\S.*|((chapter|part|act|section|book)\s+(\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|the\s+\w+)|prologue|epilogue)\b([.:]?|.{0,80}[^.!?,;:"”])|[ivxlc]{1,7}[.:]?)$`)
-	quoted  = regexp.MustCompile(`["“][^"”\n]{2,}["”]`)
+	// A speech that goes on in the next paragraph is not closed in this one.
+	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
 	// A story sets a machine's or a loudspeaker's words apart by a label ("Warning!", "Quest updated:"), by marks around
 	// the whole paragraph, by capitals (inCapitals), or by how public notices speak.
 	noticeLabel = regexp.MustCompile(`(?i)^\W*((new|quest|level|system|task|mission)\s+)?(achievement|notification|notice|warning|alert|attention|announcement|quest|mission|reward|update|updated|unlocked|level\s+up|message|status|error)\b[^.!:\n]{0,40}[!:]`)

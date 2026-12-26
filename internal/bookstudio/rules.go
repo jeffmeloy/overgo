@@ -33,11 +33,17 @@ const pointRules = `You decide what of a book its film may not leave out. List t
 3. told: how the audience learns it: "spoken" when someone on screen says it aloud, "thought" when someone thinks it, "narrated" when whoever tells the story says it about the past or the world, "announced" when a loudspeaker, a machine or a notice says it, "seen" when nobody says anything.
 4. summary: the point in one sentence.`
 
-const shotRules = `You divide ONE place of a film into shots, each a single clip of 9 to 14 seconds.
-1. Return SHOTS shots, in the order of the paragraphs. first: the paragraph a shot starts at. The first starts at the first paragraph, and shots do not repeat what an earlier one showed.
-2. events: what the audience sees happen in the shot, in order, each separate thing an entry, with people and animals by their names: "the hatch opens", "Ines drops the rope". Each takes about 3 seconds. A shot has one main action and at most one change of place; a second one is another shot.
-3. cast: whoever is on screen, including those who only watch or are carried. Nobody who is dead, remembered, talked about or only heard. leaves: who of the cast goes out of the place in the shot and is not there when it ends, with whom they carry; empty when everybody stays. GONE is who left before these paragraphs. Who has left is in a cast again from the shot that shows them come back: list them there and begin an entry of its events with their name, as in "Tomas comes back in".
-4. continues: true when the shot is the same unbroken take as the one before it. In one place, let shots continue, and cut only for a jump in time, a change of clothes, or when someone has left.
+const talkRules = `You say who speaks in a book. Quotations in the paragraphs have a number before them, (7) "Good morning.", or the one who says them, when the book tells: (ines) "Good morning."
+1. One entry for each number, in order. quote: the number. who: whoever of CAST says those words aloud there.
+2. What stands around a quotation tells whose it is: who is named beside it, who was spoken to, who answers. Two who talk take turns, each in a paragraph of their own, and "he" is the man who was named last. The quotations of one paragraph are mostly one speaker's.
+3. What a loudspeaker, a machine or a notice says is said by whoever of CAST is not seen and stands for it.
+4. who is empty when nobody says the words aloud there: a title, a single word that the book sets apart, or what somebody reads, thinks or remembers.`
+
+const shotRules = `You plan the shots of ONE place of a film. The book is cut into them already: each SHOT has its paragraphs and the lines that are said in it, and is a clip of 9 to 14 seconds.
+1. One entry for each SHOT, in the same order. A shot does not repeat what an earlier one showed. Where two have the same paragraph, each shows what happens while its own lines are said.
+2. events: what the audience sees happen in the shot, in order, each separate thing an entry, with people and animals by their names: "the hatch opens", "Ines drops the rope". Each takes about 3 seconds, also while somebody speaks. A shot has one main action and at most one change of place.
+3. cast: whoever is on screen, including those who only watch or are carried, and whoever says a line. Nobody who is dead, remembered, talked about or only heard. leaves: who of the cast goes out of the place in the shot and is not there when it ends, with whom they carry; empty when everybody stays. GONE is who left before these paragraphs. Who has left is in a cast again from the shot that shows them come back: list them there and begin an entry of its events with their name, as in "Tomas comes back in".
+4. later: true when hours or days have passed since the shot before it. Otherwise the shots of one place are one unbroken take, and nobody in it is gone without having left.
 5. BEFORE is what the last shot showed, with the paragraph it ended with when that is of this chapter. Start with what they left behind, and read there who "he" or "she" is when a paragraph of yours begins with them.`
 
 const framingRule = `size is how much is in view: wide (the place around the subject), full (head to foot), medium (waist up), close (head and shoulders). side is where the camera is: front, side or behind. subject is who or what the view is built on.`
@@ -59,11 +65,11 @@ const clipRules = `You write ONE shot of a film from its paragraphs of the book 
 3. Where the paragraphs show a sign, a screen or a notice in the air, it is a shape of coloured light, and nothing is said of what it reads.
 4. The plan says how bright or dark the place is, and in which light: say nothing else about it. Write light by where it falls: "lamplight across his chest", never "a flame on his chest". Things move only when someone moves them.
 5. Everyone wears exactly the garments listed for them, and none that they have put on later or taken off before, unless the paragraphs show them changing.
-6. beats: one to four things that happen, in order, with what is said. who: who does it, empty for a thing. does: what they do, starting with a verb. feels: what their face shows, in one to four words.
-7. line: what is heard with a beat, from the paragraphs, word for word or shortened, in their order, without "he said". All lines of the shot together have at most the number of words that LINES gives. When nobody says anything, every line is empty.
-8. voice: empty when "who" says the line aloud on screen. Otherwise the one who is heard while all lips are closed: the voice that tells the story for what it tells and thinks, an unseen voice for a loudspeaker or a machine. Paragraphs marked NOTICE are said by an unseen voice. One shot is either said on screen or not, never both. tone: how the line is said.
-9. Every point is told in this shot. One that is not "seen" needs a line, in the words of the paragraphs and not in those of the point.
-10. A line that was said before is not said again. When the story jumps back in time here, the first line says so in the book's words.
+6. beats: one to four things that happen, in order, and one for each of LINES. who: who does it, empty for a thing. does: what they do, starting with a verb, also while they speak. feels: what their face shows, in one to four words. tone: how the line is said.
+7. line: LINES are what the book has people say in this shot. Each is the line of one beat, in their order, and who of that beat is the one who says it. In every other beat line is empty.
+8. voice: empty when "who" says the line aloud on screen. Otherwise the one who is heard while all lips are closed.
+9. When LINES has none, nobody speaks aloud. A line is then what the voice that tells the story says of it, or thinks, from the paragraphs, word for word or shortened and in their order: for each point that is not "seen", and where the story jumps back in time. What was said before is not said again. When there is nothing to tell, every line is empty.
+10. Every point is told in this shot.
 11. people: where each person is at the first frame, as in the plan, and how they stand, sit or lie.
 12. sound: what is heard in the place, such as steps, wind and cloth. No music and no voices.
 13. closes: who is where in the last frame, and what they are doing. Never how much of them is in view: the camera says that.`

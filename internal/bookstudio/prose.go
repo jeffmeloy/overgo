@@ -103,13 +103,3 @@ func numbered(paragraphs []Paragraph) string {
 	}
 	return out.String()
 }
-
-// weight is how much film paragraphs need, in words of prose.
-func weight(paragraphs []Paragraph) float64 {
-	words, quotes := 0, 0
-	for _, p := range paragraphs {
-		words += len(strings.Fields(p.Text))
-		quotes += len(quoted.FindAllString(p.Text, -1))
-	}
-	return float64(words) + float64(quotes)*limitsNow().WordsPerQuote.Value
-}

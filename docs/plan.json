@@ -20,7 +20,7 @@
             "internal/media",
             "cmd/evaluate"
           ],
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3DrivenSpeech$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3DrivenSpeech$'",
           "rationale": "Try local PRISM first. Use EncodeRef2VAAudio on a 32 kHz working copy. Test pinning clean speech at audio time 1 in both passes, updating video only and muxing the source once. Hold portrait, words and seed fixed against ordinary Ref2VA. Shift a pause and require mouth motion to follow it with identity intact. If PRISM fails try a documented RefA2V checkpoint on the same pair. Shared VAE hashes alone prove nothing. Preserve this pair for speed checks."
         },
         {
@@ -53,6 +53,30 @@
           ],
           "verify": "go test -count=1 ./internal/server -run '^TestAvatarClientRoundTrip$'",
           "rationale": "Use real client payloads with a saved portrait, WAV and accepted Drama 3 line. BookStudio drives on-screen speech from that line and mixes it once. Keep voice samples and offscreen narration separate. Fantasi animates a saved still and recovers the clip after reload. Check timestamps, media and source IDs from the served fixture. Share it with the editor tests."
+        }
+      ]
+    },
+    {
+      "id": "host-evidence",
+      "title": "Reuse existing records while the GPU is occupied. Use table-driven Go cases over saved inputs, one focused uncached check per change and the normal gate. Reuse matching lane results.",
+      "steps": [
+        {
+          "id": "baseline",
+          "title": "Replay the scoped repair results and locate losses after the worker reaches the right code.",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditorBaseline$'",
+          "rationale": "Read repair_scope.json, repair_search.go and audit receipts in Go without inference. Of 41 scoped Qwen4-35B-A3B reproductions, 38 read and 29 edited the target line. Of 13 verified, ranks 26 and 41 lost credit. Reconcile 11 retained fixes by case. Separate revisions, build errors, assertion misses and budget exits. Test that 50 gains and 57 losses lose. Set a worthwhile gain and cost per audited fix before tuning. Reserve disjoint later families by time before selection."
+        },
+        {
+          "id": "timing-spread",
+          "title": "Keep changes in performance from being counted as timing noise.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAnImprovementDoesNotWidenTheLossAllowance$'",
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-1035. Judge published records on host. Improve on 82 of 362 loads allowed to double without increasing the reversal share above 8 of 25 followed declines. Report unknown follow-ups. Compare within-revision estimates and use one calibrated rule for acquisition and judgment. Flash Next at 38,050 ms should need confirmation and a confirmed median there should flag loss. Keep stable cells at one reading. No new catalog run."
         }
       ]
     },
@@ -95,33 +119,18 @@
       ]
     },
     {
-      "id": "host-evidence",
-      "title": "Reuse existing records while the GPU is occupied. Use table-driven Go cases over saved inputs, one focused uncached check per change and the normal gate. Reuse matching lane results.",
-      "steps": [
-        {
-          "id": "baseline",
-          "title": "Replay the scoped repair results and locate losses after the worker reaches the right code.",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditorBaseline$'",
-          "rationale": "Read repair_scope.json, repair_search.go and audit receipts in Go without inference. Of 41 scoped Qwen4-35B-A3B reproductions, 38 read and 29 edited the target line. Of 13 verified, ranks 26 and 41 lost credit. Reconcile 11 retained fixes by case. Separate revisions, build errors, assertion misses and budget exits. Test that 50 gains and 57 losses lose. Set a worthwhile gain and cost per audited fix before tuning. Reserve disjoint later families by time before selection."
-        },
-        {
-          "id": "timing-spread",
-          "title": "Keep changes in performance from being counted as timing noise.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAnImprovementDoesNotWidenTheLossAllowance$'",
-          "files": [
-            "internal/scorecard"
-          ],
-          "rationale": "SQA-1035. Replay published readings once on the host. Compare variation within matching revisions with the current estimate, including sparse windows. Use one calibrated rule for reachesLimit and judging. A faster version must not hide a later decline. Check Flash Next’s six reported loads, then 38,050 ms should call for confirmation and a confirmed median of 38,050 ms should flag loss. Keep stable cells at one reading. No new catalog run."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-gui",
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
+        {
+          "id": "book-dialogue",
+          "title": "Carry each quotation into the film once with its speaker and join consecutive shots at the same place.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestEveryLineOfTheBookHasItsShot|TestATakeEndsWithTimeAndClothes)$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Integrate the BookStudio script writer on bookstudio-talk. Preserve the book’s words while the model directs the picture. Cover SQA-1027 with the actual departure and continuity rules. A change of cast alone need not cut a take when an exit is scripted. Check elapsed time and costume changes separately."
+        },
         {
           "id": "production-mode",
           "title": "Choose Movie, Avatar Reads Script or Avatar Follows Audio in New Project and Project Settings.",

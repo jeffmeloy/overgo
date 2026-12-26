@@ -12,15 +12,6 @@
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
         {
-          "id": "sam31-replacement",
-          "title": "Compare SAM 3.1 foreground color inversion for single-subject replacement with full H3 clip rerendering.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestSAM31SubjectReplacement$'",
-          "files": [
-            "internal/latentvideo"
-          ],
-          "rationale": "Use the character-edit speaker, listener, screen and recording. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert foreground RGB for ref_video_0. Pinned SAM 3.1 selected the listener on all four hidden frames. Compare SAM masks, manual selection and full H3 redraw. Judge identity across lighting and alignment, untouched background and listener pixels, seams, turn, re-entry and total GPU cost including segmentation. Keep the frontal overlay as a separate control."
-        },
-        {
           "id": "h3-refmod",
           "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",

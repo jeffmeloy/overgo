@@ -949,3 +949,32 @@ func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
 		t.Errorf("after a person's own clip %d shots were drawn: %v", len(m.filmed), err)
 	}
 }
+
+// A book run used to skip a failed writing step and spend the rest of
+// its time making pictures and recordings for an unfinished script.
+func TestBookScriptBeforeMedia(t *testing.T) {
+	t.Parallel()
+	text := testcheck.Must(bookText.ContentBytes([]byte(ferry)))(t)
+	f := Film{Book: text.Descriptor.ID, Script: *crossing(), Models: Models{Film: "h3", Draw: "krea", Speak: "drama"}}
+	last := &f.Script.Scenes[0].Shots[2]
+	last.Action = ""
+	check := func(stage string) {
+		t.Helper()
+		steps := testcheck.Must(f.Steps(""))(t)
+		if len(steps) != 1 || steps[0].Stage != stage || steps[0].Name != last.ID || steps[0].Waits == "" {
+			t.Fatalf("expected only %s for %s, got %d steps: %+v", stage, last.ID, len(steps), steps[:min(2, len(steps))])
+		}
+	}
+	check(Writing)
+	f.Models.Write = "qwen"
+	if steps := testcheck.Must(f.Steps(""))(t); len(steps) != 1 || steps[0].Stage != Writing || steps[0].Waits != "" {
+		t.Fatal("writing cannot resume on its own")
+	}
+	last.Action = "Tomas stands up."
+	last.Beats[0].Who = "absent"
+	check(Writing)
+	last.Beats[0].Who = "tomas"
+	if steps := testcheck.Must(f.Steps(""))(t); len(steps) == 0 || steps[0].Stage != Drawing {
+		t.Fatal("a corrected script cannot proceed to pictures")
+	}
+}

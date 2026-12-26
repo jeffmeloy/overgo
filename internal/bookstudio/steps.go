@@ -82,26 +82,45 @@ func (f *Film) Steps(only string) ([]Step, error) {
 			}
 		}
 	}
-	stops := map[string]string{}
-	for _, finding := range Stops(f.Script.Review()) {
-		stops[finding.Shot] = finding.String()
-	}
 	if len(f.Script.Scenes) == 0 {
 		return []Step{f.planning()}, nil
+	}
+	// Run skips a failed or unavailable step. For a whole book, expose
+	// only the writing until the complete script can be reviewed. This
+	// also saves preparing every earlier shot again as each is written.
+	wholeBook := only == "" && f.Book.Valid()
+	for _, scene := range f.Script.Scenes {
+		for n := range scene.Shots {
+			shot := &scene.Shots[n]
+			if shot.Action != "" || only != "" && only != shot.ID {
+				continue
+			}
+			step, err := f.writing(shot)
+			if err != nil {
+				return nil, err
+			}
+			add(step)
+		}
+	}
+	if wholeBook && len(steps) > 0 {
+		return steps, nil
+	}
+	stops := map[string]string{}
+	for _, finding := range Stops(f.Script.Review()) {
+		if wholeBook {
+			add(Step{Stage: Writing, Name: cmp.Or(finding.Shot, f.Script.Title), Waits: finding.String()})
+		} else {
+			stops[finding.Shot] = finding.String()
+		}
+	}
+	if wholeBook && len(steps) > 0 {
+		return steps, nil
 	}
 	for i := range f.Script.Scenes {
 		scene := &f.Script.Scenes[i]
 		for n := range scene.Shots {
 			shot := &scene.Shots[n]
-			if only != "" && only != shot.ID {
-				continue
-			}
-			if shot.Action == "" {
-				step, err := f.writing(shot)
-				if err != nil {
-					return nil, err
-				}
-				add(step)
+			if shot.Action == "" || only != "" && only != shot.ID {
 				continue
 			}
 			stop := stops[shot.ID]

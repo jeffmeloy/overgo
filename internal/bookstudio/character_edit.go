@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
-	"io"
 	"math"
-	"strconv"
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
-	"overgo/internal/processcontrol"
 )
 
 type characterEdit struct {
@@ -32,8 +29,17 @@ type faceMarks struct {
 
 func (f *Film) characterPortrait(e characterEdit) (artifact.ID, error) {
 	p := f.Production.presenter(e.Presenter)
-	if p == nil || !e.Consent || p.Portrait.Valid() && !p.LikenessConsent {
+	if p == nil || !e.Consent {
 		return artifact.ID{}, errors.New("choose a saved presenter and confirm permission for both likenesses")
+	}
+	return f.readyPortrait(p)
+}
+
+// The picture marked in the editor must be the one the transfer will use,
+// including the current outfit or the exact generated portrait request.
+func (f *Film) readyPortrait(p *Presenter) (artifact.ID, error) {
+	if p.Portrait.Valid() && !p.LikenessConsent {
+		return artifact.ID{}, errors.New("confirm permission to use this portrait")
 	}
 	if p.Character != "" {
 		if f.Script.character(p.Character) == nil {
@@ -94,8 +100,8 @@ func (st *Studio) characterFrames(ctx context.Context, f *Film, dir string, e ch
 		return nil, err
 	}
 	grid := stream.shape
-	if grid.Width > artifact.MaxContentBytes/4/grid.Height || e.Neutral < 0 || e.Neutral >= grid.Frames {
-		return nil, errors.New("choose a neutral frame within the clip and an RGBA canvas that fits one file")
+	if e.Neutral < 0 || e.Neutral >= grid.Frames {
+		return nil, errors.New("choose a neutral frame within the clip")
 	}
 	size := image.Pt(grid.Width, grid.Height)
 	src, err := e.Source.pixels(size)
@@ -108,55 +114,19 @@ func (st *Studio) characterFrames(ctx context.Context, f *Film, dir string, e ch
 			return nil, errors.New("select both eyes and the mouth on the neutral frame")
 		}
 	}
-	path, err := media.FFmpeg()
-	if err != nil {
-		return nil, err
-	}
-	decode := func(ctx context.Context, sink io.Writer, filter string, count int) error {
-		var log processcontrol.TailWriter
-		r, err := processcontrol.Run(ctx, processcontrol.Command{Path: path, Dir: dir, Stdout: sink, Stderr: &log,
-			Args: []string{"-v", "error", "-i", "source.mp4", "-vf", filter, "-frames:v", strconv.Itoa(count), "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"}})
-		if err != nil || r.ExitCode != 0 || r.StdoutBytes != int64(count)*int64(size.X*size.Y) {
-			return errors.Join(err, fmt.Errorf("failed to read %d performance frames: %s", count, log.Tail()))
-		}
-		return nil
-	}
 	var rest bytes.Buffer
-	if err := decode(ctx, &rest, fmt.Sprintf("select=eq(n\\,%d)", e.Neutral), 1); err != nil {
+	if err := stream.decodePerformance(ctx, dir, &rest, fmt.Sprintf("select=eq(n\\,%d)", e.Neutral), 1); err != nil {
 		return nil, err
 	}
 	portrait := image.NewNRGBA(pic.Bounds())
 	draw.Draw(portrait, portrait.Rect, pic, pic.Bounds().Min, draw.Src)
-	out := image.NewNRGBA(mask.Rect)
-	current := image.NewGray(mask.Rect)
 	neutral := &image.Gray{Pix: rest.Bytes(), Stride: size.X, Rect: mask.Rect}
 
-	// Stream one plane per frame and avoid buffering an uncompressed movie.
-	read, write := io.Pipe()
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = write.CloseWithError(decode(ctx, write, "null", grid.Frames))
-	}()
-	stream.render = func(mask *image.Alpha, box image.Rectangle) ([]byte, error) {
-		if _, err := io.ReadFull(read, current.Pix); err != nil {
-			return nil, errors.Join(err, errors.New("incomplete performance frame"))
-		}
-		// An exit failure after the last complete plane is still a failure.
-		if stream.index+1 == grid.Frames {
-			if _, err := io.Copy(io.Discard, read); err != nil {
-				return nil, err
-			}
-		}
-		clear(out.Pix)
-		if bytes.IndexByte(mask.Pix, 255) >= 0 {
-			pose := src.track(neutral, current, mask, base, box)
-			pose.transfer(out, mask, current, neutral, portrait, src, dst)
-		}
-		return out.Pix, nil
-	}
-	return func() { cancel(); _ = read.Close(); <-done }, nil
+	return stream.performance(ctx, dir, func(out *image.NRGBA, current *image.Gray, mask *image.Alpha, box image.Rectangle) error {
+		pose := src.track(neutral, current, mask, base, box)
+		pose.transfer(out, mask, current, neutral, portrait, src, dst)
+		return nil
+	}), nil
 }
 
 // Reacquire against the neutral frame, never against a previous edit. The

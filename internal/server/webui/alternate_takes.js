@@ -1,9 +1,12 @@
-// Aligned takes and local object edits share one masked comparison. Only
+import { performanceEdit } from "./performance_edit.js";
+
+// Aligned takes and local edits share one masked comparison. Only
 // accepting the result changes the film.
 export function alternateTakes(overgo, { card, grid, pick, button, edit, editors },
-  { selection, duration, options, shots, alternates, film, revision }) {
+  { selection, picture, options, shots, alternates, film, revision, portraits, paintMask }) {
   const { el, field, controlInput, api } = overgo;
   const { source, still, label, from, to } = selection;
+  const { duration } = picture;
   const row = (...items) => el("div", { class: "row my-s2" }, ...items);
   const note = text => el("p", { class: "note", text });
   const menu = (label, items, empty) => controlInput({ label, ...pick(items, empty) });
@@ -38,6 +41,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const manual = el("div", {}, note("Import an already edited " + (still ? "picture with the same dimensions." :
     "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
   const local = el("div", {}, field("Instruction", instruction), guidance, replacement.fields);
+  const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
+    { selection, picture, boxed, portraits, paintMask });
   const target = menu("Use alternate in", [...shots.map(shot => [shot, "Shot " + shot]), ["", "Library only"]]);
   const all = controlInput({ label: "Apply to all matching shots", attrs: { type: "checkbox" } });
   const placement = note("");
@@ -89,11 +94,16 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     clear();
     const recipe = editor.value, text = instruction.value.trim();
     if (recipe && !text) { status.textContent = "Enter an edit instruction first."; instruction.focus(); return; }
-    const { saved, file, fields } = recipe ? replacement : take;
-    const picked = !fields.hidden && file.files[0];
-    let asset = fields.hidden ? "" : saved.value;
-    if (!recipe && !picked && !asset) { status.textContent = "Choose a saved edit or upload one first."; return; }
-    const ask = { film, revision: revision(), source };
+    const ask = { film, revision, source };
+    const error = performance?.prepare(ask);
+    if (error) { status.textContent = error; return; }
+    const input = ask.character ? null : ask.wardrobe ? performance.garment : recipe ? replacement : take;
+    const picked = input && !input.fields.hidden && input.file.files[0];
+    let asset = input && !input.fields.hidden && input.saved.value;
+    if (input && !recipe && !picked && !asset) {
+      status.textContent = ask.wardrobe ? "Choose a garment picture or upload one first." : "Choose a saved edit or upload one first.";
+      return;
+    }
     pending(new AbortController());
     const { signal } = request;
     status.textContent = recipe ? "Editing the selection locally…" : "Applying the saved mask…";
@@ -101,9 +111,11 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
       if (recipe) ask.object = { recipe, color_only: recipes.find(r => r.choice[0] === recipe)?.color, instruction: text, replacement: asset || undefined };
-      else ask.candidate = asset;
-      const picture = await api.post("/bookstudio/alternate", ask, { signal });
-      if (preview.isConnected && !signal.aborted) compare(picture, recipe ? text : picked?.name || saved.selectedOptions[0].text);
+      else if (ask.wardrobe) ask.wardrobe.garment = asset;
+      else if (!ask.character) ask.candidate = asset;
+      const title = recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
+      const result = await api.post("/bookstudio/alternate", ask, { signal });
+      if (preview.isConnected && !signal.aborted) compare(result, title);
     } catch (err) {
       if (!signal.aborted) status.textContent = overgo.friendlyError(err);
     } finally {
@@ -116,7 +128,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     method.hidden = kind.value !== "object";
     if (method.hidden) editor.value = "";
     const selected = recipes.find(r => r.choice[0] === editor.value);
-    manual.hidden = !!selected;
+    const native = performance?.show(kind.value);
+    manual.hidden = !!selected || !!native;
     local.hidden = !selected;
     if (!selected) return;
     replacement.fields.hidden = still || selected.color ? !selected.replacement : !boxed;
@@ -130,7 +143,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card("Timeline · Alternate takes",
     note(label + " · " + range + " · Only the saved mask changes."),
-    grid(field("Edit", kind), field("Name", name), method), manual, local,
+    grid(field("Edit", kind), field("Name", name), method, performance?.methods), manual, local, performance?.host,
     grid(field("Use in", target), shots.length > 1 && field("Apply to all matching shots", all)),
     placement, row(preview, cancel), status, comparison,
     saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.shot || "Library"), () => compare(a.picture, a.name, a)))));

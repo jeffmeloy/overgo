@@ -8,26 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-direction",
-      "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
-      "steps": [
-        {
-          "id": "wardrobe",
-          "title": "Change a character's wardrobe without remaking the performance.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarWardrobeContinuity$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "Compare the existing edit route with upstream WearAct on a garment image and moving subject. Expose supported try-on recipes through the shared media route. Check fit through a turn, hands crossing clothing, face and background stability, soundtrack and render cost. Keep a specialist recipe only for a demonstrated gain."
-        }
-      ]
-    },
-    {
       "id": "avatar-live",
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [

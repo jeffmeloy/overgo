@@ -24,9 +24,7 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 	ctx := t.Context()
 	const frames = 24
 	source := clip(t, frames, 10, 1)
-	box := func(x float64) []MaskStroke {
-		return []MaskStroke{{Tool: "box", Points: []MaskPoint{{x, 0}, {x + .25, 1}}}}
-	}
+	box := selectionBox(0, .25, 1)
 	mov := TrackedSelection{Source: m.keep(source, media.MP4MediaType), From: .25, To: .875, Keys: []MaskKeyframe{
 		{At: .25, Strokes: box(0)}, {At: .5, Occluded: true}, {At: .75, Strokes: box(.75)},
 	}}

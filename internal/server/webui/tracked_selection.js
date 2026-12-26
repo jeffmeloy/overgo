@@ -9,7 +9,7 @@ export function trackedSelection(overgo, controls) {
   let project, current, open, revision, preview;
   const reset = () => preview?.clear();
   overgo.whileActive(() => reset);
-  const section = part((id, sources, saved = [], uses, alternates = []) => {
+  const section = part((id, sources, saved = [], uses, alternates = [], portraits = {}, reviewed) => {
     if (project !== id) { project = id; current = ""; }
     const options = new Map();
     for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
@@ -44,8 +44,9 @@ export function trackedSelection(overgo, controls) {
         if (!source.isConnected) return;
         if (s.keys) {
           preview = alternateTakes(overgo, controls, {
-            selection: s, duration: source.duration, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-            alternates, film: id, revision: () => revision
+            selection: s, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
+            alternates, film: id, revision: reviewed, portraits,
+            paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });
           alternate.append(preview.host);
         }
@@ -74,6 +75,7 @@ export function trackedSelection(overgo, controls) {
   return {
     host: section.host, open: key => open(key), reset,
     show(film) {
+      if (revision !== film.revision) reset();
       revision = film.revision;
       const sources = [], uses = [];
       const { selections, alternates } = film.production;
@@ -93,7 +95,7 @@ export function trackedSelection(overgo, controls) {
       for (const [key, made] of Object.entries(film.made || {})) {
         if (key.startsWith("picture/")) sources.push({ source: made.file, label: key, still: true });
       }
-      section.show(film.id, sources, selections, uses, alternates);
+      section.show(film.id, sources, selections, uses, alternates, film.portraits, revision);
     }
   };
 
@@ -105,7 +107,6 @@ export function trackedSelection(overgo, controls) {
     const seconds = ms => (ms / 1000).toFixed(3);
     const keys = (s.keys || []).map(k => ({ ...k, at: millis(k.at) }));
     const canvas = el("canvas", { width, height, "aria-label": "Selection mask", class: "studio-mask" });
-    const brush = canvas.getContext("2d");
     display.style.aspectRatio = width + " / " + height;
     display.append(canvas);
     const input = (label, type, min, max, value, step = 1) => controlInput({ label, type, attrs: { type, min, max, step, value } });
@@ -121,29 +122,8 @@ export function trackedSelection(overgo, controls) {
     let at = start(), drag;
     const inside = () => at >= start() && at < end();
     function draw(strokes = maskAt(keys, at)) {
-      brush.clearRect(0, 0, width, height);
       time.textContent = seconds(at) + " s" + (inside() ? "" : " · Outside range");
-      if (!inside()) return;
-      brush.fillStyle = brush.strokeStyle = "#00e0cf";
-      brush.lineCap = brush.lineJoin = "round";
-      for (const stroke of strokes) {
-        const [p, q] = stroke.points;
-        brush.globalCompositeOperation = stroke.tool === "erase" ? "destination-out" : "source-over";
-        if (stroke.tool === "box") {
-          brush.fillRect(p.x * width, p.y * height, (q.x - p.x) * width, (q.y - p.y) * height);
-        } else {
-          brush.lineWidth = stroke.width * Math.min(width, height);
-          brush.beginPath();
-          if (!q) {
-            brush.arc(p.x * width, p.y * height, brush.lineWidth / 2, 0, 2 * Math.PI);
-            brush.fill();
-          } else {
-            brush.moveTo(p.x * width, p.y * height);
-            for (const v of stroke.points) brush.lineTo(v.x * width, v.y * height);
-            brush.stroke();
-          }
-        }
-      }
+      drawMask(canvas, inside() ? strokes : []);
     }
     function jump(ms) {
       source.pause?.();
@@ -267,6 +247,32 @@ export function trackedSelection(overgo, controls) {
     if (s.keys) status.textContent = "Selection saved.";
     list();
     jump(at);
+  }
+}
+
+function drawMask(canvas, strokes, opacity = 1) {
+  const { width, height } = canvas, brush = canvas.getContext("2d");
+  brush.clearRect(0, 0, width, height);
+  brush.fillStyle = brush.strokeStyle = "#00e0cf";
+  brush.lineCap = brush.lineJoin = "round";
+  for (const stroke of strokes) {
+    const [p, q] = stroke.points;
+    brush.globalAlpha = stroke.tool === "erase" ? 1 : opacity;
+    brush.globalCompositeOperation = stroke.tool === "erase" ? "destination-out" : "source-over";
+    if (stroke.tool === "box") {
+      brush.fillRect(p.x * width, p.y * height, (q.x - p.x) * width, (q.y - p.y) * height);
+    } else {
+      brush.lineWidth = stroke.width * Math.min(width, height);
+      brush.beginPath();
+      if (!q) {
+        brush.arc(p.x * width, p.y * height, brush.lineWidth / 2, 0, 2 * Math.PI);
+        brush.fill();
+      } else {
+        brush.moveTo(p.x * width, p.y * height);
+        for (const v of stroke.points) brush.lineTo(v.x * width, v.y * height);
+        brush.stroke();
+      }
+    }
   }
 }
 

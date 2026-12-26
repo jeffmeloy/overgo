@@ -134,18 +134,24 @@ type Saved struct {
 	Revision int    `json:"revision"`
 }
 
+type portraitChoice struct {
+	File  artifact.ID `json:"file,omitzero"`
+	Waits string      `json:"waits,omitzero"`
+}
+
 // State is a film with what follows from it.
 type State struct {
 	Output  *OutputTimeline `json:"output,omitzero"`
 	Screens []Screen        `json:"screens,omitzero"`
 	Film
-	Recorded []RecordedShot    `json:"recorded,omitzero"`
-	Preview  *PresenterPreview `json:"preview,omitzero"`
-	Needs    []Step            `json:"needs"` // what is missing, in the order it is made
-	Found    []Finding         `json:"found"` // what the review of its script says
-	Shown    map[string]Shown  `json:"shown"` // by shot
-	Run      Progress          `json:"run"`   // with the last line of the newest run
-	Lines    []ReadingLine     `json:"lines,omitzero"`
+	Recorded  []RecordedShot            `json:"recorded,omitzero"`
+	Preview   *PresenterPreview         `json:"preview,omitzero"`
+	Portraits map[string]portraitChoice `json:"portraits,omitzero"`
+	Needs     []Step                    `json:"needs"` // what is missing, in the order it is made
+	Found     []Finding                 `json:"found"` // what the review of its script says
+	Shown     map[string]Shown          `json:"shown"` // by shot
+	Run       Progress                  `json:"run"`   // with the last line of the newest run
+	Lines     []ReadingLine             `json:"lines,omitzero"`
 }
 
 // Shown is what the film has of a shot.
@@ -171,6 +177,18 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()
+	if len(film.Production.Presenters) > 0 {
+		now.Portraits = make(map[string]portraitChoice, len(film.Production.Presenters))
+		for i := range film.Production.Presenters {
+			p := &film.Production.Presenters[i]
+			id, err := film.readyPortrait(p)
+			if err != nil {
+				now.Portraits[p.ID] = portraitChoice{Waits: err.Error()}
+			} else {
+				now.Portraits[p.ID] = portraitChoice{File: id}
+			}
+		}
+	}
 	if film.Production.Mode == followAudio {
 		now.Recorded, now.Needs, err = film.recorded()
 	} else {
@@ -271,7 +289,7 @@ var Operations = sync.OnceValue(func() []Operation {
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
 			return saved(st.Create(ctx, film, asked.Book))
 		}),
-		operation("alternate", "Transfers a character performance, edits an object locally or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
+		operation("alternate", "Fits a garment, transfers a character performance, edits an object or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
 			return st.alternate(ctx, asked)
 		}),
 		operation("edit", "Changes one part of a film: a shot, a look, a model, the take that is kept, a picture, a recording or a clip of your own. It is refused when the part is no longer what it was. What depends on it is made again by the next run.", false, func(ctx context.Context, st *Studio, asked Edit) (any, error) {

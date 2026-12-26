@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/processcontrol"
 )
 
 // A candidate is an aligned output from an editor, not the portrait,
@@ -29,6 +30,7 @@ type askAlternate struct {
 	Candidate artifact.ID    `json:"candidate,omitzero" says:"An already aligned take."`
 	Object    *objectEdit    `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
 	Character *characterEdit `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
+	Wardrobe  *wardrobeEdit  `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Erase hands and foreground from the selection."`
 }
 
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
@@ -41,13 +43,13 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	}
 	s := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
 	choices := 0
-	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil} {
+	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil} {
 		if supplied {
 			choices++
 		}
 	}
 	if s == nil || choices != 1 || ask.Candidate == s.Source {
-		return artifact.ID{}, errors.New("choose a saved selection and one edited take, object edit or character replacement")
+		return artifact.ID{}, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
 	}
 	if err := s.check(); err != nil {
 		return artifact.ID{}, err
@@ -58,8 +60,8 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	}
 	var edited []byte
 	var kind string
-	if ask.Character != nil && s.Still {
-		return artifact.ID{}, errors.New("choose a video performance for character replacement")
+	if (ask.Character != nil || ask.Wardrobe != nil) && s.Still {
+		return artifact.ID{}, errors.New("choose a video performance for character or wardrobe replacement")
 	}
 	if ask.Candidate.Valid() {
 		edited, kind, err = st.file(ctx, ask.Candidate)
@@ -143,8 +145,16 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		masks := &maskStream{selection: s, shape: shape, end: shape.Frames}
 		args := []string{"-i", "source.mp4"}
 		format, inputs := "gray", "[1:v]"+align+"format=yuv420p[b];[2:v]"
-		if ask.Character != nil {
-			closeInput, err := st.characterFrames(ctx, f, dir, *ask.Character, masks)
+		if ask.Character != nil || ask.Wardrobe != nil {
+			if shape.Width > artifact.MaxContentBytes/4/shape.Height {
+				return errors.New("choose an RGBA canvas that fits one file")
+			}
+			var closeInput func()
+			if ask.Character != nil {
+				closeInput, err = st.characterFrames(ctx, f, dir, *ask.Character, masks)
+			} else {
+				closeInput, err = st.wardrobeFrames(ctx, dir, *ask.Wardrobe, masks)
+			}
 			if err != nil {
 				return err
 			}
@@ -204,6 +214,58 @@ func (m *maskStream) Read(p []byte) (int, error) {
 	n := copy(p, m.pixels)
 	m.pixels = m.pixels[n:]
 	return n, nil
+}
+
+func (stream *maskStream) decodePerformance(ctx context.Context, dir string, sink io.Writer, filter string, count int) error {
+	path, err := media.FFmpeg()
+	if err != nil {
+		return err
+	}
+
+	var log processcontrol.TailWriter
+	r, err := processcontrol.Run(ctx, processcontrol.Command{Path: path, Dir: dir, Stdout: sink, Stderr: &log,
+		Args: []string{"-v", "error", "-i", "source.mp4", "-vf", filter, "-frames:v", strconv.Itoa(count), "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"}})
+	if err != nil || r.ExitCode != 0 || r.StdoutBytes != int64(count)*int64(stream.shape.Width*stream.shape.Height) {
+		return errors.Join(err, fmt.Errorf("failed to read %d performance frames: %s", count, log.Tail()))
+	}
+	return nil
+}
+
+func (stream *maskStream) performance(ctx context.Context, dir string, paint func(*image.NRGBA, *image.Gray, *image.Alpha, image.Rectangle) error) func() {
+	grid := stream.shape
+	out := image.NewNRGBA(image.Rect(0, 0, grid.Width, grid.Height))
+	current := image.NewGray(out.Rect)
+	// Stream one plane per frame and avoid buffering an uncompressed movie.
+	read, write := io.Pipe()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = write.CloseWithError(stream.decodePerformance(ctx, dir, write, "null", grid.Frames))
+	}()
+	painted := false
+	stream.render = func(mask *image.Alpha, box image.Rectangle) ([]byte, error) {
+		if _, err := io.ReadFull(read, current.Pix); err != nil {
+			return nil, errors.Join(err, errors.New("incomplete performance frame"))
+		}
+		// An exit failure after the last complete plane is still a failure.
+		if stream.index+1 == grid.Frames {
+			if _, err := io.Copy(io.Discard, read); err != nil {
+				return nil, err
+			}
+		}
+		clear(out.Pix)
+		if bytes.IndexByte(mask.Pix, 255) >= 0 {
+			if err := paint(out, current, mask, box); err != nil {
+				return nil, err
+			}
+			painted = true
+		} else if !painted && stream.index+1 == grid.Frames {
+			return nil, errors.New("select a visible mask on at least one video frame")
+		}
+		return out.Pix, nil
+	}
+	return func() { cancel(); _ = read.Close(); <-done }
 }
 
 // Alternate applies only to one use of one source. A retake or another

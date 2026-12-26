@@ -11,14 +11,18 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func selectionBox(top, width, bottom float64) func(float64) []MaskStroke {
+	return func(x float64) []MaskStroke {
+		return []MaskStroke{{Tool: "box", Points: []MaskPoint{{x, top}, {x + width, bottom}}}}
+	}
+}
+
 func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
 	m := newServed(t)
 	id := m.create(river()).ID
 	clipID := m.keep(clip(t, 24, 10, 0), media.MP4MediaType)
 	path := []string{"production", "selections"}
-	box := func(x float64) []MaskStroke {
-		return []MaskStroke{{Tool: "box", Points: []MaskPoint{{x, .25}, {x + .125, .75}}}}
-	}
+	box := selectionBox(.25, .125, .75)
 	keys := []MaskKeyframe{
 		{At: .125, Strokes: box(0)},
 		{At: .25, Strokes: box(.25)},

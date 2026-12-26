@@ -141,25 +141,35 @@ func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 	return mask
 }
 
+// interval holds the last visible pose until a new visible key or a cut.
+func (s TrackedSelection) interval(at float64) (int, float64) {
+	if at < s.From || at >= s.To {
+		return -1, 0
+	}
+	i := sort.Search(len(s.Keys), func(i int) bool { return s.Keys[i].At > at })
+	if i == 0 || s.Keys[i-1].Occluded {
+		return -1, 0
+	}
+	if i == len(s.Keys) || s.Keys[i].Occluded {
+		return i - 1, 0
+	}
+	return i - 1, (at - s.Keys[i-1].At) / (s.Keys[i].At - s.Keys[i-1].At)
+}
+
 // The tracked box stays whole when an erase stroke cuts out a foreground occluder.
 func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, image.Rectangle) {
 	var box image.Rectangle
 	mask := image.NewAlpha(image.Rect(0, 0, width, height))
-	if at < s.From || at >= s.To {
+	i, f := s.interval(at)
+	if i < 0 {
 		return mask, box
 	}
-	i := sort.Search(len(s.Keys), func(i int) bool { return s.Keys[i].At > at })
-	if i == 0 || s.Keys[i-1].Occluded {
-		return mask, box
-	}
-	a := s.Keys[i-1]
-	var dx, dy, f float64
+	a := s.Keys[i]
+	var dx, dy float64
 	var next MaskStroke
-	if i < len(s.Keys) && !s.Keys[i].Occluded {
-		b := s.Keys[i]
-		next = b.Strokes[0]
+	if f > 0 {
+		next = s.Keys[i+1].Strokes[0]
 		p, q := a.Strokes[0].Points[0], next.Points[0]
-		f = (at - a.At) / (b.At - a.At)
 		dx, dy = (q.X-p.X)*f, (q.Y-p.Y)*f
 	}
 	w, h := float64(width), float64(height)

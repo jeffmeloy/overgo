@@ -70,6 +70,13 @@ func ballFrame(n int) *image.RGBA {
 			}
 		}
 	}
+	drawPropHand(pic)
+	fill(image.Rect(141, propH-54, 177, propH-18), color.RGBA{20, 45, 168, 255})
+	return pic
+}
+
+func drawPropHand(pic *image.RGBA) {
+	fill := func(r image.Rectangle, c color.RGBA) { draw.Draw(pic, r, image.NewUniform(c), image.Point{}, draw.Src) }
 	skin := color.RGBA{212, 151, 104, 255}
 	fill(image.Rect(336, 300, 464, propH), skin)
 	fill(image.Rect(palmLeft, 184, palmRight, 366), skin)
@@ -89,8 +96,6 @@ func ballFrame(n int) *image.RGBA {
 			}
 		}
 	}
-	fill(image.Rect(141, propH-54, 177, propH-18), color.RGBA{20, 45, 168, 255})
-	return pic
 }
 
 func ballSelection() bookstudio.TrackedSelection {

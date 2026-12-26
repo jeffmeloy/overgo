@@ -216,13 +216,19 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
   overgo.api.post = (path, body, opts) => new Promise(resolve => {
     window.pending = {path, body, signal:opts.signal, resolve};
   });
-  press("Preview alternate");
-  overgo.api.post = post;
-  if (!has("Cancel preview") || pending.path!=="/bookstudio/alternate" ||
-      pending.body.candidate || pending.body.object.replacement || pending.body.object.instruction!=="Replace the sign") return false;
-  press("Cancel preview");
-  pending.resolve("` + edited.String() + `");
-  return pending.signal.aborted && !has("Cancel preview");
+  try {
+    for (const [recipe,color] of [["` + single.Recipe.String() + `",true],["` + video.Recipe.String() + `",false]]) {
+      set("Object editor",recipe);
+      press("Preview alternate");
+      const {candidate,object,wardrobe,character} = pending.body;
+      if (!has("Cancel preview") || pending.path!=="/bookstudio/alternate" || candidate || wardrobe || character ||
+          object.recipe!==recipe || !!object.color_only!==color || object.replacement || object.instruction!=="Replace the sign") return false;
+      press("Cancel preview");
+      pending.resolve("` + edited.String() + `");
+      if (!pending.signal.aborted || has("Cancel preview")) return false;
+    }
+    return true;
+  } finally { overgo.api.post = post; }
 })()`)
 	check(`(!has("Accept alternate") && (set("Replacement picture","` + still.String() + `"),press("Preview alternate"),true))`)
 	settle(`ready() && has("Accept alternate")`)
@@ -230,6 +236,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	check(`red(pair()[1],32)<10 && red(pair()[0],32)>40 && (press("Discard alternate"),!get("B clip"))`)
 	check(`(set("Selection source","` + edited.String() + `"),true)`)
 	settle(`!!get("Alternate kind")`)
+	check(`(set("Alternate kind","wardrobe"),[...get("Wardrobe editor").options].map(o=>o.value).join(",")===",corners")`)
 	check(`(set("Alternate kind","object"),set("Object editor","` + video.Recipe.String() + `"),
   !laneShown(get("Replacement file")) && panel.innerText.includes("each visible keyframe with a box") && laneShown(get("Edit instruction")))`)
 	check(`(set("Edit instruction","Replace the sign"),press("Preview alternate"),true)`)
@@ -248,4 +255,130 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	}
 	check(`(press("Accept alternate"),true)`)
 	settle(`has("Compare Replace the sign · Library") && !asset("New sign") && !overgo.errors.length`)
+}
+
+func TestWebUIBrowserBookStudioPerformanceEdits(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "BookStudio fits portraits and clothes to saved video selections in Chromium")
+	h, create := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	clip := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 20, 10))
+	png := syntheticSolidPNG(t, 80, 60, color.RGBA{R: 255, A: 255})
+	picture := shotAttachment(t, h, media.PNGMediaType, png)
+	box := []bookstudio.MaskStroke{{Tool: "box", Points: []bookstudio.MaskPoint{{X: .1, Y: .1}, {X: .9, Y: .9}}}}
+	before := testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		f.Takes["a"] = []bookstudio.Take{{Clip: clip, Frames: 20}}
+		f.Keep["a"] = clip.String()
+		f.Made["picture/ines/coat"] = bookstudio.Made{File: picture}
+		f.Production.Presenters = []bookstudio.Presenter{
+			{ID: "Actor", Portrait: picture, LikenessConsent: true, Framing: "headshot", Layout: "full"},
+			{ID: "Ines", Character: "ines", Outfit: "coat", Framing: "bust", Layout: "full"},
+			{ID: "Missing", Character: "tomas", Framing: "bust", Layout: "full"},
+		}
+		f.Production.Selections = []bookstudio.TrackedSelection{
+			{Source: clip, Label: "Performance", From: .25, To: .95, Keys: []bookstudio.MaskKeyframe{
+				{At: .25, Strokes: box}, {At: .5, Occluded: true}, {At: .75, Strokes: box}}},
+			{Source: picture, Label: "Coat", Still: true, To: 1, Keys: []bookstudio.MaskKeyframe{{Strokes: box}}},
+		}
+		return nil
+	}))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Alternate kind"]')`)
+	check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = label => inputOf(panel,label);
+  window.set = (label,value) => choose(get(label),value);
+  window.press = name => pressStudio(panel,name);
+  window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
+  window.mark = (label,...points) => {
+    const canvas = get(label), b = canvas.getBoundingClientRect();
+    for (const [x,y] of points) canvas.dispatchEvent(new PointerEvent("pointerdown", {
+      clientX:b.left+x*b.width, clientY:b.top+y*b.height
+    }));
+  };
+  window.face = label => mark(label,[.3,.4],[.7,.4],[.5,.65]);
+  // The MP4 may start at a nonzero presentation time. Compare decoded
+  // samples relative to the first frame, independent of the seek clock.
+  const scrub = get("Scrub selection");
+  scrub.value = 0;
+  scrub.dispatchEvent(new Event("input"));
+  window.onFrame = n => {
+    const stamp = label => {
+      const v = get(label);
+      if (!v || v.seeking || v.readyState<2) return NaN;
+      const frame = new VideoFrame(v), t = frame.timestamp;
+      frame.close();
+      return t;
+    };
+    return stamp("Performance frame")-stamp("Selection picture")===n*100000;
+  };
+  const post = overgo.api.post;
+  window.edits = [];
+  overgo.api.post = (path,body,opts) => {
+    if (path==="/bookstudio/alternate") edits.push(body);
+    return post(path,body,opts);
+  };
+  return laneShown(get("Person editor"));
+})()`)
+	check(`(set("Person editor","character"), !laneShown(get("Edited file")) &&
+  panel.innerText.includes("Missing · it waits for the picture of Tomas") && get("Replacement presenter").options.length===3 && !get("Replacement presenter").innerText.includes("Missing"))`)
+	check(`(set("Replacement presenter","Actor"),get("Likeness permission").click(),
+  set("Replacement presenter","Ines"),!get("Likeness permission").checked)`)
+	settle(`get("Neutral frame")?.value==="5" && get("Replacement portrait")?.naturalWidth===80 && onFrame(5)`)
+	for _, viewport := range webuilane.ScreenViewports {
+		if findings := testcheck.Must(webuilane.CaptureState(ctx, browser, "", viewport, "character-edit"))(t); len(findings) != 0 {
+			t.Errorf("%s: %v", viewport.Name, findings)
+		}
+	}
+	check(`(set("Neutral frame",10),press("Preview alternate"),!edits.length && get("Alternate status").textContent.includes("visible"))`)
+	check(`(set("Neutral frame",16),true)`)
+	settle(`onFrame(16)`)
+	check(`(face("Source points"),face("Portrait points"),press("Preview alternate"),
+  !edits.length && get("Alternate status").textContent.includes("permission"))`)
+	check(`(get("Likeness permission").click(),get("Undo point · Portrait points").click(),press("Preview alternate"),
+  !edits.length && get("Alternate status").textContent.includes("mouth"))`)
+	check(`(mark("Portrait points",[.5,.65]),press("Preview alternate"),true)`)
+	settle(`has("Accept alternate") && get("B clip")?.readyState>=2`)
+	check(`(() => {
+  const {source,character:c,candidate,object,wardrobe}=edits[0];
+  return source==="` + clip.String() + `" && !candidate && !object && !wardrobe &&
+    c.presenter==="Ines" && c.likeness_consent && c.neutral===16 &&
+    Math.abs(c.source.left.x-.3)<.01 && Math.abs(c.portrait.mouth.y-.65)<.01;
+})()`)
+	check(`(get("Likeness permission").click(),!has("Accept alternate") && !get("B clip"))`)
+	check(`(set("Alternate kind","wardrobe"), set("Wardrobe editor","corners"),set("Garment picture","` + picture.String() + `"),
+  press("Preview alternate"),edits.length===1 && get("Garment pose").options.length===2 &&
+  get("Alternate status").textContent.includes("corners"))`)
+	settle(`onFrame(5)`)
+	check(`(mark("Garment corners",[.1,.1],[.9,.1],[.9,.9],[.1,.9]),set("Garment pose","1"),true)`)
+	settle(`onFrame(15)`)
+	check(`(mark("Garment corners",[.2,.2],[.8,.2],[.8,.8],[.2,.8]),press("Preview alternate"),true)`)
+	settle(`has("Accept alternate") && get("B clip")?.readyState>=2`)
+	check(`edits[1].wardrobe.fit.length===2 && Math.abs(edits[1].wardrobe.fit[1][0].x-.2)<.01 &&
+  edits[1].wardrobe.garment==="` + picture.String() + `" && !edits[1].character`)
+	check(`(set("Wardrobe editor","boxes"),!has("Accept alternate") && !laneShown(get("Garment corners")))`)
+	check(`(attachStudio(panel,"Garment file","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),
+  set("Alternate name","Red vest"),press("Preview alternate"),true)`)
+	settle(`has("Accept alternate") && get("B clip")?.readyState>=2`)
+	check(`!edits[2].wardrobe.fit && !!edits[2].wardrobe.garment`)
+	film := func() *bookstudio.Film { return testcheck.Must(h.studio.Film(ctx, "crossing"))(t) }
+	if film().Revision != before.Revision {
+		t.Fatal("preview changed the film")
+	}
+	check(`(press("Accept alternate"),true)`)
+	settle(`has("Compare Red vest · a")`)
+	f := film()
+	if a := f.Production.Alternates; len(a) != 1 || a[0].Source != clip || a[0].Kind != "wardrobe" || a[0].Shot != "a" ||
+		f.Keep["a"] != clip.String() || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		t.Fatalf("unexpected edit or model execution: %+v", a)
+	}
+	check(`(set("Selection source","` + picture.String() + `"),true)`)
+	settle(`!!get("Alternate kind") && !get("Scrub selection")`)
+	check(`(!get("Person editor") && (set("Alternate kind","wardrobe"),!get("Wardrobe editor")) &&
+  laneShown(get("Edited file")) && !overgo.errors.length)`)
 }

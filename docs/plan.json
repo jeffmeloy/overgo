@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-playback-clock",
-      "title": "Make synthetic playback independent of browser timer jitter.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Run the browser player on a controlled clock and test a missed refresh.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowserAvatarPlaybackClock|WebUIBrowserLongAvatarPlayback|AvatarPlaybackDeadlines)$'",
-          "files": [
-            "internal/server/avatar_playback_test.go",
-            "internal/server/avatar_conversation_model_test.go"
-          ],
-          "rationale": "SQA-1050. Keep real HTTP, canvas, ordered PCM and checked pixels. Drive arrivals and output from the same clock for the browser fixtures. Reject coalescing a frame without a stall and displaying stale frames after a stall. Check exact sample spacing, bounded queues, duplicate detection, cancellation and restart. Preserve the native Web Audio device and strict wall deadlines for live model trials."
-        }
-      ]
-    },
-    {
       "id": "camera-chunks",
       "title": "Show camera recording progress while the capture is still running.",
       "steps": [

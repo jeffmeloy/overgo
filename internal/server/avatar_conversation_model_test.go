@@ -154,7 +154,7 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 	if live {
 		speech = activated.Capability(t, h.repository, filepath.Join(roots.Models, "pocket-tts"), recipe.TaskSpeech).ID
 	}
-	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait, preview)
+	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait, preview, "")
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
 		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,

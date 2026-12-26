@@ -144,7 +144,87 @@ type playedAvatar struct {
 	Hidden, Closed, Pending                                         bool
 }
 
-func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool) func(any, bool) playedAvatar {
+// On a synthetic stream, advance the device and producer on one timeline.
+// Pause while reading HTTP so host scheduling cannot stretch a decoder window.
+// Run one event per task so promises (including the two-buffer backpressure)
+// settle before advancing again. Model trials use the real device and timers.
+const avatarFixtureClock = `(() => {
+  const events = overgo.sseEvents, queue = new Map();
+  let ms = 1000, serial = 0, paused = true, pending = false, turn = 0;
+  let stall = 0;
+  performance.now = () => ms;
+  function pump() {
+    if (pending || paused || !queue.size) return;
+    pending = true;
+    scheduler.postTask(() => {
+      pending = false;
+      if (paused || !queue.size) return;
+      let next;
+      for (const event of queue.values()) if (!next || event.at < next.at) next = event;
+      queue.delete(next.id);
+      // Advance past rounding at an exact boundary. One specified turn
+      // holds all callbacks while the first two pictures become due.
+      ms = Math.max(ms + 0.00001, next.at) + stall;
+      stall = 0;
+      next.run();
+      pump();
+    });
+  }
+  window.setTimeout = (run, delay = 0, ...args) => {
+    const id = ++serial;
+    queue.set(id, {id, at:ms + delay, run:() => run(...args)});
+    pump();
+    return id;
+  };
+  window.clearTimeout = id => queue.delete(id);
+  window.AudioContext = class {
+    start = ms;
+    stalled = false;
+    state = "running";
+    get currentTime() { return (ms - this.start) / 1000; }
+    getOutputTimestamp() { return {contextTime:this.currentTime, performanceTime:ms}; }
+    async resume() {}
+    async close() { this.state = "closed"; }
+    createBuffer(numberOfChannels, length, sampleRate) {
+      return new AudioBuffer({numberOfChannels, length, sampleRate});
+    }
+    createBufferSource() {
+      const context = this;
+      let end;
+      return {
+        connect() {}, disconnect() {},
+        start(at) {
+          if (turn === %d && !context.stalled) {
+            context.stalled = true;
+            stall = this.buffer.duration * 1500;
+          }
+          end = setTimeout(() => this.onended(), (at + this.buffer.duration - context.currentTime) * 1000);
+        },
+        stop() { clearTimeout(end); }
+      };
+    }
+  };
+  overgo.sseEvents = async function* (response) {
+    const start = ms, paced = ++turn === %d;
+    let frames;
+    for await (const item of events(response)) {
+      if (item.event === "created") frames = item.data.frames;
+      paused = false;
+      pump();
+      if (paced && item.event === "frame") {
+        const at = start + Math.floor(item.data.index / %d) * %g;
+        if (at > ms) await new Promise(resolve => setTimeout(resolve, at - ms));
+      }
+      // An interruptible producer can hold the HTTP response open
+      // after sending its last frame until the canvas cancels it.
+      yield item;
+      paused = item.event !== "frame" || item.data.index + 1 !== frames;
+    }
+  };
+  return true;
+})()`
+
+func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool, clock string) func(any, bool) playedAvatar {
 	t.Helper()
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
@@ -152,6 +232,9 @@ func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, 
 	t.Cleanup(func() { testcheck.NoError(t, browser.Close()) })
 	settle(`!!window.overgo?.speechPlayer && !!overgo.sseEvents`)
 	pressKey(t, ctx, browser, "a", 65)
+	if clock != "" {
+		check(clock)
+	}
 	check(observeAvatarPlayback)
 	return func(sound any, interrupt bool) playedAvatar {
 		t.Helper()
@@ -311,11 +394,11 @@ func avatarPlaybackLine(t *testing.T, h *Handler, frames int) (artifact.ID, medi
 	return shotAttachment(t, h, media.WAVMediaType, wave), line
 }
 
-// The host control uses the same browser, HTTP stream and clock as the
+// The host control uses the same browser, HTTP stream and player as the
 // model trial. Require a clean interruption and restart, then repeat one
 // RGB picture to prove counting callbacks alone cannot pass.
 func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
-	// Serial: keep the Web Audio device available for uninterrupted scheduling.
+	t.Parallel()
 	requireWebUILane(t, "observes the live player's canvas and Web Audio clock")
 	h, c, portrait := avatarPlaybackFixture(t)
 	sound, line := avatarPlaybackLine(t, h, liveFPS)
@@ -327,16 +410,6 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 		turn := len(h.operations.List())
 		pixels := make([]float32, r.Width*r.Height*3)
 		for i := range clock.VisibleFrames {
-			// Three seconds of video in half-second bursts arriving at
-			// less than playback rate. Starting at either end is wrong.
-			if turn == 4 && i > 0 && i%(liveFPS/2) == 0 {
-				select {
-				// Pace each burst by the audio span of one 17-frame Realita window.
-				case <-time.After(time.Second * time.Duration(clock.SampleAt(17)) / time.Duration(clock.SampleRate)):
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
 			if turn != 3 || i != clock.VisibleFrames-1 {
 				pixels[0] = float32(i) / 96
 			}
@@ -350,7 +423,9 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 		}
 		return nil
 	}
-	play := openAvatarPlayback(t, h, c.Recipe, portrait, false)
+	// Deliver the fourth turn in half-second bursts separated by the
+	// duration of 17 frames, as in a slow Realita decoder.
+	play := openAvatarPlayback(t, h, c.Recipe, portrait, false, fmt.Sprintf(avatarFixtureClock, 5, 4, liveFPS/2, 17000.0/liveFPS))
 	stop := play(sound, true)
 	stats, err := stop.playback(line, true)
 	t.Logf("interrupted after %d pictures, %d buffers scheduled, peak %d live: %+v", len(stop.Pictures), len(stop.Audio), stop.Peak, stats)
@@ -360,23 +435,33 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 	restart := play(sound, false)
 	stats, err = restart.playback(line, false)
 	t.Logf("host playback %+v", stats)
-	if err != nil {
-		t.Error(err)
-	}
+	testcheck.NoError(t, err)
 	stats, err = play(sound, false).playback(line, false)
 	if err == nil || stats.Unique != liveFPS-1 {
 		t.Fatalf("one repeated frame: %+v, %v", stats, err)
 	}
-	sound, line = avatarPlaybackLine(t, h, 3*liveFPS)
-	bursts := play(sound, false)
-	stats = testcheck.Must(bursts.playback(line, false))(t)
+	long, longLine := avatarPlaybackLine(t, h, 3*liveFPS)
+	bursts := play(long, false)
+	stats = testcheck.Must(bursts.playback(longLine, false))(t)
 	if bursts.Preload <= liveFPS/2 || bursts.Preload >= bursts.Timeline.Frames || bursts.Backlog > 3*liveFPS {
 		t.Fatalf("burst playback %+v, started at %d of %d, peak queued %d", stats, bursts.Preload, bursts.Timeline.Frames, bursts.Backlog)
+	}
+	// Miss the first refresh. Both buffers already went to the device.
+	// Present only the newer picture and keep all PCM on its original grid.
+	late := play(sound, false)
+	stats, err = late.measure(line, false)
+	if err == nil || stats.Gaps != 0 || stats.Unique != liveFPS-1 || len(late.Pictures) != liveFPS-1 {
+		t.Fatalf("late presentation: %+v, %v", stats, err)
+	}
+	for i, f := range late.Pictures {
+		if f.Index != i+1 || f.Hash != restart.Pictures[i+1].Hash {
+			t.Fatalf("after stall, picture %d has index %d or wrong pixels", i, f.Index)
+		}
 	}
 }
 
 func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
-	// Serial: the output clock and display share the host with other browser tests.
+	t.Parallel()
 	requireWebUILane(t, "measures buffered playback of a slow native avatar stream")
 	h, c, portrait := avatarPlaybackFixture(t)
 	// Twelve decoder windows take 8.5 s to play. At ten frames/s the
@@ -390,16 +475,7 @@ func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
 			return err
 		}
 		pixels := make([]float32, r.Width*r.Height*3)
-		slow := len(h.operations.List()) == 1
-		start := time.Now()
 		for i := range clock.VisibleFrames {
-			if slow && i > 0 && i%window == 0 {
-				select {
-				case <-time.After(time.Until(start.Add(time.Duration(i) * time.Second / producerFPS))):
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
 			pixels[0] = media.U8ToSignedUnitF32(uint8(i))
 			if err := send(media.AvatarFrame{Index: i, SampleStart: clock.SampleAt(i), SampleEnd: clock.SampleAt(i + 1), RGB: pixels}); err != nil {
 				return err
@@ -407,7 +483,7 @@ func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
 		}
 		return nil
 	}
-	play := openAvatarPlayback(t, h, c.Recipe, portrait, false)
+	play := openAvatarPlayback(t, h, c.Recipe, portrait, false, fmt.Sprintf(avatarFixtureClock, 0, 1, window, 1000.0*window/producerFPS))
 	p := play(sound, false)
 	stats, err := p.playback(line, false)
 	t.Logf("producer %d fps, first to last received %s, scheduled after %s, read ahead %d, peak backlog %d, buffered playback %+v",

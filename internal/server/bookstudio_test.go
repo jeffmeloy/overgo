@@ -230,21 +230,33 @@ func shotAttachment(t *testing.T, h *Handler, kind string, data []byte) artifact
 	return content.Descriptor.ID
 }
 
+// Serve the same saved portrait, speech and take through the real BookStudio client.
+func avatarStudioFixture(t *testing.T, png, wav, clip []byte) (*Handler, string, artifact.ID) {
+	t.Helper()
+	h, create := studioFixture(t)
+	workspace := h.config.Workflows.(*nativeMediaWorkspace)
+	keep := func(task recipe.Task, kind string, data []byte) {
+		id := testutil.ArtifactBytesID(t, artifact.KindOutput, data)
+		testcheck.Must(artifact.Publish(t.Context(), h.config.Repository, artifact.Batch{Key: "studio/avatar/" + id.String(), Contents: []artifact.Content{
+			{Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data)), MediaType: kind}, Data: data},
+		}}))(t)
+		workspace.completion[task] = operation.Completion{Run: testutil.ArtifactID(t, artifact.KindRun, "studio-run"), Outputs: []artifact.ID{id}}
+	}
+	keep(recipe.TaskImageGen, media.PNGMediaType, png)
+	keep(recipe.TaskSpeech, media.WAVMediaType, wav)
+	keep(recipe.TaskVideoGen, media.MP4MediaType, clip)
+	workspace.answer = nil
+	return h, create, workspace.completion[recipe.TaskVideoGen].Outputs[0]
+}
+
 // testBookStudioAvatarRoundTrip reopens a standalone take driven by the approved
 // line. As in a movie, only the sound in the clip is heard for an on-screen beat.
 func testBookStudioAvatarRoundTrip(t *testing.T, png, wav, clip []byte) {
 	t.Helper()
-	h, create := studioFixture(t)
+	h, create, output := avatarStudioFixture(t, png, wav, clip)
 	portrait := shotAttachment(t, h, media.PNGMediaType, png)
 	line := shotAttachment(t, h, media.WAVMediaType, wav)
 	workspace := h.config.Workflows.(*nativeMediaWorkspace)
-	output := testutil.ArtifactBytesID(t, artifact.KindOutput, clip)
-	testcheck.Must(artifact.Publish(t.Context(), h.config.Repository, artifact.Batch{Key: "studio/avatar", Contents: []artifact.Content{
-		{Descriptor: artifact.Descriptor{ID: output, Size: uint64(len(clip)), MediaType: media.MP4MediaType}, Data: clip},
-	}}))(t)
-	workspace.answer = func(c WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
-		return operation.Completion{Run: testutil.ArtifactID(t, artifact.KindRun, "studio-run"), Outputs: []artifact.ID{output}}, true
-	}
 	post := func(path, body string) {
 		t.Helper()
 		requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/"+path, body), http.StatusOK)

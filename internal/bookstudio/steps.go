@@ -53,7 +53,7 @@ type Step struct {
 // the movie pipeline, even if the project still has a storyboard from an earlier mode.
 func (f *Film) movieReady() error {
 	if f.Production.Mode != "" && f.Production.Mode != movie {
-		return errors.New("avatar rendering is unavailable in BookStudio. You can save the project and review its sources")
+		return errors.New("avatar projects can preview a selected passage or recording in the presenter card")
 	}
 	if !f.Book.Valid() && len(f.Script.Scenes) == 0 {
 		return errors.New("add a book in Project Settings or supply a storyboard to make a movie")

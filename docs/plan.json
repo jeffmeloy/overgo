@@ -12,16 +12,6 @@
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
-          "id": "presenter",
-          "title": "Choose a character, portrait, voice, framing and background, then preview a short take.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioPresenterPreview$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Reuse a cast card, upload a portrait or generate one. Choose a preset or consented voice sample only for synthesis. Keep appearance and voice independently editable. Offer headshot or bust framing, full screen or picture-in-picture, with a still or video background. Preview a selected passage or audio range before rendering. Persist presenter settings by ID and allow a scene override."
-        },
-        {
           "id": "script-reader",
           "title": "Read a pasted or imported script verbatim with one presenter or assigned speakers.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioScriptReader$'",
@@ -29,10 +19,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "In Script Studio split by chapter, paragraph or speaker. Preserve the words without automatic screenplay adaptation. Let users assign voices, mark stage directions, edit pauses, pace and expression, and audition a line using Drama 3. Drive each avatar from the accepted line. Offscreen narration stays off camera. Change one sentence and show that unaffected lines, voice choices and approved takes survive.",
-          "depends_on": [
-            "bookstudio-gui/presenter"
-          ]
+          "rationale": "In Script Studio split by chapter, paragraph or speaker. Preserve the words without automatic screenplay adaptation. Let users assign voices, mark stage directions, edit pauses, pace and expression, and audition a line using Drama 3. Drive each avatar from the accepted line. Offscreen narration stays off camera. Change one sentence and show that unaffected lines, voice choices and approved takes survive."
         },
         {
           "id": "audio-reader",
@@ -42,10 +29,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Import a long recording or ordered files, including chaptered audiobooks. Show a waveform, chapter markers, trim handles and optional transcript or subtitle alignment. Assign speakers and adjust boundaries manually. Keep the source as the timeline clock and export audio. A speech stem may guide lips over a separate mix. Preserve silence and non-speech sections as holds or cutaways. Verify playback without TTS, a voice-sample limit or duplicate sound.",
-          "depends_on": [
-            "bookstudio-gui/presenter"
-          ]
+          "rationale": "Import a long recording or ordered files, including chaptered audiobooks. Show a waveform, chapter markers, trim handles and optional transcript or subtitle alignment. Assign speakers and adjust boundaries manually. Keep the source as the timeline clock and export audio. A speech stem may guide lips over a separate mix. Preserve silence and non-speech sections as holds or cutaways. Verify playback without TTS, a voice-sample limit or duplicate sound."
         },
         {
           "id": "mixed-timeline",
@@ -272,7 +256,6 @@
           "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available.",
           "depends_on": [
             "avatar-live/timed-stream",
-            "bookstudio-gui/presenter",
             "bookstudio-gui/mixed-timeline"
           ]
         },

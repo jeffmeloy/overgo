@@ -47,12 +47,16 @@ type Film struct {
 // Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
-	Mode      string      `json:"mode" one:"modes"`
-	Reading   string      `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
-	Recording artifact.ID `json:"recording,omitzero" says:"Stored recording to follow."`
-	Footage   artifact.ID `json:"footage,omitzero" says:"Stored source footage."`
-	Speech    string      `json:"speech,omitzero" says:"Speech recipe for reading a script."`
-	Avatar    string      `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
+	Mode       string              `json:"mode" one:"modes"`
+	Reading    string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
+	Recording  artifact.ID         `json:"recording,omitzero" says:"Stored recording to follow."`
+	Footage    artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
+	Speech     string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
+	Avatar     string              `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
+	Presenters []Presenter         `json:"presenters,omitzero"`
+	Presenter  string              `json:"presenter,omitzero" says:"Default presenter ID."`
+	Overrides  []PresenterOverride `json:"overrides,omitzero"`
+	Preview    PreviewSelection    `json:"preview,omitzero"`
 }
 
 const (
@@ -101,7 +105,7 @@ func (st *Studio) checkProduction(ctx context.Context, p, before Production) err
 			return fmt.Errorf("footage: %w", err)
 		}
 	}
-	return nil
+	return st.checkPresenters(ctx, p, before)
 }
 
 // ask is the digest of how a shot is drawn, or what it waits for.
@@ -554,6 +558,9 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
 	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
+	for _, presenter := range f.Production.Presenters {
+		files = append(files, presenter.Portrait, presenter.Sample, presenter.Background)
+	}
 	for _, made := range f.Made {
 		files = append(files, made.File)
 	}

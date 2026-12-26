@@ -226,15 +226,21 @@ type goesOn struct {
 
 func (w goesOn) Error() string { return "it goes on from " + w.from + ": " + w.error.Error() }
 
+func videoRequest(model string) shotRequest {
+	now := limitsNow()
+	return shotRequest{
+		Model: model, Engine: shotEngine, Mode: "t2v", Format: "mp4", FPS: now.FramesPerSecond.count(),
+		Width: now.FirstWidth.count(), Height: now.FirstHeight.count(), RefineWidth: now.Width.count(), RefineHeight: now.Height.count(),
+		PlatosKey: true,
+	}
+}
+
 // shotRequest is how shot n of a scene is drawn. One that goes on from the shot before it is drawn from the end of the take
 // that the film shows of that shot, so another take of that one has this one drawn again.
 func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 	s, now := &f.Script, limitsNow()
-	request := shotRequest{
-		Model: f.Models.Film, Engine: shotEngine, Mode: "t2v", Format: "mp4", FPS: now.FramesPerSecond.count(),
-		Width: now.FirstWidth.count(), Height: now.FirstHeight.count(), RefineWidth: now.Width.count(), RefineHeight: now.Height.count(),
-		PlatosKey: true, SaveTail: sc.continues(n + 1),
-	}
+	request := videoRequest(f.Models.Film)
+	request.SaveTail = sc.continues(n + 1)
 	if sc.continues(n) {
 		before, err := f.shows(sc, n-1)
 		if err == nil && (!before.Tail.Valid() || before.Drift == nil) {

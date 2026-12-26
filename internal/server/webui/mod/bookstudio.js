@@ -216,13 +216,14 @@
       const modeNames = { movie: "Movie", "avatar-script": "Avatar Reads Script", "avatar-audio": "Avatar Follows Audio" };
       const projectTitle = part(() => field("Title", ["script", "title"]));
       const settings = part(projectForm);
+      const presenter = part(presenterForm);
       const sources = part(({ mode, reading, recording, footage }) => [
         mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
         mode !== "avatar-script" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(recording) })),
         footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))]);
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -240,6 +241,8 @@
         settings.show(film.id, film.production);
         sources.show(film.production, film.id);
         storyboard.hidden = film.production.mode !== "movie";
+        presenter.host.hidden = !storyboard.hidden;
+        if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
         finished.host.hidden = storyboard.hidden && !film.cut;
         finished.show(film.cut || null, film.id);
         follow();
@@ -297,6 +300,177 @@
           models: Object.fromEntries(used.map(({ key, input }) => [key, input.value])) }) };
       }
 
+      function source(saved, key, label, accept) {
+        const input = overgo.controlInput({ type: "file", label, accept });
+        const name = el("span", { class: "note", text: saved[key] ? "Saved " + key : "" });
+        const allowed = overgo.capabilities()?.media?.intake_accept;
+        const blocked = allowed && !accept.split(",").some(type => allowed.includes(type));
+        input.addEventListener("change", () => { name.textContent = input.files[0]?.name || ""; });
+        const host = el("div", { class: "row my-s2" }, input, action("secondary", { text: (saved[key] ? "Replace " : "Choose ") + label.toLowerCase(),
+          disabled: blocked, onclick: () => input.click() }), name, blocked && overgo.refused("This server does not accept " + accept + " files."));
+        return { host, input, key, accept };
+      }
+
+      function presenterForm(id, saved, preview, revision, running) {
+        const speakers = saved.presenters || [], overrides = saved.overrides || [], selection = saved.preview || {};
+        const reading = saved.mode === "avatar-script";
+        const input = (label, control, value) => {
+          const node = overgo.controlInput({ label, ...control });
+          node.setAttribute("aria-label", label);
+          if (control.type === "check") node.checked = !!value;
+          else if (value != null) node.value = value;
+          return node;
+        };
+        const named = node => overgo.field(node.getAttribute("aria-label"), node);
+        const scenes = (film.script.scenes || []).map(s => s.id);
+        const scene = input("Presenter scene", scenes.length ? pick(scenes, "Project default") : { type: "string", placeholder: "Optional scene ID" }, selection.scene);
+        const speaker = input("Presenter", pick(speakers.map(p => p.id), "New presenter"));
+        const line = reading && input("Preview line", pick(saved.reading.split("\n").map((words, i) => [String(i + 1), words]).filter(([, words]) => words.trim())), selection.line);
+        const from = input("From seconds", number, selection.from || 0), to = input("To seconds", number, selection.to);
+        const cast = (film.script.characters || []).flatMap(c => (c.outfits?.length ? c.outfits : [{}]).map(o =>
+          [outfitKey(c.id, o.name), [c.name, o.name].filter(Boolean).join(" · ")]));
+        const speech = (Array.isArray(media) && media.find(c => c.recipe === saved.speech)?.controls) || [];
+        const voices = speech.find(c => c.name === "voice")?.choices || [];
+        const acceptsSample = speech.some(c => c.name === "reference_audio");
+        const acceptsTranscript = speech.some(c => c.name === "reference_text");
+        const editor = el("div"), results = el("div"), message = el("p", { class: "note", role: "status" });
+        const available = (task, recipe) => !!models[task]?.some(([key]) => key === recipe);
+        const make = (text, until, disabled) => action("secondary", { text, disabled: running || !!disabled,
+          onclick: () => ask("/bookstudio/make", { film: id, preview: revision, until }) });
+        function editCard() {
+          const p = speakers.find(p => p.id === speaker.value) || {};
+          const identity = input("Presenter ID", { type: "string" }, p.id);
+          const appearance = input("Portrait source", pick([...cast, ["upload", "Upload a portrait"], ["generate", "Generate a portrait"]]),
+            p.character ? outfitKey(p.character, p.outfit) : p.portrait ? "upload" : "generate");
+          const portrait = source(p, "portrait", "Portrait", "image/png,image/jpeg");
+          const likeness = input("Permission to use this portrait", { type: "check" }, p.likeness_consent);
+          const upload = el("div", {}, portrait.host, named(likeness));
+          const description = input("Portrait description", prose, p.description);
+          const draw = input("Portrait recipe", offered("portrait", "image-gen", p.draw), p.draw || models["image-gen"]?.[0]?.[0]);
+          const describe = named(description);
+          const generate = grid(describe, named(draw), !models["image-gen"] && overgo.refused("No image recipe can draw a portrait."));
+          const framing = input("Framing", pick([["headshot", "Headshot"], ["bust", "Bust"]]), p.framing);
+          const layout = input("Layout", pick([["full", "Full screen"], ["pip", "Picture-in-picture"]]), p.layout);
+          const background = source(p, "background", "Background", "image/png,image/jpeg,video/mp4");
+          const clear = input("Remove background", { type: "check" });
+          const preset = input("Voice preset", pick([...new Set([...voices, ...(p.preset ? [p.preset] : [])])], "Model default"), p.preset);
+          const voice = input("Voice source", pick([["preset", "Preset"], ["sample", "Voice sample"]]), p.sample ? "sample" : "preset");
+          const sample = source(p, "sample", "Voice sample", "audio/wav");
+          const consent = input("Permission to use this voice", { type: "check" }, p.voice_consent);
+          const transcript = input("Voice sample transcript", prose, p.transcript);
+          const reference = el("div", {}, sample.host, named(consent), acceptsTranscript && named(transcript),
+            !acceptsSample && overgo.refused("Choose a speech recipe that accepts voice samples."),
+            reading && p.sample && el("audio", { controls: true, "aria-label": "Saved voice sample", src: contentURL(p.sample) }));
+          const presets = named(preset);
+          const show = () => {
+            upload.hidden = appearance.value !== "upload";
+            describe.hidden = appearance.value !== "generate";
+            generate.hidden = appearance.value !== "generate" && (!appearance.value.startsWith("picture/") || !!film.made?.[appearance.value]);
+            reference.hidden = voice.value !== "sample";
+            presets.hidden = !reference.hidden;
+          };
+          appearance.addEventListener("change", show);
+          voice.addEventListener("change", show);
+          portrait.input.addEventListener("change", () => { likeness.checked = false; });
+          sample.input.addEventListener("change", () => { consent.checked = false; });
+          show();
+          const save = button("Save presenter", async () => {
+            const who = identity.value.trim(), where = scene.value.trim();
+            if (!who || (who !== p.id && speakers.some(other => other.id === who))) {
+              message.textContent = "Enter a unique presenter ID or select a saved presenter.";
+              return;
+            }
+            const next = { ...p, id: who, framing: framing.value, layout: layout.value };
+            const files = [];
+            delete next.character; delete next.outfit;
+            if (appearance.value.startsWith("picture/")) [, next.character, next.outfit] = appearance.value.split("/");
+            if (upload.hidden) { delete next.portrait; delete next.likeness_consent; }
+            else {
+              if (!likeness.checked || !(portrait.input.files.length || p.portrait)) {
+                message.textContent = "Choose a portrait and confirm permission to use it.";
+                return;
+              }
+              next.likeness_consent = true;
+              files.push(portrait);
+            }
+            if (!generate.hidden) {
+              if (!describe.hidden) next.description = description.value;
+              next.draw = draw.value;
+            }
+            if (clear.checked) delete next.background;
+            else files.push(background);
+            if (reading) {
+              if (reference.hidden) {
+                next.preset = preset.value;
+                delete next.sample; delete next.voice_consent; delete next.transcript;
+              } else {
+                if (!consent.checked || !(sample.input.files.length || p.sample)) {
+                  message.textContent = "Choose a sample and confirm permission to use this voice.";
+                  return;
+                }
+                delete next.preset;
+                next.voice_consent = true;
+                next.transcript = acceptsTranscript ? transcript.value : "";
+                files.push(sample);
+              }
+            }
+            const production = { ...saved, presenters: [...speakers.filter(each => each.id !== who), next],
+              overrides: overrides.filter(o => o.scene !== where), preview: { ...selection, scene: where } };
+            if (where && who !== saved.presenter) production.overrides.push({ scene: where, presenter: who });
+            if (!where || !saved.presenter) production.presenter = who;
+            if (reading) production.preview.line = Number(line.value);
+            else { production.preview.from = Number(from.value); production.preview.to = Number(to.value); }
+            save.disabled = true;
+            const result = await act(async signal => {
+              for (const { key, input } of files) {
+                if (input.files[0]) next[key] = (await api.upload("/artifacts/intake", input.files[0], { signal, mediaType: key === "sample" ? "audio/wav" : input.files[0].type })).id;
+              }
+              return api.post("/bookstudio/edit", { film: id, at: ["production"], was: saved, to: production }, { signal });
+            });
+            if (result?.revision === revision) { results.hidden = false; message.textContent = ""; }
+            save.disabled = false;
+          });
+          editor.replaceChildren(grid(named(identity), named(appearance), named(framing), named(layout)), upload, generate,
+            el("div", { class: "note", text: "Use a still image or MP4 as the background. Only the presenter’s audio will play." }),
+            background.host, ...(p.background ? [named(clear)] : []), ...(reading ? [grid(named(voice), presets), reference] : []),
+            reading ? named(line) : grid(named(from), named(to)), el("div", { class: "row my-s2" }, save));
+        }
+        const select = () => {
+          speaker.value = overrides.find(o => o.scene === scene.value)?.presenter || saved.presenter || "";
+          editCard();
+        };
+        scene.addEventListener("change", select);
+        speaker.addEventListener("change", editCard);
+        select();
+        const current = speakers.find(p => p.id === speaker.value);
+        if (current) {
+          const canDraw = available("image-gen", current.draw), canSpeak = !reading || available("speech", saved.speech);
+          const canFilm = available("avatar", saved.avatar);
+          const incompatible = reading && (current.sample && !acceptsSample || current.preset && !voices.includes(current.preset));
+          const reason = !canSpeak && !preview.audio ? "Choose an available speech recipe." :
+            incompatible && !preview.audio ? "Save a voice supported by the speech recipe." :
+            !canFilm ? "Choose an available avatar recipe." : preview.waits;
+          results.append(...[
+            preview.portrait ? el("img", { class: "picture-thumb", alt: "Presenter portrait", src: contentURL(preview.portrait) }) :
+              make("Generate portrait", "pictures", !canDraw || !(current.character || current.description)),
+            preview.audio ? el("audio", { controls: true, "aria-label": "Preview audio", src: contentURL(preview.audio) }) :
+              make(reading ? "Audition line" : "Audition range", "lines", !canSpeak || incompatible),
+            preview.clip ? el("video", { class: "workbench-output", controls: true, "aria-label": "Preview take", src: contentURL(preview.clip) }) :
+              make("Accept audio and preview", "shots", reason),
+            reason && el("p", { class: "note", text: reason }),
+          ].filter(Boolean));
+        }
+        const form = card("Presenter", grid(named(scene), named(speaker)), editor, message, results);
+        const pending = () => {
+          for (const player of form.querySelectorAll("audio, video")) player.pause();
+          results.hidden = true;
+          message.textContent = "Save the presenter to preview these changes.";
+        };
+        form.addEventListener("input", pending);
+        form.addEventListener("change", pending);
+        return form;
+      }
+
       // One form for a new project and for changing its production. Saving a mode changes only those inputs,
       // together, from the version that was shown. The movie's own fields keep their individual edits.
       function projectForm(id, saved = { mode: "movie" }) {
@@ -318,17 +492,7 @@
         const script = el("div", {}, overgo.field("Reading script", reading), importText("Read the script from a file", reading), speech.host,
           !models.speech && overgo.refused("No active speech recipe can read the script."));
         const reader = el("div", {}, avatar.host, !models.avatar && overgo.refused("No active video recipe accepts both a portrait and driving audio."));
-        function source(key, label, accept) {
-          const input = overgo.controlInput({ type: "file", label, accept });
-          const name = el("span", { class: "note", text: saved[key] ? "Saved " + key : "" });
-          const allowed = overgo.capabilities()?.media?.intake_accept;
-          const blocked = allowed && !allowed.includes(accept);
-          input.addEventListener("change", () => { name.textContent = input.files[0]?.name || ""; });
-          const host = el("div", { class: "row my-s2" }, input, action("secondary", { text: (saved[key] ? "Replace " : "Choose ") + label.toLowerCase(),
-            disabled: blocked, onclick: () => input.click() }), name, blocked && overgo.refused("This server does not accept " + accept + " files."));
-          return { host, input, key, accept };
-        }
-        const recording = source("recording", "Recording", "audio/wav"), footage = source("footage", "Footage", "video/mp4");
+        const recording = source(saved, "recording", "Recording", "audio/wav"), footage = source(saved, "footage", "Footage", "video/mp4");
         const switchMovie = el("p", { class: "note", text: "Save to return to the movie editor and set up the book, cast and shots." });
         const movieFields = movie ? movie.host : saved.mode === "movie" ? el("div", {}, addBook.host, movieSettings.host) : switchMovie;
         const show = () => {

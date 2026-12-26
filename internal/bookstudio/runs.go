@@ -53,6 +53,12 @@ func (st *Studio) Start(ctx context.Context, id, shot, until string) error {
 	if _, err := stage(until); err != nil {
 		return err
 	}
+	return st.start(ctx, id, func(ctx context.Context, say func(string)) error {
+		return st.Run(ctx, id, shot, until, say)
+	})
+}
+
+func (st *Studio) start(ctx context.Context, id string, work func(context.Context, func(string)) error) error {
 	st.running.Lock()
 	defer st.running.Unlock()
 	if st.closed {
@@ -71,7 +77,7 @@ func (st *Studio) Start(ctx context.Context, id, shot, until string) error {
 		defer stop()
 		st.changed()
 		err := unbroken(id, func() error {
-			return st.Run(ctx, id, shot, until, func(line string) {
+			return work(ctx, func(line string) {
 				st.tell(r, func() { r.said = append(r.said, line) })
 			})
 		})

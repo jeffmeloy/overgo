@@ -92,9 +92,10 @@ type (
 		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
 	}
 	askMake struct {
-		Film  string `json:"film"`
-		Shot  string `json:"shot,omitzero" says:"The only shot to make."`
-		Until string `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
+		Film    string `json:"film"`
+		Shot    string `json:"shot,omitzero" says:"The only shot to make."`
+		Until   string `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
+		Preview int    `json:"preview,omitzero" says:"For an avatar project, the revision reviewed. Make only the selected portrait (pictures), audition (lines), or take with the accepted audio (shots)."`
 	}
 	askProgress struct {
 		Film  string `json:"film"`
@@ -135,10 +136,11 @@ type Saved struct {
 // State is a film with what follows from it.
 type State struct {
 	Film
-	Needs []Step           `json:"needs"` // what is missing, in the order it is made
-	Found []Finding        `json:"found"` // what the review of its script says
-	Shown map[string]Shown `json:"shown"` // by shot
-	Run   Progress         `json:"run"`   // with the last line of the newest run
+	Preview *PresenterPreview `json:"preview,omitzero"`
+	Needs   []Step            `json:"needs"` // what is missing, in the order it is made
+	Found   []Finding         `json:"found"` // what the review of its script says
+	Shown   map[string]Shown  `json:"shown"` // by shot
+	Run     Progress          `json:"run"`   // with the last line of the newest run
 }
 
 // Shown is what the film has of a shot.
@@ -163,7 +165,8 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return nil, err
 	}
 	if film.Production.Mode != movie {
-		return &now, nil
+		now.Preview, err = film.presenterPreview()
+		return &now, err
 	}
 	now.Found = film.Review()
 	for i := range film.Script.Scenes {
@@ -254,7 +257,13 @@ var Operations = sync.OnceValue(func() []Operation {
 			return saved(st.Rewrite(ctx, asked.Film, asked.Shot, asked.Wish))
 		}),
 		operation("make", "Starts to make what a film needs, in the background. Ask progress how it goes.", false, func(ctx context.Context, st *Studio, asked askMake) (any, error) {
-			if err := st.Start(ctx, asked.Film, asked.Shot, asked.Until); err != nil {
+			var err error
+			if asked.Preview != 0 {
+				err = st.startPreview(ctx, asked)
+			} else {
+				err = st.Start(ctx, asked.Film, asked.Shot, asked.Until)
+			}
+			if err != nil {
 				return nil, err
 			}
 			now, _ := st.progress(asked.Film, 0)

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
 	"overgo/internal/media"
+	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
@@ -155,18 +156,7 @@ func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
   window.starting = fold('New Project');
   if (!settings || !starting) return false;
   settings.open = starting.open = true;
-  window.inputOf = (form, label) => form.querySelector('[aria-label="' + label + '"]');
-  window.modeOf = form => inputOf(form, 'Production mode');
-  window.choose = (input, value) => { input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
-  window.pressStudio = (form, name) => [...form.querySelectorAll('button')].find(b => b.textContent === name).click();
-  window.project = () => inputOf(panel, 'Film');
-  window.statusOfFilm = () => inputOf(panel, 'how the film goes').textContent;
-  window.attachStudio = (form, name, type, data) => {
-    const files = new DataTransfer(), input = inputOf(form, name);
-    files.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, {type}));
-    input.files = files.files;
-    input.dispatchEvent(new Event('change', {bubbles:true}));
-  };
+` + projectControls + `
   return [settings, starting].every(form => laneShown(modeOf(form)) && modeOf(form).value === 'movie' &&
     [...modeOf(form).options].map(o => o.text).join('/') === 'Movie/Avatar Reads Script/Avatar Follows Audio') &&
     laneShown(inputOf(starting, 'Text of the book')) && inputOf(starting, 'Draws shots').options.length === 2;
@@ -240,4 +230,171 @@ func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
 	if film.Keep["a"] != file.ID || film.Takes["a"][0].From != 1 || len(handler.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
 		t.Fatal("switching modes changed the approved cut or ran a model")
 	}
+}
+
+const projectControls = `  window.inputOf = (form, label) => form.querySelector('[aria-label="' + label + '"]');
+  window.modeOf = form => inputOf(form, 'Production mode');
+  window.choose = (input, value) => { input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
+  window.pressStudio = (form, name) => [...form.querySelectorAll('button')].find(b => b.textContent === name).click();
+  window.project = () => inputOf(panel, 'Film');
+  window.statusOfFilm = () => inputOf(panel, 'how the film goes').textContent;
+  window.attachStudio = (form, name, type, data) => {
+    const files = new DataTransfer(), input = inputOf(form, name);
+    files.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, {type}));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  };
+`
+
+// The form edits an existing cast without touching its movie. A new composition uses
+// the audio heard in the browser, even after changing just the presenter's appearance.
+func TestWebUIBrowserBookStudioPresenterPreview(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "the presenter card uses Chromium through cmd/webui-lane")
+	png, wav, clip := avatarClipFixture(t)
+	h, create, output := avatarStudioFixture(t, png, wav, clip)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	for i, c := range ws.capabilities[1].Controls {
+		if c.Name == "voice" {
+			ws.capabilities[1].Controls[i].Choices = []string{"alba", "marius"}
+		}
+	}
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	portrait := shotAttachment(t, h, media.PNGMediaType, png)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/edit", `{"film":"crossing","at":["made"],"was":null,"to":{"picture/ines/coat":{"file":"`+portrait.String()+`"}}}`), http.StatusOK)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	open := func() {
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Production mode"]') && document.querySelector('#panel-bookstudio [aria-label="Film"]')?.value === 'crossing'`)
+		check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+  window.settings = [...panel.querySelectorAll('details')].find(d => d.firstChild.textContent === 'Project Settings');
+  settings.open = true;
+` + projectControls + `
+  window.get = label => inputOf(panel,label);
+  window.set = (label,value) => choose(get(label),value);
+  window.press = name => pressStudio(panel,name);
+  return true;
+})()`)
+	}
+	open()
+	check(`(choose(modeOf(settings),'avatar-script'),inputOf(settings,'Reading script').value='Leave this alone.\nRead only this.',pressStudio(settings,'Save settings'),true)`)
+	settle(`statusOfFilm().toLowerCase().includes("avatar")`)
+	check(`!!get('Presenter ID') && laneShown(get('Presenter ID')) && !get('Preview take')`)
+	check(`(() => {
+  set('Presenter ID','reader');
+  set('Portrait source','picture/ines/coat');
+  set('Voice preset','alba');
+  set('Preview line','2');
+  set('Framing','bust');
+  press('Save presenter');
+  return true;
+})()`)
+	settle(`get('Presenter')?.value === 'reader' && panel.querySelector('img[alt="Presenter portrait"]')?.naturalWidth > 0`)
+	check(`(press('Audition line'), true)`)
+	settle(`get('Preview audio')?.readyState > 0`)
+	if len(ws.inputs) != 1 || ws.executed[0] != recipe.TaskSpeech {
+		t.Fatalf("audition executed %v", ws.executed)
+	}
+	var speech struct{ Text, Voice string }
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[0], &speech))
+	if speech.Text != "Read only this." || speech.Voice != "alba" {
+		t.Fatalf("audition %+v", speech)
+	}
+	check(`(press('Accept audio and preview'), true)`)
+	settle(`get('Preview take')?.readyState > 0`)
+	if len(ws.inputs) != 2 || ws.executed[1] != recipe.TaskVideoGen {
+		t.Fatalf("preview executed %v", ws.executed)
+	}
+	var shot struct {
+		Portrait artifact.ID `json:"reference_1"`
+		Audio    artifact.ID `json:"driving_audio"`
+		Prompt   string
+	}
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[1], &shot))
+	if shot.Portrait != portrait || shot.Audio != shotAttachment(t, h, media.WAVMediaType, wav) || !strings.Contains(shot.Prompt, "bust") {
+		t.Fatalf("preview %s", ws.inputs[1])
+	}
+	check(`(set('Layout','pip'), attachStudio(panel,'Background','video/mp4','` + base64.StdEncoding.EncodeToString(clip) + `'),press('Save presenter'), true)`)
+	settle(`!get('Preview take') && get('Preview audio')?.readyState > 0`)
+	check(`(press('Accept audio and preview'), true)`)
+	settle(`get('Preview take')?.videoWidth > 480`)
+	if len(ws.executed) != 2 {
+		t.Fatalf("after the layout change the model requests were %v", ws.executed)
+	}
+	check(`(press('Undo the last change'),true)`)
+	settle(`get('Layout')?.value==='full' && get('Preview take')?.videoWidth === 480`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	settle(`get('Preview take')?.readyState > 0`)
+	var restored struct{ Clip, Audio artifact.ID }
+	testcheck.NoError(t, json.Unmarshal(serveTestRequest(h, http.MethodGet, "/bookstudio/film?film=crossing&at=preview", "").Body.Bytes(), &restored))
+	if restored.Clip != output || restored.Audio != shot.Audio {
+		t.Fatalf("undo restored %+v", restored)
+	}
+	check(`get('Presenter').value==='reader' && get('Voice preset').value==='alba'`)
+	// Changing the portrait leaves the preset alone. Replacing that preset
+	// requires consent for the actual sample chosen, before the upload.
+	check(`(() => {
+  set('Portrait source','generate');
+  set('Portrait description','A woman in a green coat.');
+  if (get('Voice preset').value !== 'alba') return false;
+  set('Voice source','sample');
+  attachStudio(panel,'Voice sample','audio/wav','` + base64.StdEncoding.EncodeToString(wav) + `');
+  press('Save presenter');
+  return panel.innerText.includes('confirm permission to use this voice');
+})()`)
+	check(`(get('Permission to use this voice').click(),press('Save presenter'),true)`)
+	settle(`get('Saved voice sample')?.readyState > 0 && !get('Preview audio') && !get('Preview take')`)
+	check(`(press('Generate portrait'),true)`)
+	settle(`panel.querySelector('img[alt="Presenter portrait"]')?.naturalWidth > 0`)
+	check(`(press('Audition line'),true)`)
+	settle(`get('Preview audio')?.readyState > 0`)
+	if len(ws.inputs) != 4 || ws.executed[2] != recipe.TaskImageGen || ws.executed[3] != recipe.TaskSpeech {
+		t.Fatalf("portrait and audition executed %v", ws.executed)
+	}
+	var sample struct {
+		Voice     string
+		Reference artifact.ID `json:"reference_audio"`
+	}
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[3], &sample))
+	if sample.Voice != "" || !sample.Reference.Valid() {
+		t.Fatalf("voice sample sent as %s", ws.inputs[3])
+	}
+	check(`(choose(modeOf(settings),'avatar-audio'),attachStudio(settings,'Recording','audio/wav','` + base64.StdEncoding.EncodeToString(wav) + `'),pressStudio(settings,'Save settings'),true)`)
+	settle(`get('Source recording')?.readyState > 0 && !get('Voice preset')`)
+	check(`(() => {
+  set('Presenter scene','sc1');
+  set('Presenter','');
+  set('Presenter ID','guest');
+  set('Portrait source','upload');
+  attachStudio(panel,'Portrait','image/png','` + base64.StdEncoding.EncodeToString(png) + `');
+  get('Permission to use this portrait').click();
+  attachStudio(panel,'Background','image/png','` + base64.StdEncoding.EncodeToString(png) + `');
+  set('From seconds','0.251');
+  set('To seconds','1.251');
+  press('Save presenter');
+  return true;
+})()`)
+	settle(`get('Presenter')?.value==='guest' && get('Presenter scene')?.value==='sc1'`)
+	check(`(press('Audition range'),true)`)
+	settle(`get('Preview audio')?.duration === 1`)
+	check(`(press('Accept audio and preview'),true)`)
+	settle(`get('Preview take')?.videoWidth > 480 && !window.overgo.errors.length`)
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[len(ws.inputs)-1], &shot))
+	sound, _, err := media.DecodeAudio(ctx, wav, artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	// 251 ms rounds to sample 11069. It is off the tone's period, so a
+	// one-second slice mistakenly taken from the beginning differs.
+	part := testcheck.Must(media.EncodeWAVPCM16(sound.Samples[11069:55169], 44100))(t)
+	if shot.Audio != shotAttachment(t, h, media.WAVMediaType, part) || shot.Portrait != portrait || ws.executed[len(ws.executed)-1] != recipe.TaskVideoGen {
+		t.Fatalf("range %s", ws.inputs[len(ws.inputs)-1])
+	}
+	if len(ws.executed) != 5 {
+		t.Fatalf("recording ran %v", ws.executed)
+	}
+	check(`(set('Presenter scene',''), get('Presenter').value === 'reader' && get('Portrait source').value === 'generate' && !get('Voice source'))`)
 }

@@ -181,7 +181,7 @@
           clip ? el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id }) : el("p", { class: "note", text: shown.waits || "It is not drawn yet." }),
           el("div", { class: "row my-s2" }, ...(taken || []).map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
             "aria-pressed": String(each.clip === clip), onclick: () => { watched = each.clip; showShot(); } }))),
-          take ? el("div", { class: "row my-s2" }, take.clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null)) : button("Keep this take", () => edit(["keep", id], take.clip)),
+          take ? el("div", { class: "row my-s2" }, button("Select in this take", () => selection.open(take.clip)), take.clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null)) : button("Keep this take", () => edit(["keep", id], take.clip)),
             ...ends(["takes", id, take.clip])) : null,
           el("div", { class: "row my-s2" }, button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: film.id, shot: id }))),
           found(take && take.found), found(findings)];
@@ -237,11 +237,13 @@
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
       const { mixedTimeline } = await import("/mixed_timeline.js");
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output });
+      const { trackedSelection } = await import("/tracked_selection.js");
+      const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit });
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -260,6 +262,7 @@
         sources.show(film.production, film.id, film.soundtrack, film.recorded);
         timeline.host.hidden = !film.screens?.length;
         if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production);
+        selection.show(film);
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);

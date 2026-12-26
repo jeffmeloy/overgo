@@ -50,6 +50,7 @@ type Film struct {
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
 	Cuts       []PictureCut        `json:"cuts,omitzero"`
+	Selections []TrackedSelection  `json:"selections,omitzero"`
 	Mode       string              `json:"mode" one:"modes"`
 	Reading    string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
 	Split      string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
@@ -106,6 +107,9 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 		}
 	}
 	if err := st.checkCuts(ctx, p.Cuts, before.Cuts); err != nil {
+		return err
+	}
+	if err := st.checkSelections(ctx, p.Selections, before.Selections); err != nil {
 		return err
 	}
 	if err := p.checkReading(); err != nil {
@@ -571,6 +575,9 @@ func (f *Film) files() []artifact.ID {
 	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
 	for _, cut := range f.Production.Cuts {
 		files = append(files, cut.Picture)
+	}
+	for _, selection := range f.Production.Selections {
+		files = append(files, selection.Source)
 	}
 	for _, sources := range [][]AudioSource{f.Production.Sources, f.Production.Stem} {
 		for _, src := range sources {

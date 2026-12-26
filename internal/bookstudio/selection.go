@@ -1,0 +1,208 @@
+package bookstudio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/draw"
+	"math"
+	"reflect"
+	"sort"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+)
+
+// TrackedSelection stays with the immutable source through cuts, retakes and
+// mode changes. Times are fractions of the source duration, independent of
+// the project's sample rate and of the (possibly variable) video frame rate.
+type TrackedSelection struct {
+	Source artifact.ID    `json:"source"`
+	Label  string         `json:"label"`
+	Still  bool           `json:"still,omitzero"`
+	From   float64        `json:"from" says:"Inclusive fraction of the source duration. Zero for a still."`
+	To     float64        `json:"to" says:"Exclusive fraction of the source duration. One for a still."`
+	Keys   []MaskKeyframe `json:"keys"`
+}
+
+// An occlusion clears the mask until the next visible keyframe. Never
+// interpolate a mask across it onto the foreground.
+type MaskKeyframe struct {
+	At       float64      `json:"at" says:"Fraction of the source duration."`
+	Occluded bool         `json:"occluded,omitzero"`
+	Strokes  []MaskStroke `json:"strokes,omitzero"`
+}
+
+type MaskStroke struct {
+	Tool   string      `json:"tool" says:"Box from opposite corners, or paint or erase along a path."`
+	Width  float64     `json:"width,omitzero" says:"Brush diameter as a fraction of the shorter side."`
+	Points []MaskPoint `json:"points" says:"Fractions of source width and height from the top left."`
+}
+
+type MaskPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+func (st *Studio) checkSelections(ctx context.Context, selections, before []TrackedSelection) error {
+	known := make(map[artifact.ID]TrackedSelection, len(before))
+	for _, old := range before {
+		known[old.Source] = old
+	}
+	seen := make(map[artifact.ID]bool, len(selections))
+	for _, s := range selections {
+		if seen[s.Source] || !s.Source.Valid() {
+			return errors.New("choose one selection per source")
+		}
+		seen[s.Source] = true
+		if reflect.DeepEqual(known[s.Source], s) {
+			continue
+		}
+		if err := s.check(); err != nil {
+			return err
+		}
+		data, kind, err := st.file(ctx, s.Source)
+		if err != nil {
+			return err
+		}
+		var width, height int
+		switch {
+		case s.Still && (kind == media.PNGMediaType || kind == "image/jpeg"):
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+			if err != nil {
+				return err
+			}
+			width, height = cfg.Width, cfg.Height
+		case !s.Still && kind == media.MP4MediaType:
+			shape, err := media.DecodeMP4Shape(data)
+			if err != nil {
+				return err
+			}
+			width, height = shape.Width, shape.Height
+		default:
+			return errors.New("select a PNG, JPEG or MP4 source")
+		}
+		// A mask occupies one byte per source pixel. Bound the allocation
+		// before trusting dimensions from the file header.
+		if width <= 0 || height <= 0 || height > artifact.MaxContentBytes/width {
+			return errors.New("the mask exceeds the size of one stored file")
+		}
+		for _, key := range s.Keys {
+			if !key.Occluded && bytes.IndexByte(s.MaskAt(key.At, width, height).Pix, 255) < 0 {
+				return errors.New("an empty mask must be marked hidden or corrected")
+			}
+		}
+	}
+	return nil
+}
+
+func (s TrackedSelection) check() error {
+	if s.From < 0 || s.To > 1 || s.From >= s.To || len(s.Keys) == 0 ||
+		s.Still && (s.From != 0 || s.To != 1 || len(s.Keys) != 1 || s.Keys[0].At != 0) {
+		return errors.New("select a range within the source and draw a mask")
+	}
+	last, visible := -1.0, false
+	for _, k := range s.Keys {
+		if k.At < s.From || k.At >= s.To || k.At <= last {
+			return errors.New("place distinct keyframes in order inside the selection")
+		}
+		last = k.At
+		if k.Occluded != (len(k.Strokes) == 0) {
+			return errors.New("draw a mask on visible keyframes only")
+		}
+		for i, stroke := range k.Strokes {
+			visible = true
+			p := stroke.Points
+			for _, point := range p {
+				if point.X < 0 || point.X > 1 || point.Y < 0 || point.Y > 1 {
+					return errors.New("keep the mask inside the picture")
+				}
+			}
+			if stroke.Tool == "box" && i == 0 && stroke.Width == 0 && len(p) == 2 && p[0].X < p[1].X && p[0].Y < p[1].Y {
+				continue
+			}
+			if (stroke.Tool != "paint" && !(i > 0 && stroke.Tool == "erase")) || len(p) == 0 || stroke.Width <= 0 || stroke.Width > 1 {
+				return errors.New("start with a box or paint, then paint or erase with a brush")
+			}
+		}
+	}
+	if !visible {
+		return errors.New("draw a mask on at least one visible keyframe")
+	}
+	return nil
+}
+
+// MaskAt rasterizes a checked selection at a source time fraction (zero for
+// a still). Opaque pixels take the edit. The range, hidden intervals and
+// stroke order match the viewer, with hard edges sampled at pixel centres.
+func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
+	mask := image.NewAlpha(image.Rect(0, 0, width, height))
+	if at < s.From || at >= s.To {
+		return mask
+	}
+	i := sort.Search(len(s.Keys), func(i int) bool { return s.Keys[i].At > at })
+	if i == 0 || s.Keys[i-1].Occluded {
+		return mask
+	}
+	a := s.Keys[i-1]
+	var dx, dy, f float64
+	var next MaskStroke
+	if i < len(s.Keys) && !s.Keys[i].Occluded {
+		b := s.Keys[i]
+		next = b.Strokes[0]
+		p, q := a.Strokes[0].Points[0], next.Points[0]
+		f = (at - a.At) / (b.At - a.At)
+		dx, dy = (q.X-p.X)*f, (q.Y-p.Y)*f
+	}
+	w, h := float64(width), float64(height)
+	moved := func(p MaskPoint) MaskPoint {
+		return MaskPoint{min(1, max(0, p.X+dx)) * w, min(1, max(0, p.Y+dy)) * h}
+	}
+	for _, stroke := range a.Strokes {
+		p := moved(stroke.Points[0])
+		if stroke.Tool == "box" {
+			r := stroke.Points[1]
+			q := moved(r)
+			if next.Tool == "box" {
+				to := next.Points[1]
+				q = MaskPoint{(r.X + (to.X-r.X)*f) * w, (r.Y + (to.Y-r.Y)*f) * h}
+			}
+			pixel := func(x float64) int { return int(math.Ceil(x - media.RasterSampleCenter)) }
+			draw.Draw(mask, image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y)), image.Opaque, image.Point{}, draw.Src)
+			continue
+		}
+		alpha := uint8(255)
+		if stroke.Tool == "erase" {
+			alpha = 0
+		}
+		radius := stroke.Width * min(w, h) / 2
+		for _, v := range stroke.Points {
+			q := moved(v)
+			paintSegment(mask, p, q, radius, alpha)
+			p = q
+		}
+	}
+	return mask
+}
+
+// The nearest point on the segment includes its round caps. A click has
+// coincident ends and paints one disc.
+func paintSegment(mask *image.Alpha, p, q MaskPoint, radius float64, alpha uint8) {
+	box := image.Rect(int(min(p.X, q.X)-radius), int(min(p.Y, q.Y)-radius),
+		int(math.Ceil(max(p.X, q.X)+radius)), int(math.Ceil(max(p.Y, q.Y)+radius))).Intersect(mask.Rect)
+	dx, dy := q.X-p.X, q.Y-p.Y
+	squared := dx*dx + dy*dy
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			u, v := float64(x)+media.RasterSampleCenter-p.X, float64(y)+media.RasterSampleCenter-p.Y
+			if squared > 0 {
+				t := min(1, max(0, (u*dx+v*dy)/squared))
+				u, v = u-t*dx, v-t*dy
+			}
+			if u*u+v*v <= radius*radius {
+				mask.Pix[mask.PixOffset(x, y)] = alpha
+			}
+		}
+	}
+}

@@ -131,16 +131,6 @@
           ]
         },
         {
-          "id": "selection",
-          "title": "Track a person or object through a selected range of an imported or generated take.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioTrackedSelection$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Open an uploaded still, video or existing take directly in Cards or Timeline. Set in and out points. Click a subject, draw a box or paint a mask. Show a moving overlay and allow brush corrections and keyframes. Pause for correction on uncertain tracking or scene cuts. Save selection and range without rendering. Reopen a fixture after an occlusion and check that the selection stays on the chosen subject."
-        },
-        {
           "id": "alternate-takes",
           "title": "Preview, compare and undo person, object and wardrobe changes with one editor for alternate takes.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioAlternateTakes$'",
@@ -148,10 +138,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Use saved outputs for all three actions. Offer only operations the recipe supports. Show references, placement, cost and affected shots. Default to one range. Require explicit propagation. Compare at the same instant, accept or discard, undo and reopen. Preserve audio, bystanders and unselected frames. Verify each real route against the same contract as it lands.",
-          "depends_on": [
-            "bookstudio-edits/selection"
-          ]
+          "rationale": "Use saved outputs for all three actions. Offer only operations the recipe supports. Show references, placement, cost and affected shots. Default to one range. Require explicit propagation. Compare at the same instant, accept or discard, undo and reopen. Preserve audio, bystanders and unselected frames. Verify each real route against the same contract as it lands."
         }
       ]
     },

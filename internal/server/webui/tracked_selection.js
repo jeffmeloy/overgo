@@ -1,0 +1,290 @@
+// A mask belongs to the source, even when a take is trimmed, moved or
+// replaced. The editor works in milliseconds. Only the saved record uses
+// fractions of source time, so it doesn't depend on the timeline clock.
+export function trackedSelection(overgo, { part, card, grid, pick, button, edit }) {
+  const { el, field, controlInput, api, contentURL } = overgo;
+  let project, current, open;
+  const section = part((id, sources, saved = []) => {
+    if (project !== id) { project = id; current = ""; }
+    const options = new Map();
+    for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
+    const menu = controlInput({ label: "Selection source", ...pick([...options].map(([key, s]) =>
+      [key, (s.keys ? "Saved · " : "") + s.label]), "Choose a take or upload a file") });
+    const file = controlInput({ type: "file", label: "Selection file", attrs: { type: "file", accept: "image/png,image/jpeg,video/mp4" } });
+    const editor = el("div"), status = el("p", { class: "note", role: "status", "aria-label": "Selection status" });
+    function choose(key) {
+      editor.querySelector("video")?.pause();
+      menu.value = current = key;
+      editor.replaceChildren();
+      status.textContent = "";
+      const s = options.get(key);
+      if (!s) return;
+      const source = el(s.still ? "img" : "video", { src: contentURL(key), "aria-label": "Selection picture",
+        alt: s.still && s.label, playsinline: true });
+      if (!s.still) source.muted = true;
+      const display = el("div", { class: "studio-monitor" }, source);
+      editor.append(display);
+      source.onerror = () => { status.textContent = "Cannot open this picture. Choose a PNG, JPEG or a playable MP4."; };
+      source.addEventListener(s.still ? "load" : "loadeddata", () => {
+        const save = async selection => {
+          const next = saved.filter(item => item.source !== key);
+          if (selection) next.unshift(selection);
+          return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
+        };
+        maskEditor(s, source, display, editor, status, save);
+      }, { once: true });
+    }
+    open = key => { choose(key); menu.scrollIntoView({ block: "start" }); };
+    menu.onchange = () => { file.value = ""; choose(menu.value); };
+    file.onchange = async () => {
+      const picked = file.files[0];
+      if (!picked) return;
+      try {
+        status.textContent = "Opening " + picked.name + "…";
+        const stored = await api.upload("/artifacts/intake", picked);
+        if (picked !== file.files[0] || !file.isConnected) return;
+        if (!options.has(stored.id)) {
+          options.set(stored.id, { source: stored.id, label: picked.name, still: picked.type.startsWith("image/") });
+          menu.append(el("option", { value: stored.id, text: picked.name }));
+        }
+        choose(stored.id);
+      } catch (err) { status.textContent = overgo.friendlyError(err); }
+    };
+    choose(options.has(current) ? current : saved[0]?.source || "");
+    return card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status);
+  });
+  return {
+    host: section.host, open: key => open(key),
+    show(film) {
+      const sources = [];
+      if (film.production.footage) sources.push({ source: film.production.footage, label: "Project footage" });
+      for (const s of film.screens || []) if (s.clip) sources.push({ source: s.clip, label: s.shot + " · " + (s.caption || s.speaker || "Timeline") });
+      for (const [shot, takes] of Object.entries(film.takes || {})) {
+        takes.forEach((take, i) => sources.push({ source: take.clip, label: shot + " · Take " + (i + 1) }));
+      }
+      for (const [key, made] of Object.entries(film.made || {})) {
+        if (key.startsWith("picture/")) sources.push({ source: made.file, label: key, still: true });
+      }
+      section.show(film.id, sources, film.production.selections);
+    }
+  };
+
+  function maskEditor(s, source, display, editor, status, save) {
+    const width = source.naturalWidth || source.videoWidth, height = source.naturalHeight || source.videoHeight;
+    const duration = s.still ? 1 : Math.round(source.duration * 1000);
+    const millis = fraction => Math.round(fraction * duration);
+    const seconds = ms => (ms / 1000).toFixed(3);
+    const keys = (s.keys || []).map(k => ({ ...k, at: millis(k.at) }));
+    const canvas = el("canvas", { width, height, "aria-label": "Selection mask", class: "studio-mask" });
+    const brush = canvas.getContext("2d");
+    display.style.aspectRatio = width + " / " + height;
+    display.append(canvas);
+    const input = (label, type, min, max, value, step = 1) => controlInput({ label, type, attrs: { type, min, max, step, value } });
+    const range = (label, value) => input(label, "number", 0, duration / 1000, seconds(millis(value)), 0.001);
+    const from = range("Selection in", s.from ?? 0), to = range("Selection out", s.to ?? 1);
+    const start = () => Math.round(from.valueAsNumber * 1000), end = () => Math.round(to.valueAsNumber * 1000);
+    const seek = input("Scrub selection", "range", 0, duration - 1, start());
+    const time = el("output", { "aria-label": "Selection time" });
+    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase"]) });
+    const size = input("Brush size", "range", 1, 100, 5);
+    const markers = el("div", { class: "row my-s2" });
+    const row = (...items) => el("div", { class: "row my-s2" }, ...items);
+    let at = start(), drag;
+    const inside = () => at >= start() && at < end();
+    function draw(strokes = maskAt(keys, at)) {
+      brush.clearRect(0, 0, width, height);
+      time.textContent = seconds(at) + " s" + (inside() ? "" : " · Outside range");
+      if (!inside()) return;
+      brush.fillStyle = brush.strokeStyle = "#00e0cf";
+      brush.lineCap = brush.lineJoin = "round";
+      for (const stroke of strokes) {
+        const [p, q] = stroke.points;
+        brush.globalCompositeOperation = stroke.tool === "erase" ? "destination-out" : "source-over";
+        if (stroke.tool === "box") {
+          brush.fillRect(p.x * width, p.y * height, (q.x - p.x) * width, (q.y - p.y) * height);
+        } else {
+          brush.lineWidth = stroke.width * Math.min(width, height);
+          brush.beginPath();
+          if (!q) {
+            brush.arc(p.x * width, p.y * height, brush.lineWidth / 2, 0, 2 * Math.PI);
+            brush.fill();
+          } else {
+            brush.moveTo(p.x * width, p.y * height);
+            for (const v of stroke.points) brush.lineTo(v.x * width, v.y * height);
+            brush.stroke();
+          }
+        }
+      }
+    }
+    function jump(ms) {
+      source.pause?.();
+      seek.value = ms;
+      at = seek.valueAsNumber;
+      if (!s.still) source.currentTime = at / 1000;
+      draw();
+    }
+    function list() {
+      markers.replaceChildren(...keys.map(k => button(seconds(k.at) + " s" + (k.occluded ? " · Hidden" : ""), () => jump(k.at), "chip")));
+    }
+    function change(key) {
+      source.pause?.();
+      const i = keys.findIndex(k => k.at === at);
+      if (i >= 0) keys.splice(i, 1);
+      if (key) { keys.push(key); keys.sort((a, b) => a.at - b.at); }
+      list();
+      draw();
+      status.textContent = "Unsaved selection";
+    }
+    const point = e => {
+      const b = canvas.getBoundingClientRect();
+      return { x: clamp((e.clientX - b.left) / b.width), y: clamp((e.clientY - b.top) / b.height) };
+    };
+    canvas.onpointerdown = e => {
+      if (drag || e.button !== 0) return;
+      source.pause?.();
+      if (!inside()) { status.textContent = "Move inside the selection range first."; return; }
+      const mode = tool.value.toLowerCase(), base = maskAt(keys, at);
+      if (!base.length && (mode === "erase" || mode === "move")) { status.textContent = "Draw a box or paint a mask first."; return; }
+      if (e.isPrimary) canvas.setPointerCapture(e.pointerId);
+      const p = point(e), stroke = { tool: mode, width: size.valueAsNumber / 100, points: [p] };
+      drag = event => {
+        const q = point(event);
+        if (mode === "box") return [{ tool: mode, points: [
+          { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) },
+          { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) }] }];
+        if (mode === "move") return translate(base, q.x - p.x, q.y - p.y);
+        const last = stroke.points.at(-1);
+        if (q.x !== last.x || q.y !== last.y) stroke.points.push(q);
+        return [...base, stroke];
+      };
+    };
+    canvas.onpointermove = e => { if (drag) draw(drag(e)); };
+    canvas.onpointercancel = () => { drag = null; draw(); };
+    canvas.onpointerup = e => {
+      if (!drag) return;
+      const strokes = drag(e);
+      drag = null;
+      const [p, q] = strokes[0].points;
+      if (strokes[0].tool === "box" && (p.x === q.x || p.y === q.y)) {
+        status.textContent = "Drag across the subject, or use Paint for a single dab.";
+        draw();
+      } else change({ at, strokes });
+    };
+    seek.oninput = () => jump(seek.valueAsNumber);
+    function rangeChanged() {
+      jump(at);
+      status.textContent = "Unsaved selection";
+    }
+    from.onchange = to.onchange = rangeChanged;
+    if (!s.still) {
+      const play = button("Review selection", () => {
+        if (!source.paused) { source.pause(); return; }
+        if (!inside()) jump(start());
+        status.textContent = "";
+        source.play().catch(err => { status.textContent = overgo.friendlyError(err); });
+      });
+      let callback;
+      source.onpause = () => {
+        source.cancelVideoFrameCallback(callback);
+        play.textContent = "Review selection";
+      };
+      source.onplay = () => {
+        play.textContent = "Pause review";
+        const changed = watchPicture(source, canvas);
+        const frame = (_, { mediaTime }) => {
+          if (source.paused) return;
+          at = Math.round(mediaTime * 1000);
+          if (at >= end()) { jump(start()); return; }
+          seek.value = at;
+          draw();
+          if (changed()) {
+            jump(at);
+            status.textContent = "Picture changed. Check the mask, correct it or mark the subject hidden.";
+            return;
+          }
+          callback = source.requestVideoFrameCallback(frame);
+        };
+        callback = source.requestVideoFrameCallback(frame);
+      };
+      editor.append(seek, row(play, time, button("Set selection in", () => { from.value = seconds(at); rangeChanged(); }),
+        button("Set selection out", () => { to.value = seconds(at + 1); rangeChanged(); })),
+        grid(field("In (s)", from), field("Out (s)", to)), markers);
+    }
+    const commit = button("Save selection", async () => {
+      source.pause?.();
+      if (!(start() >= 0 && start() < end() && end() <= duration) || keys.some(k => k.at < start() || k.at >= end())) {
+        status.textContent = "Choose a range within the source containing every keyframe."; return;
+      }
+      if (!keys.some(k => k.strokes)) { status.textContent = "Draw a visible mask first."; return; }
+      commit.disabled = true;
+      if (await save({ source: s.source, label: s.label, still: s.still, from: start() / duration, to: end() / duration,
+        keys: keys.map(k => ({ ...k, at: k.at / duration })) })) status.textContent = "Selection saved.";
+      commit.disabled = false;
+    }, "primary");
+    editor.append(el("p", { class: "note", text: "Drag a box or paint the subject. Paint adds to the mask and Erase removes from it." +
+      (s.still ? "" : " Scrub and move or redraw it to add keyframes. Mark it hidden until it reappears. Review pauses on abrupt changes.") }),
+      grid(field("Mask tool", tool), field("Brush size (%)", size)),
+      row(!s.still && button("Mark hidden", () => { if (inside()) change({ at, occluded: true }); }),
+        button(s.still ? "Clear mask" : "Remove keyframe", () => change(null)), commit,
+        s.keys && button("Delete selection", () => save(null), "danger")));
+    if (s.keys) status.textContent = "Selection saved.";
+    list();
+    jump(at);
+  }
+}
+
+const clamp = v => Math.max(0, Math.min(1, v));
+function translate(strokes, x, y) {
+  return strokes.map(s => ({ ...s, points: s.points.map(p => ({ x: clamp(p.x + x), y: clamp(p.y + y) })) }));
+}
+
+// Interpolate visible anchors only. Brush corrections travel with their
+// anchor until another keyframe takes over, and never across an occlusion.
+function maskAt(keys, at) {
+  const i = keys.findLastIndex(k => k.at <= at);
+  const a = keys[i], b = keys[i + 1];
+  if (!a?.strokes) return [];
+  if (!b?.strokes || at === a.at) return a.strokes;
+  const f = (at - a.at) / (b.at - a.at);
+  const p = a.strokes[0].points[0], q = b.strokes[0].points[0];
+  const result = translate(a.strokes, (q.x - p.x) * f, (q.y - p.y) * f);
+  if (a.strokes[0].tool === "box" && b.strokes[0].tool === "box") {
+    const r = a.strokes[0].points[1], s = b.strokes[0].points[1];
+    result[0].points[1] = { x: r.x + (s.x - r.x) * f, y: r.y + (s.y - r.y) * f };
+  }
+  return result;
+}
+
+// Compare consecutive pictures and the colour under the moving selection.
+// A jump of a quarter of the RGB range is a prompt to review, never a change
+// to the saved path. Use a small copy rather than reading back full HD frames.
+function watchPicture(source, mask) {
+  const buffer = document.createElement("canvas");
+  buffer.width = Math.min(128, mask.width);
+  buffer.height = Math.min(128, mask.height);
+  const { width, height } = buffer, brush = buffer.getContext("2d", { willReadFrequently: true });
+  function pixels(image) {
+    brush.clearRect(0, 0, width, height);
+    brush.drawImage(image, 0, 0, width, height);
+    return brush.getImageData(0, 0, width, height).data;
+  }
+  let previous, colour;
+  return () => {
+    const frame = pixels(source), selection = pixels(mask);
+    const mean = [0, 0, 0];
+    let count = 0, change = 0;
+    for (let i = 0; i < frame.length; i += 4) {
+      const selected = selection[i + 3] > 0;
+      if (selected) count++;
+      for (let c = 0; c < 3; c++) {
+        if (selected) mean[c] += frame[i + c];
+        if (previous) change += Math.abs(previous[i + c] - frame[i + c]);
+      }
+    }
+    const next = count && mean.map(v => v / count);
+    const uncertain = next && colour && next.some((v, c) => Math.abs(v - colour[c]) > 255 / 4);
+    previous = frame;
+    colour = next;
+    return uncertain || change > width * height * 3 * 255 / 4;
+  };
+}

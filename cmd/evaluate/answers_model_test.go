@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
@@ -110,6 +111,14 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 		t.Fatalf("no model's reference answers are on file (%v); write them with %s", err, answersScript)
 	}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
+	// Keep one runner at a time. Chat, raw and conversation fixtures may
+	// share weights, but different conversions of one model must never do so.
+	type reading struct {
+		name      string
+		reference answerReference
+	}
+	var models []string
+	byModel := make(map[string][]reading)
 	for _, fixture := range fixtures {
 		raw := testcheck.Must(os.ReadFile(fixture))(t)
 		var reference answerReference
@@ -117,119 +126,138 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 			t.Fatalf("%s holds no case: %v", fixture, err)
 		}
 		name := strings.TrimSuffix(filepath.Base(fixture), filepath.Ext(fixture))
-		t.Run(name, func(t *testing.T) {
-			// The band the file is held to, and whether any case stands outside
-			// the common one.
-			tolerance, margin, outside := answerTolerance, decisiveMargin, false
-			known, differs := knownAnswerDifferences[name]
-			if differs {
-				tolerance, margin = known.tolerance, known.margin
-			}
-			prompts := answerPrompts(t, root, reference)
-			model := roots.ResolveModelPath(reference.File)
-			if _, err := os.Stat(model); err != nil {
-				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
-			}
-			// The model opens from its own files over a store of the test's own: what the live store records of it is
-			// no input.
-			private, _ := overgodbtest.DataRoot(t)
-			runner := testcheck.Must(modelcli.OpenRunner(t.Context(), private.Store, model, inference.OpenOptions{}))(t)
-			t.Cleanup(func() { _ = runner.Close() })
-			widest, same, tokens := 0.0, 0, 0
-			for index, own := range reference.Cases {
-				given := prompts.Cases[index]
-				if given.Name != own.Name {
-					t.Fatalf("case %d is %s in the prompts and %s in the answers", index, given.Name, own.Name)
+		model := roots.ResolveModelPath(reference.File)
+		if _, found := byModel[model]; !found {
+			models = append(models, model)
+		}
+		byModel[model] = append(byModel[model], reading{name, reference})
+	}
+	ctx := t.Context()
+	for _, model := range models {
+		private, _ := overgodbtest.DataRoot(t)
+		var runner *inference.Runner
+		for _, input := range byModel[model] {
+			name, reference := input.name, input.reference
+			if !t.Run(name, func(t *testing.T) {
+				// The band the file is held to, and whether any case stands outside
+				// the common one.
+				tolerance, margin, outside := answerTolerance, decisiveMargin, false
+				known, differs := knownAnswerDifferences[name]
+				if differs {
+					tolerance, margin = known.tolerance, known.margin
 				}
-				if reference.Protocol != promptChat {
-					scores, err := runner.ScoreContinuationTokens(t.Context(), given.IDs, given.Continuations)
-					if err != nil || len(scores) != len(own.Continuations) {
-						t.Fatalf("%s: %d of %d continuations were scored: %v", own.Name, len(scores), len(own.Continuations), err)
+				prompts := answerPrompts(t, root, reference)
+				// Open lazily so -run still skips unrelated models. Each fixture
+				// keeps its own prompts, score tolerances and failure report.
+				if runner == nil {
+					if _, err := os.Stat(model); err != nil {
+						t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
 					}
-					// The candidate each finds likeliest, and how far the reference's
-					// stood above its next: what a choice among candidates is read from.
-					chosen, likeliest, next := 0, 0, math.Inf(-1)
-					for candidate, score := range scores {
-						held := own.Continuations[candidate]
-						apart := math.Abs(score.LogProbability-held.LogProbability) / float64(held.Tokens)
-						// A mean over few tokens averages less of each token's own noise away.
-						few := max(1, tokenTolerance/math.Sqrt(float64(held.Tokens))/answerTolerance)
-						widest = max(widest, apart)
-						tokens += held.Tokens
-						outside = outside || apart > answerTolerance*few
-						if int(score.Tokens) != held.Tokens || apart > tolerance*few {
-							t.Errorf("%s continuation %d: %d tokens at %.4f, where the reference gives %d at %.4f: %.4f a token apart, over %.3f",
-								own.Name, candidate, score.Tokens, score.LogProbability, held.Tokens, held.LogProbability, apart, tolerance*few)
-						}
-						if score.LogProbability > scores[chosen].LogProbability {
-							chosen = candidate
-						}
-						switch best := own.Continuations[likeliest].LogProbability; {
-						case candidate == 0:
-						case held.LogProbability > best:
-							likeliest, next = candidate, best
-						default:
-							next = max(next, held.LogProbability)
-						}
+					started := time.Now()
+					runner = testcheck.Must(modelcli.OpenRunner(ctx, private.Store, model, inference.OpenOptions{}))(t)
+					t.Logf("opened %s in %s", reference.File, time.Since(started))
+				}
+				widest, same, tokens := 0.0, 0, 0
+				for index, own := range reference.Cases {
+					given := prompts.Cases[index]
+					if given.Name != own.Name {
+						t.Fatalf("case %d is %s in the prompts and %s in the answers", index, given.Name, own.Name)
 					}
-					if stood := own.Continuations[likeliest].LogProbability - next; len(scores) > 1 && chosen != likeliest {
-						outside = outside || stood > decisiveMargin
-						if stood > margin {
-							t.Errorf("%s: candidate %d is found likeliest where the reference finds candidate %d, which it held %.3f above its next",
-								own.Name, chosen, likeliest, stood)
-						} else {
-							t.Logf("%s: the likeliest candidate parts from the reference's where its first two stood %.4f apart", own.Name, stood)
+					if reference.Protocol != promptChat {
+						scores, err := runner.ScoreContinuationTokens(t.Context(), given.IDs, given.Continuations)
+						if err != nil || len(scores) != len(own.Continuations) {
+							t.Fatalf("%s: %d of %d continuations were scored: %v", own.Name, len(scores), len(own.Continuations), err)
 						}
-					} else if len(scores) > 1 {
+						// The candidate each finds likeliest, and how far the reference's
+						// stood above its next: what a choice among candidates is read from.
+						chosen, likeliest, next := 0, 0, math.Inf(-1)
+						for candidate, score := range scores {
+							held := own.Continuations[candidate]
+							apart := math.Abs(score.LogProbability-held.LogProbability) / float64(held.Tokens)
+							// A mean over few tokens averages less of each token's own noise away.
+							few := max(1, tokenTolerance/math.Sqrt(float64(held.Tokens))/answerTolerance)
+							widest = max(widest, apart)
+							tokens += held.Tokens
+							outside = outside || apart > answerTolerance*few
+							if int(score.Tokens) != held.Tokens || apart > tolerance*few {
+								t.Errorf("%s continuation %d: %d tokens at %.4f, where the reference gives %d at %.4f: %.4f a token apart, over %.3f",
+									own.Name, candidate, score.Tokens, score.LogProbability, held.Tokens, held.LogProbability, apart, tolerance*few)
+							}
+							if score.LogProbability > scores[chosen].LogProbability {
+								chosen = candidate
+							}
+							switch best := own.Continuations[likeliest].LogProbability; {
+							case candidate == 0:
+							case held.LogProbability > best:
+								likeliest, next = candidate, best
+							default:
+								next = max(next, held.LogProbability)
+							}
+						}
+						if stood := own.Continuations[likeliest].LogProbability - next; len(scores) > 1 && chosen != likeliest {
+							outside = outside || stood > decisiveMargin
+							if stood > margin {
+								t.Errorf("%s: candidate %d is found likeliest where the reference finds candidate %d, which it held %.3f above its next",
+									own.Name, chosen, likeliest, stood)
+							} else {
+								t.Logf("%s: the likeliest candidate parts from the reference's where its first two stood %.4f apart", own.Name, stood)
+							}
+						} else if len(scores) > 1 {
+							same++
+						}
+						continue
+					}
+					score, generated, err := answerOnRunner(t.Context(), runner, given.IDs, own, reference.NewTokens, greedy)
+					if err != nil {
+						t.Fatalf("%s: %v", own.Name, err)
+					}
+					judged := judgeAnswer(own, score, generated, tolerance, margin)
+					apart := judged.Apart
+					widest = max(widest, apart)
+					tokens += len(own.Generated)
+					outside = outside || apart > answerTolerance
+					if apart > tolerance {
+						t.Errorf("%s: the reference's answer is given %.4f where the reference gives it %.4f: %.4f a token apart, over %.2f",
+							own.Name, score, own.LogProbability, apart, tolerance)
+					}
+					if judged.PartsAt == nil {
 						same++
+						continue
 					}
-					continue
+					position := *judged.PartsAt
+					outside = outside || own.Margins[position] > decisiveMargin
+					if judged.Flipped {
+						t.Errorf("%s: token %d of the answer is %d where the reference's is %d, which it held %.3f above its next",
+							own.Name, position, generated[position], own.Generated[position], own.Margins[position])
+					} else {
+						t.Logf("%s: token %d of the answer parts from the reference's where its first two stood %.4f apart",
+							own.Name, position, own.Margins[position])
+					}
 				}
-				score, generated, err := answerOnRunner(t.Context(), runner, given.IDs, own, reference.NewTokens, greedy)
-				if err != nil {
-					t.Fatalf("%s: %v", own.Name, err)
+				switch {
+				case differs && !outside:
+					t.Errorf("%s stands within the common band on every case: its difference is gone, so remove its entry (%s)", name, known.reason)
+				case differs:
+					t.Logf("%s is held to %.2f a token and a margin of %.2f, not the common %.2f and %.2f: %s", name, tolerance, margin, answerTolerance, decisiveMargin, known.reason)
 				}
-				judged := judgeAnswer(own, score, generated, tolerance, margin)
-				apart := judged.Apart
-				widest = max(widest, apart)
-				tokens += len(own.Generated)
-				outside = outside || apart > answerTolerance
-				if apart > tolerance {
-					t.Errorf("%s: the reference's answer is given %.4f where the reference gives it %.4f: %.4f a token apart, over %.2f",
-						own.Name, score, own.LogProbability, apart, tolerance)
+				if reference.Protocol == promptChat {
+					t.Logf("%s: %d of %d answers are the reference's token for token, any other parting at a near tie; the reference's answers are scored within %.4f a token over %d tokens",
+						reference.Model, same, len(reference.Cases), widest, tokens)
+					return
 				}
-				if judged.PartsAt == nil {
-					same++
-					continue
+				if same != 0 {
+					t.Logf("%s: on %d of %d questions the candidate found likeliest is the reference's, any other parting at a near tie; the candidates are scored within %.4f a token over %d tokens",
+						reference.Model, same, len(reference.Cases), widest, tokens)
+					return
 				}
-				position := *judged.PartsAt
-				outside = outside || own.Margins[position] > decisiveMargin
-				if judged.Flipped {
-					t.Errorf("%s: token %d of the answer is %d where the reference's is %d, which it held %.3f above its next",
-						own.Name, position, generated[position], own.Generated[position], own.Margins[position])
-				} else {
-					t.Logf("%s: token %d of the answer parts from the reference's where its first two stood %.4f apart",
-						own.Name, position, own.Margins[position])
-				}
+				t.Logf("%s: %d sequences are scored within %.6f a token of the reference over %d tokens", reference.Model, len(reference.Cases), widest, tokens)
+			}) {
+				// A failed request must not affect the next fixture.
+				testcheck.NoError(t, runner.Close())
+				runner = nil
 			}
-			switch {
-			case differs && !outside:
-				t.Errorf("%s stands within the common band on every case: its difference is gone, so remove its entry (%s)", name, known.reason)
-			case differs:
-				t.Logf("%s is held to %.2f a token and a margin of %.2f, not the common %.2f and %.2f: %s", name, tolerance, margin, answerTolerance, decisiveMargin, known.reason)
-			}
-			if reference.Protocol == promptChat {
-				t.Logf("%s: %d of %d answers are the reference's token for token, any other parting at a near tie; the reference's answers are scored within %.4f a token over %d tokens",
-					reference.Model, same, len(reference.Cases), widest, tokens)
-				return
-			}
-			if same != 0 {
-				t.Logf("%s: on %d of %d questions the candidate found likeliest is the reference's, any other parting at a near tie; the candidates are scored within %.4f a token over %d tokens",
-					reference.Model, same, len(reference.Cases), widest, tokens)
-				return
-			}
-			t.Logf("%s: %d sequences are scored within %.6f a token of the reference over %d tokens", reference.Model, len(reference.Cases), widest, tokens)
-		})
+		}
+		testcheck.NoError(t, runner.Close())
 	}
 }
 

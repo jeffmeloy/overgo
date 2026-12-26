@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,4 +210,59 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	if !current("fixtures/unnamed.json") {
 		t.Error("seq2seq's pass, a file no package names deleted since, is not current; want it left current")
 	}
+}
+
+// Measurements sharing a package are owed independently. An unrelated
+// edit costs no run, a changed reference owes one and shared weights owe both.
+func TestSlowSuiteLoadAndMeasurementSelection(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	const pkg = "./measure"
+	testcheck.WriteTextFile(t, root, "measure/golden_test.go", "//go:build modeltest\n\npackage measure\nimport \"testing\"\n"+
+		"func TestClip(t *testing.T) { draw() }\nfunc TestFrame(t *testing.T) { draw() }\n")
+	source := func(value string) {
+		testcheck.WriteTextFile(t, root, "measure/model.go", "package measure\nfunc draw() {}\nfunc other() int { return "+value+" }\n")
+	}
+	source("1")
+	base := commitFixture(t, root, "two measurements of one model")
+	data := t.TempDir()
+	write := func(name, value string) string {
+		testcheck.WriteTextFile(t, data, name, value)
+		return filepath.Join(data, name)
+	}
+	weights := write("weights", "original")
+	results := map[string]plan.TestResult{}
+	reaches := map[string]plan.ExecutedReach{}
+	for _, test := range []string{"TestClip", "TestFrame"} {
+		key, ref := testKey(pkg, test), write(test, "golden")
+		results[key] = plan.TestResult{Commit: base, Lane: "models", Reads: map[string]string{
+			weights: plan.DataReadDigest(weights), ref: plan.DataReadDigest(ref),
+		}}
+		reaches[key] = plan.ExecutedReach{Commit: base, Machine: plan.MachineIdentity(), Functions: []string{"measure/model.go draw"}}
+	}
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, reaches))
+	lane := landing.CycleLane{Name: "models", Tags: "modeltest", Command: []string{"test"}, Packages: []string{pkg}}
+	check := func(want ...string) {
+		t.Helper()
+		standing := testcheck.Must(landing.StandingResults(t.Context(), root, trunk, results))(t)
+		steps, left, failed := testSteps(root, lane, func(pkg, test string) landing.Standing {
+			return standing(lane.Name, pkg, testKey(pkg, test))
+		})
+		var got []string
+		for _, step := range steps {
+			got = append(got, step.test)
+		}
+		if !slices.Equal(got, want) || left[0] != len(results)-len(want) || len(failed) != 0 {
+			t.Fatalf("due %v left %v failures %v, want only %v due", got, left, failed, want)
+		}
+	}
+	source("2")
+	commitFixture(t, root, "unrelated function")
+	check()
+	write("TestFrame", "changed")
+	check("TestFrame")
+	write("weights", "new weights")
+	check("TestClip", "TestFrame")
 }

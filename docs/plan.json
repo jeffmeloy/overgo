@@ -12,16 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "speech-projections",
-          "title": "Batch speech recognition and audio conditioning while preserving both precisions.",
-          "verify": "go test -count=1 ./internal/hostmath -run '^TestProjectionRowOrder$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
-          "files": [
-            "internal/hostmath",
-            "internal/latentvideo"
-          ],
-          "rationale": "A 300-frame live reply produced 26.41 fps but appeared at 3.21 s. Recognition took 561 ms, with 82% of voice replay CPU samples in FP32 projections. The first live trial also waited 3.00 s for audio conditioning. Check that both vector paths execute on AVX512F, preserve scalar bits and fall back elsewhere. Compare encoded windows against the old path."
-        },
-        {
           "id": "speech-route",
           "title": "Drive Chat previews from the selected speech workflow while it is generating the reply.",
           "verify": "go test -race -count=1 ./internal/server -run '^Test(AvatarSpeech|AvatarStreamTimeline)$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",

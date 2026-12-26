@@ -13,6 +13,9 @@ func LinearF64(dst, x, w, bias []float32, rows, inDim, outDim int) {
 }
 
 func linearF64(dst, x, w, bias []float32, rows, inDim, outDim int, biasFirst bool) {
+	if projectRows(dst, x, w, bias, rows, inDim, outDim, biasFirst, macF64) {
+		return
+	}
 	if rows == 1 {
 		parallelRangeCost(outDim, inDim, macF64, func(oLo, oHi int) {
 			linearF64Cols(dst, x, w, bias, oLo, oHi, inDim, biasFirst)

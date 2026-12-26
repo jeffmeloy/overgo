@@ -273,6 +273,9 @@ func Softplus(x float64) float64 { return math.Log1p(math.Exp(x)) }
 // Fans out over the output dimension — each worker owns disjoint dst
 // columns, so the split is race-free.
 func Linear(dst, x, w []float32, rows, inDim, outDim int) {
+	if projectRows(dst, x, w, nil, rows, inDim, outDim, false, macF32) {
+		return
+	}
 	// rows*inDim MACs per output column.
 	parallelRangeCost(outDim, rows*inDim, macF32, func(oStart, oEnd int) {
 		linearCols(dst, x, w, rows, inDim, outDim, oStart, oEnd)

@@ -337,45 +337,53 @@ func (d *audioDecoder) down(x []float32, name string, in, stride int) []float32 
 	}
 	n := len(x) / (d.streams * in)
 	m := (n+2*pad-kernel)/stride + 1
-	// Each tap sees one phase of the stride. Pack that phase once,
-	// including its two padded ends. The second half of the kernel
-	// reads the same planes one position later. Accumulate adjacent
-	// times together, retaining the bias, tap, channel order exactly.
-	plane := m + 1
-	phases := make([]float32, d.streams*stride*in*plane)
-	hostmath.ParallelRangeF64(d.streams*in, n, func(lo, hi int) {
-		for row := lo; row < hi; row++ {
-			src := x[row*n:][:n]
-			for k := range stride {
-				dst := phases[((row/in*stride+k)*in+row%in)*plane:][:plane]
-				for t := range plane {
-					if pos := t*stride + k - pad; pos >= 0 && pos < n {
-						dst[t] = src[pos]
+	// Each row reads one strided time position. The checkpoint stores
+	// channels first, but the sum takes taps first. Transpose the weights
+	// once per layer, preserving that order and the initial bias.
+	key := name + ".tap_order"
+	ordered := d.weights[key]
+	if ordered == nil {
+		ordered = make([]float32, len(w))
+		hostmath.ParallelRangeF64(out, in*kernel, func(lo, hi int) {
+			for row := lo; row < hi; row++ {
+				for k := range kernel {
+					for c := range in {
+						ordered[(row*kernel+k)*in+c] = w[(row*in+c)*kernel+k]
 					}
 				}
+			}
+		})
+		if d.weights != nil {
+			d.weights[key] = ordered
+		}
+	}
+	rows := d.streams * m
+	// Each adjacent pair of windows overlaps by a full stride. Transpose
+	// the signal once, then copy contiguous ranges into each window.
+	interleaved := make([]float32, len(x))
+	hostmath.ParallelRangeF64(d.streams*n, in, func(lo, hi int) {
+		for at := lo; at < hi; at++ {
+			base := (at/n)*n*in + at%n
+			for c := range in {
+				interleaved[at*in+c] = x[base+c*n]
 			}
 		}
 	})
-	y := make([]float32, d.streams*out*m)
-	hostmath.ParallelRangeF64(d.streams*out, m*in*kernel, func(lo, hi int) {
-		sum := make([]float64, m)
+	xRows := make([]float32, rows*in*kernel)
+	hostmath.ParallelRangeF64(rows, in*kernel, func(lo, hi int) {
 		for row := lo; row < hi; row++ {
-			weights := w[row%out*in*kernel:][:in*kernel]
-			for i := range sum {
-				sum[i] = float64(b[row%out])
-			}
-			for k := range kernel {
-				start := (row/out*stride+k%stride)*in*plane + k/stride
-				for c := range in {
-					scale := float64(weights[c*kernel+k])
-					signal := phases[start+c*plane:][:m]
-					for t, v := range signal {
-						sum[t] += scale * float64(v)
-					}
-				}
-			}
-			for i, v := range sum {
-				y[row*m+i] = float32(v)
+			first := (row%m)*stride - pad
+			base := row / m * n
+			src := interleaved[(base+max(0, first))*in : (base+min(n, first+kernel))*in]
+			copy(xRows[(row*kernel+max(0, -first))*in:], src)
+		}
+	})
+	projected := hostmath.LinearF64BiasFirstNew(xRows, ordered, b, rows, kernel*in, out)
+	y := make([]float32, rows*out)
+	hostmath.ParallelRangeF64(rows, out, func(lo, hi int) {
+		for row := lo; row < hi; row++ {
+			for c, v := range projected[row*out:][:out] {
+				y[(row/m*out+c)*m+row%m] = v
 			}
 		}
 	})

@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"golang.org/x/sys/cpu"
 )
 
 // Scheduling partitions outputs, never the accumulation for one output.
@@ -126,6 +128,56 @@ func TestCodecConvolutionSuffix(t *testing.T) {
 						return ConvTranspose1dSuffix(x, in, n+1, w, bias, out, 2*stride, stride, groups, skip)
 					}
 					check(draw(0), draw(stride), stride)
+				}
+			}
+		}
+	}
+}
+
+func TestProjectionRowOrder(t *testing.T) {
+	t.Parallel()
+	for _, rows := range []int{15, 16, 17, 63, 64, 65} {
+		const in, out = 71, 67
+		values := func(n int) []float32 {
+			a := make([]float32, n)
+			for i := range a {
+				a[i] = float32(math.Ldexp(float64(i*17%37-18)/17, i%51-25))
+			}
+			return a
+		}
+		x, w := values(rows*in), values(out*in)
+		actual, serial := make([]float32, rows*out), make([]float32, rows*out)
+		// Equal scalar output alone cannot detect loss of the packed path.
+		packed := cpu.X86.HasAVX512F && rows >= 16
+		if used := projectRows(actual, x, w, nil, rows, in, out, false, macF32); used != packed {
+			t.Fatalf("float32 packed %d rows: %t", rows, used)
+		}
+		if !packed {
+			Linear(actual, x, w, rows, in, out)
+		}
+		linearCols(serial, x, w, rows, in, out, 0, out)
+		for i, v := range serial {
+			if math.Float32bits(actual[i]) != math.Float32bits(v) {
+				t.Fatalf("float32 row %d of %d column %d", i/out, rows, i%out)
+			}
+		}
+		for _, bias := range [][]float32{nil, values(out)} {
+			for _, first := range []bool{false, true} {
+				got := make([]float32, rows*out)
+				if used := projectRows(got, x, w, bias, rows, in, out, first, macF64); used != packed {
+					t.Fatalf("float64 packed %d rows: %t", rows, used)
+				}
+				if !packed {
+					linearF64(got, x, w, bias, rows, in, out, first)
+				}
+				want := make([]float32, out)
+				for r := range rows {
+					linearF64Cols(want, x[r*in:][:in], w, bias, 0, out, in, first)
+					for o, v := range want {
+						if math.Float32bits(got[r*out+o]) != math.Float32bits(v) {
+							t.Fatalf("row %d of %d column %d bias first %t", r, rows, o, first)
+						}
+					}
 				}
 			}
 		}

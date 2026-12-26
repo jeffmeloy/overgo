@@ -115,3 +115,54 @@ tap:
 	JNZ block
 	VZEROUPPER
 	RET
+
+// Each lane is one independent input row. A float32 product is exact in
+// float64. Accumulate in input order and narrow only at the output.
+// func project16(dst, packed, w *float32, width int, first, last float64)
+TEXT ·project16(SB), NOSPLIT, $0-48
+	MOVQ dst+0(FP), DI
+	MOVQ packed+8(FP), SI
+	MOVQ w+16(FP), BX
+	MOVQ width+24(FP), CX
+	VBROADCASTSD first+32(FP), Z0
+	VMOVAPD Z0, Z1
+	VBROADCASTSD last+40(FP), Z5
+loop:
+	VCVTPS2PD (SI), Z3
+	VCVTPS2PD 32(SI), Z4
+	VBROADCASTSS (BX), Y2
+	VCVTPS2PD Y2, Z2
+	VFMADD231PD Z2, Z3, Z0
+	VFMADD231PD Z2, Z4, Z1
+	ADDQ $64, SI
+	ADDQ $4, BX
+	DECQ CX
+	JNZ loop
+	VADDPD Z5, Z0, Z0
+	VADDPD Z5, Z1, Z1
+	VCVTPD2PS Z0, Y0
+	VCVTPD2PS Z1, Y1
+	VMOVUPS Y0, (DI)
+	VMOVUPS Y1, 32(DI)
+	VZEROUPPER
+	RET
+
+// Match dot4's float32 rounding after both the product and the sum.
+// func project16F32(dst, packed, w *float32, width int)
+TEXT ·project16F32(SB), NOSPLIT, $0-32
+	MOVQ dst+0(FP), DI
+	MOVQ packed+8(FP), SI
+	MOVQ w+16(FP), BX
+	MOVQ width+24(FP), CX
+	VXORPS Z0, Z0, Z0
+loop:
+	VBROADCASTSS (BX), Z1
+	VMULPS (SI), Z1, Z1
+	VADDPS Z1, Z0, Z0
+	ADDQ $64, SI
+	ADDQ $4, BX
+	DECQ CX
+	JNZ loop
+	VMOVUPS Z0, (DI)
+	VZEROUPPER
+	RET

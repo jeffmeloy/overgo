@@ -13,8 +13,9 @@ export function trackedSelection(overgo, controls) {
   const reset = () => preview?.clear();
   overgo.whileActive(() => reset);
   const section = part((id, sources, production, uses, portraits = {}, reviewed, characters) => {
-    const { selections: saved = [], alternates = [], still } = production;
-    if (project !== id || primary !== still) { project = id; current = primary = still; }
+    const { selections: saved = [], alternates = [], still, footage } = production;
+    const picture = still || footage;
+    if (project !== id || primary !== picture) { project = id; current = primary = picture; }
     const options = new Map();
     for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
     const choices = [["", "Choose a take or upload a file"], ...[...options].map(([key, s]) =>
@@ -45,9 +46,9 @@ export function trackedSelection(overgo, controls) {
         const save = async selection => {
           const next = saved.filter(item => item.source !== key);
           if (selection) next.unshift(selection);
-          // Include the immutable project picture in the optimistic check.
-          // A crop may have replaced it while this canvas was open.
-          if (key === still) return edit(["production"], { ...production, selections: next.length ? next : undefined }, production);
+          // A crop or a new import may have replaced the source while this
+          // canvas was open. Include it in the optimistic check.
+          if (key === still || key === footage) return edit(["production"], { ...production, selections: next.length ? next : undefined }, production);
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
         if (!source.isConnected) return;
@@ -84,7 +85,7 @@ export function trackedSelection(overgo, controls) {
         choose(stored.id);
       } catch (err) { status.textContent = overgo.friendlyError(err); }
     };
-    choose(options.has(current) ? current : still || saved[0]?.source || "");
+    choose(options.has(current) ? current : picture || saved[0]?.source || "");
     return [card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status), alternate];
   });
   return {
@@ -135,17 +136,20 @@ export function trackedSelection(overgo, controls) {
     const start = () => Math.round(from.valueAsNumber * 1000), end = () => Math.round(to.valueAsNumber * 1000);
     const seek = input("Scrub selection", "range", 0, duration - 1, start());
     const time = el("output", { "aria-label": "Selection time" });
-    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase", ...(s.still ? ["Pan"] : [])]) });
+    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase", ...(s.still ? ["Pan"] : ["Protect", "Move foreground"])]) });
     const size = input("Brush size", "range", 1, 100, 5);
     const markers = el("div", { class: "row my-s2" });
     const row = (...items) => el("div", { class: "row my-s2" }, ...items);
     let at = start(), drag, pan;
     const still = s.still && stillMask(overgo, controls, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row });
     const inside = () => at >= start() && at < end();
+    const clear = !still && button("Clear protection", () => change({ at, strokes: layers(maskAt(keys, at))[0] }));
+    const highlight = !still && controlInput({ label: "Show foreground", attrs: { type: "checkbox" } });
     function draw(strokes = maskAt(keys, at)) {
       time.textContent = seconds(at) + " s" + (inside() ? "" : " · Outside range");
-      drawMask(canvas, inside() ? strokes : []);
+      drawMask(canvas, inside() ? strokes : [], 1, highlight.checked && source.paused);
       if (still) still.finish(!!drag);
+      else clear.disabled = !inside() || strokes.at(-1)?.tool !== "protect";
     }
     function jump(ms) {
       source.pause?.();
@@ -155,7 +159,8 @@ export function trackedSelection(overgo, controls) {
       draw();
     }
     function list() {
-      markers.replaceChildren(...keys.map(k => button(seconds(k.at) + " s" + (k.occluded ? " · Hidden" : ""), () => jump(k.at), "chip")));
+      markers.replaceChildren(...keys.map(k => button(seconds(k.at) + " s" +
+        (k.occluded ? " · Hidden" : k.strokes.at(-1).tool === "protect" ? " · Protected" : ""), () => jump(k.at), "chip")));
     }
     function dirty() {
       reset();
@@ -183,8 +188,9 @@ export function trackedSelection(overgo, controls) {
       source.pause?.();
       if (!inside()) { status.textContent = "Move inside the selection range first."; return; }
       let mode = tool.value.toLowerCase();
-      const base = maskAt(keys, at);
-      if (!base.length && (mode === "erase" || mode === "move")) { status.textContent = "Draw a box or paint a mask first."; return; }
+      const [base, foreground] = layers(maskAt(keys, at));
+      if (!base.length && !["paint", "box", "pan"].includes(mode)) { status.textContent = "Draw a box or paint a mask first."; return; }
+      if (mode === "move foreground" && !foreground.length) { status.textContent = "Use Protect to mark the foreground first."; return; }
       if (e.isPrimary) canvas.setPointerCapture(e.pointerId);
       if (mode === "pan") { pan = still.pan(e); return; }
       if (still && still.state.inverted) {
@@ -196,11 +202,12 @@ export function trackedSelection(overgo, controls) {
         const q = point(event);
         if (mode === "box") return [{ tool: mode, points: [
           { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) },
-          { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) }] }];
-        if (mode === "move") return translate(base, q.x - p.x, q.y - p.y);
+          { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) }] }, ...foreground];
+        if (mode === "move") return [...translate(base, q.x - p.x, q.y - p.y), ...foreground];
+        if (mode === "move foreground") return [...base, ...translate(foreground, q.x - p.x, q.y - p.y)];
         const last = stroke.points.at(-1);
         if (q.x !== last.x || q.y !== last.y) stroke.points.push(q);
-        return [...base, stroke];
+        return mode === "protect" ? [...base, ...foreground, stroke] : [...base, stroke, ...foreground];
       };
     };
     canvas.onpointermove = e => { if (pan) pan(e); else if (drag) draw(drag(e)); };
@@ -223,6 +230,7 @@ export function trackedSelection(overgo, controls) {
     }
     from.onchange = to.onchange = rangeChanged;
     if (!s.still) {
+      highlight.onchange = () => draw();
       const play = button("Review selection", () => {
         if (!source.paused) { source.pause(); return; }
         if (!inside()) jump(start());
@@ -233,6 +241,7 @@ export function trackedSelection(overgo, controls) {
       source.onpause = () => {
         source.cancelVideoFrameCallback(callback);
         play.textContent = "Review selection";
+        draw();
       };
       source.onplay = () => {
         play.textContent = "Pause review";
@@ -272,8 +281,11 @@ export function trackedSelection(overgo, controls) {
       commit.disabled = false;
     }, "primary");
     editor.append(el("p", { class: "note", text: "Drag a box or paint the subject. Paint adds to the mask and Erase removes from it." +
-      (s.still ? "" : " Scrub and move or redraw it to add keyframes. Mark it hidden until it reappears. Review pauses on abrupt changes.") }),
+      (s.still ? "" : " Scrub and move or redraw to add keyframes. Mark hidden until the subject reappears. Review pauses on abrupt changes.") }),
+      !s.still && el("p", { class: "note", text: "Manual tracking · Studio interpolates between keyframes. Assisted tracking requires a verified local model." }),
       grid(field("Mask tool", tool), field("Brush size (%)", size)),
+      !s.still && row(field("Show foreground", highlight), clear,
+        el("span", { class: "note", text: "Protect keeps pixels unchanged even under paint. Show them in amber while paused, or use Move foreground to follow them." })),
       row(!s.still && button("Mark hidden", () => { if (inside()) change({ at, occluded: true }); }),
         button(s.still ? "Clear mask" : "Remove keyframe", () => change(null)), commit,
         s.keys && button("Delete selection", () => save(null), "danger")));
@@ -283,15 +295,17 @@ export function trackedSelection(overgo, controls) {
   }
 }
 
-function drawMask(canvas, strokes, opacity = 1) {
+function drawMask(canvas, strokes, opacity = 1, highlight = false) {
   const { width, height } = canvas, brush = canvas.getContext("2d");
   brush.clearRect(0, 0, width, height);
   brush.fillStyle = brush.strokeStyle = "#00e0cf";
   brush.lineCap = brush.lineJoin = "round";
   for (const stroke of strokes) {
     const [p, q] = stroke.points;
-    brush.globalAlpha = stroke.tool === "erase" ? 1 : opacity;
-    brush.globalCompositeOperation = stroke.tool === "erase" ? "destination-out" : "source-over";
+    const remove = stroke.tool === "erase" || stroke.tool === "protect" && !highlight;
+    if (stroke.tool === "protect" && highlight) brush.fillStyle = brush.strokeStyle = "#ffa800";
+    brush.globalAlpha = remove ? 1 : opacity;
+    brush.globalCompositeOperation = remove ? "destination-out" : "source-over";
     if (stroke.tool === "box") {
       brush.fillRect(p.x * width, p.y * height, (q.x - p.x) * width, (q.y - p.y) * height);
     } else {
@@ -314,21 +328,31 @@ function translate(strokes, x, y) {
   return strokes.map(s => ({ ...s, points: s.points.map(p => ({ x: clamp(p.x + x), y: clamp(p.y + y) })) }));
 }
 
-// Interpolate visible anchors only. Brush corrections travel with their
-// anchor until another keyframe takes over, and never across an occlusion.
+// Protection is always applied last. Each layer travels with its own first
+// stroke until another visible pose takes over, never across an occlusion.
+function layers(strokes) {
+  const at = strokes.findIndex(s => s.tool === "protect");
+  return at < 0 ? [strokes, []] : [strokes.slice(0, at), strokes.slice(at)];
+}
+
 function maskAt(keys, at) {
   const i = keys.findLastIndex(k => k.at <= at);
   const a = keys[i], b = keys[i + 1];
   if (!a?.strokes) return [];
   if (!b?.strokes || at === a.at) return a.strokes;
   const f = (at - a.at) / (b.at - a.at);
-  const p = a.strokes[0].points[0], q = b.strokes[0].points[0];
-  const result = translate(a.strokes, (q.x - p.x) * f, (q.y - p.y) * f);
-  if (a.strokes[0].tool === "box" && b.strokes[0].tool === "box") {
-    const r = a.strokes[0].points[1], s = b.strokes[0].points[1];
+  const [subject, foreground] = layers(a.strokes), [next, cover] = layers(b.strokes);
+  function between(strokes, target) {
+    if (!strokes.length || !target.length) return strokes;
+    const p = strokes[0].points[0], q = target[0].points[0];
+    return translate(strokes, (q.x - p.x) * f, (q.y - p.y) * f);
+  }
+  const result = between(subject, next);
+  if (subject[0].tool === "box" && next[0].tool === "box") {
+    const r = subject[0].points[1], s = next[0].points[1];
     result[0].points[1] = { x: r.x + (s.x - r.x) * f, y: r.y + (s.y - r.y) * f };
   }
-  return result;
+  return result.concat(between(foreground, cover));
 }
 
 // Compare consecutive pictures and the colour under the moving selection.

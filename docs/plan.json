@@ -73,16 +73,6 @@
       "title": "Bring BookStudio selections and local editors to any imported still or video.",
       "steps": [
         {
-          "id": "track",
-          "title": "Mark a subject once and correct the mask across motion and occlusion.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackSelection$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask."
-        },
-        {
           "id": "replace",
           "title": "Compare person, object, background and wardrobe changes side by side.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackedEdits$'",
@@ -91,10 +81,7 @@
             "internal/bookstudio",
             "internal/mediacapability"
           ],
-          "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact.",
-          "depends_on": [
-            "studio-edits/track"
-          ]
+          "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact."
         },
         {
           "id": "quality",

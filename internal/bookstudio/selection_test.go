@@ -24,8 +24,9 @@ func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
 	clipID := m.keep(clip(t, 24, 10, 0), media.MP4MediaType)
 	path := []string{"production", "selections"}
 	box := selectionBox(.25, .125, .75)
+	hand := MaskStroke{Tool: "protect", Width: .125, Points: []MaskPoint{{.15625, .5}}}
 	keys := []MaskKeyframe{
-		{At: .125, Strokes: box(0)},
+		{At: .125, Strokes: append(box(0), hand)},
 		{At: .25, Strokes: box(.25)},
 		{At: .375, Occluded: true},
 		{At: .5, Strokes: append(box(.5),
@@ -45,6 +46,10 @@ func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
 		func(s *TrackedSelection) { s.Keys[1].Strokes = box(1) },
 		func(s *TrackedSelection) { s.Keys[2].Strokes = box(.375) },
 		func(s *TrackedSelection) { s.Keys[3].Strokes = s.Keys[3].Strokes[1:] },
+		func(s *TrackedSelection) { s.Keys[0].Strokes = []MaskStroke{hand} },
+		func(s *TrackedSelection) {
+			s.Keys[0].Strokes = append(box(0), hand, MaskStroke{Tool: "paint", Width: .25, Points: hand.Points})
+		},
 		func(s *TrackedSelection) { s.Keys = s.Keys[2:3] },
 		func(s *TrackedSelection) {
 			s.Keys[1].Strokes = append(box(.25), MaskStroke{Tool: "erase", Width: 1, Points: []MaskPoint{{.3125, .5}}})
@@ -75,7 +80,10 @@ func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
 		}
 	}
 	before, after := s.MaskAt(.1875, 128, 64), s.MaskAt(.625, 128, 64)
-	if before.AlphaAt(24, 32).A != 255 || before.AlphaAt(8, 32).A != 0 || before.AlphaAt(40, 32).A != 0 ||
+	// With no later foreground anchor, the hand stays at x=20 while the
+	// subject moves behind it. The next pose ends protection.
+	if before.AlphaAt(20, 32).A != 0 || before.AlphaAt(20, 20).A != 255 ||
+		before.AlphaAt(24, 32).A != 255 || before.AlphaAt(8, 32).A != 0 || before.AlphaAt(40, 32).A != 0 ||
 		after.AlphaAt(80, 32).A != 0 || after.AlphaAt(80, 20).A != 255 || after.AlphaAt(100, 32).A != 255 || after.AlphaAt(24, 32).A != 0 {
 		t.Fatal("the interpolated mask lost its position, erased dab or painted line")
 	}

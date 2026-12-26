@@ -10,11 +10,12 @@ import (
 	"overgo/internal/bookstudio"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
 
-// A red square moves behind a white foreground obstruction. The blue
+// A red square passes a moving hand, then disappears behind a white wall. The blue
 // bystander never moves and must never acquire the mask. After the
 // reappearance the backdrop cuts to grey, leaving the subject unchanged.
 func selectionClip(t *testing.T) []byte {
@@ -34,6 +35,11 @@ func selectionClip(t *testing.T) []byte {
 				if x >= 12 && x < 32 && y >= 70 && y < 90 {
 					buf[2*w*h+i] = 1
 				}
+				// The hand moves left two pixels as the square moves right four.
+				if dx := x - (56 - 2*frame); frame >= 5 && frame < 10 && dx >= -3 && dx < 3 &&
+					(y >= 20 && y < 52 || y >= 52 && y < 57 && dx%2 == 0) {
+					buf[i], buf[w*h+i], buf[2*w*h+i] = 1, .75, .5
+				}
 				if frame >= 10 && frame < 15 && x >= 40 && x < 90 && y >= 24 && y < 66 {
 					buf[i], buf[w*h+i], buf[2*w*h+i] = 1, 1, 1
 				}
@@ -47,27 +53,7 @@ func selectionClip(t *testing.T) []byte {
 	return testcheck.Must(encoder.Finish())(t).Data
 }
 
-func TestWebUIBrowserBookStudioTrackedSelection(t *testing.T) {
-	// Serial: studioFixture sets the media root.
-	requireWebUILane(t, "BookStudio mask review and correction use Chromium")
-	h, create := studioFixture(t)
-	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
-	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
-	clip := selectionClip(t)
-	take := shotAttachment(t, h, media.MP4MediaType, clip)
-	testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
-		f.Takes["a"] = []bookstudio.Take{{Clip: take, Frames: 30}}
-		f.Keep["a"] = take.String()
-		return nil
-	}))(t)
-	server := httptest.NewServer(h)
-	defer server.Close()
-	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
-	defer browser.Close()
-	open := func() {
-		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Selection source"]')`)
-		check(`(() => {
-  window.panel = document.querySelector('#panel-bookstudio');
+const maskControls = `  window.panel = document.querySelector('#panel-bookstudio');
 ` + projectControls + `
   window.get = label => inputOf(panel,label);
   window.press = name => pressStudio(panel,name);
@@ -95,8 +81,28 @@ func TestWebUIBrowserBookStudioTrackedSelection(t *testing.T) {
     c.drawImage(picture(),0,0);
     return c.getImageData(x,y,1,1).data;
   };
-  return true;
-})()`)
+`
+
+func TestWebUIBrowserBookStudioTrackedSelection(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "BookStudio mask review and correction use Chromium")
+	h, create := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	clip := selectionClip(t)
+	take := shotAttachment(t, h, media.MP4MediaType, clip)
+	testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		f.Takes["a"] = []bookstudio.Take{{Clip: take, Frames: 30}}
+		f.Keep["a"] = take.String()
+		return nil
+	}))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	open := func() {
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Selection source"]')`)
+		check(`(() => {` + maskControls + `return true; })()`)
 	}
 	open()
 	check(`(press("Select in this take"),get("Selection source").value==="` + take.String() + `")`)
@@ -162,5 +168,74 @@ func TestWebUIBrowserBookStudioTrackedSelection(t *testing.T) {
 	f := testcheck.Must(h.studio.Film(t.Context(), "crossing"))(t)
 	if f.Keep["a"] != take.String() || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
 		t.Fatal("reopening or undo lost the selection, changed the approved take or ran a model")
+	}
+}
+
+func TestWebUIBrowserStudioTrackSelection(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "Studio tracks imported footage in Chromium")
+	root := t.TempDir()
+	h := testcheck.Must(New(Config{Repository: overgodbtest.Open(t, root), OvergoDBPath: root}, &fakeGenerator{}))(t)
+	defer h.Close()
+	clip := shotAttachment(t, h, media.MP4MediaType, selectionClip(t))
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?asset="+clip.String())
+	defer browser.Close()
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('[aria-label="Studio source"] video')`)
+	check(`(() => {` + maskControls + `press("Start editing"); return true; })()`)
+	settle(`location.hash.startsWith("#bookstudio?film=") && !!get("Selection source")`)
+	check(`get("Selection source").value==="` + clip.String() + `"`)
+	settle(`mask()?.width===160 && picture().readyState>=2`)
+	var id string
+	testcheck.NoError(t, browser.Evaluate(ctx, `new URLSearchParams(location.hash.split("?")[1]).get("film")`, &id))
+	check(`panel.innerText.includes("Manual tracking")`)
+	check(`(stroke("Box",10,38,30,58),scrub(500),stroke("Move",20,48,40,48),
+  choose(get("Brush size"),8),stroke("Protect",46,20,46,56),stroke("Paint",40,48,51,48),
+  !marked(46,48) && marked(52,48))`)
+	check(`(scrub(900),stroke("Move",40,48,56,48),stroke("Move foreground",46,48,38,48),
+  scrub(700),!marked(42,48) && marked(54,48) && marked(60,48) && !marked(24,48))`)
+	settle(`!picture().seeking && colour(42,48)[1]>130 && colour(54,48)[1]<50`)
+	check(`(get("Show foreground").click(),mask().getContext("2d").getImageData(42,30,1,1).data[0]===255 &&
+  (get("Show foreground").click(),!marked(42,30) && !marked(42,48)))`)
+	check(`(scrub(1000),press("Mark hidden"),scrub(1500),stroke("Box",70,38,90,58),
+  stroke("Erase",75,44),scrub(1200),!marked(68,48))`)
+	settle(`!picture().seeking && colour(68,48)[1]>200`)
+	check(`(press("Save selection"),true)`)
+	saved := `get("Selection source")?.selectedOptions[0]?.text.startsWith("Saved ·") && mask()?.width===160`
+	settle(saved)
+	testcheck.NoError(t, browser.Reload(ctx))
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('[aria-label="Selection mask"]')`)
+	check(`(() => {` + maskControls + `window.before = mask().getBoundingClientRect().width; return true; })()`)
+	testcheck.NoError(t, browser.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": 390, "height": 840, "deviceScaleFactor": 2, "mobile": false,
+	}, nil))
+	check(`mask().getBoundingClientRect().width!==before && mask().width===160 && mask().height===96 &&
+  scrub(1500) && !marked(75,44) && marked(84,48) && scrub(1499) && !marked(84,48) &&
+  scrub(700) && !marked(42,48) && marked(54,48) && marked(60,48)`)
+	settle(`!picture().seeking && colour(42,48)[1]>130`)
+	check(`(press("Clear protection"),marked(42,48) && (press("Remove keyframe"),!marked(42,48)))`)
+	check(`(scrub(500),press("Clear protection"),window.edited = mask(),press("Save selection"),true)`)
+	settle(saved + ` && mask()!==edited`)
+	check(`scrub(500) && marked(46,48) && (window.edited = mask(),press("Undo the last change"),true)`)
+	settle(saved + ` && mask()!==edited`)
+	check(`scrub(500) && !marked(46,48) && !overgo.errors.length`)
+	film := testcheck.Must(h.studio.Film(t.Context(), id))(t)
+	if film.Book.Valid() || film.Production.Footage != clip || len(film.Production.Selections) != 1 {
+		t.Fatalf("lost standalone footage: %+v", film.Production)
+	}
+	s := film.Production.Selections[0]
+	if s.Source != clip || len(s.Keys) != 5 || !s.Keys[3].Occluded {
+		t.Fatalf("wrong source or motion after undo: %+v", s)
+	}
+	for _, p := range []struct {
+		frame, x, y int
+		alpha       byte
+	}{
+		{7, 42, 48, 0}, {7, 54, 48, 255}, {7, 60, 48, 255}, {12, 68, 48, 0}, {15, 75, 44, 0}, {15, 84, 48, 255},
+	} {
+		if got := s.MaskAt(float64(p.frame)/30, 160, 96).AlphaAt(p.x, p.y).A; got != p.alpha {
+			t.Errorf("frame %d at (%d,%d) alpha %d, want %d", p.frame, p.x, p.y, got, p.alpha)
+		}
 	}
 }

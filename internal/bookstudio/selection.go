@@ -39,7 +39,7 @@ type MaskKeyframe struct {
 }
 
 type MaskStroke struct {
-	Tool   string      `json:"tool" says:"Box from opposite corners, or paint or erase along a path."`
+	Tool   string      `json:"tool" says:"Box or paint to start, then paint or erase. Video keyframes can end with protect strokes for independently moving foreground."`
 	Width  float64     `json:"width,omitzero" says:"Brush diameter as a fraction of the shorter side."`
 	Points []MaskPoint `json:"points" says:"Fractions of source width and height from the top left."`
 }
@@ -153,8 +153,17 @@ func (s TrackedSelection) check() error {
 			if stroke.Tool == "box" && i == 0 && stroke.Width == 0 && len(p) == 2 && p[0].X < p[1].X && p[0].Y < p[1].Y {
 				continue
 			}
-			if (stroke.Tool != "paint" && !(i > 0 && stroke.Tool == "erase")) || len(p) == 0 || stroke.Width <= 0 || stroke.Width > 1 {
+			if stroke.Tool == "protect" {
+				if s.Still || i == 0 {
+					return errors.New("draw a video subject before protecting the foreground")
+				}
+			} else if i > 0 && k.Strokes[i-1].Tool == "protect" {
+				return errors.New("place foreground protection after all subject corrections")
+			} else if stroke.Tool != "paint" && !(i > 0 && stroke.Tool == "erase") {
 				return errors.New("start with a box or paint, then paint or erase with a brush")
+			}
+			if len(p) == 0 || stroke.Width <= 0 || stroke.Width > 1 {
+				return errors.New("use a brush path with a diameter within the shorter side")
 			}
 		}
 	}
@@ -232,7 +241,7 @@ func rasterBox(p, q MaskPoint) image.Rectangle {
 	return image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y))
 }
 
-// The tracked box stays whole when an erase stroke cuts out a foreground occluder.
+// The tracked box stays whole when a brush cuts out a foreground occluder.
 func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, image.Rectangle) {
 	var box image.Rectangle
 	mask := image.NewAlpha(image.Rect(0, 0, width, height))
@@ -241,24 +250,36 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 		return mask, box
 	}
 	a := s.Keys[i]
-	var dx, dy float64
-	var next MaskStroke
+	var target []MaskStroke
 	if f > 0 {
-		next = s.Keys[i+1].Strokes[0]
-		p, q := a.Strokes[0].Points[0], next.Points[0]
-		dx, dy = (q.X-p.X)*f, (q.Y-p.Y)*f
+		target = s.Keys[i+1].Strokes
 	}
+	var dx, dy float64
 	w, h := float64(width), float64(height)
 	moved := func(p MaskPoint) MaskPoint {
 		return MaskPoint{min(1, max(0, p.X+dx)) * w, min(1, max(0, p.Y+dy)) * h}
 	}
-	for _, stroke := range a.Strokes {
+	// The subject and foreground each move with their first stroke.
+	// Without a matching anchor in the next pose, hold position.
+	for j, stroke := range a.Strokes {
+		if j == 0 || stroke.Tool == "protect" && a.Strokes[j-1].Tool != "protect" {
+			dx, dy = 0, 0
+			if j > 0 {
+				for len(target) > 0 && target[0].Tool != "protect" {
+					target = target[1:]
+				}
+			}
+			if len(target) > 0 {
+				p, q := stroke.Points[0], target[0].Points[0]
+				dx, dy = (q.X-p.X)*f, (q.Y-p.Y)*f
+			}
+		}
 		p := moved(stroke.Points[0])
 		if stroke.Tool == "box" {
 			r := stroke.Points[1]
 			q := moved(r)
-			if next.Tool == "box" {
-				to := next.Points[1]
+			if len(target) > 0 && target[0].Tool == "box" {
+				to := target[0].Points[1]
 				q = MaskPoint{(r.X + (to.X-r.X)*f) * w, (r.Y + (to.Y-r.Y)*f) * h}
 			}
 			box = rasterBox(p, q)
@@ -266,7 +287,7 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 			continue
 		}
 		alpha := uint8(255)
-		if stroke.Tool == "erase" {
+		if stroke.Tool == "erase" || stroke.Tool == "protect" {
 			alpha = 0
 		}
 		radius := stroke.Width * min(w, h) / 2

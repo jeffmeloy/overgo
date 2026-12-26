@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-speed",
-      "title": "Optimize the costliest measured stage first. Compare one change at a time. Profile Go hot paths with pprof and -benchmem on saved inputs. Reuse bounded buffers and avoid frame copies and disk round trips. Keep only end-to-end wins. Expose preview and final presets. Never silently downgrade export.",
-      "steps": [
-        {
-          "id": "decoder",
-          "title": "Compare first-pass preview, fast decoding and temporal upscale at equal delivered size.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAvatarDecoderTradeoff$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "cmd/evaluate",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "Replay saved first-pass and refined latents with full H3 and compatible Sol-H3 24L or FastH3 8L. For drafts test omitting refinement. If pixels dominate compare lower-resolution generation plus NanoVSR to native delivery. Charge transfers, decode, upscale, playback and peak memory. Check lips, eyes, teeth, seams, identity and shimmer. Confirm first playable frame and total cost once for the winner. Keep full export if detail suffers. Optional weights cannot block the first-pass preview."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-gui",
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [

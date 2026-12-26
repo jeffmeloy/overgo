@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -91,6 +92,7 @@ type mp4Encoder struct {
 	webm bool
 	// muxDir holds the second input and a seekable MP4 for AAC edit lists.
 	muxDir     string
+	preview    image.Point
 	audio      media.DecodedAudio
 	audioReady sync.WaitGroup
 	audioErr   error
@@ -98,9 +100,9 @@ type mp4Encoder struct {
 
 // muxClip feeds the same raw frame pipe for silent and paired clips. The
 // private working directory keeps random paths out of the encoding record.
-func muxClip(ctx context.Context, format ClipFormat, fps int, decodeAudio func(context.Context) (media.DecodedAudio, error), generate func(VideoFrameSink) error) (video EncodedVideo, err error) {
-	webm := format == webmClip
-	if !webm && decodeAudio == nil {
+func (tracks fl2vaTracks) muxClip(ctx context.Context, fps int, generate func(VideoFrameSink) error) (video EncodedVideo, err error) {
+	webm, decodeAudio := tracks.clip.Format == webmClip, tracks.audio
+	if !webm && decodeAudio == nil && tracks.preview == (image.Point{}) {
 		return WriteClip(ctx, mp4Clip, ClipFinish{}, fps, SignedUnitPixels, generate)
 	}
 	videoCodec, audioCodec := "libx264", "aac"
@@ -120,6 +122,7 @@ func muxClip(ctx context.Context, format ClipFormat, fps int, decodeAudio func(c
 		return video, err
 	}
 	encoder.webm = webm
+	encoder.preview = tracks.preview
 	if webm {
 		// Row threading lets eight workers share the two VP9 tile columns.
 		// At 864x480 the faster search with CRF 22 raised source PSNR
@@ -218,6 +221,10 @@ func (s *mp4Encoder) start(height, width int) error {
 		// The frame is tagged as it comes, so FFmpeg converts nothing: untagged, it was read as BT.601 and converted.
 		input = append(slices.Clone(bt709Tags), centredChroma...)
 		conversion, frameBytes = input, yuv420Bytes(height, width)
+	} else if s.preview != (image.Point{}) {
+		// Resize in the existing RGB to BT.709 conversion, without a second pipe or a full-size frame copy.
+		filter := fmt.Sprintf("scale=%d:%d:flags=bicubic:out_color_matrix=bt709:out_range=tv,setsar=1", s.preview.X, s.preview.Y)
+		conversion = append([]string{"-vf", filter}, bt709Tags...)
 	}
 	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...)
 	args = append(args, "-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0")
@@ -382,9 +389,13 @@ func (s *mp4Encoder) Finish() (EncodedVideo, error) {
 			return EncodedVideo{}, err
 		}
 	}
+	width, height := s.width, s.height
+	if s.preview != (image.Point{}) {
+		width, height = s.preview.X, s.preview.Y
+	}
 	return EncodedVideo{
 		Data: data, MediaType: mediaType, Frames: s.frames, Channels: media.RGBChannels,
-		Height: s.height, Width: s.width, FPS: s.fps, ChangedPixels: s.changed, Encoding: s.encoding,
+		Height: height, Width: width, FPS: s.fps, ChangedPixels: s.changed, Encoding: s.encoding,
 	}, nil
 }
 

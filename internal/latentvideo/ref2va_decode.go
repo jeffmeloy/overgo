@@ -97,13 +97,14 @@ func (c Ref2VAClips) decode(ctx context.Context, root string) (encoded EncodedVi
 			}
 			tracks.audio = func(context.Context) (media.DecodedAudio, error) { return *c.driving, nil }
 		}
+		tracks.preview = c.preview
 		encoded, err = o.mux(ctx, tracks)
 		return err
 	})
 	return encoded, err
 }
 
-// DecodeRef2VA writes the refined video with the original driving track, when present.
+// DecodeRef2VA writes the selected video with the original driving track, when present.
 // Otherwise it uses the first pass’s generated sound, or the clip’s own if there is no first pass.
 func (c Ref2VAClips) DecodeRef2VA(ctx context.Context, root, output string) (err error) {
 	if _, err := os.Lstat(output); err == nil {

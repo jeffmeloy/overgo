@@ -16,6 +16,7 @@ import (
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
+	"overgo/internal/mediatest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
@@ -427,41 +428,8 @@ func TestH3DrivenSpeech(t *testing.T) {
 	}{
 		{control, [2]bool{true, true}}, {early, [2]bool{true, false}}, {late, [2]bool{false, true}},
 	} {
-		const plane = 144 * 172
 		pixels := decode(pair.clip, "-an", "-vf", "scale=144:172", "-pix_fmt", "gray", "-f", "rawvideo")
-		if len(pixels) != 56*plane {
-			t.Fatalf("unexpected video length %d", len(pixels))
-		}
-		for window, start := range []int{0, 30} {
-			var mouth, face int
-			for frame := start + 1; frame <= start+24; frame++ {
-				change := func(offset, top, left, width int) int {
-					total := 0
-					for y := top; y < top+28; y++ {
-						for x := left; x < left+width; x++ {
-							i := frame*plane + y*144 + x
-							delta := int(pixels[i]) - int(pixels[i-plane+offset])
-							total += max(delta, -delta)
-						}
-					}
-					return total
-				}
-				best, shift := math.MaxInt, 0
-				for y := -6; y <= 6; y++ {
-					for x := -6; x <= 6; x++ {
-						if d := change(y*144+x, 44, 38, 62); d < best {
-							best, shift = d, y*144+x
-						}
-					}
-				}
-				face += best
-				mouth += change(shift, 75, 43, 56)
-			}
-			t.Logf("%s frame %d mouth/face motion %.2f", pair.clip, start, float64(mouth*62)/float64(face*56))
-			if face == 0 || (mouth*62 > face*56) != pair.speaking[window] {
-				t.Errorf("mouth activity at frame %d in %s does not follow speech", start, pair.clip)
-			}
-		}
+		mediatest.InesSpeech(t, pair.clip, pixels, pair.speaking)
 	}
 	wave := func(path string) []float32 {
 		return testcheck.Must(media.DecodeFloat32LE(decode(path, "-vn", "-f", "f32le")))(t)

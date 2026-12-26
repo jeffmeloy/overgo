@@ -55,11 +55,15 @@ func Ref2VA() Ref2VAProfile {
 	}
 }
 
-// ran is what a shot's clip was made at: its refined size, its frames and the steps of both passes. The scorecard left
-// the shot's time out without it and asked for it again in every cycle.
-func (p Ref2VAProfile) ran(clip EncodedVideo) media.Preset {
-	return media.Preset{Width: clip.Width, Height: clip.Height, Frames: clip.Frames, Steps: len(p.Sigmas) - 1 + p.RefineSteps,
-		Sampler: "two-pass ER-SDE", Shift: latentimage.H3VideoShift}
+// ran reports the delivered canvas and only the steps that actually ran.
+func (p Ref2VAProfile) ran(clip EncodedVideo, draft bool) media.Preset {
+	ran := media.Preset{Width: clip.Width, Height: clip.Height, Frames: clip.Frames, Steps: len(p.Sigmas) - 1,
+		Sampler: "draft ER-SDE", Shift: latentimage.H3VideoShift}
+	if !draft {
+		ran.Steps += p.RefineSteps
+		ran.Sampler = "two-pass ER-SDE"
+	}
+	return ran
 }
 
 // checkClip refuses canvases off the size grid or past its widest side, a refinement no larger than its first pass
@@ -153,7 +157,7 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 	return c.tokens, c.tags, pack.write(output, canvas)
 }
 
-// Ref2VADraw is one two-pass shot: its prompt, seed, the first pass's canvas and the refinement's, and its frames.
+// Ref2VADraw draws two passes unless Draft asks to resize the first pass at encode time.
 // Continuation, where given, makes it a later hop whose first pass continues from the previous hop's saved tail, and
 // Drift pulls that pass toward hop 1's numbers; SaveTail saves the first pass's tail for the next hop.
 type Ref2VADraw struct {
@@ -166,8 +170,11 @@ type Ref2VADraw struct {
 	Continuation string
 	Drift        *[2][fl2vaChannels]float32
 	SaveTail     bool
+	Draft        bool
 	refs         ref2vaSources
 }
+
+var errDraftTail = errors.New("Ref2VA: continuing a shot or saving its tail requires the final preset")
 
 // Ref2VADrift is hop 1's drift numbers as BookStudio's drift file holds them, [[24 means],[24 deviations]], each
 // rounded to float32 from the float64 it is read as, as torch takes them.
@@ -216,6 +223,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
 		return clips, err
 	}
+	if shot.Draft && (shot.SaveTail || shot.Continuation != "" || shot.Drift != nil) {
+		return clips, errDraftTail
+	}
 	if shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
 		return clips, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
 	}
@@ -255,14 +265,20 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		if err := ref2vaPart(ctx, name+" sample", func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
 			return clips, err
 		}
-		clips.Refined = clip
 		if i == 0 {
-			clips.First, clips.Upscaled = clip, filepath.Join(dir, "upscaled.safetensors")
+			clips.First = clip
+			if shot.Draft {
+				clips.preview = shot.Canvases[1]
+				break
+			}
+			clips.Upscaled = filepath.Join(dir, "upscaled.safetensors")
 			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
 				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, shot.Canvases[1].X, shot.Canvases[1].Y)
 			}); err != nil {
 				return clips, err
 			}
+		} else {
+			clips.Refined = clip
 		}
 	}
 	if shot.SaveTail {
@@ -280,7 +296,8 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	return clips, nil
 }
 
-// Ref2VAShot is the page request of a two-pass reference shot. Its reference slots are filled in order: the words
+// Ref2VAShot requests a two-pass reference shot by default. Preset "draft" delivers a resized first pass.
+// Its reference slots are filled in order: the words
 // number the pictures (<Picture 1>) and the sounds (<Audio 1>) as the slots do. The step counts and the refinement's
 // strength are the recipe's own, which a request may state and may not change. A silent shot is one that takes no
 // reference sound, as BookStudio's graph wires none for it: its clip keeps the audio track the model draws, as that
@@ -291,6 +308,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 // the 32B.
 type Ref2VAShot struct {
 	Prompt        string      `json:"prompt" role:"prompt"`
+	Preset        string      `json:"preset,omitempty" role:"preset"`
 	Width         int         `json:"width,omitempty" role:"width"`
 	Height        int         `json:"height,omitempty" role:"height"`
 	Frames        int         `json:"frames,omitempty" role:"frames"`
@@ -355,6 +373,15 @@ func (shot Ref2VAShot) canvases(p Ref2VAProfile) [2]image.Point {
 // overlap and more frames than those, as v14 refuses a continued hop without its drift file.
 func (shot Ref2VAShot) Validate() error {
 	p := Ref2VA()
+	switch shot.Preset {
+	case "", "final":
+	case "draft":
+		if shot.SaveTail || shot.Continuation.Valid() {
+			return errDraftTail
+		}
+	default:
+		return errors.New("Ref2VA: preset must be final or draft")
+	}
 	if strings.TrimSpace(shot.Prompt) == "" || shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
 		return errors.New("Ref2VA: expected a prompt and a nonnegative seed")
 	}
@@ -432,10 +459,11 @@ func (r *Ref2VARuntime) Close() error {
 	return os.RemoveAll(dir)
 }
 
-// Ref2VAClips are the latents a shot draws: its first pass, that pass resized to the second canvas, and the refined
-// clip; and, where the shot saves its tail, the end of both passes and, for a first hop, the drift reference it computed.
+// Ref2VAClips holds the first pass and, for final output, the upscaled and refined latents.
+// A saved tail contains the end of both passes and, on a first hop, the drift reference.
 type Ref2VAClips struct {
 	driving                        *media.DecodedAudio
+	preview                        image.Point // only an explicit draft has a pixel resize target
 	First, Upscaled, Refined, Tail string
 	Reference                      *[2][fl2vaChannels]float32
 }
@@ -462,15 +490,20 @@ func (c Ref2VAClips) saveTail(dir string, continued bool) (Ref2VAClips, error) {
 	return c, writeRef2VATail(c.Tail, video, audio, grid, overlap, finished, [2]int(refined[1:3]))
 }
 
-// Saved are the two clips a shot's decode takes (DecodeRef2VA): the refined one, whose video it decodes, and the first
-// pass's, whose audio BookStudio's graph keeps (LTXVSeparateAVLatent).
-func (c Ref2VAClips) Saved() (clip, sound string) { return c.Refined, c.First }
+// Saved pairs refined video with the first pass's sound. Only a draft reads both from the first pass.
+func (c Ref2VAClips) Saved() (clip, sound string) {
+	if c.preview != (image.Point{}) {
+		return c.First, ""
+	}
+	return c.Refined, c.First
+}
 
 // prepare reads the shot's stored references, refusing a sound the audio VAE does not read before anything is opened
 // on the card, makes the request's directory and writes there the stored tail a continued hop reads.
 func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADraw, error) {
 	p := Ref2VA()
 	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames), SaveTail: shot.SaveTail}
+	draw.Draft = shot.Preset == "draft"
 	draw.Prompt, draw.PlatosKey = shot.Prompt, shot.PlatosKey
 	pictures, sounds, _ := shot.references()
 	draw.refs = ref2vaSources{pictures: pictures, sounds: sounds, last: r.last}
@@ -534,7 +567,7 @@ func (r *Ref2VARuntime) decode(ctx context.Context, drawn Ref2VAClips) (EncodedV
 	if err != nil {
 		return video, err
 	}
-	video.Preset = Ref2VA().ran(video)
+	video.Preset = Ref2VA().ran(video, drawn.preview != (image.Point{}))
 	if drawn.Tail == "" {
 		return video, nil
 	}

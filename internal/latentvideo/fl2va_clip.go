@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"path/filepath"
 	"strings"
 
@@ -226,14 +227,15 @@ func LoadFL2VAOutput(ctx context.Context, store artifact.Repository, root string
 }
 
 type fl2vaTracks struct {
-	visible int // optional number of frames to deliver from a padded clip
+	preview image.Point // delivery canvas for a resized first pass
+	visible int         // optional number of frames to deliver from a padded clip
 	clip    FL2VAClip
 	audio   func(context.Context) (media.DecodedAudio, error)
 }
 
 func (o FL2VAOutput) mux(ctx context.Context, tracks fl2vaTracks) (EncodedVideo, error) {
 	v := tracks.clip.Video
-	return muxClip(ctx, tracks.clip.Format, o.profile.FPS, tracks.audio, func(sink VideoFrameSink) error {
+	return tracks.muxClip(ctx, o.profile.FPS, func(sink VideoFrameSink) error {
 		if tracks.clip.VideoLatent != nil {
 			if tracks.visible > 0 && tracks.visible < v.Frames {
 				deliver := sink

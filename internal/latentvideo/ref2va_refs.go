@@ -267,6 +267,10 @@ func (shot Ref2VADraw) conditions(ctx context.Context, root string) (ref2vaPack,
 			return ref2vaPack{}, nil, err
 		}
 	}
-	pack, err := shot.pack(ctx, root, shot.Canvases[:], shot.refs)
+	canvases := shot.Canvases[:]
+	if shot.Draft {
+		canvases = canvases[:1]
+	}
+	pack, err := shot.pack(ctx, root, canvases, shot.refs)
 	return pack, driving, err
 }

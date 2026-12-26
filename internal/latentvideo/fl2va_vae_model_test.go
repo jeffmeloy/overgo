@@ -85,7 +85,7 @@ func TestSharedVAETilingAndFlashAttention(t *testing.T) {
 				t.Errorf("%s frame %d RMS %g exceeds one 8-bit level", pair, i, rms)
 			}
 		}
-		video := testcheck.Must(muxClip(t.Context(), clip.Format, o.profile.FPS, nil, func(sink VideoFrameSink) error {
+		video := testcheck.Must(fl2vaTracks{clip: clip}.muxClip(t.Context(), o.profile.FPS, func(sink VideoFrameSink) error {
 			for i, frame := range flash {
 				cpu := want[i*len(frame) : (i+1)*len(frame)]
 				check(i, "F32/CPU", base[i], cpu)

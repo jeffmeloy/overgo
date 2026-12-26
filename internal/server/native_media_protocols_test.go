@@ -567,6 +567,15 @@ func testBookStudioShots(t *testing.T) {
 	// One attachment drives the shot. Its duration replaces the frame control, and its ID and the portrait's
 	// must reach the run under both the native and the catalog spellings.
 	ids := `"mode":"t2v","reference_1":"` + pic.String() + `","driving_audio":"` + audio.String() + `"`
+	preset := nativeControl(c.Controls, "preset")
+	if preset.Default != "final" || !reflect.DeepEqual(preset.Choices, []string{"final", "draft"}) || preset.Help == "" {
+		t.Fatalf("missing final and draft controls: %+v", preset)
+	}
+	for _, choice := range preset.Choices {
+		if input := send(driven+`,"preset":"`+choice+`"`, 200); input["preset"] != choice || input["driving_audio"] != audio.String() {
+			t.Fatal(input)
+		}
+	}
 	for _, body := range []string{driven, ids} {
 		input := send(body, 200)
 		if input["reference_1"] != pic.String() || input["driving_audio"] != audio.String() || input["frames"] != nil ||
@@ -575,6 +584,7 @@ func testBookStudioShots(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{
+		driven + `,"preset":"fast"`, sounds + `,"preset":"draft","save_tail":true`,
 		strings.Replace(driven, portrait+",", "", 1),
 		strings.Replace(driven, ref("driving_audio", audio), "["+ref("driving_audio", audio)+"]", 1),
 		strings.Replace(driven, `"role":"driving_audio"`, `"role":"reference_audio"`, 1),

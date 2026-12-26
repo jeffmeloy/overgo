@@ -242,8 +242,9 @@ func TestH3WebMTileWorkers(t *testing.T) {
 	baseline.webm = true
 	baseline.codec = []string{"-c:v", "libvpx-vp9", "-threads", "2", "-fflags", "+bitexact"}
 	old := testcheck.Must(writeClip(ctx, baseline, feed))(t)
-	got := testcheck.Must(muxClip(ctx, webmClip, 24, nil, feed))(t)
-	again := testcheck.Must(muxClip(ctx, webmClip, 24, nil, feed))(t)
+	tracks := fl2vaTracks{clip: FL2VAClip{Format: webmClip}}
+	got := testcheck.Must(tracks.muxClip(ctx, 24, feed))(t)
+	again := testcheck.Must(tracks.muxClip(ctx, 24, feed))(t)
 	if !bytes.Equal(got.Data, again.Data) || got.ChangedPixels == 0 || got.ChangedPixels != old.ChangedPixels || got.Frames != frames {
 		t.Fatal("inconsistent VP9 replay")
 	}

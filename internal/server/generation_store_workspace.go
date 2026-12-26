@@ -31,6 +31,7 @@ import (
 // media artifact an executor's output becomes.
 type generationCatalog struct {
 	Avatar  media.AvatarRenderer
+	encoder avatarEncoder
 	Execute map[recipe.Task]capabilityruntime.Executor
 	// Preview shows, per task that previews, what a run reads of its input before any run (a MOSS depth section's map).
 	Preview       map[recipe.Task]capabilityruntime.Executor
@@ -56,6 +57,7 @@ func BindGenerationCatalog[
 		// answer has none.
 		Leveller() func(directory string) ([]float64, error)
 		AvatarRenderer() media.AvatarRenderer
+		avatarEncoder
 	},
 ](
 	catalog map[recipe.Task]Capability,
@@ -65,9 +67,11 @@ func BindGenerationCatalog[
 	execute, preview := make(map[recipe.Task]capabilityruntime.Executor, len(catalog)), map[recipe.Task]capabilityruntime.Executor{}
 	levels := map[recipe.Task]func(string) ([]float64, error){}
 	var avatar media.AvatarRenderer
+	var encoder avatarEncoder
 	for task, capability := range catalog {
 		if task == recipe.TaskVideoGen {
 			avatar = capability.AvatarRenderer()
+			encoder = capability
 		}
 		execute[task] = capability.Executor()
 		if previewer := capability.Previewer(); previewer != nil {
@@ -79,6 +83,7 @@ func BindGenerationCatalog[
 	}
 	return generationCatalog{
 		Avatar:  avatar,
+		encoder: encoder,
 		Execute: execute,
 		Preview: preview,
 		Controls: func(entry recipe.ModuleID, directory string) ([]workflowControl, string) {
@@ -234,14 +239,16 @@ func (workspace *storeGenerationWorkspace) listing(entry discovery.CatalogEntry,
 		}
 	}
 	var avatar media.AvatarRenderer
+	var encoder avatarEncoder
 	if definition.Task == recipe.TaskVideoGen && directory != "" && nativeControl(declared, "reference_1").Media == "image" && nativeControl(declared, "driving_audio").Media == "audio" {
 		avatar = workspace.catalog.Avatar
+		encoder = workspace.catalog.encoder
 	}
 	return WorkflowCapability{
 		Task: definition.Task, Recipe: definition.ID, Stages: stages,
 		Inputs: definition.Inputs, Outputs: definition.Outputs, Controls: declared, Levels: levels,
 		Model: entry.Model, Name: filepath.Base(directory), Location: entry.Location, Refusal: refusal, Verification: state,
-		execution: execution, directory: directory, avatar: avatar,
+		execution: execution, directory: directory, avatar: avatar, encoder: encoder,
 	}, true
 }
 

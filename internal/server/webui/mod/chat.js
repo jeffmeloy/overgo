@@ -76,6 +76,7 @@
       let controller = null;
       let activeTurn = null;
       let activeOperation = null;
+      let avatar;
       let recoveryRow = null;
       let actionPending = false;
       const selected = overgo.conversation();
@@ -498,8 +499,9 @@
         }
       }
       // The page's Escape stops this mount's turn; the page forgets it when the mount ends.
-      const stopTurn = window.overgo.stopTurn = () => {
+      const stopTurn = window.overgo.stopTurn = (keepMic = false) => {
         if (overgo.signal.aborted) return;
+        if (!keepMic) avatar?.end();
         if (activeTurn) {
           activeTurn.stopRequested = true;
           updateBusy();
@@ -536,6 +538,7 @@
       }
       const composer = overgo.composer(panel, {
         onSubmit: submit,
+        interrupt: () => { if (avatar?.interrupt() && activeTurn) stopTurn(true); },
         onStop: stopTurn,
         onChange: () => { composer.input.setCustomValidity(''); saveDraft(); },
         takesAny: () => composer.mode() === 'speech' || !!artifactField(),
@@ -584,6 +587,11 @@
         onMode: (mode) => { agentHost.hidden = mode !== "agent"; if (mode === "agent") restoreAgentSession(); saveDraft(); return renderMode(mode); },
         controls: [],
       });
+      if (!capabilities.remote && capabilities.live_avatars?.length && capabilities.modes.some(m => m.id === "speech" && m.enabled)) {
+        const { chatAvatar } = await import("/avatar.js");
+        if (overgo.signal.aborted) return;
+        avatar = chatAvatar(overgo, composer, thread, capabilities.live_avatars[0], stopTurn);
+      }
       composer.input.value = typeof draft.text === "string" ? draft.text : "";
       if (Array.isArray(draft.attachments)) composer.restoreAttachments(draft.attachments.filter(item => item && typeof item.name === "string" && typeof item.mime === "string" && Number.isFinite(item.size) && item.size >= 0).map(item => ({ name: item.name, mime: item.mime, size: item.size, kind: overgo.mediaKind(item.mime), needsReattach: true,
         sourceArtifact: typeof item.sourceArtifact === 'string' ? item.sourceArtifact : undefined, sourceRun: typeof item.sourceRun === 'string' ? item.sourceRun : undefined, document: item.document === true, textApplied: item.textApplied === true })));
@@ -676,6 +684,7 @@
         finally { composer.intakeReady(); }
       }
       async function loadMode(mode) {
+        avatar?.mode(mode);
         welcomeInput.hidden = mode === 'transcription';
         welcomeInput.textContent = mode === 'speech' ? 'Enter text' : 'Ask a question';
         welcomeTitle.textContent = mode === 'transcription' ? 'Transcribe audio' : mode === 'speech' ? 'Read text aloud' : 'What would you like to work on?';
@@ -958,12 +967,14 @@
               try { sessionStorage.setItem(INFLIGHT_STORAGE, JSON.stringify({ root, response: event.id, model: turn.model })); } catch (_) { /* storage unavailable */ }
               if (turn.stopRequested) cancelTurn(turn);
             }
+            if (event.type === "token") turn.avatar?.token(event.text);
             yield event;
           }
         }
         const terminal = await thread.consume(noting(overgo.streams.responses(response)), assistant, turn.submitted);
         if (overgo.signal.aborted) return;
         if (!terminal.status) throw new Error("The response has no confirmed result. Resume to check it.");
+        turn.avatar?.finish(terminal.status);
         lastResponseID = terminal.status === "failed" ? turn.previous : latest;
         if (terminal.status === "failed" && !turn.previous && !turn.branch) { moveDraft(""); overgo.rememberConversation(null); }
         if (latest && assistant) { assistant.response = latest; thread.renderMessage(assistant, false); }
@@ -978,6 +989,7 @@
       }
 
       function turnFailure(err, turn) {
+        turn?.avatar?.finish("failed");
         if (overgo.signal.aborted) return;
         if (turn && turn.response && err.status !== 404) {
           showRecovery(err, turn);
@@ -1064,6 +1076,7 @@
         }
         welcome.remove();
         // A new turn moves on from a stopped one; its offer to continue goes.
+        avatar?.interrupt();
         panel.querySelectorAll("[data-continue]").forEach(button => button.remove());
         const parts = branch ? [] : composer.attachmentParts();
         if (branch) {
@@ -1121,6 +1134,7 @@
             "a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design");
           controller.signal.throwIfAborted();
           activeTurn = { response: "", model: modelID, previous: lastResponseID, assistant, users, branch, prompt: { text, attachments }, submitted: sent };
+          activeTurn.avatar = avatar?.begin();
           renderFacts(count ? count.input_tokens : null, null, null);
           await consumeTurn(await streamTurn("/v1/responses", request, "POST"), assistant, count ? count.input_tokens : null);
         } catch (err) {

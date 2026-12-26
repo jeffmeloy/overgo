@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"overgo/internal/artifact"
 )
@@ -86,12 +87,13 @@ func (st *Studio) Give(ctx context.Context, id, part string, use func(path strin
 // Export writes a film for an editing program: a zip archive with its timeline, its subtitles, its clips and its
 // recordings. A shot that is on screen together with the one before it is on another track.
 func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
-	film, err := st.Film(ctx, id)
+	view, err := st.State(ctx, id)
 	if err != nil {
 		return err
 	}
+	film := &view.Film
 	var parts []part
-	if film.Production.Mode != followAudio {
+	if film.Production.Mode == movie {
 		parts, err = film.timeline()
 		if err != nil {
 			return err
@@ -149,36 +151,41 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		start += each.runs
 	}
 	shown := cues(parts)
-	if film.Production.Mode == followAudio {
-		// Put the mix on one continuous track. A generated clip can contain
-		// guide audio of its own, so only its picture goes on the timeline.
-		track := film.Soundtrack
-		frame := func(sample int) int { return (sample*rate.Timebase + track.Rate - 1) / track.Rate }
-		start = frame(track.Samples)
-		for i, p := range track.Mix {
-			if err := add(fmt.Sprintf("recordings/mix-%d.wav", i+1), p.File, frame(p.From), 0, frame(p.To)-frame(p.From), &list.Audio[0]); err != nil {
-				return err
+	if o := view.Output; o != nil {
+		frame := func(sample int) int { return (sample*rate.Timebase + o.Rate - 1) / o.Rate }
+		start = frame(o.Samples)
+		caption := func(from, to int, text string) {
+			if text != "" {
+				shown = append(shown, cue{float64(from) / float64(o.Rate), float64(to) / float64(o.Rate), text})
 			}
 		}
-		shots, _, err := film.recorded()
-		if err != nil {
-			return err
-		}
-		// Use the same chapter and mix boundaries as the editor. One recorded
-		// take can span several screens with different accepted pictures.
-		view := State{Film: *film, Recorded: shots}
-		view.readerScreens()
-		view.applyPictures()
-		for _, screen := range view.Screens {
-			if runs := frame(screen.At+screen.Samples) - frame(screen.At); screen.Clip.Valid() && runs > 0 {
-				if err := add(fmt.Sprintf("clips/reader-%d.mp4", screen.At), screen.Clip, frame(screen.At), frame(screen.Offset), runs, &list.Video[0]); err != nil {
+		// Preserve the continuous mix across speaker and chapter boundaries.
+		if film.Production.Mode == followAudio {
+			for i, p := range film.Soundtrack.Mix {
+				if err := add(fmt.Sprintf("recordings/mix-%d.wav", i+1), p.File, frame(p.From), 0, frame(p.To)-frame(p.From), &list.Audio[0]); err != nil {
 					return err
 				}
 			}
+			for _, r := range film.Production.Ranges {
+				caption(r.From, r.To, r.Text)
+			}
 		}
-		for _, r := range film.Production.Ranges {
-			if r.Text != "" {
-				shown = append(shown, cue{float64(r.From) / float64(track.Rate), float64(r.To) / float64(track.Rate), r.Text})
+		for _, screen := range view.Screens {
+			at, end := frame(screen.At), screen.At+screen.Samples
+			runs := frame(end) - at
+			if runs <= 0 {
+				continue
+			}
+			if screen.Clip.Valid() {
+				if err := add(fmt.Sprintf("clips/reader-%d.mp4", screen.At), screen.Clip, at, frame(screen.Offset), runs, &list.Video[0]); err != nil {
+					return err
+				}
+			}
+			if film.Production.Mode == readScript || strings.HasPrefix(screen.Shot, "rehearsal/") {
+				if err := add(fmt.Sprintf("recordings/reader-%d.wav", screen.At), screen.Sound, at, frame(screen.SoundOffset), runs, &list.Audio[0]); err != nil {
+					return err
+				}
+				caption(screen.At, end, screen.Caption)
 			}
 		}
 	}

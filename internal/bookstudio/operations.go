@@ -186,6 +186,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		}
 		now.readerScreens()
 		now.Output = now.outputTimeline()
+		now.rehearsalScreens()
 		return &now, err
 	}
 	now.Found = film.Review()

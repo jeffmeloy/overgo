@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -211,7 +212,12 @@ func (h *Handler) nativeWorkflowRequest(
 		return WorkflowCapability{}, nil, false
 	}
 	fields := make(map[string]json.RawMessage)
-	if !h.decodeBoundedJSON(response, request, &fields) {
+	limit := int64(maxRequestBytes)
+	if task == recipe.TaskVideoGen && request.Header.Get("Accept") == "text/event-stream" {
+		// The browser keeps a microphone rehearsal private until insertion.
+		limit += int64(base64.StdEncoding.EncodedLen(maxMediaBytes))
+	}
+	if !decodeJSONBounded(response, request, &fields, limit) {
 		return WorkflowCapability{}, nil, false
 	}
 	model, err := takeNativeString(fields, "model")
@@ -345,8 +351,8 @@ func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c Workflo
 	if err == nil {
 		err = strictjson.DecodeBytes(raw, &input)
 	}
-	if err != nil || strings.TrimSpace(input.Session) == "" || !input.Portrait.Valid() || !input.Audio.Valid() {
-		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and driving_audio")))
+	if err != nil || strings.TrimSpace(input.Session) == "" || !input.Portrait.Valid() || input.Audio.Valid() == (len(input.Microphone) > 0) {
+		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and either driving_audio or microphone_wav")))
 		return
 	}
 	ctx, release := h.avatars.begin(r.Context(), input.Session, h.config.MaxConcurrent)

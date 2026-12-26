@@ -69,21 +69,7 @@ func TestAvatarStreamTimeline(t *testing.T) {
 	line := shotAttachment(t, h, media.WAVMediaType, wav)
 	body := fmt.Sprintf(`{"model":%q,"session_id":"reader","reference_1":%q,"driving_audio":%q,"prompt":"A portrait.","motion":"Speaks.","width":32,"height":32,"seed":17}`, id, portrait, line)
 	c := &h.config.Workflows.(*nativeMediaWorkspace).capabilities[0]
-	root := t.TempDir()
-	files, _ := latentvideo.Ref2VAFiles(root)
-	testcheck.NoError(t, os.MkdirAll(filepath.Dir(files.Transformer), 0700))
-	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
-	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
-	workspace := NewStoreGenerationWorkspace(h.repository, catalog, 16)
-	model := testutil.ArtifactID(t, artifact.KindModel, "local avatar")
-	profile := testcheck.Must(latentvideo.Ref2VA().Content())(t)
-	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleLatentVideoPrepare, model, profile.Descriptor.ID))(t)
-	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
-	listed, ok := workspace.listing(discovery.CatalogEntry{Model: model}, root, program, modelrecipe.CapabilityEvidenceSelection{}, "", modelrecipe.StateVerified)
-	if !ok || listed.Refusal != "" || listed.avatar.Stream == nil {
-		t.Fatalf("missing live renderer: %s", listed.Refusal)
-	}
-	c.Controls, c.directory, c.avatar = listed.Controls, listed.directory, listed.avatar
+	bindAvatarFixture(t, h, c)
 	for _, bad := range []string{strings.Replace(body, portrait.String(), line.String(), 1), strings.Replace(body, `"width":32`, `"width":33`, 1), strings.Replace(body, `"motion"`, `"frames"`, 1)} {
 		rejected := httptest.NewRecorder()
 		h.ServeHTTP(rejected, request(bad))
@@ -323,3 +309,23 @@ func TestAvatarStreamTimeline(t *testing.T) {
 type discardAvatarFlush struct{}
 
 func (discardAvatarFlush) Flush() {}
+
+func bindAvatarFixture(t *testing.T, h *Handler, c *WorkflowCapability) {
+	t.Helper()
+	root := t.TempDir()
+	files, _ := latentvideo.Ref2VAFiles(root)
+	testcheck.NoError(t, os.MkdirAll(filepath.Dir(files.Transformer), 0700))
+	testcheck.NoError(t, os.WriteFile(files.Transformer, nil, 0600))
+	catalog := BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	workspace := NewStoreGenerationWorkspace(h.repository, catalog, 16)
+	model := testutil.ArtifactID(t, artifact.KindModel, "local avatar")
+	profile := testcheck.Must(latentvideo.Ref2VA().Content())(t)
+	definition := testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleLatentVideoPrepare, model, profile.Descriptor.ID))(t)
+	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
+	listed, ok := workspace.listing(discovery.CatalogEntry{Model: model}, root, program, modelrecipe.CapabilityEvidenceSelection{}, "", modelrecipe.StateVerified)
+	if !ok || listed.Refusal != "" || listed.avatar.Stream == nil {
+		t.Fatalf("missing live renderer: %s", listed.Refusal)
+	}
+	listed.Recipe = c.Recipe
+	*c = listed
+}

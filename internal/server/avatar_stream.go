@@ -71,17 +71,24 @@ func (s *avatarSessions) begin(parent context.Context, session string, limit int
 }
 
 type avatarInput struct {
-	Session  string      `json:"session_id"`
-	Portrait artifact.ID `json:"reference_1"`
-	Audio    artifact.ID `json:"driving_audio"`
-	Prompt   string      `json:"prompt"`
-	Motion   string      `json:"motion"`
-	Width    int         `json:"width"`
-	Height   int         `json:"height"`
-	Seed     int64       `json:"seed"`
+	Session    string      `json:"session_id"`
+	Record     bool        `json:"record"`
+	Portrait   artifact.ID `json:"reference_1"`
+	Audio      artifact.ID `json:"driving_audio"`
+	Microphone []byte      `json:"microphone_wav"`
+	Prompt     string      `json:"prompt"`
+	Motion     string      `json:"motion"`
+	Width      int         `json:"width"`
+	Height     int         `json:"height"`
+	Seed       int64       `json:"seed"`
+}
+
+type avatarEncoder interface {
+	EncodeAvatar(ctx context.Context, fps, height, width int, stream func(func(media.AvatarFrame) error) error) ([]byte, error)
 }
 
 type avatarTurn struct {
+	record  bool
 	request media.AvatarRequest
 	plan    media.AvatarClock
 	sources []artifact.ID
@@ -97,14 +104,20 @@ func (in avatarInput) prepare(ctx context.Context, store artifact.Reader, render
 	if err != nil {
 		return nil, fmt.Errorf("reference_1: %w", err)
 	}
-	line, err := artifact.RequireTypedContent(ctx, store, in.Audio)
-	if err != nil {
-		return nil, fmt.Errorf("driving_audio: %w", err)
+	sources := []artifact.ID{in.Portrait}
+	data := in.Microphone
+	if in.Audio.Valid() {
+		line, err := artifact.RequireTypedContent(ctx, store, in.Audio)
+		if err != nil {
+			return nil, fmt.Errorf("driving_audio: %w", err)
+		}
+		data = line.Data
+		sources = append(sources, in.Audio)
 	}
-	if len(line.Data) > maxMediaBytes {
+	if len(data) > maxMediaBytes {
 		return nil, errors.New("driving_audio exceeds the media limit")
 	}
-	audio, _, err := media.DecodeAudio(ctx, line.Data, 4*uint64(len(line.Data)))
+	audio, _, err := media.DecodeAudio(ctx, data, 4*uint64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("driving_audio: %w", err)
 	}
@@ -113,7 +126,7 @@ func (in avatarInput) prepare(ctx context.Context, store artifact.Reader, render
 	if err != nil {
 		return nil, err
 	}
-	return &avatarTurn{request: request, plan: plan, sources: []artifact.ID{in.Portrait, in.Audio}}, nil
+	return &avatarTurn{record: in.Record, request: request, plan: plan, sources: sources}, nil
 }
 
 // The created event declares the clock. Each frame carries a single RGB24
@@ -148,7 +161,7 @@ func (t *avatarTurn) serve(ctx context.Context, w http.ResponseWriter, id artifa
 		return operation.Completion{}, err
 	}
 	frames := newAvatarFrames(t, clock)
-	err := c.avatar.Stream(ctx, c.directory, r, frames.send)
+	err := frames.render(ctx, c, clock)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -231,4 +244,35 @@ func (f *avatarFrames) send(frame media.AvatarFrame) error {
 	}
 	f.next++
 	return nil
+}
+
+// Only an armed rehearsal encodes pictures. Return the temporary silent
+// clip to the caller, who can discard it or insert it alongside the
+// original speech. No second draw, microphone mix or wall-clock recapture.
+func (f *avatarFrames) render(ctx context.Context, c WorkflowCapability, clock avatarTimeline) error {
+	r := f.turn.request
+	if !f.turn.record {
+		return c.avatar.Stream(ctx, c.directory, r, f.send)
+	}
+	if c.encoder == nil {
+		return errors.New("the video recipe cannot record a rehearsal")
+	}
+	clip, err := c.encoder.EncodeAvatar(ctx, clock.FPS, r.Height, r.Width, func(encode func(media.AvatarFrame) error) error {
+		return c.avatar.Stream(ctx, c.directory, r, func(frame media.AvatarFrame) error {
+			if err := f.send(frame); err != nil {
+				return err
+			}
+			return encode(frame)
+		})
+	})
+	if err != nil {
+		return err
+	}
+	if f.next == clock.Frames && ctx.Err() == nil {
+		f.turn.stream.named("take", struct {
+			Turn artifact.ID `json:"turn_id"`
+			MP4  []byte      `json:"mp4"`
+		}{clock.Turn, clip})
+	}
+	return f.turn.stream.stopped()
 }

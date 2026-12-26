@@ -235,6 +235,8 @@
       });
       const { readerOutput } = await import("/reader_output.js");
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
+      const { rehearsals } = await import("/rehearsal.js");
+      const rehearsal = rehearsals(overgo, act);
       const { mixedTimeline } = await import("/mixed_timeline.js");
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output });
       const { trackedSelection } = await import("/tracked_selection.js");
@@ -249,6 +251,7 @@
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
         trouble.replaceChildren();
         if (film && (film.id !== now?.id || film.production.mode !== now.production.mode)) {
+          rehearsal.reset();
           for (const player of view.querySelectorAll("video, audio")) player.pause();
         }
         film = now;
@@ -499,6 +502,7 @@
       }
 
       function presenterForm(id, saved, preview, revision, running) {
+        rehearsal.reset();
         const speakers = saved.presenters || [], overrides = saved.overrides || [], selection = saved.preview || {};
         const reading = saved.mode === "avatar-script";
         const input = (label, control, value) => {
@@ -648,7 +652,12 @@
           ].filter(Boolean));
         }
         const form = card("Presenter", grid(named(scene), named(speaker)), editor, message, results);
-        const pending = () => {
+        const live = current && rehearsal.card(id, saved, current, preview.portrait,
+          Array.isArray(media) && media.find(c => c.task === "speech" && !c.refusal && (!saved.speech || c.recipe === saved.speech)));
+        if (live) form.append(live);
+        const pending = event => {
+          if (live?.contains(event.target)) return;
+          if (live) { rehearsal.reset(); live.hidden = true; }
           for (const player of form.querySelectorAll("audio, video")) player.pause();
           results.hidden = true;
           message.textContent = "Save the presenter to preview these changes.";

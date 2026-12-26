@@ -166,7 +166,7 @@ func (st *Studio) soundtrackFile(ctx context.Context, dir string, r *rendition) 
 				return err
 			}
 			err := st.stored(ctx, []artifact.ID{piece.File}, func(folder string) error {
-				filter := fmt.Sprintf("aresample=%d,atrim=start_sample=%d:end_sample=%d", r.rate, start-piece.From, end-piece.From)
+				filter := fmt.Sprintf("aresample=%d,atrim=start_sample=%d:end_sample=%d", r.rate, start-piece.From+piece.Offset, end-piece.From+piece.Offset)
 				if _, err := ffmpeg(ctx, folder, "-i", piece.File.DigestHex(), "-map", "0:a:0", "-af", filter, "-ac", "2", "-f", "f32le", "part"); err != nil {
 					return err
 				}

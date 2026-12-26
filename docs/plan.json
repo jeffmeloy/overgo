@@ -27,20 +27,6 @@
           "rationale": "Measure cold and warm turns on Ada. Reuse unchanged portrait and prompt conditioning and avoid repeated audio work first. Test low-priority decode overlap with bounded buffers and CUDA events only where it helps. For measured transfer stalls keep weights hot, double-buffer pinned overflow only. Test INT8 before W4A8 on SM89. Compare one change at a time on output, sync, identity, cancellation, first chunk, transfers, peak memory and chat latency. Confirm gains in the conversation trial."
         },
         {
-          "id": "voice-turns",
-          "title": "Interrupt a synchronized reply in Chat and keep a rehearsal take in BookStudio.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",
-          "files": [
-            "internal/server",
-            "internal/speechactivity",
-            "internal/speechrecognition",
-            "internal/speechsynth",
-            "internal/mediacapability",
-            "internal/bookstudio"
-          ],
-          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available."
-        },
-        {
           "id": "single-gpu",
           "title": "Sustain an interruptible 24 fps local conversation on the 48 GiB RTX 4090 D.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
@@ -52,10 +38,7 @@
             "internal/inference",
             "cmd/evaluate"
           ],
-          "rationale": "Run local ASR, chat, TTS and video together at 288 by 384, 24 fps. Measure cold and warm speech-end to audible and visible reply, buffer depth, sync, interruption delay and peak VRAM and RAM. Require first playback before render ends, 24 unique frames/s without stalls or accumulating delay across turns, sync within one frame and no stale media after interrupt. Report first chunk and whole turn separately. If short, retry only the measured bottleneck.",
-          "depends_on": [
-            "avatar-live/voice-turns"
-          ]
+          "rationale": "Run local ASR, chat, TTS and video together at 288 by 384, 24 fps. Measure cold and warm speech-end to audible and visible reply, buffer depth, sync, interruption delay and peak VRAM and RAM. Require first playback before render ends, 24 unique frames/s without stalls or accumulating delay across turns, sync within one frame and no stale media after interrupt. Report first chunk and whole turn separately. If short, retry only the measured bottleneck."
         },
         {
           "id": "alternate-engine",

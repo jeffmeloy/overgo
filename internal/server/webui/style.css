@@ -862,3 +862,5 @@ table.grid th::first-letter { text-transform:uppercase; }
 .studio-monitor ~ canvas, .studio-monitor ~ input[type=range] { display: block; width: 100%; max-width: 48rem; }
 .studio-monitor > .studio-mask { touch-action: none; cursor: crosshair; opacity: .55; }
 #panel-bookstudio input:is([type=range], [type=number], [type=file]) { min-height: 32px; }
+
+.live-avatar { display:block; width:auto; max-width:100%; height:min(240px, 28dvh); border-radius:var(--radius-m); }

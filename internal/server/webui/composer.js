@@ -66,20 +66,46 @@
     const scheduledChunks = 2;
     return {
       get played() { return played; },
-      async append(chunk) {
+      async append(chunk, picture) {
         await ready; check();
-        if (chunk.channels !== 1 || !Number.isInteger(chunk.sample_rate) || chunk.sample_rate <= 0 || typeof chunk.pcm_f32le !== 'string' || !chunk.pcm_f32le.length) throw new Error('Speech stream returned invalid provisional audio.');
+        if (![1, 2].includes(chunk.channels) || !Number.isInteger(chunk.sample_rate) || chunk.sample_rate <= 0 || typeof chunk.pcm_f32le !== 'string' || !chunk.pcm_f32le.length) throw new Error('Speech stream returned invalid provisional audio.');
         while (pending.size >= scheduledChunks) { await pending.values().next().value.ended; check(); }
         const bytes = Uint8Array.from(atob(chunk.pcm_f32le), value => value.charCodeAt(0)), width = Float32Array.BYTES_PER_ELEMENT;
-        if (bytes.length % width) throw new Error('Speech stream returned a partial sample.');
-        const buffer = context.createBuffer(chunk.channels, bytes.length / width, chunk.sample_rate), samples = buffer.getChannelData(0), view = new DataView(bytes.buffer);
-        for (let at = 0; at < samples.length; at++) { const value = view.getFloat32(at * width, true); if (!Number.isFinite(value)) throw new Error('Speech stream returned a non-finite sample.'); samples[at] = value; }
+        const length = bytes.length / (width * chunk.channels);
+        if (!Number.isInteger(length) || picture && length !== chunk.sample_end - chunk.sample_start) throw new Error('Speech stream returned a partial sample interval.');
+        const buffer = context.createBuffer(chunk.channels, length, chunk.sample_rate), view = new DataView(bytes.buffer);
+        for (let channel = 0; channel < chunk.channels; channel++) {
+          const samples = buffer.getChannelData(channel);
+          for (let i = 0; i < length; i++) {
+            const value = view.getFloat32((i * chunk.channels + channel) * width, true);
+            if (!Number.isFinite(value)) throw new Error('Speech stream returned a non-finite sample.');
+            samples[i] = value;
+          }
+        }
+        this.schedule(buffer, picture);
+      },
+      async fallback(blob) {
+        check();
+        const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+        await ready; check();
+        this.schedule(buffer);
+      },
+      schedule(buffer, picture) {
         const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination);
         let finish, finished = false;
-        const ended = new Promise(resolve => { finish = () => { if (finished) return; finished = true; source.disconnect(); pending.delete(item); resolve(); }; });
+        let frame;
+        const ended = new Promise(resolve => { finish = () => { if (finished) return; finished = true; if (frame) cancelAnimationFrame(frame); source.disconnect(); pending.delete(item); resolve(); }; });
         const item = { source, ended, finish }; pending.add(item); source.onended = finish;
         const start = Math.max(context.currentTime, end); end = start + buffer.duration;
         source.start(start); played = true;
+        if (picture) {
+          const show = () => {
+            if (finished || stopped) return;
+            if (context.currentTime >= start) picture();
+            else frame = requestAnimationFrame(show);
+          };
+          show();
+        }
       },
       async drain() { await Promise.all([...pending].map(item => item.ended)); check(); },
       async close() { signal.removeEventListener('abort', stop); stop(); await context.close(); },
@@ -88,7 +114,7 @@
 
   async function runSpeech(capability, input, parent, sources, lifecycle) {
     const halt = new AbortController(), signal = parent ? AbortSignal.any([parent, halt.signal]) : halt.signal;
-    const player = speechPlayer(signal);
+    const player = lifecycle?.deferPlayback ? null : speechPlayer(signal);
     if (lifecycle?.streaming) lifecycle.streaming(() => halt.abort());
     let accepted = false, completed, sequence = 0;
     try {
@@ -102,7 +128,7 @@
         if (event === 'created' && data?.operation !== id) throw new Error('Speech operation identity changed.');
         if (event === 'audio') {
           if (data.sequence !== sequence++) throw new Error('Speech chunks arrived out of order.');
-          await player.append(data);
+          await player?.append(data);
           if (lifecycle?.audio) lifecycle.audio();
         } else if (['completed', 'failed', 'cancelled'].includes(event)) {
           if (data?.id !== id || data.state !== event) throw new Error('Speech completion identity changed.');
@@ -114,13 +140,13 @@
       signal.throwIfAborted();
       if (!completed) throw new Error('The connection ended before speech completion was confirmed. Check Activity for its result.');
       if (completed.state !== 'completed') { const err = new Error(completed.failure || completed.state); err.operationState = completed.state; throw err; }
-      await player.drain();
-      return { run: completed.run, played: player.played, data: (completed.outputs || []).map(id => ({ url: overgo.contentURL(id) })) };
+      await player?.drain();
+      return { run: completed.run, played: player?.played, data: (completed.outputs || []).map(id => ({ url: overgo.contentURL(id) })) };
     } catch (err) {
       if (!err.status && err.name !== 'AbortError' && !err.operationState) err.operationUnconfirmed = true;
       if (!accepted && err.status) err.operationUnconfirmed = false;
       throw err;
-    } finally { halt.abort(); await player.close(); if (lifecycle?.streaming) lifecycle.streaming(null); }
+    } finally { halt.abort(); await player?.close(); if (lifecycle?.streaming) lifecycle.streaming(null); }
   }
 
   // replay: the stored request of a record resubmitted (unchanged, or varied by the page) as a new
@@ -535,7 +561,7 @@
 
     function reset() { messages.length = 0; clear(log); thinkingRow = null; following = true; latest.hidden = true; announcement.textContent = ""; }
 
-    return { add, consume, toolCard: (call) => toolCard(call, place), mediaCard: (event) => mediaCard(event, place), errorRow, thinking, reset, dispose, messages, node: log, renderMessage };
+    return { add, consume, speech: () => speechCapability(place), toolCard: (call) => toolCard(call, place), mediaCard: (event) => mediaCard(event, place), errorRow, thinking, reset, dispose, messages, node: log, renderMessage };
   }
 
   // mediaPlayer: the element that shows a media artifact as what it is (image, video, audio).
@@ -586,7 +612,7 @@
   // (page-voice/live): sound, the chosen model's declared sound, gives the rate a chunk is recorded at, and each chunk
   // goes to the server as it is recorded (liveStream). Whatever stops the stream, a model with none or a chunk the
   // server refuses, leaves the recording whole, and it is transcribed when it ends, as before.
-  function dictationControl(input, media, recipe, blocked, send, sound) {
+  function dictationControl(input, media, recipe, blocked, send, sound, interrupt) {
     let dictation = null;
     const note = el("span", { class: "note", role: "status" });
     // Voice turns: a conversation taken by voice. With it on, what is dictated is sent when the speaker stops, and
@@ -663,9 +689,12 @@
           for (const output of completed.data) { const blob = await overgo.api.blob(output.url); if (blob.type.startsWith("application/json")) spans = JSON.parse(await blob.text()); }
         } catch (_) { on = false; return; }
         const length = recorded.end - recorded.start;
-        if (Array.isArray(spans) && spans.length) { heard = true; silent = length - Math.max(...spans.map((each) => each.span.end)); }
-        else silent += length;
         if (dictation !== taking || !taking.recorder) return;
+        if (Array.isArray(spans) && spans.length) {
+          if (!heard && voice.turns) interrupt?.();
+          heard = true; silent = length - Math.max(...spans.map((each) => each.span.end));
+        }
+        else silent += length;
         if (heard && silent >= rate * turnPause) toggle();
         else if (!heard && silent >= rate * turnWait) end("Nothing was heard.");
       });
@@ -686,6 +715,7 @@
     });
     async function toggle(opened) {
       if (blocked() || !recipe()) return;
+      if (opened !== true && !dictation) interrupt?.();
       if (!dictation) {
         // A press of the microphone while a voice turn's reply is read takes the next turn: the reading stops.
         if (voice.reading) voice.reading.abort();
@@ -783,7 +813,7 @@
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
     const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c),
-      () => c.transcriptionChoices.find(choice => choice.recipe === transcriptionRecipe())?.controls?.find(control => control.media === "audio")?.audio);
+      () => c.transcriptionChoices.find(choice => choice.recipe === transcriptionRecipe())?.controls?.find(control => control.media === "audio")?.audio, options.interrupt);
     const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.turns, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
     const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
     const transcriptionNote = el('span', { class: 'note', role: 'status' });
@@ -842,6 +872,8 @@
       addFile: (file, source) => addFile(c, file, source),
       // listen: the microphone opens for the next voice turn (page-voice/converse).
       listen: () => dictation.listen(),
+      takeVoiceTurn() { const owed = voice.owed; voice.owed = false; return owed && voice.turns; },
+      endListening: () => dictation.end(),
       setLabels(label, placeholder) { send.textContent = label; input.placeholder = placeholder; },
       setSendBlocked(value) { c.sendBlocked = value; setBusy(c, c.busy); },
       setReadOnly(value) { c.readOnly = value; if (value) { capture.close(); pauseFiles(c, 'Transcription stopped: this conversation became read-only.'); } else renderAttachments(c); },
@@ -1304,6 +1336,12 @@
     return text.trim();
   };
   overgo.streams = { reply, media, responses, replay };
+  overgo.speechPlayer = speechPlayer;
+  overgo.synthesize = async (capability, text, signal, voice) => {
+    const input = { [overgo.bodyControl(capability.controls)?.name || "input"]: spokenText(text), ...voice };
+    const result = await runSpeech(capability, input, signal, [], { deferPlayback: true });
+    return artifactOf(result.data[0].url);
+  };
   overgo.userLine = userLine;
   overgo.generate = generate;
   overgo.bodyControl = bodyControl;

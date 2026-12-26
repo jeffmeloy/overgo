@@ -1,6 +1,7 @@
 package mediacapability
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,10 +12,12 @@ import (
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
+	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/pathidentity"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
 )
@@ -403,4 +406,28 @@ func deviceReconstruction() capabilityruntime.Executor {
 		latentvideo.RegisterAutoencoderRuntime,
 	)
 	return sessionExecutor(director, err)
+}
+
+// EncodeAvatar writes the silent picture track while the live renderer
+// still owns each frame. BookStudio keeps the original audio separately.
+func (Capability) EncodeAvatar(ctx context.Context, fps, height, width int, stream func(func(media.AvatarFrame) error) error) ([]byte, error) {
+	clip, err := latentvideo.WriteClip(ctx, "mp4", latentvideo.ClipFinish{}, fps, latentvideo.SignedUnitPixels, func(encode latentvideo.VideoFrameSink) error {
+		return stream(func(frame media.AvatarFrame) error {
+			return encode(frame.Index, frame.RGB, height, width)
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	// A fragmented MP4 with an empty initial moov starts after the B-frame
+	// reorder delay (two frames for x264). Write the edit list once the
+	// timestamps are known, keeping the encoded pictures unchanged.
+	ffmpeg, err := media.FFmpeg()
+	if err != nil {
+		return nil, err
+	}
+	return processcontrol.Output(ctx, processcontrol.Command{
+		Path: ffmpeg, Stdin: bytes.NewReader(clip.Data),
+		Args: []string{"-nostdin", "-loglevel", "error", "-i", "pipe:0", "-c", "copy", "-movflags", "+frag_keyframe+delay_moov", "-f", "mp4", "pipe:1"},
+	})
 }

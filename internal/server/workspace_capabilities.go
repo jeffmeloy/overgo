@@ -31,7 +31,8 @@ type workspaceModelCapabilities struct {
 	Modes           []workspaceMode          `json:"modes"`
 	// Remote: served through the relay at a hosted provider; the page marks
 	// its turns (not reproducible from the store).
-	Remote bool `json:"remote"`
+	Remote      bool     `json:"remote"`
+	LiveAvatars []string `json:"live_avatars,omitempty"`
 	// Adapters: the LoRA adapters the served model loaded; a chat turn runs
 	// again on each beside its base model.
 	Adapters []workspaceAdapter `json:"adapters"`
@@ -216,6 +217,11 @@ func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing worksp
 		}
 	}
 	document.Modes = append(document.Modes, agentMode)
+	for _, c := range listing[workflowGeneration] {
+		if c.Task == recipe.TaskVideoGen && c.Refusal == "" && c.avatar.Plan != nil && c.avatar.Stream != nil {
+			document.LiveAvatars = append(document.LiveAvatars, c.Recipe.String())
+		}
+	}
 	return document, true
 }
 

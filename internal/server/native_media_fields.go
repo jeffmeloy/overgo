@@ -90,7 +90,7 @@ func (r *nativeReferences) store(fields map[string]json.RawMessage, name string,
 }
 
 func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowControl, fields map[string]json.RawMessage) error {
-	driven := task == recipe.TaskVideoGen && fields["driving_audio"] != nil
+	driven := task == recipe.TaskVideoGen && (fields["driving_audio"] != nil || fields["microphone_wav"] != nil)
 	for _, c := range controls {
 		raw := fields[c.Name]
 		if driven && raw != nil {

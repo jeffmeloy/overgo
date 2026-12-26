@@ -142,6 +142,13 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 			caption(from, to, cmp.Or(line.Text, line.Source))
 		}
 	}
+	for _, screen := range s.Screens {
+		end := screen.At + screen.Samples
+		if strings.HasPrefix(screen.Shot, "rehearsal/") && screen.At < r.To && end > r.From {
+			r.sound = append(r.sound, AudioPiece{From: screen.At, To: end, File: screen.Sound, Offset: screen.SoundOffset})
+			caption(screen.At, end, screen.Caption)
+		}
+	}
 	r.words = subtitles(shown)
 	r.place(s.Screens)
 	return r, nil

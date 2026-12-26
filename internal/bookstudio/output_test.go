@@ -171,6 +171,23 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 		t.Fatal("the editing timeline lost the accepted picture or changed the next shot or mix")
 	}
 
+	// The appended rehearsal keeps its source trim when a selection begins
+	// inside the take. Its picture changes after half a second.
+	testcheck.Must(m.Change(ctx, id, func(f *Film) error {
+		f.Production.Rehearsals = []Rehearsal{{ID: "extra", Mode: followAudio, Speaker: "River", Caption: "Extra words.", Sound: wav(original), Clip: insert, Rate: rate, From: rate / 2, To: rate}}
+		return nil
+	}))(t)
+	rehearsal := run(OutputRequest{Scope: "selection", From: end + 101, To: end + rate/2, Height: clipHeight, Quality: "final"})
+	if check(rehearsal, original[rate/2+101:rate], clipHeight)(0, 4, 4) < 80 {
+		t.Fatal("rehearsal trim restarted the picture")
+	}
+
+	list, archive := m.editArchive(id)
+	v, sound := list.Video[0].Clips[2], list.Audio[0].Clips[2]
+	if v.In != 12 || sound.In != v.In || sound.Start != v.Start || v.End != list.Duration || sound.End != v.End || !strings.Contains(archive["subtitles.srt"], "Extra words.") {
+		t.Fatalf("misplaced rehearsal: picture %+v, sound %+v", v, sound)
+	}
+
 	// Review across a real continuation boundary. The second clip's first
 	// 22 frames repeat the previous dark picture, then turn light immediately.
 	long := make([]float32, 16*rate)

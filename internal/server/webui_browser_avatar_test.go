@@ -1,0 +1,245 @@
+package server
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"image/color"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/operation"
+	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
+	"overgo/internal/speechactivity"
+	"overgo/internal/speechrecognition"
+	"overgo/internal/speechsynth"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+)
+
+// The first two draws remain open until Chromium disconnects. The others
+// replay saved colours and the supplied recording on the real SSE clock.
+func TestWebUIBrowserAvatarTurns(t *testing.T) {
+	// Serial: the studio fixture sets the data root for its software encoder.
+	requireWebUILane(t, "avatar turns use Chromium and saved host media")
+	const rate, samples = 16000, 16001
+	pcm := make([]float32, samples)
+	for i := range pcm {
+		pcm[i] = float32(i%64) / 128
+	}
+	png := syntheticSolidPNG(t, 32, 32, color.RGBA{R: 100, A: 255})
+	base, _ := studioFixture(t)
+	voice := testcheck.Must(speechsynth.WAVContent(speechsynth.Audio{PCM: pcm, Channels: 1, SampleRate: rate, Complete: true}))(t)
+	ws := base.config.Workflows.(*nativeMediaWorkspace)
+	ws.completion[recipe.TaskSpeech] = operation.Completion{Run: ws.completion[recipe.TaskSpeech].Run, Outputs: []artifact.ID{voice.Descriptor.ID}}
+	video := &ws.capabilities[len(ws.capabilities)-1]
+	bindAvatarFixture(t, base, video)
+	var draws, cancelled atomic.Int32
+	saved := make([][]float32, 2)
+	for i := range saved {
+		saved[i] = make([]float32, 288*384*3)
+		for j := range 288 * 384 {
+			saved[i][j] = float32(2*i - 1)
+		}
+	}
+	video.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
+		draw := draws.Add(1)
+		if draw == 5 {
+			return fmt.Errorf("video is unavailable")
+		}
+		clock, err := video.avatar.Plan(r)
+		if err != nil {
+			return err
+		}
+		if draw <= 2 {
+			defer func() {
+				if ctx.Err() != nil {
+					cancelled.Add(1)
+				}
+			}()
+		}
+		for i := range clock.VisibleFrames {
+			if err := send(media.AvatarFrame{Index: i, SampleStart: clock.SampleAt(i), SampleEnd: clock.SampleAt(i + 1), RGB: saved[i%2]}); err != nil {
+				return err
+			}
+		}
+		if draw <= 2 {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	store := base.config.Repository
+	hearing := testutil.ArtifactID(t, artifact.KindRecipe, "avatar-hearing")
+	batch := artifact.Batch{Key: "avatar/hearing", Contents: []artifact.Content{voice}, Artifacts: []artifact.Descriptor{{ID: hearing}, {ID: testutil.ArtifactID(t, artifact.KindModel, "response-model")}}}
+	var answers []operation.Completion
+	for i, segments := range [][]recipecontract.ActivitySegment{{{Span: recipecontract.SampleSpan{End: rate}, Confidence: 0.9}}, {}} {
+		spans := testcheck.Must(speechactivity.SegmentsContent(segments))(t)
+		run := testutil.ArtifactID(t, artifact.KindRun, fmt.Sprint("avatar-hearing-", i))
+		batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: run})
+		batch.Contents = append(batch.Contents, spans)
+		answers = append(answers, operation.Completion{Run: run, Outputs: []artifact.ID{spans.Descriptor.ID}})
+	}
+	testcheck.Must(store.Commit(t.Context(), batch))(t)
+	ws.capabilities = append(ws.capabilities, WorkflowCapability{
+		Task: recipe.TaskTranscription, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "avatar-asr"),
+		Outputs: []recipe.Output{{Name: "transcript", Data: recipe.DataTranscription}},
+		Stages:  []recipe.Stage{{Node: recipe.Node{ID: "transcribe", Module: "test.transcribe"}}},
+	}, WorkflowCapability{
+		Task: recipe.TaskActivityDetection, Recipe: hearing,
+		Outputs: []recipe.Output{{Name: "segments", Data: recipe.DataActivitySegments}},
+		Stages:  []recipe.Stage{{Node: recipe.Node{ID: "detect", Module: "test.hear"}}},
+		Controls: []workflowControl{{Name: "recording", Type: workflowControlArtifact, Media: "audio", Audio: &speechrecognition.InputRequirements{
+			Format: recipecontract.AudioFormat{SampleRate: rate, Channels: 1, Encoding: "pcm-f32le"}, MaximumEncodedBytes: speechactivity.PageMemoryBytes, MaximumSamples: speechactivity.PageSamples,
+		}}},
+	})
+	var ask atomic.Int32
+	ws.answer = func(c WorkflowCapability, _ json.RawMessage) (operation.Completion, bool) {
+		if c.Task == recipe.TaskActivityDetection {
+			return answers[(ask.Add(1)-1)%2], true
+		}
+		return operation.Completion{}, false
+	}
+	h := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"Good", " morning.\n", "Welcome!"}}), func(c *Config) {
+		c.Workflows, c.OvergoDBPath, c.FFmpegPath = ws, ws.root, testcheck.Must(media.FFmpeg())(t)
+		c.MaxConcurrent = 4
+	})
+	portrait := shotAttachment(t, h, media.PNGMediaType, png)
+	create := fmt.Sprintf(`{"title":"Live","production":{"mode":"avatar-script","reading":"Offline line.","speech":%q,"avatar":%q,"presenter":"Alex","presenters":[{"id":"Alex","portrait":%q,"likeness_consent":true,"framing":"headshot","layout":"full"}]}}`, ws.capabilities[1].Recipe, video.Recipe, portrait)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL)
+	defer browser.Close()
+	settle(`!!document.querySelector('#panel-chat .composer textarea') && overgo.api.inFlight() === 0`)
+	check(`(() => {
+  window.panel = document.querySelector('#panel-chat');
+` + projectControls + `
+  window.button = text => [...panel.querySelectorAll("button")].find(b => b.textContent === text);
+  window.get = label => inputOf(panel, label);
+  window.probe = {starts:[], stops:0, live:0, pictures:[], requests:[], speech:[], videoUploads:0, audioUploads:0, mic:0};
+  const Native = window.AudioContext;
+  window.AudioContext = class extends Native {
+    createBufferSource() {
+      const source = super.createBufferSource(), start = source.start.bind(source), stop = source.stop.bind(source), disconnect = source.disconnect.bind(source);
+      source.start = at => { probe.live++; probe.starts.push({n:source.buffer.length, first:source.buffer.getChannelData(0)[0], at}); return start(at); };
+      source.stop = () => { probe.stops++; stop(); };
+      source.disconnect = () => { probe.live--; disconnect(); };
+      return source;
+    }
+  };
+  const draw = CanvasRenderingContext2D.prototype.putImageData;
+  CanvasRenderingContext2D.prototype.putImageData = function(p,...args) { if(this.canvas.matches('.live-avatar')) probe.pictures.push(p.data[0]); return draw.call(this,p,...args); };
+  navigator.mediaDevices.getUserMedia = async () => {
+    const c = new Native(); await c.resume();
+    const sound = c.createOscillator(), out = c.createMediaStreamDestination();
+    sound.connect(out); sound.start(); probe.mic++;
+    const track = out.stream.getAudioTracks()[0], stop = track.stop.bind(track);
+    track.stop = () => { probe.mic--; stop(); c.close(); };
+    return out.stream;
+  };
+  const real = window.fetch;
+  window.fetch = async (url, opts) => {
+    if (url === '/v1/audio/transcriptions') return new Response(JSON.stringify({text:"Another question"}));
+    if (url === '/v1/videos/generations') probe.requests.push({body:JSON.parse(opts.body),signal:opts.signal});
+    if (url === '/generation/run' && JSON.parse(opts.body).task === 'speech') probe.speech.push(JSON.parse(opts.body).input);
+    if (url === '/artifacts/intake' && opts.body.type === 'video/mp4') probe.videoUploads++;
+    if (url === "/artifacts/intake" && opts.body.type === "audio/wav") probe.audioUploads++;
+    return real(url,opts);
+  };
+  return button('Live avatar')?.getAttribute('aria-pressed') === 'false';
+})()`)
+	say(t, ctx, browser, "Text alone")
+	settle(`!!document.querySelector('.msg.assistant .read-aloud') && !document.querySelector('.send-button').disabled`)
+	check(`probe.requests.length === 0 && probe.speech.length === 0 && probe.mic === 0`)
+	check(`(() => { get('Avatar portrait').click = () => {}; button('Live avatar').click(); attachStudio(panel, 'Avatar portrait','image/png','` + base64.StdEncoding.EncodeToString(png) + `'); return true; })()`)
+	say(t, ctx, browser, "Show me")
+	settle(`probe.starts.length >= 2 && probe.pictures.length && !document.querySelector('.send-button').disabled`)
+	check(`(() => {
+    if(probe.speech.length !== 1 || probe.speech[0].text !== "Good morning." || probe.requests[0].body.record) throw Error(JSON.stringify(probe));
+    button("Stop avatar").click();
+    return !probe.live && probe.stops && probe.requests[0].signal.aborted && get("Live presenter").hidden;
+  })()`)
+	// Detection ends the first microphone turn, interrupts the reply, then sends after silence.
+	check(`(() => { button("Voice turns").click(); window.mic = panel.querySelector('.dictate-button'); mic.click(); return true; })()`)
+	settle(`probe.requests.length === 2 && !get("Live presenter").hidden`)
+	settle(`probe.requests[1].signal.aborted && !probe.live && get("Live presenter").hidden`)
+	settle(`probe.requests.length === 3 && probe.mic === 1`)
+	check(`(() => { button('Voice turns').click(); return true; })()`)
+	settle(`probe.requests.length === 4 && !probe.live && button("Stop avatar").hidden`)
+	check(`probe.requests.every(r => !r.body.record) && probe.speech.map(s=>s.text).join('|') === 'Good morning.|Good morning.|Good morning.|Welcome!' &&
+    probe.starts.slice(-25).every((s,i)=>s.n === (i===24?1:Math.floor((i+1)*16000/24)-Math.floor(i*16000/24)) && s.first === (Math.floor(i*16000/24)%64)/128) &&
+    probe.videoUploads === 0 && probe.pictures.includes(255) && !overgo.errors.length`)
+	if cancelled.Load() != 2 {
+		t.Fatalf("server observed %d of two cancellations", cancelled.Load())
+	}
+	// A failed first picture falls back to exactly one speech buffer. Stop
+	// while it is playing, before the next phrase can take over.
+	check(`(window.beforeFallback = probe.starts.length, true)`)
+	say(t, ctx, browser, "Keep talking")
+	settle(`panel.textContent.includes("playing speech only") && probe.live === 1`)
+	check(`(() => {
+    button('Stop avatar').click();
+    return probe.starts.length === beforeFallback+1 && !probe.live && get("Live presenter").hidden;
+  })()`)
+	check(`(location.hash = "bookstudio",true)`)
+	settle(`!!document.querySelector("#panel-bookstudio [aria-label='Rehearsal status']")`)
+	check(`(() => {
+    window.panel = document.querySelector('#panel-bookstudio');
+    probe.audioUploads = 0;
+    get('Rehearsal status').closest('details').open = true;
+    window.statusIs = text => get("Rehearsal status")?.textContent.includes(text);
+    get('Rehearsal question').value = 'Say hello';
+    button('Rehearse reply').click();
+    return true;
+  })()`)
+	settle(`statusIs("no take recorded")`)
+	check(`!probe.requests.at(-1).body.record && probe.videoUploads === 0 && !laneShown(button("Insert take"))`)
+	check(`(button("Record microphone").click(),true)`)
+	settle(`statusIs("recording · 1 s")`)
+	check(`(button("Stop rehearsal").click(), true)`)
+	settle(`statusIs("take ready") && probe.mic === 0`)
+	check(`(button('Retake').click(), !laneShown(button("Insert take")) && probe.videoUploads === 0)`)
+	settle(`statusIs("recording · 1 s")`)
+	check(`(button("Stop rehearsal").click(), true)`)
+	settle(`statusIs("take ready")`)
+	check(`(button("Discard take").click(),button("Record reply").click(),true)`)
+	settle(`statusIs("take ready")`)
+	check(`(() => {
+    if(probe.audioUploads || probe.videoUploads || !probe.requests.at(-1).body.record || +get("End sample").value !== 16001) return false;
+    get("First sample").value = 101; get("End sample").value = 15005; button("Insert take").click(); return true;
+  })()`)
+	settle(`!!get('Timeline shot') && get('Timeline sound')?.readyState > 0 && get("Original picture")?.readyState >= 2`)
+	// Sample 1000 lies inside the second picture, whose red channel is full.
+	// A re-encoded or re-timed take can have the right duration and still
+	// show the wrong frame at this point.
+	check(`(() => {
+    const scrub = get("Scrub timeline"); scrub.value = (1000 - 101) * 3;
+    scrub.dispatchEvent(new Event("input"));
+    return true;
+  })()`)
+	settle(`!get("Original picture").seeking && get("Original picture").readyState >= 2 &&
+    Math.abs(get("Timeline sound").currentTime - 1000/16000) < 1/16000`)
+	check(`(() => {
+    const c = document.createElement("canvas").getContext("2d"), v = get("Original picture");
+    c.drawImage(v,0,0); const red = c.getImageData(0,0,1,1).data[0];
+    if(red < 200) throw Error("Wrong picture at sample 1000: " + red + " at " + v.currentTime + " of " + v.duration);
+    return true;
+  })()`)
+	check(`probe.videoUploads === 1 && probe.mic === 0 && !probe.live && !overgo.errors.length`)
+	state := testcheck.Must(h.studio.State(t.Context(), "live"))(t)
+	if len(state.Screens) != 1 || state.Production.Reading != "Offline line." {
+		t.Fatalf("unexpected inserted take: %+v", state.Production)
+	}
+	s := state.Screens[0]
+	if !strings.HasPrefix(s.Shot, "rehearsal/") || s.Rate != 3*rate || s.Samples != 3*(15005-101) || s.Offset != 3*101 || s.SoundOffset != 3*101 || state.Output.Samples != s.Samples || s.Sound != ws.completion[recipe.TaskSpeech].Outputs[0] || s.Speaker != "Alex" {
+		t.Fatalf("shifted performance: %+v", s)
+	}
+}

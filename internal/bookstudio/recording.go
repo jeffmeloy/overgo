@@ -42,10 +42,11 @@ type AudioChapter struct {
 }
 
 type AudioPiece struct {
-	File  artifact.ID `json:"file"`
-	From  int         `json:"from"`
-	To    int         `json:"to"`
-	Peaks []int       `json:"peaks,omitzero"`
+	Offset int         `json:"offset,omitzero"` // first source sample after conversion to the output rate
+	File   artifact.ID `json:"file"`
+	From   int         `json:"from"`
+	To     int         `json:"to"`
+	Peaks  []int       `json:"peaks,omitzero"`
 }
 
 // Soundtrack is measured on import, never supplied by an edit. Decoded pieces

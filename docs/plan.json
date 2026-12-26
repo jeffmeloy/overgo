@@ -14,11 +14,12 @@
         {
           "id": "alternate-engine",
           "title": "Measure where Vidu S3 adds value over the best native H3 avatar recipe.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarEngineComparison$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAReplayNeedsTheCurrentDraw$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarEngineComparison$'",
           "files": [
             "cmd/evaluate",
             "internal/latentvideo",
-            "internal/mediacapability"
+            "internal/mediacapability",
+            "internal/landing"
           ],
           "rationale": "Use a permitted Vidu S3 reference only for an unresolved live gap. Match source, size, audio, device and delivery. Include startup, first playable frame, throughput, sync, low-resolution drift, background stability and co-resident memory. Flag unmatched hardware. Compare locally before claiming speed. Pursue a native recipe only for repeatable advantage. Honor separate terms and keep external workers out."
         }
@@ -115,6 +116,35 @@
       ]
     },
     {
+      "id": "h3-reference",
+      "title": "Use the same native video reference path for subject replacement and returning locations.",
+      "steps": [
+        {
+          "id": "causal-encoder",
+          "title": "Encode a moving H3 source with the native causal video VAE.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VAVideoEncoderAgainstComfy$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "Compare a full temporal chunk and a partial one against the pinned ComfyUI CPU encode of the avatar. Verify all normalized means, the cut at frame 17, spatial tiling, cancellation and aligned source audio. Preserve single-picture encoding."
+        },
+        {
+          "id": "joint-conditioning",
+          "title": "Condition an H3 shot on a reference video and its optional soundtrack.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestRef2VAJointReference$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "Keep a reference separate from a refinement start and a continuation. Sample the trimmed clip at 2 fps for Qwen, place its paired sound before the video on the same clock and preserve standalone sounds. Verify serialized conditions, order, time spans and output against the reference path. Reuse the video across both passes.",
+          "depends_on": [
+            "h3-reference/causal-encoder"
+          ]
+        }
+      ]
+    },
+    {
       "id": "bookstudio-writer",
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
@@ -153,7 +183,10 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Use the same speaker, listener, screen and recording as character-edit. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert RGB inside the detected foreground and supply that composite as ref_video_0. Compare per-frame SAM masks with manual selection and a fresh H3 draw. Report untouched background pixels, seams, re-entry and GPU cost including segmentation. Reuse the causal video encoder for h3-refmod. No matting requirement for ordinary shots."
+          "rationale": "Use the same speaker, listener, screen and recording as character-edit. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert RGB inside the detected foreground and supply that composite as ref_video_0. Compare per-frame SAM masks with manual selection and a fresh H3 draw. Report untouched background pixels, seams, re-entry and GPU cost including segmentation. Reuse the causal video encoder for h3-refmod. No matting requirement for ordinary shots.",
+          "depends_on": [
+            "h3-reference/joint-conditioning"
+          ]
         },
         {
           "id": "h3-refmod",
@@ -164,7 +197,10 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Start when a staged film marks several returns. The v14 example uses this on only one of 25 hops. Match its first hop at a previously used location without a music-bed condition. Record the reference in place with MiniMaxH3Mod 54f93eb (MIT). Implement the missing causal multi-frame H3 VAE encoder in Go for the Overgo film path. Reuse matching inputs from the avatar work."
+          "rationale": "Start when a staged film marks several returns. The v14 example uses this on only one of 25 hops. Match its first hop at a previously used location without a music-bed condition. Record the reference in place with MiniMaxH3Mod 54f93eb (MIT). Use the shared joint reference for the Overgo film path. Reuse matching inputs from the avatar work.",
+          "depends_on": [
+            "h3-reference/joint-conditioning"
+          ]
         },
         {
           "id": "reference",

@@ -15,7 +15,8 @@ import (
 )
 
 func TestAlternateKeepsTheUnselectedPictureAndSound(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	ctx := t.Context()
 	const frames = 24
 	a, b := clip(t, frames, 0, frames), clip(t, frames, 55, 0)

@@ -24,6 +24,7 @@ import (
 // holds the route to publishing it as a checkpoint recorded in the store
 // that starts from the scratch construction the corpus derives.
 func TestControllerRoutePublishesCheckpoint(t *testing.T) {
+	// Serial: requireRoutePublishesIn sets the data root for the device run.
 	spec := controllerCorpusSpec()
 	path := filepath.Join(t.TempDir(), "corpus.json")
 	testcheck.NoError(t, jsonfile.Write(path, spec, 0o600))

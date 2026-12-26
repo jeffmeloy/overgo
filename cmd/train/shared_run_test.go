@@ -335,6 +335,7 @@ func routeFixture(t *testing.T) (root string, store *overgodb.Store, modelPath, 
 // recorded as cancelled, and a setup that fails after admission finishes
 // its session once.
 func TestRoutePublicationRecordsActualAuthority(t *testing.T) {
+	t.Parallel()
 	flow := generationContract(trainingprogram.ObjectiveFlowMatching, recipecontract.ModalityText, recipecontract.ModalityVideo, trainingprogram.MetricVideoPSNRUnit)
 	t.Run("scratch start", func(t *testing.T) {
 		root, store, _, datasetPath := routeFixture(t)

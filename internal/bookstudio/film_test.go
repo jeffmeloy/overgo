@@ -24,7 +24,6 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
@@ -51,7 +50,6 @@ type served struct {
 
 func newServed(t *testing.T) *served {
 	roots, store := overgodbtest.DataRoot(t)
-	t.Setenv(dataroot.Env, filepath.Dir(roots.Store)) // where FFmpeg is looked up
 	m := &served{t: t, heard: "nobody is coming back", looked: func(string) string { return `{"faults":[]}` }}
 	server := httptest.NewServer(m)
 	m.Studio = &Studio{Store: store, Client: server.Client(), Server: server.URL, Folder: t.TempDir()}
@@ -67,18 +65,18 @@ func newServed(t *testing.T) *served {
 
 const clipWidth, clipHeight = 224, 128
 
-// smallScreen cuts and reviews the clips at their own size. Both passes are a sixth of the usual size,
-// rounded to the model's grid of 32 pixels. The frame and sample rates stay the same.
-// Like the data root in newServed, the screen belongs to one serial test, until its server has stopped.
-func smallScreen(t *testing.T) *served {
-	original := limitsNow
-	screen := original()
+// Keep the original limits for the production settings check. The fake
+// server always emits the same small clips. Set its canvas once before
+// any tests run, with one isolated FFmpeg lookup and separate film stores.
+var productionLimits = limitsNow()
+
+func TestMain(m *testing.M) {
+	screen := productionLimits
 	screen.FirstWidth.Value, screen.FirstHeight.Value = 160, 96
 	screen.Width.Value, screen.Height.Value = clipWidth, clipHeight
 	screen.LookedWidth.Value, screen.LookedHeight.Value = clipWidth, clipHeight
 	limitsNow = func() limits { return screen }
-	t.Cleanup(func() { limitsNow = original })
-	return newServed(t)
+	os.Exit(overgodbtest.MainDataRoot(m))
 }
 
 func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +269,7 @@ func (m *served) run(id, until string) error {
 }
 
 func TestAFilmLosesNoChange(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	ctx := context.Background()
 	first, second := m.create(river()), m.create(river())
@@ -308,7 +307,8 @@ func TestAFilmLosesNoChange(t *testing.T) {
 }
 
 func TestAFilmIsMadeOfWhatItNeeds(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	id := m.create(river()).ID
 	// A person looks at the pictures before anything is drawn from them, and gives one of their own.
 	testcheck.NoError(t, m.run(id, Drawing))
@@ -358,6 +358,7 @@ func TestAFilmIsMadeOfWhatItNeeds(t *testing.T) {
 // A model speaks after half a minute of one channel, and refuses more of either. A person may give a longer recording, of
 // two channels. One that the model made fits, and is sent as it is.
 func TestAModelTakesTheVoiceItIsSent(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	testcheck.NoError(t, m.run(id, Reading))
@@ -387,6 +388,7 @@ func TestAModelTakesTheVoiceItIsSent(t *testing.T) {
 
 // A run used to save the film as it was when the run began, over what a person had changed since.
 func TestAChangeDuringARunIsKept(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	m.during = func() {
@@ -411,6 +413,7 @@ func TestAChangeDuringARunIsKept(t *testing.T) {
 }
 
 func TestWhatCannotBeMadeIsLeftAndNamed(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	film := river()
 	film.Script.Scenes[0].Shots[0].Cast[1].Outfit = "gown"
@@ -439,7 +442,8 @@ func TestWhatCannotBeMadeIsLeftAndNamed(t *testing.T) {
 }
 
 func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	id := m.create(river()).ID
 	m.refuse = func(path, body string) bool {
 		return path == "/v1/videos/generations" && strings.Contains(body, "turns. No one speaks.")
@@ -470,7 +474,8 @@ func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
 
 // A review that could not be made used to count as one that found nothing.
 func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	film := river()
 	film.Models.Look, film.Models.Listen, film.Retakes = "eyes", "ears", 2
 	id := m.create(film).ID
@@ -529,7 +534,8 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 
 // FFmpeg used to choose the frames, and left out the end of a take, where most of its faults are.
 func TestALookSeesATakeToItsEnd(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	film := river()
 	film.fill()
 	film.Models.Look = "eyes"
@@ -565,6 +571,7 @@ func TestALookSeesATakeToItsEnd(t *testing.T) {
 
 // Undo used to take back what a run had made, step by step, before it came to what the person had changed.
 func TestUndoTakesBackWhatAPersonChanged(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	ctx := context.Background()
 	id := m.create(river()).ID
@@ -630,6 +637,7 @@ func TestUndoTakesBackWhatAPersonChanged(t *testing.T) {
 }
 
 func TestAPersonChoosesATake(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	testcheck.NoError(t, m.run(id, Filming))
@@ -721,6 +729,7 @@ func TestAPersonChoosesATake(t *testing.T) {
 }
 
 func TestAFilmIsPlannedFromItsBook(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	planner := ferryModel(t)
 	planner.answers[opening(clipRules)] = slices.Repeat([]string{written}, 40)
@@ -848,6 +857,7 @@ func TestWhatIsAskedOfEachModel(t *testing.T) {
 
 // A drawn take of 100 shots was listed in 2.3 seconds at every step, and the last of 200 that wait named the 199 before it.
 func TestALongTakeIsListedShotByShot(t *testing.T) {
+	// Serial: AllocsPerRun measures process-wide allocations and changes GOMAXPROCS.
 	file := testcheck.Must(artifact.ParseID("file:sha256:" + strings.Repeat("a", 64)))(t)
 	long := func(shots int) *Film {
 		film := &Film{Script: *crossing(), Made: map[string]Made{}, Takes: map[string][]Take{}, Models: Models{Film: "h3", Draw: "krea", Speak: "drama"}}
@@ -893,6 +903,7 @@ func TestALongTakeIsListedShotByShot(t *testing.T) {
 }
 
 func TestAReturnToAPlaceUsesItsLastShownClip(t *testing.T) {
+	t.Parallel()
 	file := func(name string) artifact.ID {
 		return testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte(name)))(t)
 	}
@@ -965,7 +976,8 @@ func TestAReturnToAPlaceUsesItsLastShownClip(t *testing.T) {
 
 // A take of three shots: each is drawn from the end of the one before it, and all are held to the colours of the first.
 func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	film := river()
 	shots := slices.Concat(film.Script.Scenes[0].Shots, film.Script.Scenes[1].Shots)
 	shots[1].Opens, shots[2].Opens = InTake, InTake

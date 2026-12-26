@@ -43,6 +43,7 @@ func newRouteDataRoot(t *testing.T) routeDataRoot {
 
 // TestTrainRoutesReachTheMediaTrainers publishes diffusion training through the command route.
 func TestTrainRoutesReachTheMediaTrainers(t *testing.T) {
+	// Serial: requireRoutePublishesIn sets the data root for the device run.
 	t.Run("diffusionimage", func(t *testing.T) {
 		roots := newRouteDataRoot(t)
 		model := writeTinyDiffusionImage(t, filepath.Join(roots.models, "model"))

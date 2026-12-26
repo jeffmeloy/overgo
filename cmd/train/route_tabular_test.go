@@ -245,6 +245,7 @@ func registerObjective(t *testing.T, ctx context.Context, store *overgodb.Store,
 // TestTableObjectiveEncodesEachRecordOnce checks lazy, membership-local
 // reuse and the target boundary at the encoder.
 func TestTableObjectiveEncodesEachRecordOnce(t *testing.T) {
+	t.Parallel()
 	request := tabularicl.Request{Rows: 2, TrainRows: 1, Y: []float32{1, 2}}
 	requests := map[string]tabularicl.Request{"a": request, "b": request}
 	var targets []float32

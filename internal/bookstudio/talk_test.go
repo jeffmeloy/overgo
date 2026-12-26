@@ -296,6 +296,7 @@ func TestReviewAssignedDialogue(t *testing.T) {
 // Shot.Source, Talk and Beats are all editable. A lost line can leave
 // those three in agreement, even after an entire scene is removed.
 func TestMovieDialogueAgainstStoredBook(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	ctx := t.Context()
 	const source = "Chapter 1\n\n“Wait,” said Tomas. “Wait,” said Ines.\n\nChapter 2\n\n“Take the last boat,” said Ines."

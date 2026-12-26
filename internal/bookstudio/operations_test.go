@@ -38,6 +38,7 @@ func (m *served) whole(film, shot string, n int, change func(*Take)) error {
 }
 
 func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	action := []string{"script", "scenes", "sc1", "shots", "a", "action"}
@@ -83,6 +84,7 @@ func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
 }
 
 func TestAPersonGivesTheirOwnFiles(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	given := func(data []byte, mediaType string) string {
@@ -151,6 +153,7 @@ func (breaks) RoundTrip(*http.Request) (*http.Response, error) {
 
 // A panic in a run used to end the server, with every request it held.
 func TestARunThatBreaksEndsWithItsReason(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id, client := m.create(river()).ID, m.Client
 	m.Client = &http.Client{Transport: breaks{}}
@@ -197,6 +200,7 @@ func TestAListIsTakenBackByItsEntries(t *testing.T) {
 }
 
 func TestAFilmIsMadeInTheBackground(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	news := make(chan struct{}, 1000)
 	m.Changed = func() { news <- struct{}{} }
@@ -247,6 +251,7 @@ func TestAFilmIsMadeInTheBackground(t *testing.T) {
 }
 
 func TestAgentsCallTheOperationsAsTools(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	say := func(message string) string {

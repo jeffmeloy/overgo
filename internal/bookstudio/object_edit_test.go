@@ -19,8 +19,8 @@ import (
 )
 
 func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
-	// Serial: smallScreen changes the production canvas and data root.
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	ctx := t.Context()
 	const frames = 24
 	source := clip(t, frames, 10, 1)

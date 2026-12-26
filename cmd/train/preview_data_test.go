@@ -18,6 +18,7 @@ import (
 )
 
 func TestTrainSpeechDatasetPreview(t *testing.T) {
+	t.Parallel()
 	roots, store := overgodbtest.DataRoot(t)
 	wave := testutil.MonoPCM16WAV(16000, []int16{8192, -8192})
 	audio, _ := artifact.IdentifyBytes(artifact.KindFile, wave)

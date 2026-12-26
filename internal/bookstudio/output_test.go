@@ -19,7 +19,8 @@ import (
 // Each "word" has its own frequency. Correlation across the decoded samples
 // catches repeated, lost and displaced words even if the total length agrees.
 func TestBookStudioAvatarChapterExport(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	ctx := t.Context()
 	const rate = 44100
 	const join = rate + 331

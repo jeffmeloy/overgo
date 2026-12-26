@@ -18,6 +18,7 @@ func selectionBox(top, width, bottom float64) func(float64) []MaskStroke {
 }
 
 func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
+	t.Parallel()
 	m := newServed(t)
 	id := m.create(river()).ID
 	clipID := m.keep(clip(t, 24, 10, 0), media.MP4MediaType)

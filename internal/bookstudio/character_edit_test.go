@@ -13,7 +13,8 @@ import (
 )
 
 func TestCharacterEditRequiresTheChosenLikeness(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	img := image.NewNRGBA(image.Rect(0, 0, clipWidth, clipHeight))
 	draw.Draw(img, img.Rect, image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
 	portrait := m.keep(testcheck.Must(pngPicture(img))(t), media.PNGMediaType)

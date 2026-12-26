@@ -23,6 +23,7 @@ import (
 // holds the route to publishing the trained bank, and only the bank, as a
 // checkpoint recorded in the store.
 func TestThoughtBankRoutePublishesCheckpoint(t *testing.T) {
+	// Serial: requireRoutePublishesIn sets the data root for the device run.
 	roots := newRouteDataRoot(t)
 	model := writeTinyThoughtBank(t, filepath.Join(roots.models, "model"))
 	dataset := filepath.Join(roots.datasets, "dataset.txt")

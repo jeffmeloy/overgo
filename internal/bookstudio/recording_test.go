@@ -17,7 +17,7 @@ import (
 // A chaptered book arrives in two attachment-sized pieces, then another
 // recording starts. A selection can straddle that file boundary.
 func TestRecordedBookChaptersAndNativeSelection(t *testing.T) {
-	// Serial: newServed locates FFmpeg relative to its own data root.
+	t.Parallel()
 	m := newServed(t)
 	dir := t.TempDir()
 	const metadata = ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/44100\nSTART=0\nEND=22050\ntitle=First\n[CHAPTER]\nTIMEBASE=1/44100\nSTART=22050\nEND=44100\ntitle=Second\n"
@@ -72,7 +72,8 @@ func TestRecordedBookChaptersAndNativeSelection(t *testing.T) {
 // A long guide repeats the same samples under the held frames. Neither the
 // original mix nor the displayed section includes that overlap a second time.
 func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	const rate = 44100
 	l := limitsNow()
 	quiet := (l.LongestClipFrames.count() - l.ClipFramesStep.count()) * rate / l.FramesPerSecond.count()
@@ -133,7 +134,8 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 // 29.25 seconds. Rounding each take and each 22-frame hold separately
 // moves that cut, and can expose the last held picture a second time.
 func TestH3AudioRateAndStepGrid(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	const rate = 32000
 	pcm := make([]float32, 1031*rate/24)
 	for _, at := range []int{362 * rate / 24, 702 * rate / 24, len(pcm) - rate/100} {

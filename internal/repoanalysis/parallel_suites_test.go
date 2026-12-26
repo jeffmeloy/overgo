@@ -33,6 +33,14 @@ import (
 // from the suites it reads (ParallelSuites).
 func TestSuitesRunInParallel(t *testing.T) {
 	t.Parallel()
+	// The movie and training fixtures used to serialize both packages.
+	for _, dir := range []string{"internal/bookstudio", "cmd/train"} {
+		if !slices.ContainsFunc(ParallelSuites, func(s ParallelSuite) bool {
+			return s.Pattern == dir+"/*_test.go" && len(s.Markers) == 0 && len(s.Bound) == 0
+		}) {
+			t.Errorf("%s needs parallel coverage for the entire suite", dir)
+		}
+	}
 	for _, suite := range ParallelSuites {
 		t.Run(path.Dir(suite.Pattern), func(t *testing.T) {
 			t.Parallel()

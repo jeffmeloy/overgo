@@ -11,7 +11,8 @@ import (
 )
 
 func TestMovieCutawayKeepsTheSound(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	film := filmed(m)
 	dark := m.keep(clip(t, 60, 0, 60), "video/mp4")
 	testcheck.Must(m.Change(t.Context(), film.ID, func(f *Film) error {

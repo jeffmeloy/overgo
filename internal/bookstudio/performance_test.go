@@ -29,7 +29,8 @@ func dialogueCast(m *served) []Presenter {
 }
 
 func TestRecordedDialogue(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	cast := dialogueCast(m)
 	ctx := t.Context()
 	const rate = 44100
@@ -116,7 +117,8 @@ func TestRecordedDialogue(t *testing.T) {
 }
 
 func TestScriptVisualCueKeepsAudition(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	ctx := t.Context()
 	f := river()
 	f.Production = Production{Mode: readScript, Reading: "Guide: Walk over here now.", Split: "speaker", Presenter: "red", Speech: "speak", Avatar: "video", Presenters: dialogueCast(m),

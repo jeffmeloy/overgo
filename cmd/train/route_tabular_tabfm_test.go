@@ -50,6 +50,7 @@ const (
 // the objective to approved. Its one run is the row's acceptance and the
 // model's training evidence.
 func TestTabFMObjectiveApprovesOnHeldOutRows(t *testing.T) {
+	t.Parallel()
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	model := modeltest.Directory(t, "tabfm-1.0.0-pytorch")
 	table := filepath.Join(liveRoots.Datasets, tabfmRows)

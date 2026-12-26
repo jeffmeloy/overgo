@@ -12,18 +12,6 @@
       "title": "Reduce measured commit time using existing Go test and browser selection rules. Keep every assertion and independent check. Apply ideas from the GoInfer proposal 11b20d88 only to measured problems in Overgo. Copy no code.",
       "steps": [
         {
-          "id": "parallel-suites",
-          "title": "Hold internal/bookstudio and cmd/train to parallel tests under the existing parallel-suite rule.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestSuitesRunInParallel$'",
-          "files": [
-            "internal/repoanalysis/test_forms.go",
-            "internal/repoanalysis/parallel_suites_test.go",
-            "internal/bookstudio",
-            "cmd/train"
-          ],
-          "rationale": "Baseline 8e58f7e2a. Uncached host tests took 32.98 s in internal/bookstudio and 4.03 s in cmd/train. The latest commit spent 45 s on BookStudio, its longest package. Isolate FFmpeg lookup and the small screen fixture before allowing concurrency. Keep production settings checked. Apply ParallelSuites to both packages. Preserve serial isolation for environment changes, command children and device ownership. Compare package walls and test inventory with the same command."
-        },
-        {
           "id": "browser-executed-reach",
           "title": "Narrow avoidable full browser reruns using retained execution evidence.",
           "verify": "go test -count=1 ./internal/landing -run '^TestTheWebUILaneKeepsItsBrowserTestsPasses$'",

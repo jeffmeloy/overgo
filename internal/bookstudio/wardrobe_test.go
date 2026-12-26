@@ -13,7 +13,8 @@ import (
 )
 
 func TestWardrobeFollowsTheBoxBehindAnArm(t *testing.T) {
-	m := smallScreen(t)
+	t.Parallel()
+	m := newServed(t)
 	panel := image.NewNRGBA(image.Rect(0, 0, 32, 32))
 	draw.Draw(panel, panel.Rect, image.NewUniform(color.NRGBA{B: 230, A: 255}), image.Point{}, draw.Src)
 	draw.Draw(panel, image.Rect(0, 0, 16, 32), image.NewUniform(color.NRGBA{R: 230, A: 255}), image.Point{}, draw.Src)

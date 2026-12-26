@@ -12,6 +12,7 @@ import (
 // TestTernaryMastersCheckpointRoundTripIsBitExact steps a master matrix once
 // and holds the checkpoint it publishes to reading back bit for bit.
 func TestTernaryMastersCheckpointRoundTripIsBitExact(t *testing.T) {
+	t.Parallel()
 	plan := testcheck.Must(hostoptimizer.CompilePlan(testMatrix.End, []hostoptimizer.GroupSpec{testMatrix}))(t)
 	config := testcheck.Must(trainingprogram.BuiltinOptimizerPolicy().Config(testMatrix.End))(t)
 	masters, gradients := []float32{0.5, -0.25, 0.75, -1}, []float32{0.1, -0.2, 0.3, -0.4}

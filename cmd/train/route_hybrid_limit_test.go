@@ -19,9 +19,8 @@ const (
 // TestTheHybridRouteSetsItsMemoryLimitFromItsBudget: the layer-streamed lane sets the process's Go memory limit to its
 // budget, the masters and momentum, one layer's gradient and the vectors, so the route runs with no environment set by
 // hand; on Qwen3.5-9B that is 55,160,444,928 bytes, below the 68 GiB its proof was once run under.
-//
-// Serial: it sets the memory limit every test of the package runs under, and restores it.
 func TestTheHybridRouteSetsItsMemoryLimitFromItsBudget(t *testing.T) {
+	// Serial: the Go memory limit applies to the whole process.
 	previous := debug.SetMemoryLimit(-1)
 	defer debug.SetMemoryLimit(previous)
 	budget := hybridtrain.LayerStreamedBudget{MasterElems: nineBMatrix, MomentumElems: nineBMatrix, ScratchElems: nineBScratch, VectorElems: nineBVectors}

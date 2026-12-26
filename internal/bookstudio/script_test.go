@@ -83,7 +83,7 @@ func TestAVoiceIsDescribedWithoutWhatItSays(t *testing.T) {
 
 func TestEveryLimitSaysWhatItComesFrom(t *testing.T) {
 	t.Parallel()
-	numbers := reflect.ValueOf(limitsNow())
+	numbers := reflect.ValueOf(productionLimits)
 	for i := range numbers.NumField() {
 		if l := numbers.Field(i).Interface().(limit); l.Value == 0 || l.Why == "" {
 			t.Errorf("%s: %+v", numbers.Type().Field(i).Name, l)

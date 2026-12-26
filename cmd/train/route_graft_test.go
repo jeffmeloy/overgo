@@ -19,6 +19,7 @@ import (
 // publishes under -out: one step of the bridge's two matrices, recorded in
 // the store.
 func TestGraftPublishesEachSeedsBridge(t *testing.T) {
+	t.Parallel()
 	roots, created := overgodbtest.DataRoot(t)
 	testcheck.NoError(t, created.Close())
 	targetDir, donorDir := filepath.Join(roots.Models, "target"), filepath.Join(roots.Models, "donor")
@@ -51,6 +52,7 @@ func TestGraftPublishesEachSeedsBridge(t *testing.T) {
 // graph is queryable -- child lineage present, verdict outcome preserved,
 // refusals recorded as loudly as ships.
 func TestProbeRejectsUncompiledGenerationRecord(t *testing.T) {
+	t.Parallel()
 	store := overgodbtest.Open(t, t.TempDir())
 	config := trainingworkflow.GraftConfig{
 		TargetDir: "fixture/target", DonorDir: "fixture/donor",

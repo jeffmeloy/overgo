@@ -8,6 +8,22 @@
   },
   "items": [
     {
+      "id": "webui-asset-reach",
+      "title": "Rerun browser tests for the embedded files they opened and preserve full checks without evidence.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Rerun browser tests for the embedded files they opened and preserve full checks without evidence.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestWebUIAssetReach$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/server"
+          ]
+        }
+      ]
+    },
+    {
       "id": "studio-video",
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [

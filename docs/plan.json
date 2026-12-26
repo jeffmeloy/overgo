@@ -12,6 +12,17 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
+          "id": "schema-thinking",
+          "title": "Let a model think before answering a script question in JSON.",
+          "verify": "go test -count=1 ./internal/server ./internal/bookstudio -run '^Test(ChatSchemaAfterThinking|AServersModelIsAskedForJSON)$'",
+          "files": [
+            "internal/modelapi",
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Apply the answer schema after the declared thinking channel closes. Buffered and streamed replies separate reasoning from script content. Exercise a prompt already in that channel, an emitted opener, disabled thinking and a response cut short before any answer."
+        },
+        {
           "id": "source",
           "title": "Check a complete script against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

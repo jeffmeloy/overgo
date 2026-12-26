@@ -110,7 +110,7 @@ func TestH3VAEQKV(t *testing.T) {
 func TestH3VAEPosterior(t *testing.T) {
 	moments := make([]float32, 2*24*2)
 	moments[48+2], moments[48+3] = -35, 25
-	got := testcheck.Must(h3Posterior(moments))(t)
+	got := testcheck.Must(h3Posterior(moments, false))(t)
 	// PyTorch CPU generator seeded with 42. Both positions of a channel
 	// precede the next channel, even when the picture spans several tiles.
 	for i, noise := range []float32{1.9269153, 1.4872841, 0.9007172, -2.105521} {

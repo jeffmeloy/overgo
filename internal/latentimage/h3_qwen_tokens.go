@@ -121,6 +121,7 @@ func (t *H3KeyframeTokenizer) Encode(dir, prompt string, pictures []image.Image)
 // picture labels. Only the former uses the GGML vocabulary and positions.
 type h3Presentation struct {
 	keyframes, ref2va bool
+	realita           bool // literal prompt text, without ComfyUI's escape processing
 	audio             int
 	// donor, where set, presents the prompt as ComfyUI-H3-Text-Encoders' Plato's Key loader presents it to Qwen3.5-4B
 	// (H3PlatosKey.Encode): the donor's tokenizer reads each text between two pictures' marks whole, so the audio labels
@@ -192,7 +193,7 @@ func h3QwenTokens(vocab *tokens.Vocab, prompt string, pictures []image.Image, fo
 	if format.keyframes || format.ref2va {
 		label = "<Picture %d>: "
 	}
-	if !format.keyframes && format.donor == nil {
+	if !format.keyframes && format.donor == nil && !format.realita {
 		prompt = strings.NewReplacer(`\(`, "(", `\)`, ")").Replace(prompt)
 	}
 	for i, pic := range pictures {

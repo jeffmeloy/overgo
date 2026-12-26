@@ -36,6 +36,7 @@ type h3Graph struct {
 	convRot, attend8 bool
 	// routed attends through routed key blocks where its Tau is set (compileH3AV).
 	routed tensor.RoutedAttention
+	stream *realitaAttention
 }
 
 func newH3Graph(rows int, matrix dtype.Type) *h3Graph {
@@ -117,9 +118,19 @@ func (g *h3Graph) blend(bank *tensor.Tensor, shape ...uint64) *tensor.Tensor {
 // rotateHead pairs channels 0..47 with 48..95. The final 32 only see RMSNorm.
 func (g *h3Graph) rotateHead(x *tensor.Tensor) *tensor.Tensor {
 	b := g.b
+	sin, cos := g.sine, g.cosine
+	product := b.Multiply
+	if g.stream != nil {
+		// Realita rotates queries at the suffix of the keys' positions.
+		if rows := x.Shape.Dims[2]; rows < sin.Shape.Dims[2] {
+			start := (sin.Shape.Dims[2] - rows) * 48
+			sin, cos = b.FlatSlice(sin, start, 48, 1, rows), b.FlatSlice(cos, start, 48, 1, rows)
+		}
+		product = func(a, b *tensor.Tensor) *tensor.Tensor { return g.round(g.b.Multiply(a, b)) }
+	}
 	left, right := g.part(x, 0, 48), g.part(x, 48, 48)
-	a := b.Add(b.Multiply(left, g.cosine), b.Scale(b.Multiply(right, g.sine), -1))
-	c := b.Add(b.Multiply(left, g.sine), b.Multiply(right, g.cosine))
+	a := b.Add(product(left, cos), b.Scale(product(right, sin), -1))
+	c := b.Add(product(left, sin), product(right, cos))
 	return g.round(b.Concat(b.Concat(a, c, 0), g.part(x, 96, 32), 0))
 }
 
@@ -162,13 +173,15 @@ func (g *h3Graph) block(prefix string, x *tensor.Tensor) *tensor.Tensor {
 	heads := func(offset uint64) *tensor.Tensor {
 		return b.GroupSlice(qkv, offset, h3HeadWidth, h3Heads, h3HeadWidth)
 	}
-	qk := func(name string, h *tensor.Tensor) *tensor.Tensor {
-		if g.rope == nil {
-			return g.norm(prefix+name, h, h3HeadWidth)
-		}
-		return g.rotateHead(g.norm(prefix+name, h, h3HeadWidth))
+	q := g.norm(prefix+"attn.q_norm", heads(0), h3HeadWidth)
+	k := g.norm(prefix+"attn.k_norm", heads(h3Inner), h3HeadWidth)
+	v := heads(2 * h3Inner)
+	if g.stream != nil {
+		k, v = g.stream.join(g, prefix, k, v)
 	}
-	q, k, v := qk("attn.q_norm", heads(0)), qk("attn.k_norm", heads(h3Inner)), heads(2*h3Inner)
+	if g.rope != nil {
+		q, k = g.rotateHead(q), g.rotateHead(k)
+	}
 	if !g.attend8 {
 		// Three rounded heads fuse into the BF16 attention kernel, the nearest to torch's flash kernel.
 		v = g.round(v)

@@ -449,23 +449,42 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
 	d := audioDecoder{ctx: ctx, source: source}
-	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
-	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
+	latent, err := d.encode(wave, ticks)
+	if err != nil {
 		return nil, nil, err
 	}
-	z := d.posterior(d.encoder(wave), ticks)
-	if d.err != nil {
-		return nil, nil, d.err
+	return latent, []int{audioChannels, audioStreams, ticks}, nil
+}
+
+// encode returns the last keep ticks of the normalized posterior mode,
+// planar [channel,stream,tick]. Earlier ticks condition the encoder only.
+func (d *audioDecoder) encode(wave []float32, keep int) ([]float32, error) {
+	ticks := len(wave) / (audioStreams * audioHop)
+	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
+	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
+		return nil, err
 	}
-	latent := make([]float32, audioChannels*audioStreams*ticks)
-	for i, value := range z {
-		c, row := i%audioChannels, i/audioChannels
-		latent[(c*audioStreams+row/ticks)*ticks+row%ticks] = (value - mean[c]) / std[c]
+	x := d.encoder(wave)
+	if d.err != nil {
+		return nil, d.err
+	}
+	z := d.posterior(x, ticks)
+	if d.err != nil {
+		return nil, d.err
+	}
+	latent := make([]float32, audioChannels*audioStreams*keep)
+	for stream := range audioStreams {
+		for i := range keep {
+			row := (stream+1)*ticks - keep + i
+			for c := range audioChannels {
+				latent[(c*audioStreams+stream)*keep+i] = (z[row*audioChannels+c] - mean[c]) / std[c]
+			}
+		}
 	}
 	if !checked.AllFinite32(latent) {
-		return nil, nil, errors.New("Ref2VA: nonfinite reference audio latent")
+		return nil, errors.New("Ref2VA: nonfinite reference audio latent")
 	}
-	return latent, []int{audioChannels, audioStreams, ticks}, nil
+	return latent, nil
 }
 
 // performanceGrid rounds once from sample count to displayed frames and then up to the
@@ -476,9 +495,13 @@ func performanceGrid(source media.DecodedAudio) (visible, padded int, err error)
 	if rate < 7350 || rate > 96000 || channels < 1 || channels > audioStreams || len(source.Samples) == 0 || len(source.Samples)%channels != 0 || !checked.AllFinite32(source.Samples) {
 		return 0, 0, errors.New("Ref2VA: expected a finite, nonempty mono or stereo performance at 7350 to 96000 Hz")
 	}
-	count := len(source.Samples) / channels
-	visible = (count*refFPS + rate - 1) / rate
-	return visible, fl2vaOverlap + (visible-fl2vaOverlap+fl2vaKeep-1)/fl2vaKeep*fl2vaKeep, nil
+	visible, padded = performanceFrames(len(source.Samples)/channels, rate)
+	return visible, padded, nil
+}
+
+func performanceFrames(samples, rate int) (visible, padded int) {
+	visible = 1 + (samples*refFPS-1)/rate
+	return visible, fl2vaOverlap + (visible-fl2vaOverlap+fl2vaKeep-1)/fl2vaKeep*fl2vaKeep
 }
 
 // encodePerformance fits the recording to the clip's 40 Hz clock. Resample channels independently

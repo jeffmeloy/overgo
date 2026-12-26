@@ -62,6 +62,10 @@ func (s *Stream) FillDevice(state *device.State, dst driver.DevicePtr, elements 
 	if err != nil {
 		return err
 	}
+	return s.launch(state, dst, elements, grid, drawOffset)
+}
+
+func (s *Stream) launch(state *device.State, dst driver.DevicePtr, elements, grid int, drawOffset uint64) error {
 	// Kernel signature: (float* out, long long numel, unsigned long long seed,
 	// unsigned long long offset). All four PTX params are .u64; each argument is
 	// a pointer to its parameter value.
@@ -82,6 +86,79 @@ func (s *Stream) FillDevice(state *device.State, dst driver.DevicePtr, elements 
 			unsafe.Pointer(&offset),
 		},
 	)
+}
+
+// Draw is a single reserved torch.randn call. A reader can revisit a
+// subrange without advancing the generator or retaining the full tensor.
+// It shares the stream's device and lifetime.
+type Draw struct {
+	stream      *Stream
+	grid, count int
+	offset      uint64
+	page        []float32
+	first       int
+}
+
+// Reserve advances the stream even when the caller discards the draw.
+func (s *Stream) Reserve(state *device.State, count int) (Draw, error) {
+	if s == nil || count <= 0 {
+		return Draw{}, errors.New("torchrng: invalid stream or draw length")
+	}
+	if err := s.ensureLoaded(state); err != nil {
+		return Draw{}, err
+	}
+	grid, offset, err := s.reserve(int64(count), s.smCount, s.threadsPerSM)
+	if err != nil {
+		return Draw{}, err
+	}
+	return Draw{stream: s, grid: grid, count: count, offset: offset, first: -1}, nil
+}
+
+// ReadHost copies [start,start+len(dst)). Each round of torch_cuda_randn
+// covers four lanes per thread, advancing all subsequences by four. Replay
+// only rounds touching the requested range, using the original grid.
+func (d *Draw) ReadHost(state *device.State, dst []float32, start int) (err error) {
+	if d.stream == nil || !d.stream.loaded || state == nil || state.Driver == nil || start < 0 || start > d.count-len(dst) {
+		return errors.New("torchrng: invalid draw range or closed stream")
+	}
+	stride := d.grid * Block * unroll
+	var scratch driver.DevicePtr
+	defer func() {
+		if scratch != 0 {
+			err = errors.Join(err, state.Driver.MemFree(scratch))
+		}
+	}()
+	for len(dst) > 0 {
+		round := start / stride
+		first := round * stride
+		if first != d.first {
+			if d.page == nil {
+				d.page = make([]float32, min(stride, d.count))
+			}
+			if scratch == 0 {
+				scratch, err = state.Driver.MemAlloc(uint64(cap(d.page)) * 4)
+				if err != nil {
+					return err
+				}
+			}
+			d.first = -1
+			d.page = d.page[:min(stride, d.count-first)]
+			if err = d.stream.launch(state, scratch, len(d.page), d.grid, d.offset+uint64(round)*offsetPerRound); err != nil {
+				return err
+			}
+			if err = state.Driver.StreamSynchronize(state.Stream); err != nil {
+				return err
+			}
+			if err = state.Driver.MemcpyDtoH(driver.Bytes(d.page), scratch); err != nil {
+				return err
+			}
+			d.first = first
+		}
+		n := copy(dst, d.page[start-first:])
+		start += n
+		dst = dst[n:]
+	}
+	return nil
 }
 
 // FillHost fills dst with seeded normals via a device scratch buffer and copies

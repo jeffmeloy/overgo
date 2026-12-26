@@ -13,6 +13,7 @@ import (
 	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
+	"overgo/internal/quant"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -95,7 +96,7 @@ func h3Encode(ctx context.Context, path string, picture image.Image, codec H3VAE
 	if err != nil {
 		return nil, err
 	}
-	return h3Posterior(moments[0])
+	return h3Posterior(moments[0], false)
 }
 
 // h3KeyframeTiler stitches the video VAE's means in latent coordinates.
@@ -142,7 +143,7 @@ func (codec H3VAEOptions) moments(ctx context.Context, path string, pictures []i
 }
 
 // h3Posterior draws once over the stitched planar distribution in CHW order.
-func h3Posterior(moments []float32) ([]float32, error) {
+func h3Posterior(moments []float32, half bool) ([]float32, error) {
 	n := len(moments) / 2
 	latents, err := torchrng.CPUNormal(42, n)
 	if err != nil {
@@ -151,7 +152,13 @@ func h3Posterior(moments []float32) ([]float32, error) {
 	for i, noise := range latents {
 		logvar := min(max(moments[n+i], -30), 20)
 		std := float32(math.Exp(float64(logvar) * 0.5))
-		latents[i] = float32(math.FMA(float64(std), float64(noise), float64(moments[i])))
+		if half {
+			// Realita pipeline.py samples in F32, then stores the
+			// reference as F16 before normalizing its channels.
+			latents[i] = quant.Float16ToFloat32(quant.Float32ToFloat16(moments[i] + float32(std*noise)))
+		} else {
+			latents[i] = float32(math.FMA(float64(std), float64(noise), float64(moments[i])))
+		}
 	}
 	if !checked.AllFinite32(latents) {
 		return nil, errors.New("H3 VAE: nonfinite posterior")

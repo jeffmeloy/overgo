@@ -161,6 +161,7 @@ type evaluationTools struct {
 	ref2vaSample     string
 	ref2vaDecode     string
 	drivingAudio     string
+	realitaMotion    string
 	ref2vaTail       string
 	ref2vaDrift      string
 	saveTail         bool
@@ -228,7 +229,9 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine ordered -ref-image PNGs and up to three -ref-audio waveforms as the latents the transformer pins, or -render-set width=960,height=544,audio=0 (0-3 audio labels without waveforms)")
 	flags.StringVar(&tools.textEncoder, "text-encoder", "", "with -condition-ref2va or -render-ref2va, platos-key-4b encodes the prompt, its pictures and its audio labels through Qwen3.5-4B and the Plato's Key adapter under -model-path fileset (latentimage.H3PlatosKeyFileset) in place of the 32B")
 	flags.StringVar(&tools.h3Image, "render-ref2va", "", "draw BookStudio's two-pass MiniMax H3 Ref2VA shot for this prompt from -model-path fileset into -media-out new directory: -condition-ref2va's references, -seed N and -render-set width=960,height=544,frames=22,refine_width=1344,refine_height=768")
-	flags.StringVar(&tools.drivingAudio, "driving-audio", "", "with -render-ref2va, follow this WAV or FLAC performance in both passes and deliver its original sound")
+	flags.StringVar(&tools.h3Image, "render-realita", "", "draw a causal RefA2V clip for this global prompt with -motion, -ref-image PNG, -driving-audio WAV, -model-path fileset, -seed N, -render-set width=320,height=384 and -media-out new directory")
+	flags.StringVar(&tools.realitaMotion, "motion", "", "with -render-realita, describe the action throughout the clip")
+	flags.StringVar(&tools.drivingAudio, "driving-audio", "", "with -render-ref2va or -render-realita, follow this WAV or FLAC performance and deliver its original sound")
 	flags.StringVar(&tools.ref2vaTail, "continue-tail", "", "with -render-ref2va, continue the previous hop whose -save-tail wrote this tail.h3latent")
 	flags.StringVar(&tools.ref2vaDrift, "drift", "", "with -render-ref2va and -continue-tail, pull the first pass toward hop 1's drift numbers, a JSON [[24 means],[24 deviations]] as hop 1's -save-tail writes drift.json")
 	flags.BoolVar(&tools.saveTail, "save-tail", false, "with -render-ref2va, save the end of both passes for the next hop, tail.h3latent, and a first hop's drift.json")
@@ -431,7 +434,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("heldout-tifa") {
 		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.referenceRender, o.auditEffect)
 	}
-	if given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given.Has("render-realita") || given.Has("motion") || given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {

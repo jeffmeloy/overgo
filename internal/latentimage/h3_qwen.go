@@ -102,6 +102,15 @@ func h3Condition(ctx context.Context, path, tokenizerPath, prompt string, pictur
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if format.realita {
+		limit := realitaMediaOrigin - realitaPromptOrigin
+		if len(pictures) != 0 {
+			limit = realitaPromptOrigin - len(pictures)
+		}
+		if len(p.IDs) > limit {
+			return nil, nil, nil, errors.New("realita: prompt overlaps the next position range")
+		}
+	}
 	source, err := safetensors.OpenFile(path)
 	if err != nil {
 		return nil, nil, nil, err

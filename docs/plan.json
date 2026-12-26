@@ -141,19 +141,6 @@
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [
         {
-          "id": "causal-video",
-          "title": "Emit the first playable speech-driven frames before the full reply has rendered.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestCausalAvatarWindows$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/graphruntime",
-            "internal/media",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use a documented causal recipe such as SenseNova-Realita. Prefill once, carry bounded attention keys and values and overlap context at valid chunk boundaries. Try 17-frame windows only if compatible. Compare with upstream across multiple windows. Verify playable output before completion, consecutive frames and samples, no duplicated motion, stable identity and bounded memory as length grows. Windowed decode of a full draw alone cannot qualify."
-        },
-        {
           "id": "timed-stream",
           "title": "Serve one cancellable stream of timestamped video and speech to local clients.",
           "verify": "go test -count=1 ./internal/server -run '^TestAvatarStreamTimeline$'",
@@ -164,10 +151,7 @@
             "internal/operation",
             "internal/latentvideo"
           ],
-          "rationale": "Use the sample clock, monotonic frame timestamps and turn IDs. Share the file renderer. Bound Go queues and buffer ownership, propagate cancellation on disconnect and release the operation. Replay saved chunks with a slow consumer, partial tail and interruption. No stale frames or sound after a new turn. Keep drift within one frame. Check backpressure and allocation growth on the host.",
-          "depends_on": [
-            "avatar-live/causal-video"
-          ]
+          "rationale": "Use the sample clock, monotonic frame timestamps and turn IDs. Share the file renderer. Bound Go queues and buffer ownership, propagate cancellation on disconnect and release the operation. Replay saved chunks with a slow consumer, partial tail and interruption. No stale frames or sound after a new turn. Keep drift within one frame. Check backpressure and allocation growth on the host."
         },
         {
           "id": "overlap-and-precision",
@@ -182,10 +166,7 @@
             "kernels/manifest.json",
             "cmd/evaluate"
           ],
-          "rationale": "Measure cold and warm turns on Ada. Reuse unchanged portrait and prompt conditioning and avoid repeated audio work first. Test low-priority decode overlap with bounded buffers and CUDA events only where it helps. For measured transfer stalls keep weights hot, double-buffer pinned overflow only. Test INT8 before W4A8 on SM89. Compare one change at a time on output, sync, identity, cancellation, first chunk, transfers, peak memory and chat latency. Confirm gains in the conversation trial.",
-          "depends_on": [
-            "avatar-live/causal-video"
-          ]
+          "rationale": "Measure cold and warm turns on Ada. Reuse unchanged portrait and prompt conditioning and avoid repeated audio work first. Test low-priority decode overlap with bounded buffers and CUDA events only where it helps. For measured transfer stalls keep weights hot, double-buffer pinned overflow only. Test INT8 before W4A8 on SM89. Compare one change at a time on output, sync, identity, cancellation, first chunk, transfers, peak memory and chat latency. Confirm gains in the conversation trial."
         },
         {
           "id": "voice-turns",

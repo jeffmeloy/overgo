@@ -30,7 +30,9 @@ const (
 )
 
 var (
-	fl2vaVAEMean = [fl2vaChannels]float32{
+	fl2vaPixelMean = [3]float32{0.485, 0.456, 0.406}
+	fl2vaPixelStd  = [3]float32{0.229, 0.224, 0.225}
+	fl2vaVAEMean   = [fl2vaChannels]float32{
 		0.858090341091156, -0.960659146308899, 1.066164016723633, -0.509032547473907,
 		-0.272758185863495, -1.367541432380676, -0.255325496196747, -0.269075542688370,
 		-0.537684082984924, -0.046409729868174, 0.665737032890320, 0.196901276707649,
@@ -112,29 +114,45 @@ func (p *fl2vaVAEGraph) fill(dst, latent []float32, w, h, tokens, x, y, start in
 	}
 }
 
+func fl2vaRawFrame(frame int) int {
+	if frame < fl2vaKeep {
+		return frame + 3
+	}
+	return frame + 6
+}
+
+func fl2vaBlend(frame, previous []float32, i int) {
+	t := float32(i) / fl2vaOverlap
+	prev := previous[i*len(frame):]
+	for j, v := range frame {
+		frame[j] = prev[j]*(1-t) + v*t
+	}
+}
+
+// fl2vaPatchRow locates the first pixel of a scanline in the graph's
+// [token,channel,time,y,x] output. Adjacent patches are fl2vaPatchValues apart.
+func fl2vaPatchRow(w, h, raw, channel, y int) int {
+	row := (raw/fl2vaPatchFrames*h + y/fl2vaStride) * w
+	offset := (channel*fl2vaPatchFrames+raw%fl2vaPatchFrames)*fl2vaStride*fl2vaStride + y%fl2vaStride*fl2vaStride
+	return row*fl2vaPatchValues + offset
+}
+
 // merge unpatches [token,channel,time,y,x] directly into the retained
 // frames. The original decoder clamps each tile before feathering it.
 func (p *fl2vaVAEGraph) merge(canvas, patches []float32, width, height int, x, y fl2vaSpan) {
-	const area = fl2vaStride * fl2vaStride
-	mean := [3]float32{0.485, 0.456, 0.406}
-	std := [3]float32{0.229, 0.224, 0.225}
 	// Split across independent frames. Each tile still accumulates in
 	// the original order, including all four corners at a crossing.
 	frames := len(canvas) / (3 * width * height)
 	corepool.Cores.Split(frames, min(frames, corepool.Cores.Size()), func(lo, hi int) {
 		for frame := lo; frame < hi; frame++ {
-			raw := frame + 3
-			if frame >= fl2vaKeep {
-				raw += 3
-			}
+			raw := fl2vaRawFrame(frame)
 			for c := range 3 {
 				for j, wy := range y.weight {
-					row := (raw/fl2vaPatchFrames*p.h + j/fl2vaStride) * p.w
-					offset := (c*fl2vaPatchFrames+raw%fl2vaPatchFrames)*area + j%fl2vaStride*fl2vaStride
+					row := fl2vaPatchRow(p.w, p.h, raw, c, j)
 					dst := ((frame*3+c)*height+y.start*fl2vaStride+j)*width + x.start*fl2vaStride
 					for i, wx := range x.weight {
-						src := (row+i/fl2vaStride)*fl2vaPatchValues + offset + i%fl2vaStride
-						v := min(max(patches[src]*std[c]+mean[c], 0), 1)
+						src := row + i/fl2vaStride*fl2vaPatchValues + i%fl2vaStride
+						v := min(max(patches[src]*fl2vaPixelStd[c]+fl2vaPixelMean[c], 0), 1)
 						canvas[dst+i] += wx * wy * v
 					}
 				}
@@ -207,10 +225,7 @@ func (p *fl2vaVAEGraph) stream(ctx context.Context, latent []float32, width, hei
 			for i := lo; i < hi; i++ {
 				frame := canvas[i*size : (i+1)*size]
 				if chunk > 0 && i < fl2vaOverlap {
-					t := float32(i) / fl2vaOverlap
-					for j, v := range frame {
-						frame[j] = previous[i*size+j]*(1-t) + v*t
-					}
+					fl2vaBlend(frame, previous, i)
 				}
 				for j, v := range frame {
 					frame[j] = 2*min(max(v, 0), 1) - 1
@@ -330,11 +345,15 @@ func (o FL2VAOutput) decodeVideo(ctx context.Context, clip FL2VAClip, budgetByte
 		}
 		err = errors.Join(err, d.session.Close())
 	}()
+	return d.graph.stream(ctx, clip.VideoLatent, v.Width, v.Height, v.Frames, d.runWindow(ctx), sink)
+}
+
+func (d fl2vaDecoder) runWindow(ctx context.Context) func([]float32) ([]float32, error) {
 	p := d.graph
 	feeds := make(map[*tensor.Tensor]reference.Value, 1)
-	return p.stream(ctx, clip.VideoLatent, v.Width, v.Height, v.Frames, func(data []float32) ([]float32, error) {
+	return func(data []float32) ([]float32, error) {
 		feeds[p.input] = reference.Value{Shape: p.input.Shape, Data: data}
 		result, err := d.session.Execute(ctx, d.program, feeds)
 		return result[p.output].Data, err
-	}, sink)
+	}
 }

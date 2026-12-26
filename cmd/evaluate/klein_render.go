@@ -42,15 +42,19 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	flux := given.Has("render-flux-dev")
 	// A shot conditions as -condition-ref2va does, once for each of its two canvases.
 	shot := given.Has("render-ref2va")
+	realita := given.Has("render-realita")
 	condition := given.Has("condition-ref2va") || shot
-	h3 := given.Has("render-h3") || condition
-	if given.Has("driving-audio") && (!shot || o.drivingAudio == "" || o.ref2vaTail != "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
+	h3 := given.Has("render-h3") || condition || realita
+	if given.Has("motion") != realita || realita && (strings.TrimSpace(o.realitaMotion) == "" || len(o.refImages) != 1 || o.drivingAudio == "" || !given.Has("seed") || given.Has("reference-render")) {
+		return errors.New("evaluate -render-realita <global prompt> -motion <action> -ref-image PNG -driving-audio WAV -model-path <fileset> -media-out <new directory> -seed N [-render-set width=320,height=384]")
+	}
+	if given.Has("driving-audio") && (!shot && !realita || o.drivingAudio == "" || o.ref2vaTail != "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
 		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
 		given.Has("text-encoder") && (o.textEncoder != "platos-key-4b" || !condition) {
 		return errors.New(usage)
 	}
 	modes := 0
-	for _, selected := range []bool{given.Has("condition-ref2va"), shot, given.Has("render-h3"), flux, turbo, given.Has("render-klein")} {
+	for _, selected := range []bool{given.Has("condition-ref2va"), shot, realita, given.Has("render-h3"), flux, turbo, given.Has("render-klein")} {
 		if selected {
 			modes++
 		}
@@ -74,6 +78,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	for name := range given {
 		switch name {
+		case "render-realita", "motion":
 		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder", "driving-audio":
 		default:
 			return errors.New(usage)
@@ -133,7 +138,9 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		}
 		refs, sounds = append(refs, id), append(sounds, sound)
 	}
-	if condition {
+	if realita {
+		w, h = 320, 384
+	} else if condition {
 		w, h = 960, 544
 	} else if o.bookStudioZ || h3 {
 		w, h = 1344, 768
@@ -201,7 +208,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			return errors.New(usage)
 		}
 	}
-	if condition && (w%32 != 0 || h%32 != 0 || wide%32 != 0 || tall%32 != 0) {
+	if (condition || realita) && (w%32 != 0 || h%32 != 0 || wide%32 != 0 || tall%32 != 0) {
 		return errors.New("Ref2VA sides must be multiples of 32")
 	}
 	if shot != (frames > 0 && wide > w && tall > h) || !shot && (frames != 0 || wide != 0 || tall != 0) {
@@ -250,6 +257,23 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	}
 	if err := os.Mkdir(o.mediaOut, 0755); err != nil {
 		return err
+	}
+	if realita {
+		raw, err := artifact.ReadContentFile(o.drivingAudio)
+		if err != nil {
+			return err
+		}
+		sound, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+		if err != nil {
+			return err
+		}
+		clip, err := latentvideo.RenderRealita(ctx, o.modelPath, latentvideo.RealitaRequest{
+			Portrait: pictures[0], DrivingAudio: sound, Prompt: prompt, Motion: o.realitaMotion, Width: w, Height: h, Seed: int64(o.captionSeed),
+		})
+		if err != nil {
+			return err
+		}
+		return atomicfile.Write(filepath.Join(o.mediaOut, "clip.mp4"), clip.Data, 0644)
 	}
 	executable, err := os.Executable()
 	if err != nil {

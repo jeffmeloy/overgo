@@ -124,3 +124,45 @@ func TestTorchRNGDeviceMatchesHost(t *testing.T) {
 		t.Fatalf("device offset=%d host offset=%d (must match)", deviceOffset, hostOffset)
 	}
 }
+
+// Read across a Philox round, then revisit an earlier range and skip a
+// draw. Neither operation may move the next draw off the torch sequence.
+func TestReservedDrawRanges(t *testing.T) {
+	worker := testcheck.Must(device.New(0))(t)
+	defer worker.Close()
+	var got, want, after, next []float32
+	testcheck.NoError(t, worker.Do(t.Context(), func(state *device.State) error {
+		sm, threads, err := state.Driver.DeviceProfile(state.Device)
+		if err != nil {
+			return err
+		}
+		stride := sm * (threads / Block) * Block * unroll
+		want = make([]float32, stride+17)
+		got = make([]float32, len(want))
+		after, next = make([]float32, 31), make([]float32, 31)
+		base, stream := NewStream(42), NewStream(42)
+		defer base.Close(state)
+		defer stream.Close(state)
+		for _, buf := range [][]float32{want, make([]float32, 17), after} {
+			if err := base.FillHost(state, buf); err != nil {
+				return err
+			}
+		}
+		draw, err := stream.Reserve(state, len(want))
+		if err != nil {
+			return err
+		}
+		if _, err := stream.Reserve(state, 17); err != nil {
+			return err
+		}
+		if err := draw.ReadHost(state, got[stride-1:], stride-1); err != nil {
+			return err
+		}
+		if err := draw.ReadHost(state, got[:stride-1], 0); err != nil {
+			return err
+		}
+		return stream.FillHost(state, next)
+	}))
+	requireExact(t, got, want)
+	requireExact(t, next, after)
+}

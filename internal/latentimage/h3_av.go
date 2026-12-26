@@ -387,7 +387,17 @@ func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 	for i := range h3Layers {
 		x = g.block(fmt.Sprintf("blocks.%d.", i), x)
 	}
-	// Each target stream takes its own clock's shift and scale and its own head, all in F32.
+	audioRows := uint64(p.audio)
+	if p.driving != nil {
+		audioRows = 0
+	}
+	g.avHeads(x, g.sequence-uint64(p.video), uint64(p.video), audioRows)
+	return g, b.Err()
+}
+
+// Each target stream takes its own clock's shift and scale and its own head, all in F32.
+func (g *h3Graph) avHeads(x *tensor.Tensor, videoStart, videoRows, audioRows uint64) {
+	b, dense := g.b, g.dense
 	m := dense("final_layer.adaln_proj.linear", g.time, 2*h3Hidden)
 	weight := g.round(g.bind.Input("final_layer.norm.weight", h3Hidden))
 	head := func(name string, start, rows, clock, out uint64) *tensor.Tensor {
@@ -396,12 +406,10 @@ func compileH3AV(p h3AVLayout, routed bool) (*h3Graph, error) {
 		h = b.Add(b.Multiply(h, b.Add(scale, g.unit)), shift)
 		return b.Scale(g.round(dense("final_layer."+name, h, out)), -1)
 	}
-	start := g.sequence - uint64(p.audio+p.video)
-	if p.driving == nil {
-		g.audioOut = head("audio_out", start, uint64(p.audio), h3AudioClock, h3AudioChannels)
+	if audioRows > 0 {
+		g.audioOut = head("audio_out", videoStart-audioRows, audioRows, h3AudioClock, h3AudioChannels)
 	}
-	g.output = head("video_out", start+uint64(p.audio), uint64(p.video), h3VideoClock, h3Features)
-	return g, b.Err()
+	g.output = head("video_out", videoStart, videoRows, h3VideoClock, h3Features)
 }
 
 // H3AV is the audio-video transformer of an int8 ConvRot checkpoint, resident on the card for one sampling run.
@@ -420,6 +428,19 @@ type h3AVProgram struct {
 	graph   *h3Graph
 }
 
+func h3AVTables(source *safetensors.Source) ([]float32, []float32, error) {
+	curve := source.Tensors["adaln_t_table"]
+	if curve.DType != "F32" || len(curve.Shape) != 2 || curve.Shape[0] < 2 || curve.Shape[1] != h3TimeWidth || !slices.Equal(source.Tensors["rope.inv_freq"].Shape, []uint64{16}) {
+		return nil, nil, errors.New("H3 AV: the checkpoint holds no time curve or rotary frequencies")
+	}
+	table, err := safetensors.ReadF32(curve)
+	if err != nil {
+		return nil, nil, err
+	}
+	freq, err := safetensors.ReadF32(source.Tensors["rope.inv_freq"])
+	return table, freq, err
+}
+
 // OpenH3AV refines the request's text once and places the transformer with its references bound.
 func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err error) {
 	if err = ctx.Err(); err != nil {
@@ -433,15 +454,7 @@ func OpenH3AV(ctx context.Context, path string, r H3AVRequest) (d *H3AV, err err
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	curve := source.Tensors["adaln_t_table"]
-	if curve.DType != "F32" || len(curve.Shape) != 2 || curve.Shape[0] < 2 || curve.Shape[1] != h3TimeWidth || len(source.Tensors["rope.inv_freq"].Shape) != 1 {
-		return nil, errors.New("H3 AV: the checkpoint holds no time curve or rotary frequencies")
-	}
-	table, err := safetensors.ReadF32(curve)
-	if err != nil {
-		return nil, err
-	}
-	freq, err := safetensors.ReadF32(source.Tensors["rope.inv_freq"])
+	table, freq, err := h3AVTables(source)
 	if err != nil {
 		return nil, err
 	}

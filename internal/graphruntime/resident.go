@@ -440,6 +440,16 @@ func (s *ResidentSession) Retain(
 	host map[*tensor.Tensor]reference.Value,
 	pointers []driver.DevicePtr,
 ) (*executor.RetainedOutputs, error) {
+	return s.retain(ctx, program, host, pointers, true)
+}
+
+// RetainOnce keeps the output buffers without capturing a CUDA graph for
+// replay. A streaming prefill sees a different prefix on every call.
+func (s *ResidentSession) RetainOnce(ctx context.Context, program *ResidentProgram, host map[*tensor.Tensor]reference.Value, pointers []driver.DevicePtr) (*executor.RetainedOutputs, error) {
+	return s.retain(ctx, program, host, pointers, false)
+}
+
+func (s *ResidentSession) retain(ctx context.Context, program *ResidentProgram, host map[*tensor.Tensor]reference.Value, pointers []driver.DevicePtr, replay bool) (*executor.RetainedOutputs, error) {
 	if s == nil || s.executor == nil || program == nil || program.Graph == nil {
 		return nil, errors.New("resident execution is unavailable")
 	}
@@ -447,7 +457,19 @@ func (s *ResidentSession) Retain(
 		return nil, err
 	}
 	defer program.clearDynamic(len(pointers))
-	return s.executor.ExecuteRetainedCompiled(ctx, program.Graph, host, program.Inputs, nil, nil)
+	execute := s.executor.ExecuteRetainedCompiled
+	if !replay {
+		execute = s.executor.ExecuteRetainedCompiledOnce
+	}
+	return execute(ctx, program.Graph, host, program.Inputs, nil, nil)
+}
+
+// CopyDeviceValues detaches selected rows from retained outputs so their larger storage can be released.
+func (s *ResidentSession) CopyDeviceValues(ctx context.Context, copies []executor.DeviceCopy) (*executor.RetainedOutputs, []executor.DeviceValue, error) {
+	if s == nil || s.executor == nil {
+		return nil, nil, errors.New("resident execution is unavailable")
+	}
+	return s.executor.CopyDeviceValues(ctx, copies)
 }
 
 // Release drops program references and frees unshared inputs, whatever the context says (device.Worker.Cleanup).

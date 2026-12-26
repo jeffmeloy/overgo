@@ -1061,8 +1061,7 @@ I put on my green coat and took the lantern.
 "Wait for me!" I called. "I have the lantern!"`
 
 // A room of more shots than one question asks for is planned in pieces, and is one scene and one take.
-func TestARoomOfManyShotsIsOneTake(t *testing.T) {
-	t.Parallel()
+func roomOfManyShots(t *testing.T, leaves bool) *model {
 	const boathouse = `{"places":[{"name":"Boathouse","first":2,"outdoors":false,"ahead":false,"people":["ines","tomas"],"look":"a wooden room"}]}`
 	shot := func(event, cast, leaves string) string {
 		return `{"events":["` + event + `"],"cast":[` + cast + `],"later":false,"leaves":[` + leaves + `]}`
@@ -1075,14 +1074,39 @@ func TestARoomOfManyShotsIsOneTake(t *testing.T) {
 	m.answers[opening(outfitRules)] = []string{strings.Replace(m.answers[opening(outfitRules)][1], `"paragraph":6`, `"paragraph":9`, 1)}
 	m.answers[opening(placeRules)] = []string{boathouse}
 	m.answers[opening(pointRules)] = []string{`{"points":[{"paragraph":3,"told":"spoken","summary":"The bell rings by itself."},{"paragraph":8,"told":"spoken","summary":"Nobody pulls the rope."}]}`}
-	// Who only watches is not in the answer's casts, and stays in the take. Tomas, who runs out in the last shot of the first
-	// piece, is not in the first of the second, though its event names him and its plan gives him a place.
+	end, start, next := shot("Ines watches the door", ines, ""), "Ines pours tea", "Tomas looks up"
+	if leaves {
+		end, start, next = shot("Tomas runs out", tomas, tomas), "Ines calls after Tomas", "Tomas comes back in"
+	}
 	m.answers[opening(shotRules)] = []string{
-		`{"title":"The bell","shots":[` + strings.Join([]string{shot("Ines wakes", ines+","+tomas, ""), shot("Tomas looks out of the window", tomas, ""), shot("Ines shakes her head", ines, ""), shot("Tomas runs out", tomas, tomas)}, ",") + `]}`,
-		`{"title":"The bell","shots":[` + strings.Join([]string{shot("Ines calls after Tomas", ines, ""), shot("Tomas comes back in", tomas, ""), shot("Ines takes the lantern", ines, ""), shot("Tomas shouts", tomas, ""), shot("Ines runs", ines, "")}, ",") + `]}`,
+		`{"title":"The bell","shots":[` + strings.Join([]string{shot("Ines wakes", ines+","+tomas, ""), shot("Tomas looks out of the window", tomas, ""), shot("Ines shakes her head", ines, ""), end}, ",") + `]}`,
+		`{"title":"The bell","shots":[` + strings.Join([]string{shot(start, ines, ""), shot(next, tomas, ""), shot("Ines takes the lantern", ines, ""), shot("Tomas shouts", tomas, ""), shot("Ines runs", ines, "")}, ",") + `]}`,
 	}
 	both := strings.Replace(stageRow("ines", "tomas"), "wide", "medium", 1)
 	m.answers[opening(stageRules)] = []string{stageOf(both, both, both, both), stageOf(both, both, both, both, both)}
+	return m
+}
+
+func TestWriterContinuity(t *testing.T) {
+	t.Parallel()
+	m := roomOfManyShots(t, false)
+	both := strings.Replace(stageRow("ines", "tomas"), "wide", "medium", 1)
+	seated := strings.Replace(both, `"tomas","place":"beside the post"`, `"tomas","place":"in the chair by the door"`, 1)
+	alone := strings.Replace(stageRow("ines"), "wide", "medium", 1)
+	m.answers[opening(stageRules)] = []string{stageOf(seated, seated, seated, seated), stageOf(alone, strings.Replace(seated, "chair by the door", "chair by the window", 1), both, both, both)}
+	shots := outlined(t, m).Scenes[0].Shots
+	for _, n := range []int{3, 4, 5} {
+		shot := shots[n]
+		at := find(shot.Places, func(p *Position) bool { return p.Who == "tomas" })
+		if !shot.has("tomas") || shot.Opens != InTake || at == nil || at.Place != "in the chair by the door" {
+			t.Errorf("shot %d lost Tomas or his seat at the split: %s %v %v", n+1, shot.Opens, shot.Cast, shot.Places)
+		}
+	}
+}
+
+func TestARoomOfManyShotsIsOneTake(t *testing.T) {
+	t.Parallel()
+	m := roomOfManyShots(t, true)
 	s := outlined(t, m)
 	var got []string
 	for _, scene := range s.Scenes {

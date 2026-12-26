@@ -129,9 +129,6 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 func (s *Script) rejoin() {
 	n := len(s.Scenes) - 1
 	whole, piece := &s.Scenes[n-1], s.Scenes[n].Shots
-	if piece[0].Opens == InTake {
-		piece[0].Opening = Framing{}
-	}
 	for _, shot := range piece {
 		shot.ID = whole.shotID()
 		whole.Shots = append(whole.Shots, shot)
@@ -1091,6 +1088,15 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 			light = before.Shots[len(before.Shots)-1].Light
 		}
 	}
+	// Keep the preceding shot in view for both staging and review, but
+	// never ask the model to plan it again or renumber its answers.
+	divided := *scene
+	first := 0
+	if each.goesOn && scene.Shots[0].Opens == InTake {
+		previous := s.Scenes[len(s.Scenes)-2].Shots
+		divided.Shots = slices.Concat(previous[len(previous)-1:], scene.Shots)
+		first = 1
+	}
 	o.say(scene.ID + ": layout and camera")
 	answer, err := put(ctx, o, question[stageAnswer]{
 		rules:   stageRules,
@@ -1130,9 +1136,9 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 					wrong = append(wrong, fmt.Errorf("shot 1 does not say where %s is: %s from the scene before", c.who, c.comes()))
 				}
 			}
-			planned := a.apply(s, scene, here, light, absent)
-			for i := range planned.Shots {
-				for _, f := range s.reviewPlan(planned, i) {
+			planned := a.apply(s, &divided, here, light, absent)
+			for i := range a.Shots {
+				for _, f := range s.reviewPlan(planned, first+i) {
 					wrong = append(wrong, fmt.Errorf("shot %d: %s", i+1, f))
 				}
 			}
@@ -1145,7 +1151,7 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 	if err != nil {
 		return fmt.Errorf("the plan of %s: %w", scene.ID, err)
 	}
-	*scene = *answer.apply(s, scene, here, light, absent)
+	scene.Shots = answer.apply(s, &divided, here, light, absent).Shots[first:]
 	// A row has who is in arms at the first frame of a shot, and its leaves have who goes out in it. A cat that was picked up
 	// later in the last shot and carried out was missing from the next place, and one that was set down before its holder
 	// went out alone had to be given a place there. Who is in arms out of view is not in the shot's cast, and is carried on;
@@ -1250,11 +1256,12 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light stri
 	scene.Shots = slices.Clone(scene.Shots)
 	light = cmp.Or(answered(a.Light), light)
 	for i, row := range a.Shots {
-		shot := &scene.Shots[i]
+		n := len(scene.Shots) - len(a.Shots) + i
+		shot := &scene.Shots[n]
 		shot.Cast = slices.DeleteFunc(slices.Clone(shot.Cast), func(member Cast) bool {
 			at := row.where(member.Who)
 			named, acts, _ := s.part(shot, member.Who)
-			stays := scene.continues(i) && scene.Shots[i-1].has(member.Who)
+			stays := scene.continues(n) && scene.Shots[n-1].has(member.Who)
 			return at == "" && !named && !stays || unseen(at) && !acts
 		})
 		shot.Camera, shot.Readable = s.steady(row.Camera), row.Readable
@@ -1262,15 +1269,33 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light stri
 		light = cmp.Or(answered(row.Light), light)
 		shot.Light = light
 		shot.Closing = Framing(row.Closing)
-		if !scene.continues(i) {
+		if !scene.continues(n) {
 			shot.Opening = Framing(row.Opening)
 		}
 		for _, at := range row.At {
 			if member := find(here[i], func(c *Cast) bool { return c.Who == at.Who }); member != nil && at.Place != "" && !unseen(at.Place) && !shot.has(at.Who) && !(i < len(absent) && absent[i][at.Who]) {
 				shot.Cast = append(shot.Cast, *member)
 			}
-			if shot.has(at.Who) {
+			if shot.has(at.Who) && at.Place != "" {
 				shot.Places = append(shot.Places, Position{Who: at.Who, Place: s.steady(at.Place)})
+			}
+		}
+		if scene.continues(n) {
+			// Someone the preceding events leave alone starts where they
+			// were. An event involving them can move them to a new place.
+			before := &scene.Shots[n-1]
+			for _, at := range before.Places {
+				if !shot.has(at.Who) || slices.Contains(before.Leaves, at.Who) {
+					continue
+				}
+				now := find(shot.Places, func(p *Position) bool { return p.Who == at.Who })
+				if now == nil {
+					shot.Places = append(shot.Places, at)
+				} else if len(before.Events) > 0 && now.Place != at.Place && !unseen(now.Place) {
+					if named, _, _ := s.part(before, at.Who); !named {
+						now.Place = at.Place
+					}
+				}
 			}
 		}
 		shot.Layout = s.steady(a.layout(row.InView, row.Things, shot))

@@ -12,16 +12,6 @@
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [
         {
-          "id": "queue",
-          "title": "Show scoped render progress, memory, storage, time and a clear next action.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRenderQueue$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available."
-        },
-        {
           "id": "finish",
           "title": "Draft quickly and refine only selected takes before assembly.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSelectiveRefinement$'",
@@ -30,10 +20,7 @@
             "internal/latentvideo",
             "internal/media"
           ],
-          "rationale": "Skip valid stages by digest. Keep each take’s draft, final, optional upscale, frame interpolation and sharpening distinct where supported. Honor overlap and original timebase at joins. Compare full and resumed exports using pinned media. A caption change touches zero generation stages. A failed upscale leaves the selected draft and earlier completed work usable.",
-          "depends_on": [
-            "studio-render/queue"
-          ]
+          "rationale": "Skip valid stages by digest. Keep each take’s draft, final, optional upscale, frame interpolation and sharpening distinct where supported. Honor overlap and original timebase at joins. Compare full and resumed exports using pinned media. A caption change touches zero generation stages. A failed upscale leaves the selected draft and earlier completed work usable."
         },
         {
           "id": "cost",
@@ -297,10 +284,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use.",
-          "depends_on": [
-            "studio-render/queue"
-          ]
+          "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use."
         }
       ]
     },

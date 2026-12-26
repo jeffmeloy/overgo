@@ -336,6 +336,7 @@
   window.overgo.localOperation = localOperation;
   window.overgo.decideOperation = decide;
   window.overgo.showOperation = id => selectOperation(shellHost, id || '', false);
+  window.overgo.operationStatus = id => operations.get(id);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();

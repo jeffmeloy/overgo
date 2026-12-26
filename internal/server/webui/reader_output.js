@@ -4,7 +4,7 @@ export function readerOutput(overgo, { part, card, grid, pick, button, ask }) {
   const { el, action, field, controlInput } = overgo;
   let select;
   const progress = el("p", { class: "note", role: "status", "aria-label": "Output progress" });
-  const view = part((id, revision, timeline, pending, last, running) => {
+  const view = part((id, revision, timeline, pending, last, running, outputJob) => {
     const { samples, rate, chapters = [], resolutions, complete } = timeline;
     const saved = pending || last || {};
     const menu = (label, choices, value) => {
@@ -60,7 +60,7 @@ export function readerOutput(overgo, { part, card, grid, pick, button, ask }) {
     return card("Review and Output", grid(field("Output range", scope), choice), bounds,
       grid(field("Output quality", quality), field("Resolution", size), field("Captions", captions)),
       info, progress, el("div", { class: "row" }, render,
-        pending && running && button("Stop render", () => ask("/bookstudio/stop", { film: id })),
+        pending && outputJob && button("Stop render", () => ask("/bookstudio/stop", { film: id, job: outputJob })),
         pending && !running &&
         button("Resume render", () => ask("/bookstudio/make", { film: id, output: { ...pending, revision } }))),
       el("p", { class: "note", text: "Approve the takes in this range first. Completed pictures are reused when you resume." }));
@@ -68,7 +68,8 @@ export function readerOutput(overgo, { part, card, grid, pick, button, ask }) {
   return { ...view, select: (from, to) => select(from, to),
     show(id, revision, timeline, pending, last, run) {
       progress.hidden = !pending;
-      progress.textContent = run.running ? run.said?.[0] || "Starting render" : run.left || "Render interrupted";
-      view.show(id, revision, timeline, pending, last, run.running);
+      const outputJob = run.running && run.output && run.job;
+      progress.textContent = outputJob ? run.said?.[0] || "Starting render" : run.output && run.left || "Render interrupted";
+      view.show(id, revision, timeline, pending, last, run.running, outputJob);
     } };
 }

@@ -175,7 +175,10 @@ func (st *Studio) startOutput(ctx context.Context, ask askMake) error {
 	if err != nil {
 		return err
 	}
-	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
+	return st.start(ctx, ask, s.Revision, func(ctx context.Context, say func(string)) error {
+		if err := st.prepareRender(ctx, RenderWork{}); err != nil {
+			return err
+		}
 		return st.render(ctx, s, r, say)
 	})
 }

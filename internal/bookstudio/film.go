@@ -130,6 +130,7 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 
 // ask is the digest of how a shot is drawn, or what it waits for.
 type ask struct {
+	visual RenderWork
 	digest string
 	waits  error
 }

@@ -117,7 +117,39 @@ export const studio = (function () {
       const found = (findings) => (findings || []).map((each) => el("p", { class: each.stops ? "refusal" : "note", text: each.detail + ". " + each.fix }));
 
       // ---- the film ----
-      const head = part((run, needs, findings, first, mode, redo) => {
+      // Jobs owns operation progress, including the snapshot after reconnect.
+      // Only update this row on a report, leaving the editor and players alone.
+      const queue = el("div", { class: "artifact", role: "region", "aria-label": "Render queue" });
+      const progress = el("div", { class: "note", role: "status" });
+      const elapsed = el("span", { class: "note" });
+      function jobProgress() {
+        const status = overgo.operationStatus(film?.run.operation);
+        const p = status?.progress;
+        progress.textContent = status ? [status.task, status.state, status.text, p?.total && p.completed + " / " + p.total,
+          p?.elapsed_ms && overgo.fmt.elapsed(p.elapsed_ms)].filter(Boolean).join(" · ") : "";
+      }
+      function renderQueue({ run, render = {} }) {
+        queue.dataset.job = run.job || "";
+        const size = n => n == null ? "unknown" : overgo.fmt.bytes(n);
+        const time = ns => ns ? overgo.fmt.elapsed(ns / 1e6) : "unknown";
+        const next = run.running ? "Rendering" : "Next";
+        const title = run.job ? [run.scope, "started at revision " + run.revision, run.running ? "running" : run.left ? "interrupted" : "finished"].join(" · ") : "Render queue";
+        elapsed.textContent = run.job ? overgo.fmt.elapsed(run.elapsed_ms || 0) : "";
+        queue.replaceChildren(el("div", { class: "row" }, el("strong", { text: title }), elapsed,
+          run.operation && button("View job", () => overgo.showOperation(run.operation), "quiet"),
+          button("Refresh resources", () => load(), "quiet")), progress,
+          el("div", { class: "note", text: [render.step && next + " · " + render.step, "Estimate", "Cold " + time(render.cold_ns),
+            "Warm " + time(render.warm_ns) + (render.without_load ? " (load time removed)" : ""), "GPU peak " + size(render.peak), "Output " + size(render.output)].filter(Boolean).join(" · ") }),
+          el("div", { class: "note", text: "Free now · GPU " + size(render.free_device) + " · Storage " + size(render.free_storage) }),
+          ...[render.unavailable, !run.running && render.warning, render.busy && "GPU busy. Check Activity or keep editing while it runs.",
+            run.left && "Review the unfinished work and retry. Completed files are kept."].filter(Boolean).map(text => el("div", { class: "refusal", text })));
+        jobProgress();
+      }
+      overgo.subscribe((name, value) => {
+        if (name === "operation.snapshot" || name === "operation" && value.status.id === film?.run.operation) jobProgress();
+        if (film && (name === "runtime.sessions" || name === "stream.ready")) load();
+      });
+      const head = part((run, needs, findings, first, mode, redo, id, revision, warning) => {
         const until = overgo.controlInput({ type: "pick", label: "Make it up to", options: [["", "the whole film"], ...(listing.choices.stages || []).map((stage) => [stage, "the " + stage])] });
         const count = {};
         for (const need of needs) count[need.stage] = (count[need.stage] || 0) + 1;
@@ -125,7 +157,7 @@ export const studio = (function () {
         return [
           el("p", { class: "note", text: modeNames[mode] }),
           el("div", { class: "row my-s2" },
-            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: mode === "avatar-audio" ? "Animate speakers" : "Make the film", disabled: !needs.length || !!blocked, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
+            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: id, job: run.job })) : action("primary", { text: mode === "avatar-audio" ? "Animate speakers" : "Make the film", disabled: !needs.length || !!blocked || !!warning, onclick: () => ask("/bookstudio/make", { film: id, revision, until: until.value }) }),
             run.running || blocked || mode === "avatar-audio" ? null : overgo.field("Make it up to", until),
             first ? null : button("Undo the last change", () => history(false)),
             redo && button("Redo the last change", () => history(true))),
@@ -288,7 +320,7 @@ export const studio = (function () {
           row(...taken.map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
             "aria-pressed": String(each === take), onclick: () => watch(each) }))),
           controls,
-          row(!take?.inputs && button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: film.id, shot: id }))),
+          row(!take?.inputs && button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: project, revision, shot: id }))),
           found(take && take.found), found(findings)];
       });
       const words = part((path, each) => {
@@ -370,7 +402,7 @@ export const studio = (function () {
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, chain.status.host, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -382,9 +414,13 @@ export const studio = (function () {
         }
         film = now;
         view.hidden = !film;
-        if (!film) return;
+        if (!film) {
+          follow();
+          return;
+        }
         const script = film.script;
-        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode, !!film.after);
+        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode, !!film.after, film.id, film.revision, film.render?.warning);
+        renderQueue(film);
         needed.show(film.needs || []);
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
@@ -420,12 +456,19 @@ export const studio = (function () {
       }, { loading: null });
       // follow reads the film again whenever its run has news. This and what a person does here is shown without the page's
       // events, which behind the model swapper come from another process than the one that makes the films.
-      let following = false;
+      let following;
       async function follow() {
-        if (following || !film?.run?.running) return;
-        following = true;
-        const news = await overgo.quiet(api.get("/bookstudio/progress?film=" + encodeURIComponent(film.id) + "&after=" + film.run.lines, { signal: overgo.signal }), "the film is not followed");
-        following = false;
+        const run = film?.run;
+        if (following && following.job === run?.job && run.running) return;
+        following?.controller.abort();
+        following = null;
+        if (!run?.running) return;
+        const controller = new AbortController();
+        following = { job: run.job, controller };
+        const signal = AbortSignal.any([overgo.signal, controller.signal]);
+        const news = await overgo.quiet(api.get("/bookstudio/progress?film=" + encodeURIComponent(film.id) + "&after=" + run.lines, { signal }), "the film is not followed");
+        if (signal.aborted) return;
+        following = null;
         if (news) load();
       }
 

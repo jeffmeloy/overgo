@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/bookstudio"
 	"overgo/internal/media"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -318,6 +319,7 @@ func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCap
 	if err != nil {
 		return operation.Status{}, err
 	}
+	bookstudio.ReportOperation(ctx, id)
 	return h.operations.Wait(ctx, id)
 }
 

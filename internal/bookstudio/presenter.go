@@ -391,7 +391,14 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 	default:
 		return errors.New("preview pictures, lines or shots")
 	}
-	return st.start(ctx, f.ID, func(ctx context.Context, say func(string)) error {
+	return st.start(ctx, ask, f.Revision, func(ctx context.Context, say func(string)) error {
+		var work RenderWork
+		if ask.Until == Drawing {
+			work = out.draw.work()
+		}
+		if err := st.prepareRender(ctx, work); err != nil {
+			return err
+		}
 		say(ask.Until + ": " + p.ID)
 		var made Made
 		var takes []Take

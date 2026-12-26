@@ -64,6 +64,13 @@ func (h *Handler) runtimeSessions(response http.ResponseWriter, request *http.Re
 	writeJSON(response, http.StatusOK, h.runtimeSessionsSnapshot())
 }
 
+// A parked session holds the shared card. Count ordinary serving work
+// only when the host can see a device that the render would also need.
+func (h *Handler) renderBusy(hasDevice bool) bool {
+	session := h.sessions.Snapshot()
+	return session.Parked != "" || hasDevice && (session.Active > 0 || session.Waiting > 0)
+}
+
 func (h *Handler) runtimeSessionsSnapshot() runtimeSessionsResponse {
 	var authority *runtimeAuthority
 	unread := ""

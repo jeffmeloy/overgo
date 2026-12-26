@@ -88,7 +88,7 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 	// Stop at the first published range, then reopen on a fresh Studio.
 	m.Changed = func() {
 		if p, _ := m.progress(id, 0); p.Running && p.Lines == 1 {
-			m.Stop(id)
+			testcheck.NoError(t, m.Stop(id, p.Job))
 		}
 	}
 	testcheck.NoError(t, start(full))

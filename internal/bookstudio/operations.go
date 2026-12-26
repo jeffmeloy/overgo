@@ -68,8 +68,9 @@ func operation[T any](name, says string, reads bool, do func(context.Context, *S
 
 type (
 	askNothing struct{}
-	askFilm    struct {
+	askStop    struct {
 		Film string `json:"film"`
+		Job  string `json:"job" says:"The job shown by progress or film.run. A replacement run cannot be stopped by this request."`
 	}
 	askHistory struct {
 		Film     string `json:"film"`
@@ -99,13 +100,14 @@ type (
 		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
 	}
 	askMake struct {
-		Extend  *extension     `json:"extend,omitzero" says:"Start a shot from imported footage or extend a saved take."`
-		Branch  *takeBranch    `json:"branch,omitzero" says:"Make a variation from one saved movie take without changing the chosen take."`
-		Output  *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
-		Film    string         `json:"film"`
-		Shot    string         `json:"shot,omitzero" says:"The only shot to make."`
-		Until   string         `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
-		Preview int            `json:"preview,omitzero" says:"For an avatar project, the revision reviewed. Make only the selected portrait (pictures), audition (lines), or take with the accepted audio (shots)."`
+		Extend   *extension     `json:"extend,omitzero" says:"Start a shot from imported footage or extend a saved take."`
+		Revision int            `json:"revision,omitzero" says:"The revision reviewed before starting a film or shot."`
+		Branch   *takeBranch    `json:"branch,omitzero" says:"Make a variation from one saved movie take without changing the chosen take."`
+		Output   *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
+		Film     string         `json:"film"`
+		Shot     string         `json:"shot,omitzero" says:"The only shot to make."`
+		Until    string         `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
+		Preview  int            `json:"preview,omitzero" says:"For an avatar project, the revision reviewed. Make only the selected portrait (pictures), audition (lines), or take with the accepted audio (shots)."`
 	}
 	askProgress struct {
 		Film  string `json:"film"`
@@ -150,9 +152,10 @@ type portraitChoice struct {
 
 // State is a film with what follows from it.
 type State struct {
-	Extension *extensionGrid  `json:"extension,omitzero"`
-	Output    *OutputTimeline `json:"output,omitzero"`
-	Screens   []Screen        `json:"screens,omitzero"`
+	Extension *extensionGrid   `json:"extension,omitzero"`
+	Render    *RenderResources `json:"render,omitzero"`
+	Output    *OutputTimeline  `json:"output,omitzero"`
+	Screens   []Screen         `json:"screens,omitzero"`
 	Film
 	Recorded  []RecordedShot            `json:"recorded,omitzero"`
 	Preview   *PresenterPreview         `json:"preview,omitzero"`
@@ -209,6 +212,16 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if st.Resources != nil {
+		work := now.Run.work
+		if !now.Run.Running {
+			if next := find(now.Needs, func(s *Step) bool { return s.Waits == "" }); next != nil {
+				work = next.renderWork()
+			}
+		}
+		room := st.Resources(ctx, work)
+		now.Render = &room
 	}
 	if film.Production.Mode != movie {
 		now.Preview, err = film.presenterPreview()
@@ -362,7 +375,7 @@ var Operations = sync.OnceValue(func() []Operation {
 			} else if asked.Preview != 0 {
 				err = st.startPreview(ctx, asked)
 			} else {
-				err = st.Start(ctx, asked.Film, asked.Shot, asked.Until)
+				err = st.startFilm(ctx, asked)
 			}
 			if err != nil {
 				return nil, err
@@ -373,10 +386,10 @@ var Operations = sync.OnceValue(func() []Operation {
 		operation("progress", "Waits for news of a film's newest run: what it made, and at the end what it could not make and why.", true, func(ctx context.Context, st *Studio, asked askProgress) (any, error) {
 			return st.Progress(ctx, asked.Film, asked.After)
 		}),
-		operation("stop", "Stops a film's run. What it made stays, and the next run goes on from there.", false, func(ctx context.Context, st *Studio, asked askFilm) (any, error) {
+		operation("stop", "Stops a film's run. What it made stays, and the next run goes on from there.", false, func(ctx context.Context, st *Studio, asked askStop) (any, error) {
 			film, err := st.Film(ctx, asked.Film)
 			if err == nil {
-				st.Stop(asked.Film)
+				err = st.Stop(asked.Film, asked.Job)
 			}
 			return saved(film, err)
 		}),

@@ -247,7 +247,7 @@ func TestWebUIBrowserStudioApprovedChain(t *testing.T) {
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
 	settle(`statusOfFilm().includes("Clip 2")`)
-	requireStatus(t, post("stop", `{"film":"crossing"}`), http.StatusOK)
+	requireStatus(t, post("stop", `{"film":"crossing","job":"`+state().Run.Job+`"}`), http.StatusOK)
 	unblock()
 	settle(`progress().includes("2 of 5 clips") && progress().includes("Paused")`)
 	if f := state(); len(f.Screens) != 3 || len(f.Keep) != 0 || attempts != 4 {

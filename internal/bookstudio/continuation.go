@@ -137,7 +137,7 @@ func (st *Studio) startExtension(ctx context.Context, ask askMake) error {
 	if err != nil {
 		return err
 	}
-	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
+	return st.start(ctx, ask, f.Revision, func(ctx context.Context, say func(string)) error {
 		say(Filming + ": " + p.shot)
 		take, err := p.draw(ctx, st)
 		if err != nil {

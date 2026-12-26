@@ -73,11 +73,11 @@ func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
 	if now := m.film(id); now.Revision != film.Revision {
 		t.Error("a refused change was kept")
 	}
-	testcheck.Must(m.do("undo", askFilm{Film: id}))(t)
+	testcheck.Must(m.do("undo", askHistory{Film: id}))(t)
 	if now := m.film(id); now.Keep["a"] != "chosen" {
 		t.Errorf("with the last change taken back the film keeps %v of a, want the one chosen before it", now.Keep)
 	}
-	testcheck.Must(m.do("undo", askFilm{Film: id}))(t)
+	testcheck.Must(m.do("undo", askHistory{Film: id}))(t)
 	if now := m.film(id); now.Script.Scenes[0].Shots[0].Beats[0].Tone != "hoarse" || len(now.Keep) != 0 {
 		t.Errorf("after two changes were taken back: %+v", now.Script.Scenes[0].Shots[0].Beats[0])
 	}
@@ -169,7 +169,7 @@ func TestARunThatBreaksEndsWithItsReason(t *testing.T) {
 	id, client := m.create(river()).ID, m.Client
 	m.Client = &http.Client{Transport: breaks{}}
 	ended := func() Progress {
-		testcheck.NoError(t, m.Start(context.Background(), id, "a", Filming))
+		testcheck.Must(m.do("make", askMake{Film: id, Shot: "a", Until: Filming}))(t)
 		now := Progress{Running: true}
 		for now.Running {
 			now = testcheck.Must(m.Progress(context.Background(), id, now.Lines))(t)
@@ -242,7 +242,8 @@ func TestAFilmIsMadeInTheBackground(t *testing.T) {
 	// Closing the server ends a run, and what was made before stays.
 	testcheck.Must(m.do("make", askMake{Film: id}))(t)
 	<-drawing
-	m.Studio.Stop(id)
+	job, _ := m.progress(id, 0)
+	testcheck.NoError(t, m.Studio.Stop(id, job.Job))
 	drawing <- struct{}{}
 	m.Studio.Close()
 	if now := testcheck.Must(m.Progress(context.Background(), id, 0))(t); now.Running || now.Left != "it was stopped" {

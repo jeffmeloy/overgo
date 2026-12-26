@@ -79,7 +79,7 @@ func (st *Studio) startChain(ctx context.Context, f *Film, ask askMake) error {
 	if err != nil {
 		return err
 	}
-	return st.start(ctx, f.ID, func(ctx context.Context, say func(string)) error {
+	return st.start(ctx, ask, f.Revision, func(ctx context.Context, say func(string)) error {
 		left, err := st.chainFrames(ctx, &f.Takes[c.Shot][c.Take-1])
 		if err != nil {
 			return err

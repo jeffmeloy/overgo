@@ -576,6 +576,9 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			shots = append(shots, shot)
 			if !shot.Clip.Valid() {
 				step := Step{Stage: Filming, Name: fmt.Sprintf("%s · samples %d–%d", r.Speaker, from, to), key: key + asked}
+				if raw == nil {
+					step.visual = request.work(framesCovering(to-begin, track.Rate, request.FPS))
+				}
 				step.do = func(ctx context.Context, st *Studio, film *Film, _ func(string)) (func(*Film) error, error) {
 					var take Take
 					var err error

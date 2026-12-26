@@ -40,11 +40,12 @@ func stage(name string) (int, error) {
 
 // Step is one thing that a film needs and does not have.
 type Step struct {
-	Stage string `json:"stage"`
-	Name  string `json:"name"`           // for a person to read
-	Waits string `json:"waits,omitzero"` // why it cannot be made yet
-	key   string // other than that of every other step, also of the same one after a change of the script
-	among string // the stage it is made in the middle of, when that is not its own
+	Stage  string `json:"stage"`
+	Name   string `json:"name"`           // for a person to read
+	Waits  string `json:"waits,omitzero"` // why it cannot be made yet
+	key    string // other than that of every other step, also of the same one after a change of the script
+	visual RenderWork
+	among  string // the stage it is made in the middle of, when that is not its own
 	// do makes it from a film that is its own to change, and gives how to record it in the film as it is by then.
 	do func(ctx context.Context, st *Studio, film *Film, say func(string)) (record func(*Film) error, err error)
 }
@@ -255,6 +256,9 @@ func (f *Film) drawing(scene *Scene, n int) ([]Step, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(step) > 0 {
+			step[0].visual = request.work()
+		}
 		steps = append(steps, step...)
 	}
 	return steps, nil
@@ -319,7 +323,7 @@ func (f *Film) asked(scene *Scene, n int) (string, error) {
 		asked, err = digest(request)
 	}
 	if f.asks != nil {
-		f.asks[id] = ask{asked, err}
+		f.asks[id] = ask{visual: request.work(request.Frames), digest: asked, waits: err}
 	}
 	return asked, err
 }
@@ -358,7 +362,7 @@ func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
 	case tried:
 		seed++ // something was found in every take, and more are allowed
 	}
-	return append(steps, Step{Stage: Filming, Name: shot.ID, key: fmt.Sprint(Filming, shot.ID, asked, seed), do: func(ctx context.Context, st *Studio, _ *Film, _ func(string)) (func(*Film) error, error) {
+	return append(steps, Step{Stage: Filming, Name: shot.ID, visual: f.asks[shot.ID].visual, key: fmt.Sprint(Filming, shot.ID, asked, seed), do: func(ctx context.Context, st *Studio, _ *Film, _ func(string)) (func(*Film) error, error) {
 		request, err := f.shotRequest(scene, n)
 		if err != nil {
 			return nil, err
@@ -458,7 +462,10 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 		}
 		request.Seed = parent.Seed
 	}
-	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
+	return st.start(ctx, ask, f.Revision, func(ctx context.Context, say func(string)) error {
+		if err := st.prepareRender(ctx, request.work(request.Frames)); err != nil {
+			return err
+		}
 		say(fmt.Sprintf("%s: %s from take %d", Filming, ask.Shot, b.Take))
 		take, err := st.drawTake(ctx, request)
 		if err != nil {
@@ -536,6 +543,9 @@ func (st *Studio) Run(ctx context.Context, id, shot, until string, say func(stri
 				missing = append(missing, fmt.Errorf("%s: %s: %w", step.Stage, step.Name, reason))
 			}
 			return errors.Join(missing...)
+		}
+		if err := st.prepareRender(ctx, next.renderWork()); err != nil {
+			return err
 		}
 		say(next.Stage + ": " + next.Name)
 		record, err := next.do(ctx, st, film, say)

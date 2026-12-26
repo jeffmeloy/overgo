@@ -10,6 +10,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
+	"overgo/internal/latentvideo"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -22,8 +24,9 @@ import (
 // video VAE in F32, so the fixtures are the latter. Measured when this was written: the pictures at 2.2e-4 and 2.4e-4
 // of them and the waveforms at 2.0e-6 and 3.6e-6; a picture encoded in one tile at 0.33, the cut waveform cropped
 // from its start at 0.50.
+const pictureReach, audioReach = 1e-3, 1e-4
+
 func TestRef2VAReferencesAgainstComfy(t *testing.T) {
-	const pictureReach, audioReach = 1e-3, 1e-4
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	experiments := roots.RoleRoot(dataroot.RoleExperiments)
 	dir := filepath.Join(experiments, "h3-video", "ref2va-references")
@@ -55,19 +58,68 @@ func TestRef2VAReferencesAgainstComfy(t *testing.T) {
 		t.Fatalf("condition holds %d tensors, states %v and tags %s%v", len(got.Tensors), states.Shape, tags.DType, tags.Shape)
 	}
 	for name, reach := range map[string]float64{"picture.1": pictureReach, "picture.2": pictureReach, "audio.1": audioReach, "audio.2": audioReach} {
-		native, comfy := got.Tensors[name], want.Tensors[name]
-		if native.DType != "F32" || !slices.Equal(native.Shape, comfy.Shape) {
-			t.Fatalf("%s: native %s%v, ComfyUI %v", name, native.DType, native.Shape, comfy.Shape)
+		checkReferenceEncode(t, got.Tensors[name], want.Tensors[name], reach)
+	}
+}
+
+func checkReferenceEncode(t *testing.T, native, comfy safetensors.Tensor, reach float64) {
+	t.Helper()
+	name := native.Name
+	if native.DType != "F32" || !slices.Equal(native.Shape, comfy.Shape) {
+		t.Fatalf("%s: native %s%v, ComfyUI %v", name, native.DType, native.Shape, comfy.Shape)
+	}
+	x, y := testcheck.Must(safetensors.ReadF32(native))(t), testcheck.Must(safetensors.ReadF32(comfy))(t)
+	var gap, size float64
+	for i, v := range y {
+		d := float64(x[i]) - float64(v)
+		gap, size = gap+d*d, size+float64(v)*float64(v)
+	}
+	t.Logf("%s %v: %.2e of ComfyUI's encode", name, native.Shape, math.Sqrt(gap/size))
+	if !(gap <= reach*reach*size) {
+		t.Fatalf("%s diverged from ComfyUI's encode", name)
+	}
+}
+
+// The unmodified MiniMaxH3Mod 54f93eb Extract and Apply nodes in
+// refmod-oracle/capture.py read a real selected take at retention 0.85.
+// The two unnumbered blocks follow the prompt, with no extra text tokens.
+func TestMiniMaxH3RefMod(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	root := roots.References("bookstudio")
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "refmod-oracle")
+	source, oracle := filepath.Join(dir, "source.mp4"), filepath.Join(dir, "oracle.safetensors")
+	take := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, source))(t)
+	if take.DigestHex() != "3f3c77fb21d298e485a58acae778acfe36ff004e5a73e1f6e430a4a4f5d0e311" || testcheck.Must(artifact.IdentifyFile(artifact.KindFile, oracle))(t).DigestHex() != "af270c7921c5f2d28e171eacb6cae17fa04538672982d9ebbe7ab4b8700988df" {
+		t.Fatal("unexpected MiniMaxH3Mod source or recording")
+	}
+	private, _ := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
+	t.Setenv(dataroot.Env, filepath.Dir(private.Store))
+	out := filepath.Join(t.TempDir(), "out")
+	testcheck.NoError(t, runEvaluationCommand("-condition-ref2va", "The camera returns to the room.", "-text-encoder", "platos-key-4b", "-location-reference", source, "-model-path", root, "-media-out", out))
+	var receipt struct {
+		Location artifact.ID            `json:"location_reference"`
+		Inputs   map[string]artifact.ID `json:"inputs"`
+		Labels   int                    `json:"audio_labels"`
+		Tokens   []int32                `json:"tokens"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join(out, "condition.json"), &receipt))
+	if receipt.Location != take || receipt.Labels != 0 || !receipt.Inputs[filepath.Base(latentvideo.FL2VAVideoPath(root))].Valid() || !receipt.Inputs[filepath.Base(latentvideo.FL2VAAudioPath(root))].Valid() {
+		t.Fatal("condition lost the location take or a VAE, or added a sound label")
+	}
+	got := testcheck.Must(safetensors.OpenFile(filepath.Join(out, "condition.safetensors")))(t)
+	defer func() { testcheck.NoError(t, got.Close()) }()
+	want := testcheck.Must(safetensors.OpenFile(oracle))(t)
+	defer func() { testcheck.NoError(t, want.Close()) }()
+	states, tags := got.Tensors["conditioning"], got.Tensors["tags"]
+	if len(got.Tensors) != 4 || len(states.Shape) != 3 || len(receipt.Tokens) == 0 || int(states.Shape[1]) != len(receipt.Tokens) || !slices.Equal(tags.Shape, states.Shape[1:2]) || tags.DType != "F32" {
+		t.Fatalf("condition holds %d tensors, states %v and tags %s%v", len(got.Tensors), states.Shape, tags.DType, tags.Shape)
+	}
+	for track, reach := range map[string]float64{"video": pictureReach, "audio": audioReach} {
+		recorded := want.Tensors[track+"_post"]
+		if len(recorded.Shape) == 0 || recorded.Shape[0] != 1 {
+			t.Fatalf("unexpected %s batch %v", track, recorded.Shape)
 		}
-		x, y := testcheck.Must(safetensors.ReadF32(native))(t), testcheck.Must(safetensors.ReadF32(comfy))(t)
-		var gap, size float64
-		for i, v := range y {
-			d := float64(x[i]) - float64(v)
-			gap, size = gap+d*d, size+float64(v)*float64(v)
-		}
-		t.Logf("%s %v: %.2e of ComfyUI's encode", name, native.Shape, math.Sqrt(gap/size))
-		if !(gap <= reach*reach*size) {
-			t.Fatalf("%s diverged from ComfyUI's encode", name)
-		}
+		recorded.Shape = recorded.Shape[1:]
+		checkReferenceEncode(t, got.Tensors["location."+track], recorded, reach)
 	}
 }

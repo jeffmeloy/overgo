@@ -97,7 +97,7 @@ func (r *nativeReferences) visualFields(task recipe.Task, controls []workflowCon
 			switch {
 			case driven && c.Name == "frames":
 				return errors.New("omit frames when driving_audio sets the shot duration")
-			case driven && (c.Name == "reference_1" || c.Name == "driving_audio"), c.Name == "reference_video", c.Name == "reference_video_audio":
+			case driven && (c.Name == "reference_1" || c.Name == "driving_audio"), c.Name == "reference_video", c.Name == "reference_video_audio", c.Name == "location_reference":
 				if err := r.shotReference(fields, c, raw); err != nil {
 					return err
 				}

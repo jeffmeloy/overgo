@@ -105,6 +105,9 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	if err := readRef2VACondition(s.Condition, &r); err != nil {
 		return err
 	}
+	if r.Location != nil && (s.Start != "" || s.Source != nil || s.Continuation != "" || len(s.Opening) != 0 || s.guide != nil) {
+		return errors.New("Ref2VA: a location reference only conditions the opening pass")
+	}
 	held := r.Height * r.Width * fl2vaChannels
 	if r.Held = len(s.Opening) / held; len(s.Opening) != r.Held*held {
 		return errors.New("Ref2VA: the frames to open with are not this canvas's")
@@ -271,6 +274,21 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 		r.Pictures = append(r.Pictures, latentimage.H3AVReference{Latent: latent, Height: int(shape[2]), Width: int(shape[3])})
 	}
 	paired := 0
+	if _, ok := file.Tensors["location.video"]; ok {
+		video, shape, err := read("location.video", fl2vaChannels, 0, 352/fl2vaStride, 640/fl2vaStride)
+		if err != nil {
+			return err
+		}
+		sound, _, err := read("location.audio", audioChannels, audioStreams, 0)
+		if err != nil {
+			return err
+		}
+		if (shape[1] != 1 && shape[1] != 2 && shape[1] != 7) || len(sound) == 0 || len(sound) > audioChannels*audioStreams*audioTicks(8*refFPS, refFPS) {
+			return errors.New("Ref2VA: location must come from a cut of up to eight seconds")
+		}
+		r.Location = &latentimage.H3AVVideoReference{Latent: video, Frames: int(shape[1]), Height: int(shape[2]), Width: int(shape[3]), Audio: sound}
+		paired += 2
+	}
 	for i := 1; ; i++ {
 		name := fmt.Sprintf("video.%d", i)
 		if _, ok := file.Tensors[name]; !ok {
@@ -304,7 +322,7 @@ func readRef2VACondition(path string, r *latentimage.H3AVRequest) (err error) {
 		r.Sounds = append(r.Sounds, latent)
 	}
 	if len(file.Tensors) != 2+len(r.Pictures)+len(r.Sounds)+len(r.Videos)+paired {
-		return errors.New("Ref2VA: condition holds tensors other than conditioning, tags and numbered references")
+		return errors.New("Ref2VA: condition holds tensors other than conditioning, tags and references")
 	}
 	return nil
 }

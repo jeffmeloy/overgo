@@ -37,7 +37,7 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-ref-video clip.mp4 [-ref-video-audio WAV] ...|-text-encoder platos-key-4b] [-ref-audio WAV ...] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail] [-driving-audio WAV]"
+	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-ref-video clip.mp4 [-ref-video-audio WAV] ...|-text-encoder platos-key-4b [-location-reference MP4]] [-ref-audio WAV ...] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail] [-driving-audio WAV]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
 	// A shot conditions as -condition-ref2va does, once for each of its two canvases.
@@ -49,6 +49,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		return errors.New("evaluate -render-realita <global prompt> -motion <action> -ref-image PNG -driving-audio WAV -model-path <fileset> -media-out <new directory> -seed N [-render-set width=320,height=384]")
 	}
 	if given.Has("driving-audio") && (!shot && !realita || o.drivingAudio == "" || o.ref2vaTail != "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
+		given.Has("location-reference") && (o.refLocation == "" || !given.Has("text-encoder") || given.Has("continue-tail")) ||
 		given.Has("ref-video") && (!condition || given.Has("text-encoder")) ||
 		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
 		given.Has("text-encoder") && (o.textEncoder != "platos-key-4b" || !condition) {
@@ -80,7 +81,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	for name := range given {
 		switch name {
 		case "render-realita", "motion":
-		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "ref-video", "ref-video-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder", "driving-audio":
+		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "ref-video", "ref-video-audio", "location-reference", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder", "driving-audio":
 		default:
 			return errors.New(usage)
 		}

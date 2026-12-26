@@ -153,6 +153,7 @@ type evaluationTools struct {
 	refImages        []string
 	refAudio         []string
 	refVideos        []referenceVideo
+	refLocation      string
 	textEncoder      string
 	initImage        string
 	flowSage         bool
@@ -233,6 +234,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	flags.StringVar(&tools.h3Image, "render-realita", "", "draw a causal RefA2V clip for this global prompt with -motion, -ref-image PNG, -driving-audio WAV, -model-path fileset, -seed N, -render-set width=320,height=384 and -media-out new directory")
 	flags.StringVar(&tools.realitaMotion, "motion", "", "with -render-realita, describe the action throughout the clip")
 	flags.StringVar(&tools.drivingAudio, "driving-audio", "", "with -render-ref2va or -render-realita, follow this WAV or FLAC performance and deliver its original sound")
+	flags.StringVar(&tools.refLocation, "location-reference", "", "with -condition-ref2va or -render-ref2va and platos-key-4b, use the last eight seconds of a previous MP4 at this location on pass one")
 	flags.StringVar(&tools.ref2vaTail, "continue-tail", "", "with -render-ref2va, continue the previous hop whose -save-tail wrote this tail.h3latent")
 	flags.StringVar(&tools.ref2vaDrift, "drift", "", "with -render-ref2va and -continue-tail, pull the first pass toward hop 1's drift numbers, a JSON [[24 means],[24 deviations]] as hop 1's -save-tail writes drift.json")
 	flags.BoolVar(&tools.saveTail, "save-tail", false, "with -render-ref2va, save the end of both passes for the next hop, tail.h3latent, and a first hop's drift.json")
@@ -450,7 +452,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("heldout-tifa") {
 		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.referenceRender, o.auditEffect)
 	}
-	if given.Has("render-realita") || given.Has("motion") || given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("ref-video") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given.Has("render-realita") || given.Has("motion") || given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("ref-video") || given.Has("location-reference") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+
+	"overgo/internal/artifact"
 )
 
 const pictureKey = "picture/"
@@ -235,6 +237,38 @@ func videoRequest(model string) shotRequest {
 	}
 }
 
+// locationReference is the last clip shown on the previous visit to this place.
+// A return can be drawn even when that scene has no usable take yet.
+func (f *Film) locationReference(sc *Scene) (artifact.ID, error) {
+	var previous *Scene
+	for i := range f.Script.Scenes {
+		scene := &f.Script.Scenes[i]
+		if scene == sc || sc.ID != "" && scene.ID == sc.ID {
+			break
+		}
+		if scene.Place == sc.Place {
+			previous = scene
+		}
+	}
+	if previous == nil {
+		return artifact.ID{}, nil
+	}
+	last := len(previous.Shots) - 1
+	if last < 0 || len(f.Takes[previous.Shots[last].ID]) == 0 {
+		return artifact.ID{}, nil
+	}
+	// Only the final shot is marked as the source, even if it has no take yet.
+	defer f.listing()()
+	take, err := f.shows(previous, last)
+	if errors.Is(err, errNotDrawn) {
+		return artifact.ID{}, nil
+	}
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	return take.Clip, nil
+}
+
 // shotRequest is how shot n of a scene is drawn. One that goes on from the shot before it is drawn from the end of the take
 // that the film shows of that shot, so another take of that one has this one drawn again.
 func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
@@ -280,6 +314,12 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 			return request, err
 		}
 		request.Voices = append(request.Voices, reference{Role: "reference_audio", Label: voice.Name, SHA256: made.File.DigestHex()})
+	}
+	if n == 0 && sc.Place != "" {
+		request.LocationReference, err = f.locationReference(sc)
+		if err != nil {
+			return request, err
+		}
 	}
 	if line := brief.performance; line != nil {
 		made := f.Made[line.key]

@@ -92,6 +92,7 @@ type ref2vaPack struct {
 	conditions           map[image.Point]*ref2vaCondition
 	sounds               []ref2vaSound
 	videos               []latentimage.H3AVVideoReference
+	location             *latentimage.H3AVVideoReference
 }
 
 // The donor shards, adapter and sink are pinned even on a hit. Bind the tokenizer, repository config and actual
@@ -198,6 +199,15 @@ func (p Ref2VAPrompt) pack(ctx context.Context, root string, canvases []image.Po
 	next, err := p.reuse(root, canvases, refs)
 	if err != nil {
 		return ref2vaPack{}, err
+	}
+	if p.Location != nil {
+		if !p.PlatosKey {
+			return ref2vaPack{}, errors.New("Ref2VA: a location reference requires Plato's Key")
+		}
+		next.location, err = encodeLocationReference(ctx, root, p.Location)
+		if err != nil {
+			return ref2vaPack{}, err
+		}
 	}
 	limit := refs.frameLimit
 	if limit == 0 {

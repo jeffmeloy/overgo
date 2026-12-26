@@ -181,7 +181,15 @@ func TestStoredRef2VAMotion(t *testing.T) {
 	if _, err := r.prepare(t.Context(), shot); err == nil {
 		t.Fatal("accepted paired sound at the wrong sample rate")
 	}
+	location := Ref2VAShot{Prompt: "Back in the room.", PlatosKey: true, Location: id}
+	testcheck.NoError(t, location.Validate())
+	draw = testcheck.Must(r.prepare(t.Context(), location))(t)
+	testcheck.NoError(t, r.Close())
+	if !slices.Equal(draw.Location, video.Data) || len(draw.Videos) != 0 || draw.Labels != 0 {
+		t.Fatal("changed the location clip or counted it as a numbered reference")
+	}
 	for _, bad := range []Ref2VAShot{
+		{Location: id}, {Location: id, PlatosKey: true, Silent: true}, {Location: id, PlatosKey: true, Continuation: id},
 		{VideoAudio: paired}, {Video: id, VideoAudio: paired, Silent: true}, {Video: id, PlatosKey: true},
 		{Video: id, DrivingAudio: paired, Picture1: id}, {Video: id, Continuation: id},
 	} {

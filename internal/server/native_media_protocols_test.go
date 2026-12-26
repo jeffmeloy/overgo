@@ -564,6 +564,11 @@ func testBookStudioShots(t *testing.T) {
 	if input := send(`"mode":"t2v","frames":22,"silent_shot":true`, 200); input["silent_shot"] != true || send(slotted, 200)["reference_audio_1"] != audio.String() {
 		t.Fatal(input)
 	}
+	location := `"mode":"t2v","frames":22,"platos_key":true,"location_reference":"` + clip.String() + `"`
+	if input := send(location, 200); input["location_reference"] != clip.String() || input["reference_video"] != nil {
+		t.Fatal(input)
+	}
+	send(strings.Replace(location, clip.String(), pic.String(), 1), 400)
 	motion := `"mode":"t2v","frames":22,"reference_video":` + ref("reference_video", clip) + `,"reference_video_audio":` + ref("reference_video_audio", audio)
 	stored := `"mode":"t2v","frames":22,"reference_video":"` + clip.String() + `","reference_video_audio":"` + audio.String() + `"`
 	for _, request := range []string{motion, stored} {

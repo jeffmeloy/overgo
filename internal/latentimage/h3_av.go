@@ -21,10 +21,10 @@ import (
 
 // The audio-video model is the H3 image stack with an audio stream beside the video one. ComfyUI 892d255e7,
 // comfy/ldm/minimax/model.py and the MiniMaxH3 entry of comfy/supported_models.py: the packed sequence is
-// [text | guide video | guide audio | pictures | sounds | (sound, video) references | audio | video], an audio tick is 32
-// channels on each of two stereo rows, the video stream samples at flow shift 12 and the audio stream at 3, a latent
-// frame spans 5/3 of an audio tick for each of its 1, 4, 4, 4, 4 pixel frames, and a reference audio is pinned clean
-// at time 1 where a reference picture is pinned at h3Augment.
+// [text | guide video | guide audio | pictures | (sound, video) references | sounds | location video | location audio |
+// audio | video]. An audio tick is 32 channels on each of two stereo rows. The video stream samples at flow shift 12
+// and the audio stream at 3. A latent frame spans 5/3 of an audio tick for each of its 1, 4, 4, 4, 4 pixel frames.
+// Reference audio is pinned clean at time 1 where a reference picture is pinned at h3Augment.
 const (
 	h3AudioChannels = 32
 	h3AudioStreams  = 2
@@ -71,7 +71,8 @@ type H3AVReference struct {
 	Width, Height int
 }
 
-// H3AVVideoReference holds planar [24,Frames,Height,Width] latent cells and [32,2,ticks] stereo audio, nil for silence.
+// H3AVVideoReference holds planar [24,Frames,Height,Width] latent cells and [32,2,ticks] stereo audio.
+// A prompt video can omit its audio.
 type H3AVVideoReference struct {
 	Latent, Audio         []float32
 	Width, Height, Frames int
@@ -86,6 +87,9 @@ type H3AVRequest struct {
 	Pictures []H3AVReference
 	Videos   []H3AVVideoReference
 	Sounds   [][]float32
+	// Location appends a standalone video followed by standalone stereo audio after all prompt references.
+	// Both are required when Location is set.
+	Location *H3AVVideoReference
 	// DrivingAudio is the clean soundtrack on the clip grid, independent of prompt references.
 	DrivingAudio []float32
 	// Width and Height are latent cells, Frames latent frames and Ticks audio ticks of the clip being drawn.
@@ -214,27 +218,44 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		}
 		p.row(freq, uint32(tag), float32(i), 0, 0)
 	}
-	// A guide packs first but starts after all reference spans. A video's audio and pictures
+	// A guide packs first but starts after all reference spans. A prompt video's audio and pictures
 	// share a start, and the next block waits for the longer of the two.
 	origin := float64(p.text + len(r.Pictures))
 	starts := make([]float64, len(r.Videos))
 	maxFrames := remaining // Each latent frame needs at least one patch row.
-	for i, v := range r.Videos {
-		if v.Frames <= 0 || v.Frames > maxFrames {
-			return p, fmt.Errorf("H3 AV video %d: invalid frame count %d", i+1, v.Frames)
+	videoSpan := func(frames int) (float64, error) {
+		if frames <= 0 || frames > maxFrames {
+			return 0, fmt.Errorf("invalid frame count %d", frames)
 		}
-		maxFrames -= v.Frames
-		ticks := len(v.Audio) / (h3AudioChannels * h3AudioStreams)
-		starts[i] = origin
+		maxFrames -= frames
 		var span float64
-		for frame := range v.Frames {
+		for frame := range frames {
 			span += h3FrameSpan(frame)
 		}
+		return span, nil
+	}
+	for i, v := range r.Videos {
+		span, err := videoSpan(v.Frames)
+		if err != nil {
+			return p, fmt.Errorf("H3 AV video %d: %w", i+1, err)
+		}
+		ticks := len(v.Audio) / (h3AudioChannels * h3AudioStreams)
+		starts[i] = origin
 		origin += max(span, float64(ticks))
 	}
 	audioStart := origin
 	for _, sound := range r.Sounds {
 		origin += float64(len(sound) / (h3AudioChannels * h3AudioStreams))
+	}
+	// RefMod appends separate video and audio blocks. Both spans advance the target clock.
+	var locationAudioStart float64
+	if v := r.Location; v != nil {
+		span, err := videoSpan(v.Frames)
+		if err != nil {
+			return p, fmt.Errorf("H3 AV location video: %w", err)
+		}
+		locationAudioStart = origin + span
+		origin = locationAudioStart + float64(len(v.Audio)/(h3AudioChannels*h3AudioStreams))
 	}
 	// Paired sound uses its video's edges. All other sound uses the clip's.
 	stereo := func(start float64, ticks, clean, gh, gw int) {
@@ -336,6 +357,15 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 			return p, fmt.Errorf("H3 AV reference audio %d: %w", i+1, err)
 		}
 		cursor += float64(ticks)
+	}
+	if v := r.Location; v != nil {
+		if err := pin(v.Latent, v.Frames, v.Height, v.Width); err != nil {
+			return p, fmt.Errorf("H3 AV location video: %w", err)
+		}
+		clip(cursor, v.Frames, v.Frames, v.Height/h3Patch, v.Width/h3Patch)
+		if _, err := sound(v.Audio, locationAudioStart, p.gridH, p.gridW); err != nil {
+			return p, fmt.Errorf("H3 AV location audio: %w", err)
+		}
 	}
 	clean := len(r.OpeningAudio) / (h3AudioChannels * h3AudioStreams)
 	if r.OpeningAudio != nil {

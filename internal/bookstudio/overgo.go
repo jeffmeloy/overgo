@@ -112,6 +112,8 @@ type shotRequest struct {
 	Pictures     []reference `json:"reference_images"`
 	Voices       []reference `json:"reference_audios,omitzero"`
 	PlatosKey    bool        `json:"platos_key"` // the text encoder that BookStudio's v14 draws its films through
+	// The full MP4 supplies both picture and sound on a return to a place.
+	LocationReference artifact.ID `json:"location_reference,omitzero"`
 	// A shot that another goes on from saves its end, and one that goes on from another is drawn from that end, repeats
 	// its last frames, and is held to the colours of the first shot of the take.
 	SaveTail bool        `json:"save_tail,omitzero"`

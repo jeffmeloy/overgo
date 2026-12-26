@@ -109,20 +109,38 @@ func (v Ref2VAReferenceClip) encode(ctx context.Context, root string, limit int)
 	if err != nil {
 		return ref, q, err
 	}
+	v.Frames = frames
+	ref, err = v.latents(ctx, root)
+	return ref, q, err
+}
+
+// The ordinary reference and a return to a location have different clocks
+// and framing. The same VAEs see their selected frames and waveform.
+func (v Ref2VAReferenceClip) latents(ctx context.Context, root string) (ref latentimage.H3AVVideoReference, err error) {
 	if v.Sound != nil {
 		ref.Audio, _, err = EncodeRef2VAAudio(ctx, FL2VAAudioPath(root), *v.Sound)
 		if err != nil {
-			return ref, q, err
+			return ref, err
 		}
 	}
-	source, err := planarSource(frames)
+	if len(v.Frames) == 1 {
+		size := v.Frames[0].Bounds().Size()
+		pictures, err := latentimage.H3Ref2VAPictures(ctx, FL2VAVideoPath(root), latentimage.Request{Width: size.X, Height: size.Y}, v.Frames)
+		if err != nil {
+			return ref, err
+		}
+		pic := pictures[0]
+		ref.Latent, ref.Frames, ref.Height, ref.Width = pic.Latent, 1, pic.Height, pic.Width
+		return ref, nil
+	}
+	source, err := planarSource(v.Frames)
 	if err != nil {
-		return ref, q, err
+		return ref, err
 	}
 	latent, shape, err := latentimage.H3Ref2VAVideoDevice(ctx, FL2VAVideoPath(root), source.Pixels, source.Frames, source.Height, source.Width)
 	if err != nil {
-		return ref, q, err
+		return ref, err
 	}
 	ref.Latent, ref.Frames, ref.Height, ref.Width = latent, shape[1], shape[2], shape[3]
-	return ref, q, nil
+	return ref, nil
 }

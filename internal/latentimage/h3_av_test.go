@@ -107,9 +107,57 @@ func TestH3AVVideoReferenceOrder(t *testing.T) {
 	}
 }
 
+// ComfyUI 892d255e7 PackedLayout sees RefMod's video and audio as consecutive blocks.
+// Seven latent frames cover 22 pixel frames, so the sound starts 110/3 ticks later.
+func TestH3AVLocationReference(t *testing.T) {
+	t.Parallel()
+	r := H3AVRequest{
+		Hidden: make([]float32, h3TextWidth), Tags: []int32{1}, Width: 4, Height: 4, Frames: 3, Ticks: 1,
+		Guide:    &H3AVTail{Context: 5, Frames: 2, Video: make([]float32, 768), Audio: make([]float32, 512)},
+		Pictures: []H3AVReference{{make([]float32, 96), 2, 2}},
+		Videos:   []H3AVVideoReference{{Latent: make([]float32, 96), Audio: make([]float32, 128), Width: 2, Height: 2, Frames: 1}},
+		Sounds:   [][]float32{make([]float32, 64)},
+		Location: &H3AVVideoReference{Latent: make([]float32, 672), Audio: make([]float32, 128), Width: 2, Height: 2, Frames: 7},
+	}
+	r.Location.Latent[24], r.Location.Audio[3] = 9, 7
+	freq := [16]float32{1}
+	p := testcheck.Must(packH3AV(r, freq[:]))(t)
+	check := func(i int, mod uint32, tick float64, x float32) {
+		t.Helper()
+		if p.mod[i] != mod || !slices.Equal(p.rope[i*96:(i+1)*96], AppendH3Position(nil, &freq, float32(tick), 0, x)) {
+			t.Fatalf("row %d: want modulation %d at tick %g, x %g", i, mod, tick, x)
+		}
+	}
+	// Text, guide (8 visual and 16 stereo rows), picture, paired sound and video, then sound.
+	check(25, 6, 1, 0)
+	check(26, 11, 2, 0)
+	check(30, 6, 2, 0)
+	check(31, 11, 4, 0)
+	for i, frame := range []int{0, 1, 5, 9, 13, 17, 18} {
+		check(33+i, 6, 5+float64(5*frame)/3, 0)
+	}
+	noise := testcheck.Must(torchrng.CPUNormal(r.Seed, len(r.Location.Latent)))(t)
+	want := h3Augment*float32(9) + (1-h3Augment)*noise[6*h3Features]
+	if got := p.refs[len(p.refs)-h3Features]; got != want {
+		t.Fatalf("last location frame starts at %g, want %g", got, want)
+	}
+	// Standalone stereo uses the target's width, even though the location video has only one patch.
+	for i := range 4 {
+		check(40+i, 11, 5+110.0/3+float64(i%2), float32(i/2*16))
+	}
+	if got := p.sounds[len(p.sounds)-h3AudioChannels]; got != 7 {
+		t.Fatalf("last right channel tick starts at %g, want 7", got)
+	}
+	const origin = 5 + 110.0/3 + 2
+	check(1, 6, origin, 0)
+	check(9, 11, origin, 0)
+	check(44, 5, origin, 0)
+	check(46, 0, origin, 0)
+}
+
 func TestH3AVRejectsInvalidVideoReferences(t *testing.T) {
 	t.Parallel()
-	v := H3AVVideoReference{Latent: make([]float32, 192), Width: 2, Height: 2, Frames: 2}
+	v := H3AVVideoReference{Latent: make([]float32, 192), Audio: make([]float32, 64), Width: 2, Height: 2, Frames: 2}
 	r := H3AVRequest{Hidden: make([]float32, h3TextWidth), Tags: []int32{1}, Width: 2, Height: 2, Frames: 1, Ticks: 1}
 	for name, change := range map[string]func(*H3AVVideoReference){
 		"no frames":            func(v *H3AVVideoReference) { v.Frames = 0 },
@@ -117,6 +165,7 @@ func TestH3AVRejectsInvalidVideoReferences(t *testing.T) {
 		"odd width":            func(v *H3AVVideoReference) { v.Height, v.Width = 4, 1 },
 		"frame overflow":       func(v *H3AVVideoReference) { v.Frames = math.MaxInt },
 		"area overflow":        func(v *H3AVVideoReference) { v.Width, v.Height = math.MaxInt-1, math.MaxInt-1 },
+		"missing latent":       func(v *H3AVVideoReference) { v.Latent = nil },
 		"short latent":         func(v *H3AVVideoReference) { v.Latent = v.Latent[:191] },
 		"nonfinite latent":     func(v *H3AVVideoReference) { v.Latent = slices.Clone(v.Latent); v.Latent[191] = float32(math.NaN()) },
 		"empty audio":          func(v *H3AVVideoReference) { v.Audio = []float32{} },
@@ -125,15 +174,24 @@ func TestH3AVRejectsInvalidVideoReferences(t *testing.T) {
 	} {
 		bad := v
 		change(&bad)
-		r.Videos = []H3AVVideoReference{v, bad}
+		r.Videos, r.Location = []H3AVVideoReference{v, bad}, nil
 		if _, err := packH3AV(r, make([]float32, 16)); err == nil {
 			t.Errorf("accepted %s", name)
 		}
+		r.Videos, r.Location = nil, &bad
+		if _, err := packH3AV(r, make([]float32, 16)); err == nil {
+			t.Errorf("accepted location with %s", name)
+		}
+	}
+	silent := v
+	silent.Audio = nil
+	r.Location = &silent
+	if _, err := packH3AV(r, make([]float32, 16)); err == nil {
+		t.Error("accepted a location without audio")
 	}
 	// Leave room for two video rows and just one of the paired stereo rows.
 	r.Frames = math.MaxUint32/(2*h3Feed) - 1 - 2 - 3
-	v.Audio = make([]float32, 64)
-	r.Videos = []H3AVVideoReference{v}
+	r.Videos, r.Location = []H3AVVideoReference{v}, nil
 	if _, err := packH3AV(r, make([]float32, 16)); err == nil {
 		t.Error("accepted a paired soundtrack past the packed row limit")
 	}

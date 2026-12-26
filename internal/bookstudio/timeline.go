@@ -126,13 +126,15 @@ func (s *Script) titles(chapter int, first bool) []string {
 	return titles
 }
 
+var errNotDrawn = errors.New("it is not drawn yet")
+
 // shows is the take that the film shows of shot n of a scene, or why it has none.
 func (f *Film) shows(scene *Scene, n int) (*Take, error) {
 	asked, waits := f.asked(scene, n)
 	if take := f.take(&scene.Shots[n], asked); take != nil {
 		return take, nil
 	}
-	return nil, cmp.Or(waits, errors.New("it is not drawn yet"))
+	return nil, cmp.Or(waits, errNotDrawn)
 }
 
 // placed is the take that the film shows of shot n of a scene, with its lines from its own start.

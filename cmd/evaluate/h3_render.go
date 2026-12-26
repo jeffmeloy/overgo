@@ -36,6 +36,7 @@ type h3Request struct {
 	latentvideo.Ref2VAPrompt
 	references []artifact.ID
 	videoIDs   []videoReferenceID
+	locationID artifact.ID
 }
 
 // Keep the original standalone sound and picture order. Each video has its
@@ -44,6 +45,9 @@ func (r h3Request) bind(receipt map[string]any) {
 	receipt["references"] = r.references
 	if len(r.videoIDs) != 0 {
 		receipt["video_references"] = r.videoIDs
+	}
+	if r.locationID.Valid() {
+		receipt["location_reference"] = r.locationID
 	}
 	receipt["audio_labels"] = r.Labels
 }
@@ -73,6 +77,17 @@ func (o *evaluationTools) h3Request(ctx context.Context, pictures []image.Image,
 		r.references = append(r.references, id)
 	}
 	r.references = append(r.references, ids...)
+	if o.refLocation != "" {
+		raw, err := artifact.ReadContentFile(o.refLocation)
+		if err != nil {
+			return h3Request{}, err
+		}
+		r.Location = raw
+		r.locationID, err = artifact.IdentifyBytes(artifact.KindFile, raw)
+		if err != nil {
+			return h3Request{}, err
+		}
+	}
 	for _, video := range o.refVideos {
 		raw, err := artifact.ReadContentFile(video.path)
 		if err != nil {
@@ -125,10 +140,10 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, r h3Request, b
 		if !condition {
 			paths = append(paths, files.Transformer, files.VAE)
 		}
-		if condition && (len(r.Pictures) != 0 || len(r.Videos) != 0) {
+		if condition && (len(r.Pictures) != 0 || len(r.Videos) != 0 || r.locationID.Valid()) {
 			paths = append(paths, latentvideo.FL2VAVideoPath(root))
 		}
-		if len(r.Sounds) != 0 || slices.ContainsFunc(r.Videos, func(v latentvideo.Ref2VAReferenceClip) bool { return v.Sound != nil }) {
+		if r.locationID.Valid() || len(r.Sounds) != 0 || slices.ContainsFunc(r.Videos, func(v latentvideo.Ref2VAReferenceClip) bool { return v.Sound != nil }) {
 			paths = append(paths, latentvideo.FL2VAAudioPath(root))
 		}
 		return identifyInputs(ctx, m, inputs, paths)

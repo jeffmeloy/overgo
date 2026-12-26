@@ -58,6 +58,16 @@ func TestRef2VAPairedTracks(t *testing.T) {
 	if len(r.Videos) != 2 || r.Videos[0].Audio != nil || !slices.Equal(r.Videos[1].Audio, second.Audio) || len(r.Sounds) != 0 {
 		t.Fatal("shifted a paired voice to the wrong slot")
 	}
+	p.videos = nil
+	p.location = &latentimage.H3AVVideoReference{Frames: 7, Height: 22, Width: 40, Latent: make([]float32, 24*7*22*40), Audio: second.Audio}
+	p.location.Latent[2] = 3
+	opening := filepath.Join(t.TempDir(), "return.safetensors")
+	testcheck.NoError(t, p.write(opening, canvas))
+	var returned latentimage.H3AVRequest
+	testcheck.NoError(t, readRef2VACondition(opening, &returned))
+	if returned.Location == nil || !slices.Equal(returned.Location.Latent, p.location.Latent) || !slices.Equal(returned.Location.Audio, second.Audio) || len(returned.Videos)+len(returned.Sounds) != 0 {
+		t.Fatal("the sampler lost a location track or assigned a prompt slot")
+	}
 	bad := filepath.Join(t.TempDir(), "orphan.safetensors")
 	testcheck.NoError(t, safetensors.Save(bad, map[string][]float32{"conditioning": {9}, "tags": {1}, "video.2.audio": second.Audio}, map[string][]int{"conditioning": {1, 1, 1}, "tags": {1}, "video.2.audio": {32, 2, 7}}, nil))
 	if err := readRef2VACondition(bad, &latentimage.H3AVRequest{}); err == nil {

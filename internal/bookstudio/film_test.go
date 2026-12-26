@@ -140,10 +140,10 @@ func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if m.during != nil {
 			m.during()
 		}
-		// Another prompt or seed is another clip: after the clip comes a box that readers of MP4 skip, its length in four
-		// bytes before its name, with both in it. Two takes of one seed and length were one file, as were those of the seeds
+		// Another prompt, seed or location reference is another clip. After the clip comes a box that readers of MP4 skip,
+		// its length in four bytes before its name. Two takes of one seed and length were one file, as were those of the seeds
 		// 11 and 12 of a hundred, whose greys FFmpeg draws alike, and no test could tell which of them a film showed.
-		told := fmt.Sprint("free", shot.Seed, shot.Prompt)
+		told := fmt.Sprint("free", shot.Seed, shot.Prompt, shot.LocationReference.String())
 		drawn := binary.BigEndian.AppendUint32(clip(m.t, shot.Frames, int(shot.Seed%100), 0), uint32(4+len(told)))
 		var more []string
 		if shot.SaveTail {
@@ -339,16 +339,18 @@ func TestAFilmIsMadeOfWhatItNeeds(t *testing.T) {
 	if len(m.asked) > 0 || m.film(id).Revision != film.Revision {
 		t.Errorf("a finished film was made again: %v", m.asked)
 	}
-	// Another line in one shot has only its recording made again, and the shot, which now runs longer.
+	// A longer line changes its recording, the shot it lengthens and the return to the jetty drawn from it.
 	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
 		f.Script.Scenes[0].Shots[1].Beats[1].Line = "The last ferry of this winter leaves at nine, and it does not come back."
 		return nil
 	}))(t)
 	testcheck.NoError(t, m.run(id, ""))
-	if m.count("/v1/audio/speech") != 1 || len(m.filmed) != 1 || len(m.filmed[0].Voices) != 0 || strings.Contains(m.filmed[0].Prompt, "winter") {
+	now := m.film(id)
+	if m.count("/v1/audio/speech") != 1 || len(m.filmed) != 2 || len(m.filmed[0].Voices) != 0 || strings.Contains(m.filmed[0].Prompt, "winter") ||
+		len(now.Takes["b"]) != 2 || m.filmed[1].LocationReference != now.Takes["b"][1].Clip {
 		t.Errorf("after another line: %v", m.asked)
 	}
-	if now := m.film(id); len(now.Takes["b"]) != 2 || now.Cut.Seconds <= film.Cut.Seconds {
+	if now.Cut.Seconds <= film.Cut.Seconds {
 		t.Errorf("the film is as long as before: %v, takes: %v", now.Cut, now.Takes["b"])
 	}
 }
@@ -448,18 +450,21 @@ func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
 			t.Errorf("the run does not say %q: %v", want, err)
 		}
 	}
-	// The shot after the one that failed is drawn all the same.
-	if m.count("/v1/images/") != 4 || m.count("/v1/audio/speech") != 3 || m.count("/v1/videos/") != 3 || len(m.filmed) != 2 {
+	// The return is drawn without a location reference while the final shot is missing.
+	first := m.film(id).Takes["a"]
+	if m.count("/v1/images/") != 4 || m.count("/v1/audio/speech") != 3 || m.count("/v1/videos/") != 3 || len(m.filmed) != 2 ||
+		len(first) != 1 || m.filmed[1].LocationReference.Valid() {
 		t.Errorf("%d shots are drawn; asked: %v", len(m.filmed), m.asked)
 	}
 	m.refuse = nil
 	testcheck.NoError(t, m.run(id, ""))
-	if len(m.asked) != 1 || len(m.filmed) != 1 || !strings.Contains(m.filmed[0].Prompt, "turns. No one speaks.") {
-		t.Errorf("after a run that failed, more is made than the shot that was missing: %v", m.asked)
-	}
 	film := m.film(id)
-	if left := testcheck.Must(film.Steps(""))(t); len(left) > 0 || film.Cut == nil || len(film.Takes["a"]) != 1 || len(film.Takes["b"]) != 1 || len(film.Takes["c"]) != 1 {
-		t.Errorf("the film is not finished: it needs %+v, its takes are %v, the film %v", left, film.Takes, film.Cut)
+	if left := testcheck.Must(film.Steps(""))(t); len(left) > 0 || film.Cut == nil || len(film.Takes["a"]) != 1 || len(film.Takes["b"]) != 1 || len(film.Takes["c"]) != 2 {
+		t.Fatalf("the film is not finished: it needs %+v, its takes are %v, the film %v", left, film.Takes, film.Cut)
+	}
+	if len(m.asked) != 2 || len(m.filmed) != 2 || !strings.Contains(m.filmed[0].Prompt, "turns. No one speaks.") ||
+		m.filmed[1].LocationReference != film.Takes["b"][0].Clip {
+		t.Errorf("expected the missing shot and the return drawn from it: %v", m.asked)
 	}
 }
 
@@ -885,6 +890,77 @@ func TestALongTakeIsListedShotByShot(t *testing.T) {
 	if few, many := cost(20), cost(40); many > 2.2*few {
 		t.Errorf("20 drawn shots of a take are listed with %.0f allocations, and 40 with %.0f", few, many)
 	}
+}
+
+func TestAReturnToAPlaceUsesItsLastShownClip(t *testing.T) {
+	file := func(name string) artifact.ID {
+		return testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte(name)))(t)
+	}
+	f := Film{Script: Script{
+		Places: []Place{{ID: "room"}, {ID: "hall"}, {}},
+		Scenes: []Scene{
+			{ID: "first", Place: "room", Shots: []Shot{{ID: "a"}, {ID: "b"}}},
+			{ID: "away", Place: "hall", Shots: []Shot{{ID: "c"}}},
+			{ID: "return", Place: "room", Shots: []Shot{{ID: "d"}, {ID: "e", Opens: InTake}, {ID: "f", Opens: ByCut}}},
+			{ID: "again", Place: "room", Shots: []Shot{{ID: "g"}}},
+			{ID: "unknown", Shots: []Shot{{ID: "h"}}},
+			{ID: "unnamed", Shots: []Shot{{ID: "i"}}},
+		},
+	}}
+	f.fill()
+	for _, p := range f.Script.Places {
+		f.Made[pictureKey+p.ID] = Made{File: file("picture " + p.ID)}
+	}
+	draw := func(id string, clip artifact.ID) {
+		t.Helper()
+		sc, n, err := f.Script.Shot(id)
+		testcheck.NoError(t, err)
+		take := Take{Clip: clip, Asked: testcheck.Must(f.asked(sc, n))(t), Frames: 100, Tail: file(id + " tail"), Drift: drift(1)}
+		f.Takes[id] = append(f.Takes[id], take)
+	}
+	check := func(id string, want artifact.ID) {
+		t.Helper()
+		sc, n, err := f.Script.Shot(id)
+		testcheck.NoError(t, err)
+		request := testcheck.Must(f.shotRequest(sc, n))(t)
+		data := testcheck.Must(json.Marshal(request))(t)
+		var fields map[string]json.RawMessage
+		testcheck.NoError(t, json.Unmarshal(data, &fields))
+		got, sent := fields["location_reference"]
+		if sent != want.Valid() || sent && string(got) != fmt.Sprintf("%q", want) {
+			t.Fatalf("shot %s sent location_reference %s, want %s", id, got, want)
+		}
+	}
+	none := artifact.ID{}
+	check("d", none)
+	draw("a", file("a"))
+	draw("b", file("chosen"))
+	draw("b", file("newer"))
+	f.Keep["b"] = file("chosen").String()
+	draw("c", file("c"))
+	check("a", none)
+	check("c", none)
+	check("d", file("chosen"))
+	draw("d", file("d"))
+	check("e", none)
+	check("f", none)
+	draw("e", file("e"))
+	check("g", none)
+	draw("f", none)
+	check("g", none)
+	delete(f.Takes, "f")
+	draw("f", file("f"))
+	check("g", file("f"))
+	draw("h", file("h"))
+	check("i", none)
+
+	delete(f.Keep, "b")
+	check("d", file("newer"))
+	if _, err := f.shows(&f.Script.Scenes[2], 0); err == nil {
+		t.Fatal("the return still shows a take made from the replaced clip")
+	}
+	f.Script.Scenes[2].Shots[2].Action = "The door closes."
+	check("g", none)
 }
 
 // A take of three shots: each is drawn from the end of the one before it, and all are held to the colours of the first.

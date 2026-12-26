@@ -12,20 +12,6 @@
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
         {
-          "id": "h3-refmod",
-          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/bookstudio",
-            "internal/server",
-            "cmd/evaluate",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "The v14 compiler 95e528fb staged master_8_final f49f2149 as 59 shots with four marked returns (ch3-sc4, sc6, sc8, sc9). Use this edited screenplay only for routing. Reuse the selected last shot from the previous scene at the same location. Apply its final 8 s as separate picture and sound blocks on pass one of the first hop only, without a music-bed condition. Match MiniMaxH3Mod 54f93eb (MIT) recorded in place. Reuse the avatar VAEs."
-        },
-        {
           "id": "reference",
           "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",

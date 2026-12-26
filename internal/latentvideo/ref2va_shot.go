@@ -113,6 +113,9 @@ func IsRef2VA(root string) bool {
 // which a condition exported without waveforms states alone. PlatosKey conditions it through Qwen3.5-4B and the Plato's
 // Key adapter under the fileset (latentimage.H3PlatosKeyFileset) in place of the 32B.
 type Ref2VAPrompt struct {
+	// Location is the previous selected MP4 at a returning location.
+	// It gives pass one unlabelled picture and sound without changing the text.
+	Location  []byte
 	Prompt    string
 	Pictures  []image.Image
 	Videos    []Ref2VAReferenceClip
@@ -139,6 +142,10 @@ func (p ref2vaPack) write(output string, canvas image.Point) error {
 	for i, latent := range c.pictures {
 		name := fmt.Sprintf("picture.%d", i+1)
 		tensors[name], shapes[name] = latent.Latent, []int{len(latent.Latent) / (latent.Height * latent.Width), 1, latent.Height, latent.Width}
+	}
+	if v := p.location; v != nil {
+		tensors["location.video"], shapes["location.video"] = v.Latent, []int{fl2vaChannels, v.Frames, v.Height, v.Width}
+		tensors["location.audio"], shapes["location.audio"] = v.Audio, []int{audioChannels, audioStreams, len(v.Audio) / (audioChannels * audioStreams)}
 	}
 	for i, video := range p.videos {
 		name := fmt.Sprintf("video.%d", i+1)
@@ -232,6 +239,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
 		return clips, err
 	}
+	if shot.Location != nil && shot.Continuation != "" {
+		return clips, errors.New("Ref2VA: only the first hop can use a location reference")
+	}
 	if shot.Draft && (shot.SaveTail || shot.Continuation != "" || shot.Drift != nil) {
 		return clips, errDraftTail
 	}
@@ -272,6 +282,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		}); err != nil {
 			return clips, err
 		}
+		// A return conditions pass one only. Neither refinement nor the
+		// next shot in this session can inherit its reference.
+		pack.location = nil
 		clip := filepath.Join(own, "clip.safetensors")
 		pass.DrivingAudio = driving
 		if err := shot.retry.latent(ctx, name+" sample", clip, pass, shot.Continuation, func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
@@ -349,6 +362,7 @@ type Ref2VAShot struct {
 	Picture8      artifact.ID `json:"reference_8,omitzero" label:"reference picture 8" media:"image"`
 	Picture9      artifact.ID `json:"reference_9,omitzero" label:"reference picture 9" media:"image"`
 	Video         artifact.ID `json:"reference_video,omitzero" label:"reference video" media:"video"`
+	Location      artifact.ID `json:"location_reference,omitzero" label:"previous location take" media:"video"`
 	VideoAudio    artifact.ID `json:"reference_video_audio,omitzero" label:"reference video soundtrack" media:"audio"`
 	DrivingAudio  artifact.ID `json:"driving_audio,omitzero" label:"driving audio" media:"audio"`
 	Sound1        artifact.ID `json:"reference_audio_1,omitzero" label:"reference sound 1" media:"audio"`
@@ -421,6 +435,9 @@ func (shot Ref2VAShot) Validate() error {
 	}
 	if !ordered {
 		return errors.New("Ref2VA: reference slots are filled in order")
+	}
+	if shot.Location.Valid() && (!shot.PlatosKey || shot.Continuation.Valid() || shot.Silent) {
+		return errors.New("Ref2VA: a location reference requires a first hop with Plato's Key and sound")
 	}
 	if shot.VideoAudio.Valid() && !shot.Video.Valid() {
 		return errors.New("Ref2VA: reference_video_audio requires reference_video")
@@ -563,6 +580,13 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 			return draw, err
 		}
 		draw.Sounds = append(draw.Sounds, sound)
+	}
+	if shot.Location.Valid() {
+		raw, err := readStoredBytes(ctx, r.store, shot.Location, "location reference")
+		if err != nil {
+			return draw, err
+		}
+		draw.Location = raw
 	}
 	if shot.Video.Valid() {
 		raw, err := readStoredBytes(ctx, r.store, shot.Video, "reference video")

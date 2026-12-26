@@ -481,18 +481,119 @@
           return { update, value: () => number.valueAsNumber, field: overgo.field(label + " sample", number), slider };
         }
         const from = boundary("Start"), to = boundary("End");
-        const save = button("Save range", () => {
+        // Cue times are local to the speaker's turn. Keep the same samples
+        // of the mix under each direction when a boundary moves.
+        function portion(r, start, end) {
+          const performance = r.performance && { ...r.performance };
+          if (performance?.cues) performance.cues = performance.cues.map(c => ({ ...c,
+            from: Math.max(start, r.from + c.from) - start, to: Math.min(end, r.from + c.to) - start
+          })).filter(c => c.from < c.to);
+          return { ...r, from: start, to: end, performance };
+        }
+        function replace(first, count, ...parts) {
           const next = ranges.slice();
-          next[index < 0 ? next.length : index] = { ...ranges[index], from: from.value(), to: to.value(), speaker: speaker.value, text: words.value };
+          next.splice(first < 0 ? next.length : first, count, ...parts);
           audio.pause();
+          // A cutaway is relative to a screen, which starts again at each
+          // file or range boundary. Move its source offset with the trim.
+          if (count && production.cuts?.length && (count !== parts.length ||
+              parts.some((r, i) => r.from !== ranges[first + i].from || r.to !== ranges[first + i].to))) {
+            const affected = new Map(film.screens.filter(s => s.shot.startsWith("recording/") &&
+              s.pictures?.length && s.at >= ranges[first].from && s.at < ranges[first + count - 1].to).map(s => [s.shot, s]));
+            const cuts = production.cuts.flatMap(c => {
+              const s = affected.get(c.shot);
+              if (!s) return [c];
+              const kept = [];
+              for (const r of parts) {
+                const start = Math.max(s.at + c.from, r.from), end = Math.min(s.at + c.to, r.to, s.at + s.samples);
+                if (start >= end) continue;
+                const at = Math.max(r.from, mix.find(p => p.from <= start && start < p.to).from,
+                  chapters.findLast(c => c.at <= start).at);
+                kept.push({ ...c, shot: "recording/" + at, from: start - at, to: end - at, offset: (c.offset || 0) + start - s.at - c.from });
+              }
+              return kept;
+            }).sort((a, b) => a.from - b.from);
+            if (affected.size) return edit(["production"], { ...production, ranges: next, cuts }, production);
+          }
           edit(["production", "ranges"], next, production.ranges ?? null);
+        }
+        function saveSelection(split) {
+          const r = ranges[index], start = from.value(), end = to.value();
+          const selected = portion(r || {}, start, end);
+          selected.speaker = speaker.value;
+          selected.text = words.value;
+          if (!selected.speaker) delete selected.performance;
+          else if (selected.performance?.listener === selected.speaker) delete selected.performance.listener;
+          const parts = [];
+          if (split && r.from < start) {
+            parts.push(portion(r, r.from, start));
+            if (selected.text === r.text) selected.text = "";
+          }
+          parts.push(selected);
+          if (split && end < r.to) parts.push({ ...portion(r, end, r.to), text: "" });
+          replace(index, r ? 1 : 0, ...parts);
+        }
+        const save = button("Save range", () => saveSelection(false));
+        const split = button("Split range", () => saveSelection(true));
+        function joinedCues(a, b) {
+          return [...(a.performance?.cues || []), ...(portion(b, a.from, b.to).performance?.cues || [])];
+        }
+        const move = button("Move shared boundary", () => {
+          const left = from.value() !== ranges[index].from;
+          const first = left ? index - 1 : index, at = left ? from.value() : to.value();
+          const a = ranges[first], b = ranges[first + 1];
+          if (a.speaker && a.speaker === b.speaker) {
+            const cues = joinedCues(a, b);
+            const both = r => ({ ...r, from: a.from, performance: { ...r.performance, cues } });
+            return replace(first, 2, portion(both(a), a.from, at), portion(both(b), at, b.to));
+          }
+          replace(first, 2, portion(a, a.from, at), portion(b, at, b.to));
         });
-        const remove = button("Remove range", () => edit(["production", "ranges"], ranges.filter((_, i) => i !== index), ranges));
-        function draw() {
+        const merge = button("Merge with next", () => {
+          const a = ranges[index], b = ranges[index + 1];
+          const joined = portion(a, a.from, b.to);
+          joined.text = [a.text, b.text].filter(Boolean).join(" ");
+          if (a.speaker) joined.performance = { ...a.performance, cues: joinedCues(a, b) };
+          replace(index, 2, joined);
+        });
+        function onTimeline(label) {
+          const menu = timeline.host.querySelector('[aria-label="Timeline shot"]');
+          const shot = "recording/" + ranges[index].from;
+          if (![...menu.options].some(o => o.value === shot)) {
+            status.textContent = "Pause the timeline to load the updated ranges.";
+            return;
+          }
+          if (menu.value !== shot) {
+            menu.value = shot;
+            menu.dispatchEvent(new Event("change"));
+          }
+          const field = timeline.host.querySelector('[aria-label="' + label + '"]');
+          if (field) field.focus();
+          else status.textContent = "Pause the timeline to load the updated ranges.";
+        }
+        const cues = button("Listener and cues", () => onTimeline("Silent listener"));
+        const tools = el("div", { class: "row" }, split, move, merge, cues, button("Edit cutaway", () => onTimeline("Cutaway source")),
+          button("Remove range", () => replace(index, 1)));
+        speaker.onchange = words.oninput = rangeActions;
+        function rangeActions() {
           const start = from.value(), end = to.value();
-          save.disabled = !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= samples);
-          play.disabled = focus.disabled = use.disabled = save.disabled;
-          status.textContent = save.disabled ? "Choose a start before the end, within the recording." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
+          const valid = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= samples;
+          play.disabled = focus.disabled = use.disabled = !valid;
+          const prev = ranges[index - 1], r = ranges[index], next = ranges[index + 1];
+          const unchanged = r && speaker.value === (r.speaker || "") && words.value === (r.text || "");
+          save.disabled = !valid || ranges.some((other, i) => i !== index && other.from < end && start < other.to);
+          split.disabled = !r || !valid || start < r.from || end > r.to || start === r.from && end === r.to;
+          move.hidden = !valid || !unchanged || !(
+            prev?.to === r.from && start !== r.from && start > prev.from && end === r.to ||
+            next?.from === r.to && end !== r.to && end < next.to && start === r.from);
+          merge.disabled = !unchanged || !next || start !== r.from || end !== r.to || r.to !== next.from ||
+            r.speaker !== next.speaker || r.performance?.listener !== next.performance?.listener;
+          status.textContent = !valid ? "Choose a start before the end, within the recording." : save.disabled && move.hidden ?
+            "Select a saved range to edit it, or choose an unassigned interval." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
+        }
+        function draw() {
+          rangeActions();
+          const start = from.value(), end = to.value();
           const style = getComputedStyle(panel);
           context.clearRect(0, 0, canvas.width, canvas.height);
           context.fillStyle = style.getPropertyValue("--acc-soft");
@@ -566,7 +667,8 @@
         }
         function select(start, end, n = -1) {
           index = n;
-          remove.hidden = n < 0;
+          tools.hidden = n < 0;
+          cues.hidden = !ranges[n]?.speaker;
           from.update(start);
           to.update(end);
           speaker.value = n < 0 ? production.presenter || "" : ranges[n].speaker || "";
@@ -597,6 +699,23 @@
         take.onchange = () => { approve.disabled = !!ready[Number(take.value)]?.approved; };
         take.selectedIndex = Math.max(0, ready.findIndex(s => !s.approved));
         take.onchange();
+        const intervals = [], cutaways = new Set(production.cuts?.map(c => c.shot));
+        let last = 0;
+        function gap(end) {
+          const start = last;
+          if (start < end) intervals.push(button("Unassigned · " + seconds(start) + " – " + seconds(end), () => {
+            select(start, end);
+            speaker.value = "";
+          }));
+        }
+        ranges.forEach((r, i) => {
+          gap(r.from);
+          const held = cutaways.has("recording/" + r.from) ? "Cutaway" : "Hold";
+          intervals.push(button((r.speaker || held) + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)));
+          if (r.performance?.listener) intervals.push(el("span", { class: "note", text: r.performance.listener + " listening" }));
+          last = r.to;
+        });
+        gap(samples);
         return card("Recorded performance",
           el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
           screen, cast, caption, player, canvas, playhead,
@@ -608,10 +727,11 @@
           el("div", { class: "row" }, play, overgo.field("Loop range", loop), focus, button("Zoom out", () => zoom(0, samples)),
             button("Full recording", () => select(0, samples)), use),
           el("div", { class: "row" },
-            button("Send range to output", () => output.select(from.value(), to.value())), save, remove,
+            button("Send range to output", () => output.select(from.value(), to.value())), save,
             el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
-          el("p", { class: "note", text: "Only assigned speakers animate. The picture holds through silence and unassigned sections." }),
-          el("div", { class: "row" }, ...ranges.map((r, i) => button((r.speaker || "Hold") + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)))));
+          tools,
+          el("p", { class: "note", text: "Only assigned speakers animate. Select a range and move a handle to trim it. Split keeps both sides and leaves the transcript on the first part." }),
+          el("div", { class: "row" }, ...intervals));
       }
 
       function speechControls(saved) {

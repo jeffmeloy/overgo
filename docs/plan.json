@@ -12,16 +12,6 @@
       "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
       "steps": [
         {
-          "id": "ranges",
-          "title": "Direct who performs, listens or stays off camera over each interval.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioDirection$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Assign any interval to a performer, a listener, a cutaway or a hold. Split, trim, undo and move boundaries by keyboard or pointer. Preserve lip strength, expression, gaze, gesture and framing cues where supported. Check a two-person exchange, an instrumental gap and a silent lead-in. An unassigned range keeps the original audio and cannot silently animate a mouth."
-        },
-        {
           "id": "round-trip",
           "title": "Export and reopen a complete recording-driven video after an interrupted render.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioRoundTrip$'",
@@ -30,10 +20,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows.",
-          "depends_on": [
-            "studio-audio/ranges"
-          ]
+          "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows."
         },
         {
           "id": "long-clock",
@@ -314,8 +301,7 @@
           "rationale": "Extend mixedTimeline and existing cuts. Offer insert, trim, split, slip, reorder, picture-in-picture, captions and track locks. Snap to frames, words or chapter boundaries. Test a cutaway over uninterrupted dialogue, two speakers, moving a scene and undo. Verify the rendered frame sequence and a single audible mix, including edits across chapter boundaries.",
           "depends_on": [
             "studio-production/outline",
-            "studio-video/join",
-            "studio-audio/ranges"
+            "studio-video/join"
           ]
         },
         {
@@ -427,10 +413,7 @@
             "internal/speechactivity",
             "internal/speechrecognition"
           ],
-          "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice.",
-          "depends_on": [
-            "studio-audio/ranges"
-          ]
+          "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice."
         },
         {
           "id": "guide",
@@ -474,8 +457,7 @@
           ],
           "rationale": "Select the face, source range, guide offset, audio to deliver and available expression or lip controls. Resolve shorter or longer recordings explicitly with trim, pad or a revised range. Compare before and after with the same playhead. Save as a take and undo. Prove the neighboring frames and unselected audio remain intact.",
           "depends_on": [
-            "studio-performance/dub",
-            "studio-audio/ranges"
+            "studio-performance/dub"
           ]
         }
       ]
@@ -495,8 +477,7 @@
           ],
           "rationale": "Use an authorized full-length recording. Offer editable sections, beats, supplied timed lyrics, single-camera or multi-angle performance, and optional shot suggestions. Let users place sections by hand. A directorial pass may vary camera and cutaways while keeping locked vocal timing. Test a manual duet, a repeated chorus, overlapping leads, an instrumental break and an outro. Preserve the original mix.",
           "depends_on": [
-            "studio-production/timeline",
-            "studio-audio/ranges"
+            "studio-production/timeline"
           ]
         },
         {
@@ -527,7 +508,6 @@
           ],
           "rationale": "Offer opt-in cue suggestions from transients or energy for ambience, sound effects, instrumental tracks and silence. Preview, reduce intensity, move and lock cues. Use cutaways and idle behavior when there is no vocal. Test a drum hit, a quiet room and a silent tail. No automatic speech, invented words or lip motion on a nonvocal track.",
           "depends_on": [
-            "studio-audio/ranges",
             "studio-production/timeline"
           ]
         },
@@ -541,7 +521,6 @@
           ],
           "rationale": "Share the current live avatar monitor and rehearsal recorder. Preview a voice, change presenters, interrupt a reply, discard, retake, trim and insert once. Test denied permission, an unavailable engine and cancellation during a reply. Release device handles on exit. Offer offline rendering when live playback is unavailable and preserve the chosen clip for later use.",
           "depends_on": [
-            "studio-audio/ranges",
             "studio-render/queue"
           ]
         }

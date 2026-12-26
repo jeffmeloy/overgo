@@ -160,6 +160,7 @@
           "title": "Control expression, gaze and gestures over time and keep multiple speakers distinct.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarDirectedDialogue$'",
           "files": [
+            "internal/bookstudio",
             "internal/latentvideo",
             "internal/latentimage",
             "internal/server",

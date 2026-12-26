@@ -17,10 +17,9 @@ import (
 // the run's first test runs, so every run is moved before its second (retest-no-lane-starves). Every landing changes the
 // cuda lane's package and the core package the journey and host lanes execute, so each lane owes a run at every commit,
 // as e85d9d0e3 owed 445 of the cuda lane's 494 tests. The lanes run, from the records alone and nothing kept of the runs
-// before, the lane whose owed tests have waited longest for a verdict first (plan.CompareWaited): the journey lane, whose
-// pass is the oldest, then the host lane, then the cuda lane until none of its passes from before is left, one test a
-// run, then the journey and host lanes again, the cuda lane after them. Ordered by an edit and the walls per test, the
-// cuda lane, edited at each landing, went first at all 15 landings of 2026-12-12 02:54 to 04:50, and model-journey was
+// before, the lane whose owed tests waited longest first. Every other test skipped last time must also run,
+// so the host and CUDA suites finish together on alternate sweeps. Under the earlier cost ordering the CUDA lane
+// went first at all 15 landings of 2026-12-12 02:54 to 04:50, and model-journey was
 // never reached. A lane owing a test that last failed goes ahead of the older passes, and the passing lanes rotate by
 // their oldest pass after it (SQA-797): the one order had lost the failed-first rule (SQA-720), and a fix in cuda waited
 // behind hours of models' older passes.
@@ -30,8 +29,7 @@ func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 		t.Parallel()
 		lanes := movedReTestFixture(t)
 		lanes.run(t, false, false)
-		want := append([]string{"journey", "host"}, slices.Repeat([]string{"cuda"}, len(lanes.gpuTests))...)
-		want = append(want, "journey", "host", "cuda")
+		want := slices.Repeat([]string{"journey", "host"}, len(lanes.gpuTests))
 		for index, lane := range want {
 			lanes.land(t, true)
 			lanes.wantMovedRun(t, fmt.Sprintf("run %d of %d", index+1, len(want)), lane)
@@ -49,7 +47,7 @@ func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 		// The fix moves the core package too: every lane owes, the journey and host lanes' passes the oldest, and the
 		// cuda lane's failed test is judged first; once it passes, the passing lanes take their turns oldest first.
 		lanes.breaks = false
-		for index, lane := range []string{"cuda", "journey", "host"} {
+		for index, lane := range []string{"cuda", "journey", "cuda"} {
 			lanes.land(t, true)
 			lanes.wantMovedRun(t, fmt.Sprintf("run %d after the fix", index+1), lane)
 		}
@@ -106,6 +104,7 @@ func TestNewChecksInAMixedLaneRunBeforeOlderPasses(t *testing.T) {
 // how many landings it took; a landing while breaks holds fails the cuda lane's first test.
 type movedReTest struct {
 	root, head string
+	previous   string
 	kept       processlock.Trunk
 	gpuTests   []string
 	suites     []landing.CycleLane
@@ -190,11 +189,27 @@ func (lanes *movedReTest) run(t *testing.T, moved, fails bool) []string {
 	return reached
 }
 
-// wantMovedRun runs the re-test moved by a landing during its first test and wants it to have run the lane's alone.
+// Check both the first lane and the exact set of outstanding skips.
+// These commits touch every test. No test can miss two sweeps.
 func (lanes *movedReTest) wantMovedRun(t *testing.T, said, lane string) {
 	t.Helper()
-	if reached := lanes.run(t, true, false); !slices.Equal(reached, []string{lane}) {
-		t.Fatalf("%s, moved by a landing during its first test, ran tests of %v; want the %s lane's alone\nowed: %+v",
-			said, reached, lane, testcheck.Must(plan.ReadLanesOwed(lanes.kept))(t))
+	reached := lanes.run(t, true, false)
+	results := testcheck.Must(plan.ReadTestResults(lanes.kept))(t)
+	var first plan.TestResult
+	for key, result := range results {
+		if result.Lane == "" {
+			continue
+		}
+		ran := result.Commit == lanes.head
+		if ran && (first.Ended.IsZero() || result.Ended.Before(first.Ended)) {
+			first = result
+		}
+		if !ran && lanes.previous != "" && result.Commit != lanes.previous {
+			t.Fatalf("%s: %s missed two sweeps", said, key)
+		}
+	}
+	lanes.previous = lanes.head
+	if first.Lane != lane {
+		t.Fatalf("%s ran %v starting with %s, want %s", said, reached, first.Lane, lane)
 	}
 }

@@ -42,6 +42,7 @@ func orderKept[T any](items []T, kept processlock.Trunk, order func([]T, map[str
 // dueLane is a cycle lane with the steps it owes (testSteps): its due tests, the tests a standing pass leaves out, by
 // package, and those a standing failure leaves out.
 type dueLane struct {
+	skipped map[string]bool
 	suite   landing.CycleLane
 	steps   []laneStep
 	left    map[int]int
@@ -70,10 +71,17 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 			continue
 		}
 		owed.Owed++
+		key := testKey(step.path, step.test)
+		if lane.skipped[key] || index < len(verdicts) && errors.Is(verdicts[index], errYielded) {
+			if owed.Skipped == nil {
+				owed.Skipped = make(map[string]bool)
+			}
+			owed.Skipped[key] = true
+		}
 		if step.test == "" {
 			continue // An unlisted package is due, but its individual tests are unknown.
 		}
-		result, seen := results[testKey(step.path, step.test)]
+		result, seen := results[key]
 		if !seen {
 			owed.NeverRun++
 			continue

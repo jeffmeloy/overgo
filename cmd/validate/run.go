@@ -660,7 +660,9 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 	if retest {
 		owedBefore = progress.before
 		progress.owed = map[string]plan.LaneOwed{}
-		for _, lane := range lanes {
+		for i := range lanes {
+			lane := &lanes[i]
+			lane.skipped = progress.previous[lane.suite.Name].Skipped
 			progress.owed[lane.suite.Name] = lane.owes(owedBefore, lane.steps, nil, nil)
 		}
 		flushResults()
@@ -810,6 +812,11 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			due, err := selected.newerDue()
 			if err != nil || due == "" {
 				return err
+			}
+			// A second skip could starve this test indefinitely. Run on this
+			// checkout only. Standing at the newer commit is still judged by reach.
+			if lane.skipped[testKey(steps[index].path, steps[index].test)] {
+				return nil
 			}
 			yields, why := reach.yieldsBefore(due, suite.Name, &steps[index])
 			switch {
@@ -1806,9 +1813,10 @@ func displayName(cell ModelValidation) string {
 
 // laneProgress shares the starting results and the active lane's current debt with the result writer.
 type laneProgress struct {
-	before map[string]plan.TestResult
-	owed   map[string]plan.LaneOwed
-	active func()
+	previous map[string]plan.LaneOwed
+	before   map[string]plan.TestResult
+	owed     map[string]plan.LaneOwed
+	active   func()
 }
 
 // resultKeeper keeps a run's lane tests' results as each ends (plan.RecordResults), at the commit root holds, which
@@ -1835,11 +1843,12 @@ func resultKeeper(ctx context.Context, output io.Writer, root string, kept proce
 	dataDigest := sync.OnceValues(plan.CurrentDataDigest)
 	// failed are the tests whose kept result is a failure: a run that clears one keeps it at once, so no end of the run,
 	// a kill among them, leaves a cleared failure kept, which the next run would order first (SQA-723).
-	before, err := plan.ReadTestResults(kept)
+	before, previous, _, err := plan.ReadCoverage(kept)
 	if err != nil {
 		return nil, nil, err
 	}
 	progress.before = before
+	progress.previous = previous
 	failed := map[string]bool{}
 	for test, result := range before {
 		failed[test] = result.Failed
@@ -1848,7 +1857,7 @@ func resultKeeper(ctx context.Context, output io.Writer, root string, kept proce
 	// kept outgrow the writing (recordCadence).
 	pending := map[string]plan.TestResult{}
 	flush = func() {
-		if len(pending) != 0 && progress.active != nil {
+		if progress.active != nil {
 			progress.active()
 		}
 		for name, debt := range progress.owed {

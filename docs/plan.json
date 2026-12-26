@@ -12,18 +12,6 @@
       "title": "Keep verification current under sustained development and close confirmed runtime and evidence gaps.",
       "steps": [
         {
-          "id": "yield",
-          "title": "Run a skipped slow test on the next sweep even when master moves again.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestARunYieldsBetweenTests$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "SQA-1047. Persist one skip per test across runner restart. A forced run proves only its tested revision. Preserve later debt when a newer change reaches it. Exercise rapid commits, failure, cancellation and retry."
-        },
-        {
           "id": "isolation",
           "title": "Run the cheapest due checks first and preserve results outside a failing package.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestLaneFailureIsLocalToPackage$'",

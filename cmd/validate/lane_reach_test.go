@@ -16,7 +16,7 @@ import (
 )
 
 // TestRetestPackagesAdvanceAcrossLanes follows the oldest owed passes
-// through four re-tests that each yield after one test. The models lane's
+// through four re-tests under continuous changes. The models lane's
 // recent importer must give way to the older package that put its lane first.
 func TestRetestPackagesAdvanceAcrossLanes(t *testing.T) {
 	t.Parallel()
@@ -47,7 +47,7 @@ func TestRetestPackagesAdvanceAcrossLanes(t *testing.T) {
 		{Name: "host", Command: []string{"test"}, Packages: []string{"./host"}},
 		{Name: "cuda", Command: []string{"test"}, Packages: []string{"./cuda"}},
 	}
-	for _, pkg := range packages[:4] {
+	for round, pkg := range packages[:4] {
 		testcheck.WriteTextFile(t, root, "core/value.go", source+"const Next = "+strconv.Quote(pkg)+"\n")
 		head := commitFixture(t, root, "move the re-test at "+pkg)
 		selected := Plan{Suites: suites, LanesKept: trunk, Standing: func(_, _, _ string) landing.Standing {
@@ -55,11 +55,15 @@ func TestRetestPackagesAdvanceAcrossLanes(t *testing.T) {
 		}}
 		yieldAfterTest(&selected)
 		if err := executeRun(t.Context(), io.Discard, root, "", nil, selected, scopeLanes); err == nil || !strings.Contains(err.Error(), "yielded before finishing") {
-			t.Fatalf("re-test of %s returned %v, want one completed test then yield", pkg, err)
+			t.Fatalf("re-test of %s returned %v, want a partial sweep", pkg, err)
 		}
 		kept := testcheck.Must(plan.ReadTestResults(trunk))(t)
-		if key := testKey("./"+pkg, check); kept[key].Commit != head {
-			t.Fatalf("oldest owed test %s stayed at %.12s after %.12s yielded", key, kept[key].Commit, head)
+		for i, name := range packages {
+			key := testKey("./"+name, check)
+			want := (i == 0) == (round%2 == 0)
+			if ran := kept[key].Commit == head; ran != want {
+				t.Fatalf("round %d: %s ran %t, want %t", round, key, ran, want)
+			}
 		}
 	}
 }

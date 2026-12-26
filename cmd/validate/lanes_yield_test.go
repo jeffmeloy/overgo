@@ -78,22 +78,40 @@ func TestALanesRunYieldsAtAPackageToANewerClose(t *testing.T) {
 func TestARunYieldsBetweenTests(t *testing.T) {
 	t.Parallel()
 	root, head := fixtureRepository(t)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module fixture\n\ngo 1.26\n"), 0o644))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module overgo\n\ngo 1.26\n"), 0o644))
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "only"), 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "only", "only_test.go"), []byte("package only\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) {}\n\nfunc TestSecond(t *testing.T) {}\n"), 0o644))
 	lanes := Plan{
 		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./only"}}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
+		Standing:  func(string, string, string) landing.Standing { return landing.Standing{} },
 	}
 	yieldAfterTest(&lanes)
 	var out bytes.Buffer
 	head = commitFixture(t, root, "the fixture's packages")
 	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
 	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
-	first, firstKept := results["fixture/only TestFirst"]
-	_, secondKept := results["fixture/only TestSecond"]
+	first, firstKept := results["overgo/only TestFirst"]
+	_, secondKept := results["overgo/only TestSecond"]
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept {
 		t.Fatalf("a run told after its first test that a newer commit is due ended %v, kept %+v; want it yielded before the second test, the first's pass kept\n%s", err, results, out.String())
+	}
+	// A new runner learns of another relevant commit before either test.
+	// Only the one it skipped last time must run. Its result belongs to
+	// the checkout under test, and the next revision still owes that test.
+	testcheck.WriteTextFile(t, root, "only/change.go", "package only\n\nvar Changed = 1\n")
+	newer := commitFixture(t, root, "move the package again")
+	if data, err := exec.Command("git", "-C", root, "checkout", "-q", head).CombinedOutput(); err != nil {
+		t.Fatalf("checkout: %v %s", err, data)
+	}
+	lanes.Yields = func() (string, bool, error) { return newer, true, nil }
+	lanes.SharesMachine = nil
+	out.Reset()
+	err = executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	results = testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
+	second := results["overgo/only TestSecond"]
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || second.Commit != head || !second.Passed() || !results["overgo/only TestFirst"].Ended.Equal(first.Ended) {
+		t.Fatalf("repeated skip at %s: %v %+v\n%s", head, err, results, out.String())
 	}
 }
 

@@ -194,14 +194,17 @@ type testResults struct {
 // before two commits that changed the CUDA driver, 421 models tests over 7 h before, and status said nothing of either
 // (SQA-763).
 type LaneOwed struct {
-	Commit     string    `json:"commit"`
-	Read       time.Time `json:"read"`
-	Owed       int       `json:"owed"`
-	Tests      int       `json:"tests"`
-	Failing    int       `json:"failing,omitzero"`
-	FailedDue  int       `json:"failed_due,omitzero"`
-	NeverRun   int       `json:"never_run,omitzero"`
-	OldestPass Pass      `json:"oldest_pass,omitzero"`
+	// Skipped names still-due tests passed over for a newer commit.
+	// This is scheduling state only. It never gives a test a result.
+	Skipped    map[string]bool `json:"skipped,omitempty"`
+	Commit     string          `json:"commit"`
+	Read       time.Time       `json:"read"`
+	Owed       int             `json:"owed"`
+	Tests      int             `json:"tests"`
+	Failing    int             `json:"failing,omitzero"`
+	FailedDue  int             `json:"failed_due,omitzero"`
+	NeverRun   int             `json:"never_run,omitzero"`
+	OldestPass Pass            `json:"oldest_pass,omitzero"`
 }
 
 // CompareWaited orders lanes for both re-test and status. Among lanes owing

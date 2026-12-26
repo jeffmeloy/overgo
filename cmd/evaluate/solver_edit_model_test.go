@@ -104,12 +104,21 @@ func solverScale(id int) []modelapi.LoRAScale {
 // contrast by 59.8, overwhelming the original 0.82 margin.
 const solverBound = 0.04273
 
-func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compare func()) {
-	want := testcheck.Must(r.TokenizeText(row.task.want(), false, false))(t)
+func (row solverReading) divergence(t *testing.T, r *inference.Runner) ([]tokenizer.TokenID, int) {
+	suffix, ok := strings.CutPrefix(row.task.want(), row.start)
+	if !ok {
+		t.Fatal("reference disagrees with tool signature")
+	}
+	want := testcheck.Must(r.TokenizeText(suffix, false, false))(t)
 	i := 0
 	for i < min(len(want), len(row.answer)) && row.answer[i] == want[i] {
 		i++
 	}
+	return want, i
+}
+
+func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compare func()) {
+	want, i := row.divergence(t, r)
 	if i == len(want) || i == len(row.answer) {
 		t.Fatal("missing target at first divergence")
 	}
@@ -140,7 +149,7 @@ func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compar
 		if len(r.LoRAAdapters()) != 0 || !solverBits(base, project()) || !solverBits(before, solverLogits(t, r, prefix, false)) {
 			t.Fatal("detaching the factors did not restore base")
 		}
-		restored := solverAnswer(t, r, row.task, "rollback", "", nil)
+		restored := solverContinuation(t, r, row.task, "rollback", "", row.start, nil)
 		if !slices.Equal(restored.answer, row.answer) {
 			t.Fatal("rollback changed the original completion")
 		}

@@ -45,6 +45,7 @@ type solverReading struct {
 	task           solverCase
 	prompt, answer []tokenizer.TokenID
 	reply, verdict string
+	start          string
 }
 
 func solverPrompt(t *testing.T, r *inference.Runner, request string) []tokenizer.TokenID {
@@ -57,11 +58,27 @@ func solverPrompt(t *testing.T, r *inference.Runner, request string) []tokenizer
 // state. The request's scales are restored even on cancellation.
 func solverAnswer(t *testing.T, r *inference.Runner, c solverCase, arm, hint string, scales []modelapi.LoRAScale) solverReading {
 	t.Helper()
+	return solverContinuation(t, r, c, arm, hint, "", scales)
+}
+
+// Charge a forced assistant prefix against the same completion limit. Only
+// the tool signature may supply it. The payload is always generated.
+func solverContinuation(t *testing.T, r *inference.Runner, c solverCase, arm, hint, opening string, scales []modelapi.LoRAScale) solverReading {
+	t.Helper()
 	start := time.Now()
 	prompt := solverPrompt(t, r, hint+c.request)
+	limit := solverLimit
+	if opening != "" {
+		prefix := testcheck.Must(r.TokenizeText(opening, false, false))(t)
+		if len(prefix) >= limit || testcheck.Must(r.Vocab().Decode(prefix, true))(t) != opening {
+			t.Fatal("invalid solver prefix")
+		}
+		prompt = append(prompt, prefix...)
+		limit -= len(prefix)
+	}
 	var read modelapi.PromptEvaluation
 	ids, _, err := r.Generate(t.Context(), "", modelapi.GenerateOptions{
-		PromptTokenIDs: prompt, PlainDecode: true, DeviceGreedy: true, MaxNewTokens: solverLimit,
+		PromptTokenIDs: prompt, PlainDecode: true, DeviceGreedy: true, MaxNewTokens: limit,
 		LoRAConfigured: true, LoRA: scales, OnPromptEvaluated: func(e modelapi.PromptEvaluation) { read = e },
 	})
 	t.Logf("%s %s input=%d generated=%d wall=%s", arm, c.family, len(prompt), max(0, len(ids)-len(prompt)), time.Since(start))
@@ -70,12 +87,12 @@ func solverAnswer(t *testing.T, r *inference.Runner, c solverCase, arm, hint str
 		t.Fatalf("bad prompt accounting %+v", read)
 	}
 	out := ids[len(prompt):]
-	result := solverReading{task: c, prompt: prompt, answer: out, verdict: "exhausted"}
+	result := solverReading{task: c, prompt: prompt, answer: out, verdict: "exhausted", start: opening}
 	if r.Vocab().IsEOG(out[len(out)-1]) {
-		result.reply = testcheck.Must(r.Vocab().Decode(out[:len(out)-1], true))(t)
+		result.reply = opening + testcheck.Must(r.Vocab().Decode(out[:len(out)-1], true))(t)
 		result.verdict = c.score(result.reply)
 	} else {
-		result.reply = testcheck.Must(r.Vocab().Decode(out, true))(t)
+		result.reply = opening + testcheck.Must(r.Vocab().Decode(out, true))(t)
 	}
 	t.Logf("%s %s %s expected=%q reply=%q", arm, c.family, result.verdict, c.want(), result.reply)
 	return result
@@ -145,20 +162,25 @@ func TestSmallSolverRepair(t *testing.T) {
 		t.Fatal("the diagnostic must start with screening")
 	}
 	t.Run("edit", func(t *testing.T) {
-		chosen := -1
-		if !t.Run("propose", func(t *testing.T) {
-			editor := openSolverFixture(t, modeltest.Directory(t, "Qwen3.8-27B-UD-Q6_K/Qwen3.8-27B-UD-Q6_K.gguf"), solverEditorID)
-			chosen = chooseSolverEdit(t, editor, panel.dev)
-		}) {
-			return
-		}
-		if chosen < 0 {
-			t.Fatal("missing editor proposal")
-		}
+		chosen := proposeSolverEdit(t, panel.dev)
 		r := openSolverFixture(t, path, solverBaseID)
 		hint := bestSolverPrompt(t, r, panel.dev)
 		withSolverEdit(t, r, panel.dev[chosen], func() { compareSolver(t, r, panel, hint) })
 	})
+}
+
+func proposeSolverEdit(t *testing.T, dev []solverReading) int {
+	chosen := -1
+	if !t.Run("propose", func(t *testing.T) {
+		editor := openSolverFixture(t, modeltest.Directory(t, "Qwen3.8-27B-UD-Q6_K/Qwen3.8-27B-UD-Q6_K.gguf"), solverEditorID)
+		chosen = chooseSolverEdit(t, editor, dev)
+	}) {
+		t.FailNow()
+	}
+	if chosen < 0 {
+		t.Fatal("missing editor proposal")
+	}
+	return chosen
 }
 
 // The prompt only changes tool requests. Select once on development, with
@@ -234,4 +256,119 @@ func compareSolver(t *testing.T, r *inference.Runner, panel solverPanel, hint st
 		}
 	}
 	t.Fatalf("diagnostic contender only (%v, protected %d/%d). Before qualification compare against its own search baseline on spent repairs. Do not use sealed cases", scores, len(panel.protected), len(panel.protected))
+}
+
+// Isolate value copying from the format choice that dominated the first
+// diagnostic. The editor sees only completed misses from the original dev
+// APIs. Freeze one change before any new API is run. No repair panel is read.
+func TestSolverArgumentEdit(t *testing.T) {
+	start := time.Now()
+	defer func() { t.Logf("argument trial wall including screening, proposal and rollback %s", time.Since(start)) }()
+	path := modeltest.Directory(t, "Qwen3.5-4B")
+	var dev []solverReading
+	if !t.Run("development", func(t *testing.T) {
+		r := openSolverFixture(t, path, solverBaseID)
+		for _, c := range solverPool(false) {
+			row := solverContinuation(t, r, c, "signature/dev", "", c.opening(), nil)
+			if row.verdict == "correct" || row.verdict == "exhausted" {
+				continue
+			}
+			// A complete reference followed by extra output has no
+			// contrasting target token for the rank-one correction.
+			if want, i := row.divergence(t, r); i == len(want) || i == len(row.answer) {
+				continue
+			}
+			dev = append(dev, row)
+			if len(dev) == 8 {
+				break
+			}
+		}
+	}) {
+		return
+	}
+	if len(dev) == 0 {
+		t.Fatal("no completed failure after supplying the function signature")
+	}
+	chosen := proposeSolverEdit(t, dev)
+	r := openSolverFixture(t, path, solverBaseID)
+	hint := bestSolverPrompt(t, r, dev)
+	withSolverEdit(t, r, dev[chosen], func() {
+		compareArguments(t, r, hint)
+	})
+}
+
+func compareArguments(t *testing.T, r *inference.Runner, hint string) {
+	// Each baseline reply also supplies its own fence-only control at
+	// zero extra model cost. Neither the prompt nor the edit changes per API.
+	type score struct {
+		label                                string
+		scales                               []modelapi.LoRAScale
+		attempted, correct, unfenced, tokens int
+		wall                                 time.Duration
+	}
+	arms := []score{{label: "base"}, {label: "prompt"}, {label: "signature"}, {label: "edit", scales: solverScale(0)}, {label: "random1", scales: solverScale(1)}, {label: "random2", scales: solverScale(2)}}
+	defer func() {
+		for _, a := range arms {
+			t.Logf("%s attempted=%d correct=%d fence-only=%d tokens=%d wall=%s", a.label, a.attempted, a.correct, a.unfenced, a.tokens, a.wall)
+		}
+	}()
+	var protected int
+	for _, c := range solverAnchors {
+		for _, a := range arms[2:] {
+			row := solverAnswer(t, r, c, a.label+"/anchor", "", a.scales)
+			if row.verdict != "correct" {
+				if a.label == "edit" {
+					t.Logf("stop on anchor loss %s", c.family)
+					return
+				}
+				if a.label == "signature" {
+					t.Fatal("invalid protected anchor")
+				}
+			}
+		}
+		protected++
+	}
+	cases := argumentCases()
+	edited := &arms[3]
+	for i, c := range cases {
+		keep := false
+		for j := range arms {
+			a := &arms[j]
+			prefix, advice := c.opening(), ""
+			if a.label == "base" || a.label == "prompt" {
+				prefix = ""
+			}
+			if a.label == "prompt" {
+				advice = hint
+			}
+			begin := time.Now()
+			row := solverContinuation(t, r, c, a.label, advice, prefix, a.scales)
+			a.attempted++
+			a.wall += time.Since(begin)
+			a.tokens += len(row.answer) + len(row.prompt)
+			if c.unfenced(row.reply, row.verdict) {
+				a.unfenced++
+			}
+			if row.verdict == "correct" {
+				a.correct++
+				if a.label == "base" || a.label == "signature" {
+					keep = true
+				}
+			} else if a.label == "edit" && keep {
+				t.Logf("stop on protected tool loss %s after %d/%d calls, %d earlier protected", c.family, i+1, len(cases), protected)
+				return
+			}
+		}
+		if keep {
+			protected++
+		}
+		remaining := len(cases) - i - 1
+		for _, a := range arms {
+			if a.label != "edit" && edited.correct+remaining <= a.unfenced {
+				t.Logf("stop after %d/%d calls: cannot beat %s, protected %d", i+1, len(cases), a.label, protected)
+				return
+			}
+		}
+	}
+	t.Fatalf("contender only: audit cost and transfer before L2, protected %d", protected)
 }

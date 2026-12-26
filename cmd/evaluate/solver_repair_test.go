@@ -91,11 +91,7 @@ func solverPool(held bool) []solverCase {
 			// Cover both native JSON objects and the wire format that
 			// serializes the arguments object into a JSON string.
 			encoded := index%2 == 1
-			form := "a JSON object"
-			if encoded {
-				form = "a string containing the JSON-encoded arguments object"
-			}
-			request := fmt.Sprintf("Return a JSON function call to %s. The call has two fields, name and arguments. The arguments field must be %s. Its only argument is the string %s. Preserve the following text exactly, excluding the boundary lines.\nBEGIN\n%s\nEND", name, form, key, value)
+			request := solverRequest(name, key, value, encoded)
 			if index == 0 || index%5 == 4 {
 				request = "Output only a raw JSON object with no Markdown. " + request
 			}
@@ -203,16 +199,23 @@ func TestSolverRepairCases(t *testing.T) {
 	if encoded.score(plain.want()) != "invalid call" || plain.score(encoded.want()) != "invalid call" {
 		t.Fatal("accepted the wrong arguments representation")
 	}
-	seen := map[string]bool{}
-	for _, held := range []bool{false, true} {
-		for _, c := range solverPool(held) {
-			if held && seen[c.family] || seen[c.value] || c.score(c.want()) != "correct" {
+	families, values := map[string]int{}, map[string]bool{}
+	for split, cases := range [][]solverCase{solverPool(false), solverPool(true), argumentCases()} {
+		for _, c := range cases {
+			other, seen := families[c.family]
+			if seen && other != split || values[c.value] || c.score(c.want()) != "correct" {
 				t.Fatalf("duplicated or unscorable %+v", c)
 			}
-			if !held {
-				seen[c.family] = true
+			families[c.family], values[c.value] = split, true
+			altered := c
+			altered.value = "an unrelated value"
+			if c.opening() != altered.opening() || !strings.HasPrefix(c.want(), c.opening()) {
+				t.Fatalf("invalid prefix %+v", c)
 			}
-			seen[c.value] = true
+			wrapped := "```json\n" + c.want() + "\n```"
+			if !c.unfenced(wrapped, c.score(wrapped)) || c.unfenced(wrapped, "exhausted") || c.unfenced(wrapped+" extra", "invalid JSON") || altered.unfenced(wrapped, "invalid JSON") {
+				t.Fatalf("incorrect fence control %+v", c)
+			}
 		}
 	}
 	c := solverPool(false)[0]
@@ -249,4 +252,61 @@ func TestSolverRepairRoundedBound(t *testing.T) {
 			t.Fatal("accepted invalid edit")
 		}
 	}
+}
+
+// Supply only the fields named by the API. No value or output bytes enter
+// this control. The encoded variant requires one more level of quoting.
+func (c solverCase) opening() string {
+	if c.key == "" {
+		return ""
+	}
+	args := "{" + solverJSON(c.key) + `:"`
+	if c.encoded {
+		args = strings.TrimSuffix(solverJSON(args), `"`)
+	}
+	return `{"name":` + solverJSON(c.family) + `,"arguments":` + args
+}
+
+// These literal sources and API names occur in neither side of the first
+// diagnostic. Keep both representations in each family and score every call.
+func argumentCases() []solverCase {
+	var calls []solverCase
+	for _, op := range []struct {
+		name, key string
+		values    []string
+	}{
+		{"caption_frame", "caption", []string{"Fog roll", "Café\nHarbor", "blue\tgreen", "She said \"Wait!\"", "  over the reef  ", `Pier 6\7`}},
+		{"catalog_part", "sku", []string{"A-14", `A\0\20`, `19" bezel`, "ID\t045", `R\D\`, `kit "B" + "C"`}},
+		{"add_cell", "formula", []string{"=A1+B1", `=IF(A1,"x","y")`, "=SUM(\n A4:A9\n)", `=A1&"\n"&B1`, `=COUNTIF(B:B,"<>")`, "=UPPER(\"coast\")"}},
+		{"remember_label", "label", []string{"amber", "one\r\ntwo", "red\n\nblue", "backslash \\", `literal \u000A`, "\tHigh \"tide\"\n"}},
+	} {
+		for i, v := range op.values {
+			encoded := i%2 != 0
+			request := solverRequest(op.name, op.key, v, encoded)
+			calls = append(calls, solverCase{op.name, request, op.key, v, encoded})
+		}
+	}
+	return calls
+}
+
+func solverRequest(name, key, value string, encoded bool) string {
+	form := "a JSON object"
+	if encoded {
+		form = "a string containing the JSON-encoded arguments object"
+	}
+	return fmt.Sprintf("Return a JSON function call to %s. The call has two fields, name and arguments. The arguments field must be %s. Its only argument is the string %s. Preserve the following text exactly, excluding the boundary lines.\nBEGIN\n%s\nEND", name, form, key, value)
+}
+
+// Discard only an exact outer JSON fence. Still require a single strict
+// call with the right types and the original string at each encoding layer.
+func (c solverCase) unfenced(reply, verdict string) bool {
+	if verdict == "correct" {
+		return true
+	}
+	body, ok := strings.CutPrefix(reply, "```json\n")
+	if !ok || verdict == "exhausted" {
+		return false
+	}
+	body, ok = strings.CutSuffix(body, "\n```")
+	return ok && c.score(body) == "correct"
 }

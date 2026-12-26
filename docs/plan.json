@@ -12,15 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "argument-edit",
-          "title": "Compare one reversible argument repair with supplying the tool signature and removing a JSON fence.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolver(RepairCases|ArgumentEdit)$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "The prior 6/12 tie included 12 fenced failures. Strict removal alone repaired five. Freeze one editor proposal from up to eight completed development misses after signature prefill. Charge the prefix within 96 tokens. Test 24 calls on four unseen APIs against plain, prompt, signature, exact fence removal and two matched random controls. Require protected answers and rollback. Stop on loss or futility. This diagnostic cannot release a candidate, L2 or any sealed case."
-        },
-        {
           "id": "qualified-candidate",
           "title": "Freeze one independently qualified candidate before sealed evaluation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",

@@ -45,7 +45,7 @@
             "cmd/evaluate",
             "internal/inference"
           ],
-          "rationale": "SQA-1038. Keep both edits stopped. The 8013cdf52 edit tied the prompt at 6/12. In 7a3b90ca8, signature plus edit tied simple fence removal at 12/22 and lost a protected space before a backslash. Require a new reversible winner on disjoint failures and protected anchors that beats the best prompt and decoding control under the same budget. Only a verified win unlocks L2."
+          "rationale": "SQA-1038. Keep three edits stopped. 8013cdf52 tied the prompt at 6/12. 7a3b90ca8 tied fence removal at 12/22 and lost a protected space. Source ranking 7292017c0 lost rank 63, scoring 4/14 against 5/14 for search and base. Require a new reversible winner on disjoint failures that preserves all protected anchors and beats the best prompt and decoding control within the same budget. Only a verified win unlocks L2."
         },
         {
           "id": "improver-test",

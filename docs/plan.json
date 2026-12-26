@@ -157,16 +157,6 @@
           "depends_on": [
             "avatar-direction/directed-cast"
           ]
-        },
-        {
-          "id": "alternate-takes",
-          "title": "Preview, compare and undo person, object and wardrobe changes with one editor for alternate takes.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioAlternateTakes$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Use saved outputs for all three actions. Offer only operations the recipe supports. Show references, placement, cost and affected shots. Default to one range. Require explicit propagation. Compare at the same instant, accept or discard, undo and reopen. Preserve audio, bystanders and unselected frames. Verify each real route against the same contract as it lands."
         }
       ]
     },

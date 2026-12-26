@@ -1,10 +1,13 @@
+import { alternateTakes } from "./alternate_takes.js";
+
 // A mask belongs to the source, even when a take is trimmed, moved or
 // replaced. The editor works in milliseconds. Only the saved record uses
 // fractions of source time, so it doesn't depend on the timeline clock.
-export function trackedSelection(overgo, { part, card, grid, pick, button, edit }) {
+export function trackedSelection(overgo, controls) {
+  const { part, card, grid, pick, button, edit } = controls;
   const { el, field, controlInput, api, contentURL } = overgo;
-  let project, current, open;
-  const section = part((id, sources, saved = []) => {
+  let project, current, open, revision;
+  const section = part((id, sources, saved = [], uses, alternates = []) => {
     if (project !== id) { project = id; current = ""; }
     const options = new Map();
     for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
@@ -12,8 +15,11 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
       [key, (s.keys ? "Saved · " : "") + s.label]), "Choose a take or upload a file") });
     const file = controlInput({ type: "file", label: "Selection file", attrs: { type: "file", accept: "image/png,image/jpeg,video/mp4" } });
     const editor = el("div"), status = el("p", { class: "note", role: "status", "aria-label": "Selection status" });
+    const alternate = el("div");
     function choose(key) {
-      editor.querySelector("video")?.pause();
+      for (const player of section.host.querySelectorAll("video")) player.pause();
+      alternate.replaceChildren();
+      alternate.hidden = false;
       menu.value = current = key;
       editor.replaceChildren();
       status.textContent = "";
@@ -31,7 +37,12 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
           if (selection) next.unshift(selection);
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
-        maskEditor(s, source, display, editor, status, save);
+        if (!source.isConnected) return;
+        if (s.keys) alternate.append(alternateTakes(overgo, controls, {
+          selection: s, duration: source.duration, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
+          alternates, film: id, revision: () => revision
+        }));
+        maskEditor(s, source, display, editor, status, save, alternate);
       }, { once: true });
     }
     open = key => { choose(key); menu.scrollIntoView({ block: "start" }); };
@@ -51,26 +62,37 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
       } catch (err) { status.textContent = overgo.friendlyError(err); }
     };
     choose(options.has(current) ? current : saved[0]?.source || "");
-    return card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status);
+    return [card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status), alternate];
   });
   return {
     host: section.host, open: key => open(key),
     show(film) {
-      const sources = [];
+      revision = film.revision;
+      const sources = [], uses = [];
+      const { selections, alternates } = film.production;
+      for (const a of alternates || []) {
+        const original = selections?.find(s => s.source === a.source);
+        if (original) sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original.still });
+      }
       if (film.production.footage) sources.push({ source: film.production.footage, label: "Project footage" });
-      for (const s of film.screens || []) if (s.clip) sources.push({ source: s.clip, label: s.shot + " · " + (s.caption || s.speaker || "Timeline") });
+      for (const s of film.screens || []) {
+        const source = s.original_clip || s.clip;
+        if (source) sources.push({ source, label: s.shot + " · " + (s.caption || s.speaker || "Timeline") });
+        uses.push({ shot: s.shot, sources: [source, ...(s.pictures || []).map(c => c.original || c.picture)] });
+      }
       for (const [shot, takes] of Object.entries(film.takes || {})) {
         takes.forEach((take, i) => sources.push({ source: take.clip, label: shot + " · Take " + (i + 1) }));
       }
       for (const [key, made] of Object.entries(film.made || {})) {
         if (key.startsWith("picture/")) sources.push({ source: made.file, label: key, still: true });
       }
-      section.show(film.id, sources, film.production.selections);
+      section.show(film.id, sources, selections, uses, alternates);
     }
   };
 
-  function maskEditor(s, source, display, editor, status, save) {
+  function maskEditor(s, source, display, editor, status, save, alternate) {
     const width = source.naturalWidth || source.videoWidth, height = source.naturalHeight || source.videoHeight;
+    const origin = source.currentTime;
     const duration = s.still ? 1 : Math.round(source.duration * 1000);
     const millis = fraction => Math.round(fraction * duration);
     const seconds = ms => (ms / 1000).toFixed(3);
@@ -120,11 +142,16 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
       source.pause?.();
       seek.value = ms;
       at = seek.valueAsNumber;
-      if (!s.still) source.currentTime = at / 1000;
+      if (!s.still) source.currentTime = origin + at / 1000;
       draw();
     }
     function list() {
       markers.replaceChildren(...keys.map(k => button(seconds(k.at) + " s" + (k.occluded ? " · Hidden" : ""), () => jump(k.at), "chip")));
+    }
+    function dirty() {
+      for (const player of alternate.querySelectorAll("video")) player.pause();
+      alternate.hidden = true;
+      status.textContent = "Unsaved selection";
     }
     function change(key) {
       source.pause?.();
@@ -133,7 +160,7 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
       if (key) { keys.push(key); keys.sort((a, b) => a.at - b.at); }
       list();
       draw();
-      status.textContent = "Unsaved selection";
+      dirty();
     }
     const point = e => {
       const b = canvas.getBoundingClientRect();
@@ -173,7 +200,7 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
     seek.oninput = () => jump(seek.valueAsNumber);
     function rangeChanged() {
       jump(at);
-      status.textContent = "Unsaved selection";
+      dirty();
     }
     from.onchange = to.onchange = rangeChanged;
     if (!s.still) {
@@ -193,7 +220,7 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
         const changed = watchPicture(source, canvas);
         const frame = (_, { mediaTime }) => {
           if (source.paused) return;
-          at = Math.round(mediaTime * 1000);
+          at = Math.round((mediaTime - origin) * 1000);
           if (at >= end()) { jump(start()); return; }
           seek.value = at;
           draw();
@@ -218,7 +245,10 @@ export function trackedSelection(overgo, { part, card, grid, pick, button, edit 
       if (!keys.some(k => k.strokes)) { status.textContent = "Draw a visible mask first."; return; }
       commit.disabled = true;
       if (await save({ source: s.source, label: s.label, still: s.still, from: start() / duration, to: end() / duration,
-        keys: keys.map(k => ({ ...k, at: k.at / duration })) })) status.textContent = "Selection saved.";
+        keys: keys.map(k => ({ ...k, at: k.at / duration })) })) {
+        alternate.hidden = false;
+        status.textContent = "Selection saved.";
+      }
       commit.disabled = false;
     }, "primary");
     editor.append(el("p", { class: "note", text: "Drag a box or paint the subject. Paint adds to the mask and Erase removes from it." +

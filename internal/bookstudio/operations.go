@@ -167,7 +167,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		// A later edit needs fresh bounds and approval before rendering.
 		now.Pending = nil
 	}
-	defer func() { attachPictures(now.Screens, film.Production.Cuts) }()
+	defer now.applyPictures()
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()
@@ -269,6 +269,9 @@ var Operations = sync.OnceValue(func() []Operation {
 			film.Script.Notes = cmp.Or(asked.Notes, film.Script.Notes)
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
 			return saved(st.Create(ctx, film, asked.Book))
+		}),
+		operation("alternate", "Previews an aligned edited picture or clip through a saved selection while keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
+			return st.alternate(ctx, asked)
 		}),
 		operation("edit", "Changes one part of a film: a shot, a look, a model, the take that is kept, a picture, a recording or a clip of your own. It is refused when the part is no longer what it was. What depends on it is made again by the next run.", false, func(ctx context.Context, st *Studio, asked Edit) (any, error) {
 			return saved(st.Edit(ctx, asked))

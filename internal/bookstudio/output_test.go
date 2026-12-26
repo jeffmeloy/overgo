@@ -161,6 +161,16 @@ func TestBookStudioAvatarChapterExport(t *testing.T) {
 		t.Fatal("selection did not start inside the insert or turn captions off")
 	}
 
+	// The editing archive must follow an accepted picture without replacing the recorded mix.
+	testcheck.Must(m.Change(ctx, id, func(f *Film) error {
+		f.Production.Alternates = []Alternate{{Shot: "recording/0", Source: dark, Picture: insert, Kind: "object", Name: "Card"}}
+		return nil
+	}))(t)
+	list, _ := m.editArchive(id)
+	if list.Video[0].Clips[0].File.ID != insert.DigestHex() || list.Video[0].Clips[1].File.ID != light.DigestHex() || list.Audio[0].Clips[0].File.ID != state().Soundtrack.Mix[0].File.DigestHex() {
+		t.Fatal("the editing timeline lost the accepted picture or changed the next shot or mix")
+	}
+
 	// Review across a real continuation boundary. The second clip's first
 	// 22 frames repeat the previous dark picture, then turn light immediately.
 	long := make([]float32, 16*rate)

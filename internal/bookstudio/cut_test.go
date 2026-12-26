@@ -262,9 +262,9 @@ func TestTheSoundOfAShotComesInEvenly(t *testing.T) {
 	}
 }
 
-func TestAFilmGoesToAnEditingProgram(t *testing.T) {
-	m := newServed(t)
-	id := filmed(m).ID
+func (m *served) editArchive(id string) (editList, map[string]string) {
+	t := m.t
+	t.Helper()
 	var archive bytes.Buffer
 	testcheck.NoError(t, m.Export(context.Background(), id, &archive))
 	files := map[string]string{}
@@ -273,6 +273,12 @@ func TestAFilmGoesToAnEditingProgram(t *testing.T) {
 	}
 	var list editList
 	testcheck.NoError(t, xml.Unmarshal([]byte(files["timeline.xml"]), &list))
+	return list, files
+}
+
+func TestAFilmGoesToAnEditingProgram(t *testing.T) {
+	m := newServed(t)
+	list, files := m.editArchive(filmed(m).ID)
 	if len(list.Video) != 2 || len(list.Audio) != 3 || list.Duration != 60+60-13+60 {
 		t.Fatalf("the timeline is %+v", list)
 	}

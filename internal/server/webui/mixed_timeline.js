@@ -84,9 +84,10 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const scope = controlInput({ label: "Apply picture to", ...pick(["Range", "Shot", "Chapter"]) });
       const width = label("input", "Presenter width (%)", { class: "text", type: "number", min: 0, max: 100, value: 0 });
       const source = label("input", "Cutaway file", { class: "text", type: "file", accept: "image/png,image/jpeg,video/mp4" });
-      const choices = screens.filter(row => row.clip).map(row => [row.clip, row.caption || row.shot]);
+      const choices = screens.filter(row => row.clip).map(row => [row.original_clip || row.clip, row.caption || row.shot]);
       if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
-      const take = controlInput({ label: "Cutaway source", ...pick(choices, "Upload an image or movie") });
+      for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
+      const take = controlInput({ label: "Cutaway source", ...pick([...new Map(choices)], "Upload an image or movie") });
       function change(remove) {
         return act(async signal => {
           const selected = scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];

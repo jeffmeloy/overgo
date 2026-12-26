@@ -115,6 +115,10 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 	for i, shot := range p.shots {
 		from, seconds := float64(shot.from)/rate, float64(shot.runs)/rate
 		in := input(shot.clip)
+		video := in
+		if shot.picture.Valid() {
+			video = input(shot.picture)
+		}
 		words, err := made.words(shot.shot.Readable, false)
 		if err != nil {
 			return made, err
@@ -137,7 +141,7 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 			black += fmt.Sprintf(",fade=t=out:st=%.3f:d=%.3f", seconds-closes, closes)
 		}
 		add("[%d:v]fps=%g,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,scale=%s:force_original_aspect_ratio=decrease,pad=%s:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p%s%s,settb=AVTB[c%d]",
-			in, rate, shot.from, shot.from+shot.runs, frame, frame, words, black, i)
+			video, rate, shot.from, shot.from+shot.runs, frame, frame, words, black, i)
 		source := fmt.Sprintf("c%d", i)
 		for _, c := range shot.pictures {
 			if float64(c.From) >= seconds*mixRate {
@@ -257,6 +261,9 @@ func (p part) files() []artifact.ID {
 	var files []artifact.ID
 	for _, shot := range p.shots {
 		files = append(files, shot.clip)
+		if shot.picture.Valid() {
+			files = append(files, shot.picture)
+		}
 		for _, c := range shot.pictures {
 			files = append(files, c.Picture)
 		}

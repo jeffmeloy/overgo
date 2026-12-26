@@ -129,7 +129,14 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 			if shot.over > 0 {
 				track = (track + 1) % shotTracks
 			}
-			if err := add("clips/"+shot.shot.ID+".mp4", shot.clip, start+shot.at, shot.from, shot.runs, &list.Video[track], &list.Audio[track]); err != nil {
+			tracks := []*editTrack{&list.Video[track], &list.Audio[track]}
+			if shot.picture.Valid() {
+				if err := add("clips/"+shot.shot.ID+"-alternate.mp4", shot.picture, start+shot.at, shot.from, shot.runs, tracks[0]); err != nil {
+					return err
+				}
+				tracks = tracks[1:]
+			}
+			if err := add("clips/"+shot.shot.ID+".mp4", shot.clip, start+shot.at, shot.from, shot.runs, tracks...); err != nil {
 				return err
 			}
 			for n, line := range shot.lines {
@@ -157,9 +164,14 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		if err != nil {
 			return err
 		}
-		for _, shot := range shots {
-			if shot.Clip.Valid() {
-				if err := add(fmt.Sprintf("clips/reader-%d.mp4", shot.From), shot.Clip, frame(shot.From), frame(shot.Skip), frame(shot.To)-frame(shot.From), &list.Video[0]); err != nil {
+		// Use the same chapter and mix boundaries as the editor. One recorded
+		// take can span several screens with different accepted pictures.
+		view := State{Film: *film, Recorded: shots}
+		view.readerScreens()
+		view.applyPictures()
+		for _, screen := range view.Screens {
+			if runs := frame(screen.At+screen.Samples) - frame(screen.At); screen.Clip.Valid() && runs > 0 {
+				if err := add(fmt.Sprintf("clips/reader-%d.mp4", screen.At), screen.Clip, frame(screen.At), frame(screen.Offset), runs, &list.Video[0]); err != nil {
 					return err
 				}
 			}

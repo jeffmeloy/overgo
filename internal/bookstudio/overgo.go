@@ -199,11 +199,15 @@ func dataURL(mediaType string, data []byte) string {
 
 // ffmpeg runs FFmpeg in a folder, and gives its log.
 func ffmpeg(ctx context.Context, folder string, args ...string) (string, error) {
+	return ffmpegInput(ctx, folder, nil, args...)
+}
+
+func ffmpegInput(ctx context.Context, folder string, input io.Reader, args ...string) (string, error) {
 	path, err := media.FFmpeg()
 	if err != nil {
 		return "", err
 	}
-	said, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: path, Dir: folder, Args: append([]string{"-nostdin", "-hide_banner", "-nostats", "-y"}, args...)})
+	said, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: path, Dir: folder, Stdin: input, Args: append([]string{"-nostdin", "-hide_banner", "-nostats", "-y"}, args...)})
 	if err != nil {
 		tail := said[max(0, len(said)-processcontrol.DiagnosticTailBytes):]
 		return "", fmt.Errorf("ffmpeg: %w: %s", err, tail)

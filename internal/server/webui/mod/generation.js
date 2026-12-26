@@ -68,7 +68,7 @@
 
   // abCompare: two pictures (B over A to a divide a slider moves) or two clips (side by side, in step, under one scrub
   // bar and play/pause control), sharing one component across pictures and clips (video-page/compare).
-  function abCompare(overgo, a, b, kind, fixed) {
+  function abCompare(overgo, a, b, kind, fixed, alignedFrom) {
     const { el, contentURL } = overgo;
     const mediaKind = kind || "image";
     const items = fixed ? [] : heldByKind(mediaKind);
@@ -95,31 +95,41 @@
     const scrub = overgo.controlInput({ type: "range", label: "Clip scrub", attrs: { type: "range", min: "0", max: "1000", value: "0", class: "ab-divide ab-scrub" } });
     const toggle = overgo.action("secondary", { type: "button", text: "Play", "aria-label": "Play or pause A/B clips" });
     let videos = [];
+    // Aligned edits share a frame clock. A fragmented MP4 can start at a
+    // nonzero presentation time and report a changing duration as it seeks.
+    // Use elapsed time from each first frame and the composite's duration.
+    const aligned = alignedFrom != null;
+    const origins = new Map();
+    const origin = video => origins.get(video) || 0;
+    const duration = video => aligned ? videos[1].duration : video.duration;
+    const elapsed = video => video.currentTime - origin(video);
     const syncButton = () => {
       const playing = videos.some((video) => !video.paused);
       toggle.textContent = playing ? "Pause" : "Play";
     };
-    const seekAll = () => {
-      const fraction = Number(scrub.value) / 1000;
+    const seekAll = fraction => {
       for (const video of videos) {
-        if (Number.isFinite(video.duration) && video.duration > 0) video.currentTime = fraction * video.duration;
+        const length = duration(video);
+        if (Number.isFinite(length) && length > 0) video.currentTime = origin(video) + fraction * length;
       }
     };
     toggle.addEventListener("click", async () => {
       const playing = videos.some((video) => !video.paused);
       if (playing) {
         for (const video of videos) video.pause();
+        if (aligned) videos[1].currentTime = origin(videos[1]) + elapsed(videos[0]);
       } else {
-        const anchor = videos[0] ? videos[0].currentTime : 0;
-        for (const video of videos) {
-          if (Number.isFinite(video.duration) && video.duration > 0) video.currentTime = Math.min(anchor, video.duration);
+        const anchor = videos[0] ? elapsed(videos[0]) : 0;
+        await Promise.all(videos.map(async video => {
+          const length = duration(video);
+          if (Number.isFinite(length) && length > 0) video.currentTime = origin(video) + Math.min(anchor, length);
           try { await video.play(); }
           catch (err) { if (err.name !== "NotAllowedError" && err.name !== "AbortError") throw err; }
-        }
+        }));
       }
       syncButton();
     });
-    scrub.addEventListener("input", seekAll);
+    scrub.addEventListener("input", () => seekAll(Number(scrub.value) / 1000));
     const makePane = (slot, id) => {
       const meta = items.find((item) => item.id === id);
       const isImage = meta && meta.mime && meta.mime.startsWith("image/");
@@ -129,7 +139,16 @@
       const video = el("video", { src: contentURL(id), class: "ab-clip-video", "aria-label": slot + " clip", "data-output": id, muted: "", loop: "", playsinline: "" });
       video.muted = true; video.loop = true; video.playsInline = true;
       const done = overgo.awaited();
-      video.addEventListener("loadeddata", done, { once: true });
+      video.addEventListener("loadeddata", () => {
+        done();
+        if (!aligned) return;
+        origins.set(video, video.currentTime);
+        if (origins.size === videos.length) {
+          toggle.disabled = scrub.disabled = false;
+          scrub.value = String(Math.round(alignedFrom * 1000));
+          seekAll(alignedFrom);
+        }
+      }, { once: true });
       video.addEventListener("error", done, { once: true });
       video.addEventListener("abort", done, { once: true });
       video.addEventListener("play", syncButton);
@@ -140,11 +159,13 @@
     const draw = () => {
       videos = [];
       pair.replaceChildren(makePane("A", fixed ? a : under.value), makePane("B", fixed ? b : over.value));
+      toggle.disabled = scrub.disabled = aligned;
       scrub.value = "0";
       if (videos[0]) {
         videos[0].addEventListener("timeupdate", () => {
-          if (Number.isFinite(videos[0].duration) && videos[0].duration > 0) {
-            scrub.value = String(Math.round((videos[0].currentTime / videos[0].duration) * 1000));
+          const length = duration(videos[0]);
+          if (Number.isFinite(length) && length > 0) {
+            scrub.value = String(Math.round(elapsed(videos[0]) / length * 1000));
           }
         });
       }
@@ -158,7 +179,7 @@
   }
 
   // Saved comparisons have exactly two slots. A live preview cannot replace either run.
-  window.overgo.compareResults = (left, right, kind) => abCompare(window.overgo, left, right, kind, true);
+  window.overgo.compareResults = (left, right, kind, alignedFrom) => abCompare(window.overgo, left, right, kind, true, alignedFrom);
 
   // promptsUsed: what a run's output was made from, each value offered back to the form: for a picture, the prompt and
   // negative prompt its run published beside it (moss-prompts-used, moss-prompt-mode); for a clip, its recorded

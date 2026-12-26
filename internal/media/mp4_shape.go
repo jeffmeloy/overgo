@@ -46,7 +46,21 @@ type MP4Shape struct {
 // clips start with an empty table and describe samples in fragment runs.
 // The rate is the average over the track, rounded to a whole frame per second.
 func DecodeMP4Shape(data []byte) (MP4Shape, error) {
+	return new(mp4Walk).shape(data)
+}
+
+// MP4FrameGrid rejects clips whose masks cannot be sampled at a uniform
+// integer frame rate. Ordinary playback may use the rounded average.
+func MP4FrameGrid(data []byte) (MP4Shape, error) {
 	var walk mp4Walk
+	shape, err := walk.shape(data)
+	if err == nil && (walk.variable || uint64(shape.FPS)*walk.delta != uint64(walk.timescale)) {
+		return MP4Shape{}, errors.New("mask compositing requires a constant whole-number frame rate")
+	}
+	return shape, err
+}
+
+func (walk *mp4Walk) shape(data []byte) (MP4Shape, error) {
 	if err := walk.boxes(data); err != nil {
 		return MP4Shape{}, err
 	}
@@ -74,6 +88,18 @@ type mp4Walk struct {
 	width, height, timescale        uint32
 	trackDuration, fragmentDuration uint32
 	frames, duration                uint64
+	delta                           uint64
+	variable                        bool
+}
+
+func (w *mp4Walk) samples(count, delta uint64) {
+	if count == 0 {
+		return
+	}
+	w.variable = w.variable || w.frames != 0 && w.delta != delta
+	w.delta = delta
+	w.frames += count
+	w.duration += count * delta
 }
 
 var errMP4Overrun = errors.New("media: an MP4 box overruns what holds it")
@@ -198,8 +224,7 @@ func (w *mp4Walk) sampleTimes(body []byte) error {
 		if count == 0 || delta == 0 || w.frames+count > math.MaxUint32 {
 			return errors.New("media: invalid MP4 sample count or duration")
 		}
-		w.frames += count
-		w.duration += count * delta
+		w.samples(count, delta)
 	}
 	return nil
 }
@@ -225,13 +250,12 @@ func (w *mp4Walk) run(body []byte) error {
 	if uint64(offset)+uint64(count)*uint64(stride) > uint64(len(body)) {
 		return errMP4Overrun
 	}
-	w.frames += uint64(count)
 	if flags&trunSampleDuration == 0 {
-		w.duration += uint64(count) * uint64(w.fragmentDuration)
+		w.samples(uint64(count), uint64(w.fragmentDuration))
 		return nil
 	}
 	for sample := range int(count) {
-		w.duration += uint64(binary.BigEndian.Uint32(body[offset+sample*stride:]))
+		w.samples(1, uint64(binary.BigEndian.Uint32(body[offset+sample*stride:])))
 	}
 	return nil
 }

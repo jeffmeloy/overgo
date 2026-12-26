@@ -1,0 +1,238 @@
+package bookstudio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+)
+
+// A candidate is an aligned output from an editor, not the portrait,
+// garment or prop that guided it. Only pixels inside the saved mask enter
+// the alternate. The decision to use the result is a separate project edit.
+type askAlternate struct {
+	Film      string      `json:"film"`
+	Revision  int         `json:"revision"`
+	Source    artifact.ID `json:"source"`
+	Candidate artifact.ID `json:"candidate"`
+}
+
+func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
+	f, err := st.Film(ctx, ask.Film)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if f.Revision != ask.Revision {
+		return artifact.ID{}, ErrChanged
+	}
+	s := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
+	if s == nil || !ask.Candidate.Valid() || ask.Candidate == s.Source {
+		return artifact.ID{}, errors.New("choose a saved selection and a different edited take")
+	}
+	if err := s.check(); err != nil {
+		return artifact.ID{}, err
+	}
+	original, _, err := st.file(ctx, s.Source)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	edited, kind, err := st.file(ctx, ask.Candidate)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if s.Still {
+		orig, _, err := image.DecodeConfig(bytes.NewReader(original))
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		if config, _, err := image.DecodeConfig(bytes.NewReader(edited)); err != nil || config.Width != orig.Width || config.Height != orig.Height {
+			return artifact.ID{}, errors.Join(err, errors.New("the edited picture must have the source dimensions"))
+		}
+		before, _, err := image.Decode(bytes.NewReader(original))
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		after, _, err := image.Decode(bytes.NewReader(edited))
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		box := before.Bounds()
+		if box != after.Bounds() {
+			return artifact.ID{}, errors.New("the edited picture must have the source dimensions")
+		}
+		out := image.NewNRGBA(box)
+		draw.Draw(out, box, before, box.Min, draw.Src)
+		draw.DrawMask(out, box, after, box.Min, s.MaskAt(0, box.Dx(), box.Dy()), image.Point{}, draw.Over)
+		var data bytes.Buffer
+		if err := png.Encode(&data, out); err != nil {
+			return artifact.ID{}, err
+		}
+		return st.keepFile(ctx, data.Bytes(), media.PNGMediaType)
+	}
+	shape, err := media.MP4FrameGrid(original)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	candidate, err := media.MP4FrameGrid(edited)
+	if err != nil || kind != media.MP4MediaType || candidate != shape {
+		return artifact.ID{}, errors.Join(err, errors.New("match the original MP4 size, frame rate and frame count"))
+	}
+	if shape.Width > artifact.MaxContentBytes/shape.Height {
+		return artifact.ID{}, errors.New("one mask frame exceeds the artifact size limit")
+	}
+	var result artifact.ID
+	err = st.stored(ctx, nil, func(dir string) error {
+		for name, data := range map[string][]byte{"source.mp4": original, "edited.mp4": edited} {
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+				return err
+			}
+		}
+		// Keep the browser's YUV420 video and original audio packets.
+		// Change shared chroma only under a fully selected 2x2 block.
+		masks := &maskStream{selection: s, shape: shape}
+		graph := "[0:v]format=yuv420p[a];[1:v]format=yuv420p[b];[2:v]split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
+		_, err := ffmpegInput(ctx, dir, masks, "-i", "source.mp4", "-i", "edited.mp4", "-f", "rawvideo", "-pix_fmt", "gray", "-video_size", fmt.Sprintf("%dx%d", shape.Width, shape.Height), "-framerate", strconv.Itoa(shape.FPS), "-i", "pipe:0", "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-c:v", "libx264", "-crf", "0", "alternate.mp4")
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "alternate.mp4"))
+		if err != nil {
+			return err
+		}
+		got, err := media.MP4FrameGrid(data)
+		if err != nil || got != shape {
+			return errors.Join(err, errors.New("the mask changed the original video clock or dimensions"))
+		}
+		result, err = st.keepFile(ctx, data, media.MP4MediaType)
+		return err
+	})
+	return result, err
+}
+
+// FFmpeg pulls one raster at a time, including empty masks during occlusions.
+type maskStream struct {
+	selection *TrackedSelection
+	shape     media.MP4Shape
+	index     int
+	pixels    []byte
+}
+
+func (m *maskStream) Read(p []byte) (int, error) {
+	if len(m.pixels) == 0 {
+		if m.index == m.shape.Frames {
+			return 0, io.EOF
+		}
+		m.pixels = m.selection.MaskAt(float64(m.index)/float64(m.shape.Frames), m.shape.Width, m.shape.Height).Pix
+		m.index++
+	}
+	n := copy(p, m.pixels)
+	m.pixels = m.pixels[n:]
+	return n, nil
+}
+
+// Alternate applies only to one use of one source. A retake or another
+// shot using the same source keeps its own picture. A blank shot keeps an
+// edited upload in the project library without changing the timeline.
+type Alternate struct {
+	Source  artifact.ID `json:"source"`
+	Picture artifact.ID `json:"picture"`
+	Kind    string      `json:"kind" says:"Person, object or wardrobe."`
+	Name    string      `json:"name"`
+	Shot    string      `json:"shot,omitzero"`
+}
+
+type pictureUse struct {
+	shot   string
+	source artifact.ID
+}
+
+func (p Production) picturesByUse() map[pictureUse]artifact.ID {
+	byUse := make(map[pictureUse]artifact.ID, len(p.Alternates))
+	for _, a := range p.Alternates {
+		byUse[pictureUse{a.Shot, a.Source}] = a.Picture
+	}
+	return byUse
+}
+
+func (s *State) applyPictures() {
+	attachPictures(s.Screens, s.Production.Cuts)
+	if len(s.Production.Alternates) == 0 {
+		return
+	}
+	byUse := s.Production.picturesByUse()
+	for i := range s.Screens {
+		screen := &s.Screens[i]
+		if id, ok := byUse[pictureUse{screen.Shot, screen.Clip}]; ok {
+			screen.OriginalClip, screen.Clip = screen.Clip, id
+		}
+		for j := range screen.Pictures {
+			c := &screen.Pictures[j]
+			if id, ok := byUse[pictureUse{screen.Shot, c.Picture}]; ok {
+				c.Original, c.Picture = c.Picture, id
+			}
+		}
+	}
+}
+
+func (st *Studio) checkAlternates(ctx context.Context, edits, before []Alternate) error {
+	if slices.Equal(edits, before) {
+		return nil
+	}
+	seen := map[pictureUse]bool{}
+	known := map[artifact.ID]artifact.ID{}
+	for _, a := range before {
+		known[a.Picture] = a.Source
+	}
+	for _, a := range edits {
+		k := pictureUse{a.Shot, a.Source}
+		if seen[k] || !a.Picture.Valid() || !a.Source.Valid() || a.Picture == a.Source || strings.TrimSpace(a.Name) == "" || (a.Kind != "object" && a.Kind != "person" && a.Kind != "wardrobe") {
+			return errors.New("choose one named person, object or wardrobe alternate per source and shot")
+		}
+		seen[k] = true
+		if known[a.Picture] == a.Source {
+			continue
+		}
+		b, kind, err := st.file(ctx, a.Picture)
+		if err != nil {
+			return err
+		}
+		base, sourceKind, err := st.file(ctx, a.Source)
+		if err != nil {
+			return err
+		}
+		switch {
+		case kind == media.MP4MediaType && sourceKind == kind:
+			x, err := media.MP4FrameGrid(base)
+			if err != nil {
+				return err
+			}
+			if y, err := media.MP4FrameGrid(b); err != nil || x != y {
+				return errors.Join(err, errors.New("alternate must keep the source video clock and dimensions"))
+			}
+		case kind == media.PNGMediaType && (sourceKind == kind || sourceKind == "image/jpeg"):
+			x, _, err := image.DecodeConfig(bytes.NewReader(base))
+			if err != nil {
+				return err
+			}
+			if y, err := png.DecodeConfig(bytes.NewReader(b)); err != nil || x.Width != y.Width || x.Height != y.Height {
+				return errors.Join(err, errors.New("alternate must keep the source dimensions"))
+			}
+		default:
+			return errors.New("choose a matching picture or video")
+		}
+		known[a.Picture] = a.Source
+	}
+	return nil
+}

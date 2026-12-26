@@ -16,7 +16,8 @@ type placed struct {
 	pictures []PictureCut
 	shot     *Shot
 	clip     artifact.ID
-	from     int // the first frame of the clip that is shown
+	picture  artifact.ID // alternate video only, clip always supplies the original sound
+	from     int         // the first frame of the clip that is shown
 	runs     int
 	at       int      // in its chapter
 	over     int      // how long it is on screen together with the shot before it
@@ -64,8 +65,12 @@ func (f *Film) timeline() ([]part, error) {
 	defer f.listing()()
 	now := limitsNow()
 	var parts []part
+	byUse := f.Production.picturesByUse()
 	inserts := make(map[string][]PictureCut)
 	for _, c := range f.Production.Cuts {
+		if id, ok := byUse[pictureUse{c.Shot, c.Picture}]; ok {
+			c.Picture = id
+		}
 		inserts[c.Shot] = append(inserts[c.Shot], c)
 	}
 	chapter := 0
@@ -91,6 +96,9 @@ func (f *Film) timeline() ([]part, error) {
 			}
 			gap := now.transition(previous, next.runs, next.shot.Opens, f.Titles)
 			next.at, next.over = in.runs+gap, max(0, -gap)
+			if id, ok := byUse[pictureUse{next.shot.ID, next.clip}]; ok {
+				next.picture = id
+			}
 			next.pictures = inserts[next.shot.ID]
 			for l := range next.lines {
 				next.lines[l].at += float64(next.at) / now.FramesPerSecond.Value

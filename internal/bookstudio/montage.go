@@ -16,12 +16,13 @@ import (
 // PictureCut replaces only the picture. Bounds are sample offsets in the
 // original take, so moving a sentence leaves its inserts on the same words.
 type PictureCut struct {
-	Shot    string      `json:"shot"`
-	From    int         `json:"from"`
-	To      int         `json:"to"`
-	Offset  int         `json:"offset,omitzero"`
-	Picture artifact.ID `json:"picture"`
-	Inset   int         `json:"inset,omitzero" says:"Width of the original speaker over the new picture, as a percentage. Zero hides the speaker."`
+	Shot     string      `json:"shot"`
+	From     int         `json:"from"`
+	To       int         `json:"to"`
+	Offset   int         `json:"offset,omitzero"`
+	Picture  artifact.ID `json:"picture"`
+	Original artifact.ID `json:"original,omitzero"`
+	Inset    int         `json:"inset,omitzero" says:"Width of the original speaker over the new picture, as a percentage. Zero hides the speaker."`
 }
 
 func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) error {
@@ -57,19 +58,20 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 // regardless of the number of visual edits. Each cut seeks within the
 // performance instead of starting the speaker over at the return.
 type Screen struct {
-	approved    bool         // a hold may extend this picture beyond its own interval
-	Shot        string       `json:"shot"`
-	Chapter     string       `json:"chapter,omitzero"`
-	Speaker     string       `json:"speaker,omitzero"`
-	Caption     string       `json:"caption,omitzero"`
-	At          int          `json:"at"`
-	Samples     int          `json:"samples"`
-	Rate        int          `json:"rate"`
-	Clip        artifact.ID  `json:"clip,omitzero"`
-	Offset      int          `json:"offset,omitzero"`
-	Sound       artifact.ID  `json:"sound,omitzero"`
-	SoundOffset int          `json:"sound_offset,omitzero"`
-	Pictures    []PictureCut `json:"pictures,omitzero"`
+	approved     bool         // a hold may extend this picture beyond its own interval
+	Shot         string       `json:"shot"`
+	Chapter      string       `json:"chapter,omitzero"`
+	Speaker      string       `json:"speaker,omitzero"`
+	Caption      string       `json:"caption,omitzero"`
+	At           int          `json:"at"`
+	Samples      int          `json:"samples"`
+	Rate         int          `json:"rate"`
+	Clip         artifact.ID  `json:"clip,omitzero"`
+	OriginalClip artifact.ID  `json:"original_clip,omitzero"`
+	Offset       int          `json:"offset,omitzero"`
+	Sound        artifact.ID  `json:"sound,omitzero"`
+	SoundOffset  int          `json:"sound_offset,omitzero"`
+	Pictures     []PictureCut `json:"pictures,omitzero"`
 }
 
 // attachPictures is linear in takes and cuts. Unavailable takes keep their

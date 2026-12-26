@@ -12,16 +12,6 @@
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
-          "id": "script-reader",
-          "title": "Read a pasted or imported script verbatim with one presenter or assigned speakers.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioScriptReader$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "In Script Studio split by chapter, paragraph or speaker. Preserve the words without automatic screenplay adaptation. Let users assign voices, mark stage directions, edit pauses, pace and expression, and audition a line using Drama 3. Drive each avatar from the accepted line. Offscreen narration stays off camera. Change one sentence and show that unaffected lines, voice choices and approved takes survive."
-        },
-        {
           "id": "audio-reader",
           "title": "Import an audiobook or audio track, map its speakers and animate to the original performance.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioRecordedPerformance$'",
@@ -51,7 +41,6 @@
           ],
           "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets. Carry sound through the 22-frame overlap before trimming. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
           "depends_on": [
-            "bookstudio-gui/script-reader",
             "bookstudio-gui/audio-reader",
             "bookstudio-gui/mixed-timeline"
           ]
@@ -178,7 +167,6 @@
           ],
           "rationale": "Place cues at words or timecodes and preview an exchange with a silent listener. Show the active speaker, camera and supported motion controls. Preserve the source recording when editing a visual cue. Use a cut or composed shot when a recipe cannot direct two faces. Verify a cue edit changes only the selected performance and its dependent shots.",
           "depends_on": [
-            "bookstudio-gui/script-reader",
             "bookstudio-gui/mixed-timeline",
             "avatar-direction/directed-cast"
           ]

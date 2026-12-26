@@ -28,10 +28,15 @@ type Paragraph struct {
 // smallPreamble is how many words may stand before the first heading and still be a title page.
 const smallPreamble = 25
 
-// ReadBook divides a text at its headings and blank lines. A text without blank lines has a paragraph on every line.
+// A text without blank lines has a paragraph on every line.
+func sourceRows(text string) (lines []string, everyLine bool) {
+	lines = strings.Split(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")), "\n")
+	return lines, !slices.ContainsFunc(lines, func(line string) bool { return strings.TrimSpace(line) == "" })
+}
+
+// ReadBook divides a text at its headings and blank lines.
 func ReadBook(text string) (Book, error) {
-	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")), "\n")
-	everyLine := !slices.ContainsFunc(lines, func(line string) bool { return strings.TrimSpace(line) == "" })
+	lines, everyLine := sourceRows(text)
 	var book Book
 	var chapter Chapter
 	var open []string

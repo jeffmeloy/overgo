@@ -166,6 +166,7 @@ func (st *Studio) previewRange(ctx context.Context, p Production) (Made, error) 
 type PresenterPreview struct {
 	Portrait             artifact.ID `json:"portrait,omitzero"`
 	Audio                artifact.ID `json:"audio,omitzero"`
+	RawClip              artifact.ID `json:"raw_clip,omitzero"`
 	Clip                 artifact.ID `json:"clip,omitzero"`
 	Waits                string      `json:"waits,omitzero"`
 	draw                 pictureRequest
@@ -237,6 +238,11 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 	out.audioKey = "audition/" + hash
 	made := f.Made[out.audioKey]
 	out.Audio = made.File
+	return out, f.planTake(p, out, made, previewShot)
+}
+
+func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot string) error {
+	var err error
 	switch {
 	case !out.Portrait.Valid():
 		out.Waits = "Choose a portrait or generate one from a description."
@@ -244,7 +250,7 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 		out.Waits = "Audition the selection first."
 	case made.Seconds > limitsNow().room(false):
 		out.Waits = "Shorten the passage to fit one take."
-	case prod.Avatar == "":
+	case f.Production.Avatar == "":
 		out.Waits = "Choose an avatar video recipe in Project Settings."
 	default:
 		out.raw, err = digest(f.presenterRequest(p, out.Portrait, out.Audio))
@@ -252,15 +258,18 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 		if err == nil && (p.Layout == "pip" || p.Background.Valid()) {
 			out.asked, err = digest(out.raw, p.Layout, p.Background.String())
 		}
-		if take := f.previewTake(out.asked); take != nil {
+		if take := f.previewTake(shot, out.raw); take != nil {
+			out.RawClip = take.Clip
+		}
+		if take := f.previewTake(shot, out.asked); take != nil {
 			out.Clip = take.Clip
 		}
 	}
-	return out, err
+	return err
 }
 
-func (f *Film) previewTake(asked string) *Take {
-	return find(f.Takes[previewShot], func(t *Take) bool { return t.Asked == asked })
+func (f *Film) previewTake(shot, asked string) *Take {
+	return find(f.Takes[shot], func(t *Take) bool { return t.Asked == asked })
 }
 
 func (f *Film) presenterRequest(p *Presenter, portrait, audio artifact.ID) shotRequest {
@@ -342,6 +351,16 @@ func (st *Studio) startPreview(ctx context.Context, ask askMake) error {
 	if f.Revision != ask.Preview {
 		return ErrChanged
 	}
+	if f.Production.Mode == readScript && ask.Shot != "" {
+		line := find(f.Production.scriptLines(), func(line *ReadingLine) bool { return line.ID == ask.Shot })
+		if line == nil || line.Kind == "stage" || ask.Until == Drawing || ask.Until == Filming && line.Kind == "narration" {
+			return errors.New("select a spoken line for audio or an on-camera line for video")
+		}
+		if err := f.prepareLine(line); err != nil {
+			return err
+		}
+		return st.startPerformance(ctx, ask, f, line.presenter, &line.PresenterPreview)
+	}
 	if f.Production.Mode == movie || ask.Shot != "" {
 		return errors.New("select an avatar project for a preview")
 	}
@@ -353,6 +372,11 @@ func (st *Studio) startPreview(ctx context.Context, ask askMake) error {
 	if err != nil {
 		return err
 	}
+	ask.Shot = previewShot
+	return st.startPerformance(ctx, ask, f, p, out)
+}
+
+func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p *Presenter, out *PresenterPreview) error {
 	key := out.audioKey
 	switch ask.Until {
 	case Drawing:
@@ -392,7 +416,7 @@ func (st *Studio) startPreview(ctx context.Context, ask askMake) error {
 			if out.Clip.Valid() {
 				return nil
 			}
-			raw := f.previewTake(out.raw)
+			raw := f.previewTake(ask.Shot, out.raw)
 			if raw == nil {
 				take, err := st.presenterTake(ctx, f, p, out.Audio)
 				if err != nil {
@@ -419,7 +443,7 @@ func (st *Studio) startPreview(ctx context.Context, ask askMake) error {
 				return ErrChanged
 			}
 			if ask.Until == Filming {
-				now.Takes[previewShot] = append(now.Takes[previewShot], takes...)
+				now.Takes[ask.Shot] = append(now.Takes[ask.Shot], takes...)
 			} else {
 				made.Asked = filepath.Base(key)
 				now.Made[key] = made

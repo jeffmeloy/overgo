@@ -217,13 +217,15 @@
       const projectTitle = part(() => field("Title", ["script", "title"]));
       const settings = part(projectForm);
       const presenter = part(presenterForm);
+      const { scriptReader } = await import("/script_reader.js");
+      const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
       const sources = part(({ mode, reading, recording, footage }) => [
         mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
         mode !== "avatar-script" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(recording) })),
         footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))]);
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -243,6 +245,9 @@
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
+        reader.host.hidden = !film.lines?.length;
+        if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,
+          speechControls(film.production).some(c => c.name === "reference_text"));
         finished.host.hidden = storyboard.hidden && !film.cut;
         finished.show(film.cut || null, film.id);
         follow();
@@ -311,6 +316,10 @@
         return { host, input, key, accept };
       }
 
+      function speechControls(saved) {
+        return (Array.isArray(media) && media.find(c => c.recipe === saved.speech)?.controls) || [];
+      }
+
       function presenterForm(id, saved, preview, revision, running) {
         const speakers = saved.presenters || [], overrides = saved.overrides || [], selection = saved.preview || {};
         const reading = saved.mode === "avatar-script";
@@ -329,7 +338,7 @@
         const from = input("From seconds", number, selection.from || 0), to = input("To seconds", number, selection.to);
         const cast = (film.script.characters || []).flatMap(c => (c.outfits?.length ? c.outfits : [{}]).map(o =>
           [outfitKey(c.id, o.name), [c.name, o.name].filter(Boolean).join(" · ")]));
-        const speech = (Array.isArray(media) && media.find(c => c.recipe === saved.speech)?.controls) || [];
+        const speech = speechControls(saved);
         const voices = speech.find(c => c.name === "voice")?.choices || [];
         const acceptsSample = speech.some(c => c.name === "reference_audio");
         const acceptsTranscript = speech.some(c => c.name === "reference_text");

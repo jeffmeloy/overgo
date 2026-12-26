@@ -137,6 +137,7 @@ type Saved struct {
 type State struct {
 	Film
 	Preview *PresenterPreview `json:"preview,omitzero"`
+	Lines   []ReadingLine     `json:"lines,omitzero"`
 	Needs   []Step            `json:"needs"` // what is missing, in the order it is made
 	Found   []Finding         `json:"found"` // what the review of its script says
 	Shown   map[string]Shown  `json:"shown"` // by shot
@@ -166,6 +167,9 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	}
 	if film.Production.Mode != movie {
 		now.Preview, err = film.presenterPreview()
+		if err == nil && film.Production.Mode == readScript {
+			now.Lines, err = film.readingLines()
+		}
 		return &now, err
 	}
 	now.Found = film.Review()

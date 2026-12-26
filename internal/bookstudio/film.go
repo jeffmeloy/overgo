@@ -49,6 +49,8 @@ type Film struct {
 type Production struct {
 	Mode       string              `json:"mode" one:"modes"`
 	Reading    string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
+	Split      string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
+	Directions []LineDirection     `json:"directions,omitzero"`
 	Recording  artifact.ID         `json:"recording,omitzero" says:"Stored recording to follow."`
 	Footage    artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
 	Speech     string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
@@ -104,6 +106,9 @@ func (st *Studio) checkProduction(ctx context.Context, p, before Production) err
 		if _, err := media.DecodeMP4Shape(data); err != nil {
 			return fmt.Errorf("footage: %w", err)
 		}
+	}
+	if err := p.checkReading(); err != nil {
+		return err
 	}
 	return st.checkPresenters(ctx, p, before)
 }

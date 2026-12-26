@@ -8,6 +8,43 @@
   },
   "items": [
     {
+      "id": "bookstudio-writer",
+      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
+      "steps": [
+        {
+          "id": "illustrations",
+          "title": "Keep illustration markers and captions out of spoken notices and book dialogue.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestABookIsReadAtItsHeadingsAndBlankLines$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "The 81-shot v4 script a54dcc73 against source 0cf789b8 produced a false mismatch on paragraph 132. A bracketed illustration is editorial matter. Preserve the source and paragraph numbers, quoted speech and real announcements. Replay the unedited script against all three chapters as a diagnostic only."
+        },
+        {
+          "id": "source",
+          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Use the BookStudio handoff of v14’s writer in place of the current planner. Keep reasoning out of the script. Run the native writer from plain text of The Monkey’s Paw and then one chapter of a second public-domain story. Check every spoken line once, in order and by its speaker, presence and continuity. Read actions and staging against the text. Require both uncorrected outputs to pass and keep regression examples."
+        },
+        {
+          "id": "chapter",
+          "title": "Prove a short chapter from plain text through export on Overgo’s own BookStudio page.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
+          "depends_on": [
+            "bookstudio-writer/source"
+          ]
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
@@ -76,34 +113,6 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
-        }
-      ]
-    },
-    {
-      "id": "bookstudio-writer",
-      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
-      "steps": [
-        {
-          "id": "source",
-          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Use the BookStudio handoff of v14’s writer in place of the current planner. Keep reasoning out of the script. Run the native writer from plain text of The Monkey’s Paw and then one chapter of a second public-domain story. Check every spoken line once, in order and by its speaker, presence and continuity. Read actions and staging against the text. Require both uncorrected outputs to pass and keep regression examples."
-        },
-        {
-          "id": "chapter",
-          "title": "Prove a short chapter from plain text through export on Overgo’s own BookStudio page.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
-          "depends_on": [
-            "bookstudio-writer/source"
-          ]
         }
       ]
     },

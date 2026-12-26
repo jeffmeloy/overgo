@@ -12,6 +12,15 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
+          "id": "recovery-instruction",
+          "title": "Test a single editor intervention on the first unchanged read in a repair.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorRecovery$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Even the union of fixed, cited and always-on advice adds only three audited repairs. Freeze one greedy instruction from the six earlier attempts. Preserve scoped search until an unchanged read, then append it once. Use the same 14 misses, four-rescue futility rule, ten protected repairs, eleven remaining cases, 180 s per task, card and total work caps. Only six net gains with all 35 audited and no loss can qualify. Leave the 58 sealed."
+        },
+        {
           "id": "qualified-candidate",
           "title": "Freeze one independently qualified candidate before sealed evaluation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",

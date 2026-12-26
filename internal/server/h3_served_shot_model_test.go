@@ -19,6 +19,8 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingtest/activated"
@@ -30,8 +32,7 @@ func servedShotHandler(t *testing.T) (*Handler, string, []workflowControl) {
 	live := testcheck.Must(dataroot.Resolve())(t)
 	_, store := activated.Root(t)
 	activated.Capability(t, store, live.References("bookstudio"), recipe.TaskVideoGen)
-	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), 16)
-	h := testcheck.Must(New(Config{Repository: store, Workflows: workspace}, &fakeGenerator{}))(t)
+	h := openShotServer(t, store)
 	t.Cleanup(func() { _ = h.Close() })
 
 	listing := serveTestRequest(h, http.MethodGet, "/generation/capabilities", "")
@@ -256,4 +257,74 @@ func TestServedAvatarClip(t *testing.T) {
 		t.Fatalf("expected one draw followed by a stored answer: %+v", attempts)
 	}
 	t.Logf("portrait %s, line %s, clip %s, run %s", portrait, line, url, attempts[0].Run)
+}
+
+func openShotServer(t *testing.T, store *overgodb.Store) *Handler {
+	t.Helper()
+	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), 16)
+	return testcheck.Must(New(Config{Repository: store, Workflows: workspace}, &fakeGenerator{}))(t)
+}
+
+// Continue on a fresh handler and workspace, with only the saved artifacts
+// available. The first 56 frames end between audio ticks. Check the PCM
+// inside the delivered AAC tracks, before any chapter fade can mask a lag.
+func TestH3ContinuationConsumers(t *testing.T) {
+	// Serial: the two draws use one card and a private store.
+	live := testcheck.Must(dataroot.Resolve())(t)
+	picture := testcheck.Must(artifact.ReadContentFile(filepath.Join(live.RoleRoot(dataroot.RoleExperiments), "h3-still", "red", "output.png")))(t)
+	_, store := activated.Root(t)
+	activated.Capability(t, store, live.References("bookstudio"), recipe.TaskVideoGen)
+	h := openShotServer(t, store)
+	defer func() { testcheck.NoError(t, h.Close()) }()
+	ref := shotAttachment(t, h, "image/png", picture)
+	ask := func(mode string, n, seed int, extra string) nativeImageData {
+		t.Helper()
+		body := `{"engine":"minimax-h3-ref2va","mode":"` + mode + `","prompt":"The red ceramic teapot in <Picture 1> rotates slowly on a turntable. A quiet steady motor hum.","width":384,"height":224,"refine_width":576,"refine_height":320,"frames":` + strconv.Itoa(n) + `,"fps":24,"seed":` + strconv.Itoa(seed) + `,"format":"mp4","platos_key":true,"save_tail":true,` + extra + `"reference_images":[{"role":"prop","sha256":"` + ref.DigestHex() + `"}]}`
+		resp := serveTestRequest(h, http.MethodPost, "/v1/videos/generations", body)
+		requireStatus(t, resp, http.StatusOK)
+		var answer nativeImageResponse
+		testcheck.NoError(t, json.Unmarshal(resp.Body.Bytes(), &answer))
+		if len(answer.Data) != 1 || !answer.Data[0].TailLatent.Valid() {
+			t.Fatal("missing saved continuation", resp.Body)
+		}
+		return answer.Data[0]
+	}
+	first := ask("t2v", 56, 42, "")
+	testcheck.NoError(t, h.Close())
+	h = openShotServer(t, store)
+	extra := `"continuation_latent_id":"` + first.TailLatent.String() + `","overlap_frames":22,"drift_stats":` + string(first.DriftStats) + `,`
+	next := ask("continue", 39, 43, extra)
+	if again := ask("continue", 39, 43, extra); again.URL != next.URL || again.TailLatent != next.TailLatent || next.TailLatent == first.TailLatent {
+		t.Fatal("lost or stale continuation")
+	}
+	pcm := func(url string, n int) []float32 {
+		t.Helper()
+		clip := serveTestRequest(h, http.MethodGet, url, "")
+		requireStatus(t, clip, http.StatusOK)
+		shape := testcheck.Must(media.DecodeMP4Shape(clip.Body.Bytes()))(t)
+		if shape.Frames != n || shape.FPS != 24 {
+			t.Fatal(shape)
+		}
+		raw := testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: []string{"-v", "error", "-i", "pipe:0", "-map", "0:a:0", "-f", "f32le", "pipe:1"}, Stdin: clip.Body}))(t)
+		samples := testcheck.Must(media.DecodeFloat32LE(raw))(t)
+		if len(samples) < 2*(n*32000/24) {
+			t.Fatal("truncated AAC", n, len(samples))
+		}
+		return samples
+	}
+	before, after := pcm(first.URL, 56), pcm(next.URL, 39)
+	const from = 56*32000/24 - 22*32000/24
+	for c := range 2 {
+		var errors [3]float64
+		for k, lag := range []int{0, -267, 267} {
+			for j := 8000; j < 21000; j++ {
+				d := float64(before[2*(from+j)+c] - after[2*(j+lag)+c])
+				errors[k] += d * d
+			}
+		}
+		t.Logf("channel %d squared error at 0 and ±267 samples %v", c, errors)
+		if !(errors[0] < min(errors[1], errors[2])) {
+			t.Fatal("served audio slipped a third of a tick")
+		}
+	}
 }

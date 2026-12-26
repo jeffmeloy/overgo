@@ -31,7 +31,7 @@ type Edit struct {
 }
 
 // editable are the parts of a film that a person changes. Everything else follows from them.
-var editable = []string{"script", "shots", "models", "retakes", "titles", "made", "takes", "keep", "again"}
+var editable = []string{"production", "book", "script", "shots", "models", "retakes", "titles", "made", "takes", "keep", "again"}
 
 // Edit changes one part of a film.
 func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
@@ -62,6 +62,19 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 		before := *film
 		*film = changed
 		switch edit.At[0] {
+		case "production":
+			return st.checkProduction(ctx, film.Production, before.Production)
+		case "book":
+			if before.Book.Valid() || len(before.Script.Scenes) > 0 {
+				return errors.New("this movie already has a book or a storyboard")
+			}
+			data, kind, err := st.file(ctx, film.Book)
+			if err != nil {
+				return err
+			}
+			if kind != "text/plain" || strings.TrimSpace(string(data)) == "" {
+				return errors.New("choose a nonempty text file for the book")
+			}
 		case "made":
 			return st.measure(ctx, film, before.Made)
 		case "takes":
@@ -334,6 +347,9 @@ func blank(value any) bool {
 func (st *Studio) Rewrite(ctx context.Context, id, shot, wish string) (*Film, error) {
 	film, err := st.Film(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := film.movieReady(); err != nil {
 		return nil, err
 	}
 	if film.Models.Write == "" {

@@ -1,4 +1,4 @@
-/* BookStudio: a book, or a finished script, becomes a film. The server does everything that is done with films
+/* BookStudio: movies and avatar projects. The server does everything that is done with films
    (bookstudio.Operations). The tab shows one film, and sends each change together with what was there before it, so that
    nobody takes back what another person, or an agent, changed meanwhile. */
 (function () {
@@ -115,17 +115,19 @@
       const found = (findings) => (findings || []).map((each) => el("p", { class: each.stops ? "refusal" : "note", text: each.detail + ". " + each.fix }));
 
       // ---- the film ----
-      const head = part((run, needs, findings, first) => {
+      const head = part((run, needs, findings, first, mode) => {
         const until = overgo.controlInput({ type: "pick", label: "Make it up to", options: [["", "the whole film"], ...(listing.choices.stages || []).map((stage) => [stage, "the " + stage])] });
         const count = {};
         for (const need of needs) count[need.stage] = (count[need.stage] || 0) + 1;
+        const blocked = needs.length && needs.every(need => need.waits) ? needs[0].waits : "";
         return [
+          el("p", { class: "note", text: modeNames[mode] }),
           el("div", { class: "row my-s2" },
-            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: "Make the film", disabled: !needs.length, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
-            run.running ? null : overgo.field("Make it up to", until),
+            run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: "Make the film", disabled: !needs.length || !!blocked, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
+            run.running || blocked ? null : overgo.field("Make it up to", until),
             first ? null : button("Undo the last change", () => ask("/bookstudio/undo", { film: film.id }))),
           el("p", { class: "note", role: "status", "aria-label": "how the film goes", text: run.running ? "Being made: " + ((run.said || [])[0] || "started") :
-            needs.length ? "Still to be made: " + Object.entries(count).map(([stage, n]) => stage + " " + n).join(", ") : "Everything is made." }),
+            blocked || (needs.length ? "Still to be made: " + Object.entries(count).map(([stage, n]) => stage + " " + n).join(", ") : "Everything is made.") }),
           run.left ? el("div", { class: "refusal" }, ...run.left.split("\n").map((line) => el("div", { text: line }))) : null,
           found(findings)];
       });
@@ -140,13 +142,13 @@
           el("span", { class: "note", text: overgo.fmt.duration(cut.seconds * 1000) }), link("film", cut.film, "Save the film"), link("subtitles", cut.subtitles, "Save its subtitles"),
           link("export", film.id + ".zip", "Save it for an editing program"))];
       });
-      const modelFields = [["write", "Writes the script", "chat"], ["draw", "Draws pictures", "image-gen"], ["redraw", "Draws someone in other clothes", "image-gen"], ["speak", "Records voices", "speech"],
+      const modelFields = [["write", "Writes the script", "chat"], ["draw", "Draws pictures", "image-gen"], ["redraw", "Draws someone in other clothes", "redraw"], ["speak", "Records voices", "speech"],
         ["film", "Draws shots", "video-gen"], ["look", "Looks at takes", "chat"], ["listen", "Writes down what takes say", "transcription"]];
       // Without a choice of what draws, speaks or films, the server takes a model it has. Nothing else is done without one.
-      const offered = (key, task, now) => pick([...(models[task] || []), ...(now && !(models[task] || []).some(([id]) => id === now) ? [[now, overgo.fmt.shortID(now)]] : [])],
-        ["draw", "speak", "film"].includes(key) && models[task] ? "the server chooses" : "none");
-      const settings = part((script, used) => [
-        grid(field("Title", ["script", "title"]), field("Notes to the writing model", ["script", "notes"], prose),
+      const offered = (key, task, now) => pick([...(models[task] || []), ...(now && !(models[task] || []).some(([id]) => id === now) ? [[now, overgo.fmt.shortID(now) + " (unavailable)"]] : [])],
+        !models[task]?.length ? "No compatible recipe" : ["draw", "speak", "film"].includes(key) ? "the server chooses" : "none");
+      const movieSettings = part((script, used) => [
+        grid(field("Notes to the writing model", ["script", "notes"], prose),
           ...["medium", "materials", "light", "lens", "details", "people"].map((of) => field("Look: " + of, ["script", "look", of], prose))),
         grid(...modelFields.map(([key, label, task]) => field(label, ["models", key], offered(key, task, used[key]))), field("The voice model reads directions in [brackets]", ["models", "directed"], { type: "check" }),
           field("Retakes while something is found", ["retakes"], number), field("Open with titles", ["titles"], { type: "check" }))]);
@@ -211,24 +213,43 @@
         prompt.show(path, now.prompt, each.prompt);
       }
 
+      const modeNames = { movie: "Movie", "avatar-script": "Avatar Reads Script", "avatar-audio": "Avatar Follows Audio" };
+      const projectTitle = part(() => field("Title", ["script", "title"]));
+      const settings = part(projectForm);
+      const sources = part(({ mode, reading, recording, footage }) => [
+        mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
+        mode !== "avatar-script" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(recording) })),
+        footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))]);
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
-      const view = el("div", { hidden: true });
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, finished.host, overgo.fold("What still has to be made", false, needed.host), overgo.fold("Look, notes and models", false, settings.host),
-        overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
+      const view = el("div", { hidden: true }), storyboard = el("div");
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
+      view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
         trouble.replaceChildren();
+        if (film && (film.id !== now?.id || film.production.mode !== now.production.mode)) {
+          for (const player of view.querySelectorAll("video, audio")) player.pause();
+        }
         film = now;
         view.hidden = !film;
         if (!film) return;
         const script = film.script;
-        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed);
+        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode);
         needed.show(film.needs || []);
-        finished.show(film.cut || null);
-        settings.show({ title: script.title, notes: script.notes, look: script.look, retakes: film.retakes, titles: film.titles }, film.models || {}, models);
+        projectTitle.show(film.id, script.title);
+        settings.show(film.id, film.production);
+        sources.show(film.production, film.id);
+        storyboard.hidden = film.production.mode !== "movie";
+        finished.host.hidden = storyboard.hidden && !film.cut;
+        finished.show(film.cut || null, film.id);
+        follow();
+        if (storyboard.hidden) return;
+        movieSettings.show({ notes: script.notes, look: script.look, retakes: film.retakes, titles: film.titles }, film.models || {}, models, film.id);
+        addBook.host.hidden = !!film.book || !!script.scenes?.length;
+        if (!addBook.host.hidden) addBook.show(film.id);
         cast.show({ characters: script.characters, places: script.places, props: script.props, voices: script.voices }, Object.fromEntries(Object.entries(film.made || {}).filter(([key]) => !key.startsWith("line/"))));
         shotless.hidden = !!(script.scenes || []).length;
         showShot();
-        follow();
       }, { loading: null });
       // follow reads the film again whenever its run has news. This and what a person does here is shown without the page's
       // events, which behind the model swapper come from another process than the one that makes the films.
@@ -243,7 +264,7 @@
 
       // ---- the films, and a new one ----
       const chosen = part((films) => {
-        if (!films.length) return overgo.empty("There are no films yet. Start one from a book below.");
+        if (!films.length) return overgo.empty("There are no films yet. Start a project below.");
         const input = overgo.controlInput({ type: "pick", label: "Film", options: films.map((each) => [each.id, each.title + " · " + each.shots + (each.shots === 1 ? " shot" : " shots") + (each.running ? " · being made" : "")]) });
         input.value = open;
         input.addEventListener("change", () => { open = input.value; shot = ""; load(); });
@@ -255,37 +276,136 @@
         chosen.show(now.films, open);
       }, { loading: null });
 
-      function starting() {
-        const title = overgo.controlInput({ type: "string", label: "Title" }), book = overgo.controlInput({ type: "prose", label: "Text of the book", rows: 8, placeholder: "Paste it here, with a line like Chapter 2 before each chapter." });
-        const notes = overgo.controlInput({ type: "prose", label: "Notes to the writing model", rows: 2 }), count = overgo.controlInput({ type: "number", label: "About how many shots" });
-        const look = overgo.controlInput({ type: "pick", label: "Look", options: listing.looks.map((each) => [each.name, each.name.replaceAll("_", " ")]) });
-        const file = overgo.controlInput({ type: "file", label: "Text file of the book", accept: "text/plain,text/markdown,.txt,.md" });
-        file.addEventListener("change", () => act(async () => { if (file.files[0]) book.value = await file.files[0].text(); }));
-        const used = modelFields.map(([key, label, task]) => {
-          const input = overgo.controlInput({ label, ...offered(key, task) });
-          // A film is written, drawn and spoken by the first model there is for it. What films it is found by the engine that
-          // its shots name: the first is not always one that draws them. What checks it is a choice.
-          if (["write", "draw", "speak"].includes(key)) input.value = ((models[task] || [])[0] || [""])[0];
-          return { key, label, input };
-        });
-        const start = button("Start the film", async () => {
-          const made = await ask("/bookstudio/create", { title: title.value, book: book.value, notes: notes.value, shots: Number(count.value), look: listing.looks.find((each) => each.name === look.value),
-            models: Object.fromEntries(used.map(({ key, input }) => [key, input.value])) });
-          if (made) { open = made.film; shot = ""; book.value = ""; title.value = ""; load(); }
-        }, "primary");
-        return [grid(overgo.field("Title", title), overgo.field("Look", look), overgo.field("About how many shots", count), overgo.field("Notes to the writing model", notes)), overgo.field("Text of the book", book),
-          grid(...used.map(({ label, input }) => overgo.field(label, input))), el("div", { class: "row my-s2" }, start, button("Read the book from a file", () => file.click()), file)];
+      function importText(label, target) {
+        const file = overgo.controlInput({ type: "file", label, accept: "text/plain,text/markdown,.txt,.md" });
+        file.addEventListener("change", () => act(async () => { if (file.files[0]) target.value = await file.files[0].text(); }));
+        return el("div", { class: "row my-s2" }, file, button(label, () => file.click()));
       }
 
+      function movieForm() {
+        const book = overgo.controlInput({ type: "prose", label: "Text of the book", rows: 8, placeholder: "Paste it here, with a line like Chapter 2 before each chapter." });
+        const notes = overgo.controlInput({ type: "prose", label: "Notes to the writing model", rows: 2 }), count = overgo.controlInput({ type: "number", label: "About how many shots" });
+        const look = overgo.controlInput({ type: "pick", label: "Look", options: listing.looks.map((each) => [each.name, each.name.replaceAll("_", " ")]) });
+        const used = modelFields.map(([key, label, task]) => {
+          const input = overgo.controlInput({ label, ...offered(key, task) });
+          if (["write", "draw", "speak"].includes(key)) input.value = models[task]?.[0]?.[0] || "";
+          return { key, label, input };
+        });
+        const host = el("div", {}, grid(overgo.field("Look", look), overgo.field("About how many shots", count), overgo.field("Notes to the writing model", notes)),
+          overgo.field("Text of the book", book), importText("Read the book from a file", book), grid(...used.map(({ label, input }) => overgo.field(label, input))));
+        return { host, value: () => ({ book: book.value, notes: notes.value, shots: Number(count.value), look: listing.looks.find((each) => each.name === look.value),
+          models: Object.fromEntries(used.map(({ key, input }) => [key, input.value])) }) };
+      }
+
+      // One form for a new project and for changing its production. Saving a mode changes only those inputs,
+      // together, from the version that was shown. The movie's own fields keep their individual edits.
+      function projectForm(id, saved = { mode: "movie" }) {
+        const mode = overgo.controlInput({ label: "Production mode", ...pick(listing.choices.modes.map(key => [key, modeNames[key]])) });
+        mode.value = saved.mode;
+        const title = overgo.controlInput({ type: "string", label: "Title" });
+        const from = overgo.controlInput({ label: "Start with", ...pick([["book", "Book"], ["recording", "Recording"], ["footage", "Footage"]]) });
+        const startWith = overgo.field("Start with", from);
+        const movie = id ? null : movieForm();
+        const reading = overgo.controlInput({ type: "prose", label: "Reading script", rows: 8, placeholder: "Paste the words exactly as they should be read." });
+        reading.value = saved.reading || "";
+        function recipe(key, label, task) {
+          const input = overgo.controlInput({ label, ...offered(key, task, saved[key]) });
+          input.value = saved[key] || models[task]?.[0]?.[0] || "";
+          input.disabled = !models[task]?.length;
+          return { input, host: overgo.field(label, input) };
+        }
+        const speech = recipe("speech", "Speech recipe", "speech"), avatar = recipe("avatar", "Avatar video recipe", "avatar");
+        const script = el("div", {}, overgo.field("Reading script", reading), importText("Read the script from a file", reading), speech.host,
+          !models.speech && overgo.refused("No active speech recipe can read the script."));
+        const reader = el("div", {}, avatar.host, !models.avatar && overgo.refused("No active video recipe accepts both a portrait and driving audio."));
+        function source(key, label, accept) {
+          const input = overgo.controlInput({ type: "file", label, accept });
+          const name = el("span", { class: "note", text: saved[key] ? "Saved " + key : "" });
+          const allowed = overgo.capabilities()?.media?.intake_accept;
+          const blocked = allowed && !allowed.includes(accept);
+          input.addEventListener("change", () => { name.textContent = input.files[0]?.name || ""; });
+          const host = el("div", { class: "row my-s2" }, input, action("secondary", { text: (saved[key] ? "Replace " : "Choose ") + label.toLowerCase(),
+            disabled: blocked, onclick: () => input.click() }), name, blocked && overgo.refused("This server does not accept " + accept + " files."));
+          return { host, input, key, accept };
+        }
+        const recording = source("recording", "Recording", "audio/wav"), footage = source("footage", "Footage", "video/mp4");
+        const switchMovie = el("p", { class: "note", text: "Save to return to the movie editor and set up the book, cast and shots." });
+        const movieFields = movie ? movie.host : saved.mode === "movie" ? el("div", {}, addBook.host, movieSettings.host) : switchMovie;
+        const show = () => {
+          const isMovie = mode.value === "movie";
+          startWith.hidden = !!id || !isMovie;
+          movieFields.hidden = !isMovie || (!id && from.value !== "book");
+          script.hidden = mode.value !== "avatar-script";
+          reader.hidden = isMovie;
+          recording.host.hidden = mode.value !== "avatar-audio" && !(isMovie && (id || from.value === "recording"));
+          footage.host.hidden = !isMovie || (!id && from.value !== "footage");
+        };
+        mode.addEventListener("change", show);
+        from.addEventListener("change", show);
+        show();
+
+        const save = button(id ? "Save settings" : "Create project", async () => {
+          const production = { ...saved, mode: mode.value };
+          if (!script.hidden) { production.reading = reading.value; production.speech = speech.input.value; }
+          if (!reader.hidden) production.avatar = avatar.input.value;
+          const request = { title: title.value, production, ...(movie && !movie.host.hidden ? movie.value() : {}) };
+          const uploads = [recording, footage].filter(s => !s.host.hidden && s.input.files[0]);
+          save.disabled = true;
+          const result = await act(async signal => {
+            for (const { key, input, accept } of uploads) {
+              const kept = await api.upload("/artifacts/intake", input.files[0], { signal, mediaType: accept });
+              production[key] = kept.id;
+            }
+            if (!id) {
+              const created = await api.post("/bookstudio/create", request, { signal });
+              open = created.film;
+              shot = watched = "";
+              return created;
+            }
+            return api.post("/bookstudio/edit", { film: id, at: ["production"], was: saved, to: production }, { signal });
+          });
+          save.disabled = false;
+          if (result && !id) {
+            form.closest("details").open = false;
+            form.replaceWith(projectForm());
+          }
+        }, id ? "secondary" : "primary");
+        const form = el("div", {}, grid(id ? projectTitle.host : overgo.field("Title", title), overgo.field("Production mode", mode), startWith),
+          movieFields, script, reader, recording.host, footage.host, el("div", { class: "row my-s2" }, save));
+        return form;
+      }
+
+      const addBook = part(id => {
+        const book = overgo.controlInput({ type: "file", label: "Book", accept: "text/plain,.txt" });
+        book.addEventListener("change", () => act(async signal => {
+          const kept = await api.upload("/artifacts/intake", book.files[0], { signal });
+          return api.post("/bookstudio/edit", { film: id, at: ["book"], was: null, to: kept.id }, { signal });
+        }));
+        return el("div", { class: "row my-s2" }, book, button("Add a book", () => book.click()));
+      });
       panel.append(chosen.host, trouble, view, said);
-      // A film has nothing to choose where the server has no such model, which its form shows.
       const listed = overgo.quiet(api.get("/v1/models", { signal: overgo.signal }), "the form offers no model that writes");
       const recipes = overgo.quiet(api.get("/generation/capabilities", { signal: overgo.signal }), "the form offers no model that draws or speaks");
       const [served, media] = await Promise.all([listed, recipes]);
-      for (const each of (Array.isArray(media) ? media : []).filter((one) => !one.refusal)) (models[each.task] = models[each.task] || []).push([each.recipe, each.name || overgo.fmt.shortID(each.recipe)]);
+      for (const each of Array.isArray(media) ? media : []) {
+        if (each.refusal || !each.recipe) continue;
+        const has = (...names) => names.every(name => each.controls?.some(c => c.name === name));
+        const offer = task => (models[task] = models[task] || []).push([each.recipe, each.name || overgo.fmt.shortID(each.recipe)]);
+        // A voice or style reference does not drive the timing of a performance.
+        if (each.task === "video-gen") {
+          const slot = (name, kind) => each.controls?.some(c => c.name === name && c.type === "artifact" && c.media === kind);
+          if (slot("reference_1", "image") && slot("driving_audio", "audio")) offer("avatar");
+          if (has("reference_1", "reference_audio_1", "platos_key", "frames")) offer(each.task);
+        } else if (each.task === "image-gen") {
+          if (has("prompt", "width", "height", "seed")) {
+            if (has("reference_1")) offer("redraw");
+            if (!each.controls.some(c => c.required && c.type === "artifact")) offer(each.task);
+          }
+        } else if (each.task !== "speech" || has("text", "seed")) offer(each.task);
+      }
       models.chat = ((served || {}).data || []).map((each) => [each.id, each.id]);
       await list();
-      said.before(overgo.fold("Start a film", !listing.films.length, ...starting()));
+      if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length, projectForm()));
     },
   });
 })();

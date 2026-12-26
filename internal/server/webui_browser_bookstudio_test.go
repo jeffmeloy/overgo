@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
+	"overgo/internal/media"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
@@ -109,5 +112,132 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 		if err != nil || len(findings) != 0 {
 			t.Errorf("%s: %v %v", viewport.Name, findings, err)
 		}
+	}
+}
+
+// A saved movie can lend its project to a reading and come back with the same storyboard and approved clip.
+// Only the browser and stored files are involved, including when a recipe for ordinary video is available.
+func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "BookStudio project settings use Chromium through cmd/webui-lane")
+	handler, create := studioFixture(t)
+	handler.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	clip := syntheticPlayableMP4(t, 160, 120, 8, 16)
+	stored := intakeRequest(handler, "video/mp4", string(clip))
+	requireStatus(t, stored, http.StatusOK)
+	var file attachmentIntake
+	testcheck.NoError(t, json.Unmarshal(stored.Body.Bytes(), &file))
+	id := testcheck.Must(artifact.ParseID(file.ID))(t)
+	for _, production := range []string{
+		`{"mode":"unknown"}`, `{"mode":"avatar-script","reading":" "}`, `{"mode":"avatar-audio"}`,
+		`{"mode":"avatar-audio","recording":"` + file.ID + `"}`,
+	} {
+		requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/create",
+			`{"title":"Invalid","production":`+production+`}`), http.StatusUnprocessableEntity)
+	}
+	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	testcheck.Must(handler.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		f.Script.Scenes[0].Shots[0].Action = "Ines listens."
+		f.Takes["a"] = []bookstudio.Take{{Clip: id, Frames: 8, From: 1}}
+		f.Keep["a"] = file.ID
+		return nil
+	}))(t)
+
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Film"]')`)
+	check(`(() => {
+  const panel = document.querySelector('#panel-bookstudio');
+  const fold = title => [...panel.querySelectorAll('details')].find(d => d.firstChild.textContent === title);
+  window.settings = fold('Project Settings');
+  window.starting = fold('New Project');
+  if (!settings || !starting) return false;
+  settings.open = starting.open = true;
+  window.inputOf = (form, label) => form.querySelector('[aria-label="' + label + '"]');
+  window.modeOf = form => inputOf(form, 'Production mode');
+  window.choose = (input, value) => { input.value = value; input.dispatchEvent(new Event('change', {bubbles:true})); };
+  window.pressStudio = (form, name) => [...form.querySelectorAll('button')].find(b => b.textContent === name).click();
+  window.project = () => inputOf(panel, 'Film');
+  window.statusOfFilm = () => inputOf(panel, 'how the film goes').textContent;
+  window.attachStudio = (form, name, type, data) => {
+    const files = new DataTransfer(), input = inputOf(form, name);
+    files.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name, {type}));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  };
+  return [settings, starting].every(form => laneShown(modeOf(form)) && modeOf(form).value === 'movie' &&
+    [...modeOf(form).options].map(o => o.text).join('/') === 'Movie/Avatar Reads Script/Avatar Follows Audio') &&
+    laneShown(inputOf(starting, 'Text of the book')) && inputOf(starting, 'Draws shots').options.length === 2;
+})()`)
+
+	check(`(() => {
+  choose(modeOf(settings), 'avatar-script');
+  const text = inputOf(settings, 'Reading script');
+  const speech = inputOf(settings, 'Speech recipe'), video = inputOf(settings, 'Avatar video recipe');
+  if (!laneShown(text) || !laneShown(speech) || !speech.value || video.disabled || !video.value || video.options.length !== 2 ||
+      settings.textContent.includes('driving audio') || laneShown(inputOf(settings, 'Writes the script'))) return false;
+  window.selectedAvatar = video.value;
+  text.value = 'Read this exactly.\nAgain.';
+  pressStudio(settings, 'Save settings');
+  return true;
+})()`)
+	settle(`statusOfFilm().toLowerCase().includes('avatar') && [...document.querySelectorAll('#panel-bookstudio button')].some(b => b.textContent === 'Make the film' && b.disabled)`)
+	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/make", `{"film":"crossing"}`), http.StatusUnprocessableEntity)
+	check(`(() => {
+  choose(modeOf(settings), 'avatar-audio');
+  if (laneShown(inputOf(settings, 'Speech recipe')) || laneShown(inputOf(settings, 'Reading script'))) return false;
+  attachStudio(settings, 'Recording', 'audio/wav', '` + base64.StdEncoding.EncodeToString(tinyPCM16WAV()) + `');
+  pressStudio(settings, 'Save settings');
+  return true;
+})()`)
+	settle(`inputOf(document, 'Source recording')?.readyState > 0`)
+
+	check(`(() => {
+  choose(modeOf(starting), 'movie');
+  choose(inputOf(starting, 'Start with'), 'footage');
+  if (laneShown(inputOf(starting, 'Text of the book'))) return false;
+  inputOf(starting, 'Title').value = 'Harbour';
+  attachStudio(starting, 'Footage', 'video/mp4', '` + base64.StdEncoding.EncodeToString(clip) + `');
+  pressStudio(starting, 'Create project');
+  return true;
+})()`)
+	settle(`project().value === 'harbour' && inputOf(document, 'Source footage')?.readyState > 0 && statusOfFilm().toLowerCase().includes('add a book')`)
+	check(`(attachStudio(settings, 'Book', 'text/plain', btoa('A boat approaches the harbour.')), true)`)
+	settle(`statusOfFilm().includes('no model is chosen that writes') && inputOf(document, 'Source footage').readyState > 0`)
+	check(`(() => {
+  starting.open = true;
+  choose(modeOf(starting), 'avatar-script');
+  if (laneShown(inputOf(starting, 'Text of the book')) || laneShown(inputOf(starting, 'Draws shots'))) return false;
+  inputOf(starting, 'Title').value = 'Reading';
+  inputOf(starting, 'Reading script').value = 'An opening line.';
+  pressStudio(starting, 'Create project');
+  return true;
+})()`)
+	settle(`project().value === 'reading' && modeOf(settings).value === 'avatar-script' && inputOf(settings, 'Reading script').value === 'An opening line.'`)
+	check(`(() => {
+  starting.open = true;
+  choose(modeOf(starting), 'avatar-audio');
+  inputOf(starting, 'Title').value = 'Recording';
+  attachStudio(starting, 'Recording', 'audio/wav', '` + base64.StdEncoding.EncodeToString(tinyPCM16WAV()) + `');
+  pressStudio(starting, 'Create project');
+  return true;
+})()`)
+	settle(`project().value === 'recording' && modeOf(settings).value === 'avatar-audio' && inputOf(document, 'Source recording')?.readyState > 0`)
+	check(`(choose(project(), 'crossing'), true)`)
+	settle(`project().value === 'crossing' && inputOf(settings, 'Title').value === 'Crossing' && modeOf(settings).value === 'avatar-audio' && inputOf(document, 'Source recording')?.readyState > 0`)
+	check(`(() => {
+  choose(modeOf(settings), 'avatar-script');
+  if (inputOf(settings, 'Avatar video recipe').value !== selectedAvatar || inputOf(settings, 'Reading script').value !== 'Read this exactly.\nAgain.') return false;
+  choose(modeOf(settings), 'movie');
+  pressStudio(settings, 'Save settings');
+  return true;
+})()`)
+	settle(`[...document.querySelectorAll('#panel-bookstudio button')].some(b => laneShown(b) && b.textContent.includes('Take 1 · 8 frames · kept')) &&
+  inputOf(document, 'What happens').value === 'Ines listens.' && !window.overgo.errors.length`)
+	film := testcheck.Must(handler.studio.Film(t.Context(), "crossing"))(t)
+	if film.Keep["a"] != file.ID || film.Takes["a"][0].From != 1 || len(handler.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		t.Fatal("switching modes changed the approved cut or ran a model")
 	}
 }

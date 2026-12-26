@@ -55,7 +55,7 @@ func (o Operation) Asked(given url.Values) ([]byte, error) {
 func (o Operation) Fields() []Field { return o.Asks["properties"].(inOrder) }
 
 func operation[T any](name, says string, reads bool, do func(context.Context, *Studio, T) (any, error)) Operation {
-	return Operation{Name: name, Says: says, Reads: reads, Asks: shapeOf(reflect.TypeFor[T](), "", map[string][]string{"stages": stages}, nil),
+	return Operation{Name: name, Says: says, Reads: reads, Asks: shapeOf(reflect.TypeFor[T](), "", map[string][]string{"stages": stages, "modes": modes}, nil),
 		do: func(ctx context.Context, st *Studio, raw []byte) (any, error) {
 			var asked T
 			if err := strictjson.DecodeBytes(raw, &asked); err != nil {
@@ -75,15 +75,16 @@ type (
 		At   []string `json:"at,omitzero" says:"The names that lead to one part of it, as in edit, when only that is wanted."`
 	}
 	askCreate struct {
-		Title   string  `json:"title"`
-		Book    string  `json:"book,omitzero" says:"The text to make the film of, with a line like Chapter 2 or # The river before each chapter."`
-		Script  *Script `json:"script,omitzero" says:"A finished script, when there is no book."`
-		Look    Look    `json:"look,omitzero" says:"One of the looks that films lists, or your own."`
-		Notes   string  `json:"notes,omitzero" says:"What the director wants, above every rule of the model that writes."`
-		Shots   int     `json:"shots,omitzero" says:"About how many shots the film has, as many as the book needs without it."`
-		Models  Models  `json:"models,omitzero" says:"What the film is made with: the model being served, and the recipes that /generation/capabilities lists."`
-		Retakes int     `json:"retakes,omitzero" says:"How many more times a shot is drawn while a check finds something in all its takes."`
-		Titles  bool    `json:"titles,omitzero" says:"Whether the film and its chapters open with their titles."`
+		Title      string     `json:"title"`
+		Production Production `json:"production,omitzero" says:"Defaults to a movie."`
+		Book       string     `json:"book,omitzero" says:"The text to make the film of, with a line like Chapter 2 or # The river before each chapter."`
+		Script     *Script    `json:"script,omitzero" says:"A finished script, when there is no book."`
+		Look       Look       `json:"look,omitzero" says:"One of the looks that films lists, or your own."`
+		Notes      string     `json:"notes,omitzero" says:"What the director wants, above every rule of the model that writes."`
+		Shots      int        `json:"shots,omitzero" says:"About how many shots the film has, as many as the book needs without it."`
+		Models     Models     `json:"models,omitzero" says:"What the film is made with: the model being served, and the recipes that /generation/capabilities lists."`
+		Retakes    int        `json:"retakes,omitzero" says:"How many more times a shot is drawn while a check finds something in all its takes."`
+		Titles     bool       `json:"titles,omitzero" says:"Whether the film and its chapters open with their titles."`
 	}
 	askRewrite struct {
 		Film string `json:"film"`
@@ -120,7 +121,7 @@ type Listing struct {
 // choices are the values of the fields that have a few.
 func choices() map[string][]string {
 	return map[string][]string{
-		"stages": stages, "opens": {InTake, ByCut, ByDissolve, ByFade}, "heard": keys(effectsNow()),
+		"modes": modes, "stages": stages, "opens": {InTake, ByCut, ByDissolve, ByFade}, "heard": keys(effectsNow()),
 		"sizes": keys(framingSizes), "sides": keys(framingSides),
 	}
 }
@@ -154,11 +155,17 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := State{Film: *film, Found: film.Review(), Shown: map[string]Shown{}}
+	now := State{Film: *film, Shown: map[string]Shown{}}
+	now.Run, _ = st.progress(id, 0)
+	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()
 	if now.Needs, err = film.Steps(""); err != nil {
 		return nil, err
 	}
+	if film.Production.Mode != movie {
+		return &now, nil
+	}
+	now.Found = film.Review()
 	for i := range film.Script.Scenes {
 		scene := &film.Script.Scenes[i]
 		for n := range scene.Shots {
@@ -180,8 +187,6 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 			now.Shown[scene.Shots[n].ID] = shown
 		}
 	}
-	now.Run, _ = st.progress(id, 0)
-	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	return &now, nil
 }
 
@@ -229,8 +234,8 @@ var Operations = sync.OnceValue(func() []Operation {
 			}
 			return found(whole, asked.At), nil
 		}),
-		operation("create", "Starts a film of a book, or of a finished script. Nothing is made yet.", false, func(ctx context.Context, st *Studio, asked askCreate) (any, error) {
-			film := Film{Shots: asked.Shots, Models: asked.Models, Retakes: asked.Retakes, Titles: asked.Titles}
+		operation("create", "Starts a movie or avatar project from text or stored media. Nothing is made yet.", false, func(ctx context.Context, st *Studio, asked askCreate) (any, error) {
+			film := Film{Production: asked.Production, Shots: asked.Shots, Models: asked.Models, Retakes: asked.Retakes, Titles: asked.Titles}
 			if asked.Script != nil {
 				film.Script = *asked.Script
 			}

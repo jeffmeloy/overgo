@@ -25,22 +25,83 @@ import (
 
 // Film is a script, what was made for it, and what a person chose.
 type Film struct {
-	ID       string            `json:"id"`
-	Revision int               `json:"revision"`       // counts its changes
-	Book     artifact.ID       `json:"book,omitzero"`  // the text it was written from
-	Shots    int               `json:"shots,omitzero"` // about how many shots a person wants of the book, zero for as many as it needs
-	Script   Script            `json:"script"`         // before it is planned only its title, its look and its notes
-	Models   Models            `json:"models"`
-	Retakes  int               `json:"retakes,omitzero"` // how many more times a shot is drawn while something is found in all its takes
-	Titles   bool              `json:"titles,omitzero"`  // whether the film and its chapters open with their titles
-	Made     map[string]Made   `json:"made,omitzero"`    // pictures and recordings, by key
-	Takes    map[string][]Take `json:"takes,omitzero"`   // by shot
-	Keep     map[string]string `json:"keep,omitzero"`    // the take a person chose for a shot, by its clip
-	Again    map[string]int64  `json:"again,omitzero"`   // how many times something was asked for again, by key
-	Cut      *Cut              `json:"cut,omitzero"`     // the film as it was last put together
-	Before   artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
-	Changed  artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
-	asks     map[string]ask    // while the film is listed: how each shot is drawn, by shot (listing)
+	ID         string            `json:"id"`
+	Revision   int               `json:"revision"` // counts its changes
+	Production Production        `json:"production,omitzero"`
+	Book       artifact.ID       `json:"book,omitzero"`  // the text it was written from
+	Shots      int               `json:"shots,omitzero"` // about how many shots a person wants of the book, zero for as many as it needs
+	Script     Script            `json:"script"`         // before it is planned only its title, its look and its notes
+	Models     Models            `json:"models"`
+	Retakes    int               `json:"retakes,omitzero"` // how many more times a shot is drawn while something is found in all its takes
+	Titles     bool              `json:"titles,omitzero"`  // whether the film and its chapters open with their titles
+	Made       map[string]Made   `json:"made,omitzero"`    // pictures and recordings, by key
+	Takes      map[string][]Take `json:"takes,omitzero"`   // by shot
+	Keep       map[string]string `json:"keep,omitzero"`    // the take a person chose for a shot, by its clip
+	Again      map[string]int64  `json:"again,omitzero"`   // how many times something was asked for again, by key
+	Cut        *Cut              `json:"cut,omitzero"`     // the film as it was last put together
+	Before     artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
+	Changed    artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
+	asks       map[string]ask    // while the film is listed: how each shot is drawn, by shot (listing)
+}
+
+// Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
+// Switching back to a mode restores its sources and recipe choices.
+type Production struct {
+	Mode      string      `json:"mode" one:"modes"`
+	Reading   string      `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
+	Recording artifact.ID `json:"recording,omitzero" says:"Stored recording to follow."`
+	Footage   artifact.ID `json:"footage,omitzero" says:"Stored source footage."`
+	Speech    string      `json:"speech,omitzero" says:"Speech recipe for reading a script."`
+	Avatar    string      `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
+}
+
+const (
+	movie       = "movie"
+	readScript  = "avatar-script"
+	followAudio = "avatar-audio"
+)
+
+var modes = []string{movie, readScript, followAudio}
+
+func (st *Studio) checkProduction(ctx context.Context, p, before Production) error {
+	switch p.Mode {
+	case movie:
+	case readScript:
+		if strings.TrimSpace(p.Reading) == "" {
+			return errors.New("enter a script for the avatar to read")
+		}
+	case followAudio:
+		if !p.Recording.Valid() {
+			return errors.New("choose a recording for the avatar to follow")
+		}
+	default:
+		return fmt.Errorf("unknown production mode %q", p.Mode)
+	}
+	if p.Recording.Valid() && p.Recording != before.Recording {
+		data, kind, err := st.file(ctx, p.Recording)
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(kind, "audio/") {
+			return fmt.Errorf("the recording must be audio, got %s", kind)
+		}
+		if _, err := seconds(ctx, data); err != nil {
+			return fmt.Errorf("recording: %w", err)
+		}
+	}
+	if p.Footage.Valid() && p.Footage != before.Footage {
+		data, kind, err := st.file(ctx, p.Footage)
+		if err != nil {
+			return err
+		}
+		if kind != media.MP4MediaType {
+			return fmt.Errorf("the footage must be MP4, got %s", kind)
+		}
+		if _, err := media.DecodeMP4Shape(data); err != nil {
+			return fmt.Errorf("footage: %w", err)
+		}
+	}
+	return nil
 }
 
 // ask is the digest of how a shot is drawn, or what it waits for.
@@ -282,8 +343,11 @@ func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, erro
 	return &film, at, nil
 }
 
-// fill gives a film the maps it does not have yet.
+// fill supplies defaults for older records and the maps a film does not have yet.
 func (f *Film) fill() {
+	if f.Production.Mode == "" {
+		f.Production.Mode = movie
+	}
 	if f.Made == nil {
 		f.Made = map[string]Made{}
 	}
@@ -298,7 +362,7 @@ func (f *Film) fill() {
 	}
 }
 
-// Create keeps a new film of a book or of a finished script, and names it after its title.
+// Create keeps a project and names it after its title.
 func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, error) {
 	st.changing.Lock()
 	defer st.changing.Unlock()
@@ -310,10 +374,14 @@ func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, er
 	if base == "" {
 		return nil, errors.New("the film has no title")
 	}
-	if len(film.Script.Scenes) == 0 && strings.TrimSpace(book) == "" {
-		return nil, errors.New("a film needs a book or a script")
-	}
 	film.fill()
+	if err := st.checkProduction(ctx, film.Production, Production{}); err != nil {
+		return nil, err
+	}
+	if film.Production.Mode == movie && len(film.Script.Scenes) == 0 && strings.TrimSpace(book) == "" &&
+		!film.Production.Footage.Valid() && !film.Production.Recording.Valid() {
+		return nil, errors.New("a movie needs a book, a script, a recording or footage")
+	}
 	film.ID = base
 	for n := 2; slices.Contains(taken, film.ID); n++ {
 		film.ID = fmt.Sprintf("%s-%d", base, n)
@@ -485,7 +553,7 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
-	files := []artifact.ID{f.Book, f.Before, f.Changed}
+	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
 	for _, made := range f.Made {
 		files = append(files, made.File)
 	}

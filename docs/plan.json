@@ -12,16 +12,6 @@
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
-          "id": "production-mode",
-          "title": "Choose Movie, Avatar Reads Script or Avatar Follows Audio in New Project and Project Settings.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioProductionModes$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Extend Overgo’s existing BookStudio tab and film record. Default older films to Movie with book adaptation, cast and storyboard. Ask only for inputs of the selected mode. Allow recording or footage without a book. Show compatible recipes and reasons for disabled actions. Switch, save and reopen without losing assets, edits or approved takes. Use existing script, card, timeline and output views."
-        },
-        {
           "id": "presenter",
           "title": "Choose a character, portrait, voice, framing and background, then preview a short take.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioPresenterPreview$'",
@@ -31,7 +21,6 @@
           ],
           "rationale": "Reuse a cast card, upload a portrait or generate one. Choose a preset or consented voice sample only for synthesis. Keep appearance and voice independently editable. Offer headshot or bust framing, full screen or picture-in-picture, with a still or video background. Preview a selected passage or audio range before rendering. Persist presenter settings by ID and allow a scene override.",
           "depends_on": [
-            "bookstudio-gui/production-mode",
             "avatar-dialogue/client-performance"
           ]
         },
@@ -69,10 +58,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Override a chapter, shot or range. Show speaker, waveform, captions and pictures. Cut to movie or stills over narration, resize or hide the presenter and return at the matching word. Scrub, undo and reopen. A visual edit changes only affected pictures and dependent continuations. Preserve the audio. Benchmark Go timeline edits on longer saved takes to catch repeated scans and allocations.",
-          "depends_on": [
-            "bookstudio-gui/production-mode"
-          ]
+          "rationale": "Override a chapter, shot or range. Show speaker, waveform, captions and pictures. Cut to movie or stills over narration, resize or hide the presenter and return at the matching word. Scrub, undo and reopen. A visual edit changes only affected pictures and dependent continuations. Preserve the audio. Benchmark Go timeline edits on longer saved takes to catch repeated scans and allocations."
         },
         {
           "id": "chapter-export",
@@ -167,7 +153,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Freeze one promising strategy before opening separate later families reserved at baseline. Exclude the 58 sealed retrieval cases and compounding panels. Compare once to search, best fixed advice and length-matched unrelated advice at equal total cost. Count gains, lost solves, ties and withdrawals. Require paired two-sided exact sign p<0.05 against each control and no protected loss or context-only gain. Reuse the single-arm scorer. Retain the incumbent on uncertainty.",
+          "rationale": "Freeze one promising strategy before opening separate later families reserved at baseline. Exclude the 58 sealed retrieval cases and compounding panels. Compare once to search, best fixed advice and length-matched unrelated advice at equal total cost. Count gains, lost solves, ties and withdrawals. Require paired two-sided exact sign p\u003c0.05 against each control and no protected loss or context-only gain. Reuse the single-arm scorer. Retain the incumbent on uncertainty.",
           "depends_on": [
             "repair-advice/strategy"
           ]
@@ -278,10 +264,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Open an uploaded still, video or existing take directly in Cards or Timeline. Set in and out points. Click a subject, draw a box or paint a mask. Show a moving overlay and allow brush corrections and keyframes. Pause for correction on uncertain tracking or scene cuts. Save selection and range without rendering. Reopen a fixture after an occlusion and check that the selection stays on the chosen subject.",
-          "depends_on": [
-            "bookstudio-gui/production-mode"
-          ]
+          "rationale": "Open an uploaded still, video or existing take directly in Cards or Timeline. Set in and out points. Click a subject, draw a box or paint a mask. Show a moving overlay and allow brush corrections and keyframes. Pause for correction on uncertain tracking or scene cuts. Save selection and range without rendering. Reopen a fixture after an occlusion and check that the selection stays on the chosen subject."
         },
         {
           "id": "alternate-takes",
@@ -421,7 +404,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Read the spent-panel receipt first. Only at four or more net audited credits for cited over search, freeze the index, rule and export. On the 58 sealed repairs under the check’s packages compare search, cited and unrelated length-matched panel 1 lessons at equal budgets. Record gained, lost and tied solves and cost per fix. Require exclusive wins over both controls by two-sided exact sign p<0.05. Separate the 18 local-credit lessons (SQA-998). Repeat search as specified.",
+          "rationale": "Read the spent-panel receipt first. Only at four or more net audited credits for cited over search, freeze the index, rule and export. On the 58 sealed repairs under the check’s packages compare search, cited and unrelated length-matched panel 1 lessons at equal budgets. Record gained, lost and tied solves and cost per fix. Require exclusive wins over both controls by two-sided exact sign p\u003c0.05. Separate the 18 local-credit lessons (SQA-998). Repeat search as specified.",
           "depends_on": [
             "repair-memory/retrieval-wave1"
           ]
@@ -445,7 +428,7 @@
             "internal/agentloop",
             "internal/landing"
           ],
-          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p<0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
+          "rationale": "Only for a measured bottleneck. Require a second qualified option for escalation on assertion mismatch, repeated refusals or cross-check disagreement. Separately compile recurring verified panel 1 fixes into Go checks and autofixes. Keep tasks and instrumentation fixed. Drop arms without standalone exclusive wins by two-sided exact sign test at p\u003c0.05. Use panel 2 cost ties only with intact protections. Pin incumbent and arm.",
           "depends_on": [
             "repair-memory/retrieval"
           ]
@@ -458,7 +441,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p<0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
+          "rationale": "Require a panel 2 win over search. Match ordinary search, frozen panel 1 memory and accumulating verified lessons under the winning policy. Keep the pipeline fixed. Test one revision from prior calibration separately against accumulation only on panel 4. Require paired exclusive wins over frozen across both panels at exact two-sided p\u003c0.05 or retain single-panel gains. Use panel 2 cost ties with protections intact. Pin snapshots, pipeline, worker and cut.",
           "depends_on": [
             "repair-memory/single-arm-screens"
           ]

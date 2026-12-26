@@ -42,6 +42,9 @@ func (st *Studio) Start(ctx context.Context, id, shot, until string) error {
 	if err != nil {
 		return err
 	}
+	if err := film.movieReady(); err != nil {
+		return err
+	}
 	if shot != "" {
 		if _, _, err := film.Script.Shot(shot); err != nil {
 			return err

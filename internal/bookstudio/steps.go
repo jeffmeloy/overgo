@@ -49,9 +49,24 @@ type Step struct {
 	do func(ctx context.Context, st *Studio, film *Film, say func(string)) (record func(*Film) error, err error)
 }
 
+// A recording is a performance, not a prompt for screenplay adaptation. Never send it or a reading through
+// the movie pipeline, even if the project still has a storyboard from an earlier mode.
+func (f *Film) movieReady() error {
+	if f.Production.Mode != "" && f.Production.Mode != movie {
+		return errors.New("avatar rendering is unavailable in BookStudio. You can save the project and review its sources")
+	}
+	if !f.Book.Valid() && len(f.Script.Scenes) == 0 {
+		return errors.New("add a book in Project Settings or supply a storyboard to make a movie")
+	}
+	return nil
+}
+
 // Steps lists what a film needs now, in the order it is made: all of it, or only what one shot needs. What a script or a
 // recording changes shows only once it is made, so the list grows on the way.
 func (f *Film) Steps(only string) ([]Step, error) {
+	if err := f.movieReady(); err != nil {
+		return []Step{{Stage: Planning, Name: f.Script.Title, Waits: err.Error()}}, nil
+	}
 	defer f.listing()()
 	var steps []Step
 	listed := map[[4]string]bool{}

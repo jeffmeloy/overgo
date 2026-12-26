@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"overgo/internal/artifact"
 	"overgo/internal/strictjson"
 )
 
@@ -203,6 +204,9 @@ func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string,
 	}
 	if t == reflect.TypeFor[json.RawMessage]() {
 		return map[string]any{}
+	}
+	if t == reflect.TypeFor[artifact.ID]() {
+		return map[string]any{"type": "string"}
 	}
 	switch t.Kind() {
 	case reflect.Pointer:

@@ -354,7 +354,7 @@ func readShotClip(t *testing.T, path string, frames, height, width, ticks uint64
 	source := testcheck.Must(safetensors.OpenFile(path))(t)
 	defer func() { testcheck.NoError(t, source.Close()) }()
 	v, a := source.Tensors["video"], source.Tensors["audio"]
-	if len(source.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || !slices.Equal(v.Shape, []uint64{1, 24, frames, height, width}) || !slices.Equal(a.Shape, []uint64{1, 32, 2, ticks}) {
+	if v.DType != "F32" || a.DType != "F32" || !slices.Equal(v.Shape, []uint64{1, 24, frames, height, width}) || !slices.Equal(a.Shape, []uint64{1, 32, 2, ticks}) {
 		t.Fatalf("%s changed shape or precision", path)
 	}
 	return testcheck.Must(safetensors.ReadF32(v))(t), testcheck.Must(safetensors.ReadF32(a))(t)

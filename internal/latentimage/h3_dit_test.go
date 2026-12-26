@@ -121,9 +121,10 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 		"a picture":          {Pictures: []H3AVReference{picture}},
 		"a sound":            {Sounds: [][]float32{sound}},
 		"a picture, a sound": {Pictures: []H3AVReference{picture}, Sounds: [][]float32{sound}},
+		"a held frame":       {Held: 1},
 	} {
 		shot.Hidden, shot.Tags = make([]float32, tokens*h3TextWidth), []int32{1, 1, 1}
-		shot.Width, shot.Height, shot.Frames, shot.Ticks = side, side, 1, 1
+		shot.Width, shot.Height, shot.Frames, shot.Ticks = side, side, 1+shot.Held, 1
 		layout := testcheck.Must(packH3AV(shot, make([]float32, 16)))(t)
 		graph := testcheck.Must(compileH3AV(layout, false))(t)
 		if (graph.refs != nil) != (shot.Pictures != nil) || (graph.sounds != nil) != (shot.Sounds != nil) {
@@ -131,6 +132,10 @@ func TestH3AVPlacesTheReferencesAShotHas(t *testing.T) {
 		}
 		if video, audio := graph.output.Shape.RowCount(), graph.audioOut.Shape.RowCount(); video != uint64(layout.video) || audio != uint64(layout.audio) {
 			t.Errorf("%s: draws %d rows of video and %d of audio, want %d and %d", name, video, audio, layout.video, layout.audio)
+		}
+		// The clip's rows come last, a frame it is given on the pinned pictures' clock and one it draws on its own.
+		if clip := layout.mod[len(layout.mod)-layout.video:]; clip[0] != uint32(h3PictureClock*3*shot.Held) || clip[len(clip)-1] != h3VideoClock*3 {
+			t.Errorf("%s: the clip's rows take the modulations %v", name, clip)
 		}
 		// Every block of both forms attends in comfy_kitchen's int8, as v14's attention node sets the transformer, and
 		// only the routed form's routes. A block's second feed-forward projection reads the activated product unrounded

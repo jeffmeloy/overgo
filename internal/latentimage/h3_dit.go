@@ -193,9 +193,7 @@ func packH3Layout(tags []int32, refs []h3Reference, width, height int, seed int6
 			if err != nil {
 				return p, err
 			}
-			for j := range r {
-				r[j] = h3Augment*r[j] + (1-h3Augment)*noise[j]
-			}
+			PinH3(r, noise)
 			p.refs = append(p.refs, r...)
 		} else {
 			p.target = rows
@@ -203,6 +201,13 @@ func packH3Layout(tags []int32, refs []h3Reference, width, height int, seed int6
 		p.frame(freq, mod, float32(p.text+i), gh, gw)
 	}
 	return p, nil
+}
+
+// PinH3 mixes into clean values the little noise the transformer reads a pinned picture with.
+func PinH3(clean, noise []float32) {
+	for i := range clean {
+		clean[i] = h3Augment*clean[i] + (1-h3Augment)*noise[i]
+	}
 }
 
 func (p *h3Layout) row(freq []float32, mod uint32, t, y, x float32) {

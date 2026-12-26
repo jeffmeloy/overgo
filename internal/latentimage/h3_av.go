@@ -85,6 +85,9 @@ type H3AVRequest struct {
 	Seed int64
 	// Guide, where set, is a previous clip's end the clip continues from.
 	Guide *H3AVTail
+	// Held is how many of the clip's first latent frames are given and not drawn: their rows run on the pinned
+	// pictures' clock, and the sampler hands them to Velocity mixed as PinH3 mixes a pinned picture.
+	Held int
 }
 
 // H3AVTail is a previous clip's end, whose last Context pixel frames a clip repeats as condition rows ahead of its
@@ -158,7 +161,7 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 	const maxRows = math.MaxUint32 / (2 * h3Feed)
 	var p h3AVLayout
 	p.text, p.gridH, p.gridW = len(r.Tags), r.Height/h3Patch, r.Width/h3Patch
-	if p.text == 0 || len(r.Hidden) != p.text*h3TextWidth || len(freq) != 16 || r.Seed < 0 || !checked.PositiveInts(r.Width, r.Height, r.Frames, r.Ticks) || r.Width%h3Patch != 0 || r.Height%h3Patch != 0 {
+	if p.text == 0 || len(r.Hidden) != p.text*h3TextWidth || len(freq) != 16 || r.Seed < 0 || !checked.PositiveInts(r.Width, r.Height, r.Frames, r.Ticks) || r.Held < 0 || r.Held >= r.Frames || r.Width%h3Patch != 0 || r.Height%h3Patch != 0 {
 		return p, errors.New("H3 AV: invalid text, seed, rotary or clip dimensions")
 	}
 	area, ok := checked.MulInt(p.gridH, p.gridW)
@@ -186,10 +189,14 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 			}
 		}
 	}
-	// A clip's latent frames advance from its start by their 1, 4, 4, 4, 4 pixel frames.
-	clip := func(mod uint32, frames int) {
+	// A clip's latent frames advance from its start by their 1, 4, 4, 4, 4 pixel frames, the first of them pinned.
+	clip := func(pinned, frames int) {
 		var elapsed float64
 		for i := range frames {
+			mod := uint32(h3VideoClock * 3)
+			if i < pinned {
+				mod = h3PictureClock * 3
+			}
 			p.frame(freq, mod, float32(origin+elapsed), p.gridH, p.gridW)
 			span := 4 * h3FrameRescale
 			if i%h3RunLatents == 0 {
@@ -204,9 +211,7 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		if err != nil {
 			return err
 		}
-		for j := range rows {
-			rows[j] = h3Augment*rows[j] + (1-h3Augment)*noise[j]
-		}
+		PinH3(rows, noise)
 		p.refs = append(p.refs, rows...)
 		return nil
 	}
@@ -227,7 +232,7 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		if err := pin(rows); err != nil {
 			return p, err
 		}
-		clip(h3PictureClock*3, frames)
+		clip(frames, frames)
 		p.sounds = append(p.sounds, packH3Audio(audio)...)
 		stereo(h3SoundClock*3+h3AudioModality, origin, ticks)
 		p.guideVideo, p.guideAudio = len(rows)/h3Features, h3AudioStreams*ticks
@@ -260,7 +265,7 @@ func packH3AV(r H3AVRequest, freq []float32) (h3AVLayout, error) {
 		return p, errors.New("H3 AV: packed sequence exceeds CUDA geometry")
 	}
 	stereo(h3AudioClock*3+h3AudioModality, origin, r.Ticks)
-	clip(h3VideoClock*3, r.Frames)
+	clip(r.Held, r.Frames)
 	return p, nil
 }
 

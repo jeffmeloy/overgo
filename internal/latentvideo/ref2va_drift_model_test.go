@@ -99,7 +99,7 @@ func TestRef2VADriftAndTailAgainstComfy(t *testing.T) {
 	}
 
 	tail := filepath.Join(t.TempDir(), "tail.h3latent")
-	testcheck.NoError(t, writeRef2VATail(tail, comfy, audio, grid, ref2vaContext))
+	testcheck.NoError(t, writeRef2VATail(tail, comfy, audio, grid, ref2vaContext, nil, [2]int{}))
 	got, written := open(tail)
 	want, saved := open(filepath.Join(dir, "drift-tail.h3latent"))
 	for _, name := range []string{"video", "audio"} {

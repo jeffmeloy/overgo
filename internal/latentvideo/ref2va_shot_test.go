@@ -2,8 +2,11 @@ package latentvideo
 
 import (
 	"encoding/json"
+	"image"
+	"path/filepath"
 	"testing"
 
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
@@ -14,6 +17,53 @@ func TestAShotSavesItsRefinedVideoWithItsFirstPassesSound(t *testing.T) {
 	clip, sound := Ref2VAClips{First: "first", Upscaled: "upscaled", Refined: "refined"}.Saved()
 	if clip != "refined" || sound != "first" {
 		t.Fatalf("a shot's decode takes %s for its video and %s for its sound, want the refined clip and the first pass", clip, sound)
+	}
+}
+
+// A shot's tail keeps the end of both of its passes, and the shot that goes on from it opens each pass with the last 22
+// frames of that pass's own; one of another canvas is refused. A tail as SGUN writes it keeps the first pass's alone
+// and opens neither.
+func TestATailKeepsTheEndOfBothPasses(t *testing.T) {
+	t.Parallel()
+	const latents, held = 17, 7 // of 56 frames and of 22
+	dir := t.TempDir()
+	canvases := [2]image.Point{{X: 2 * fl2vaStride, Y: fl2vaStride}, {X: 3 * fl2vaStride, Y: 2 * fl2vaStride}}
+	clips := Ref2VAClips{First: filepath.Join(dir, "first"), Refined: filepath.Join(dir, "refined")}
+	var drawn [2][]float32
+	for i, path := range []string{clips.First, clips.Refined} {
+		height, width, ticks := canvases[i].Y/fl2vaStride, canvases[i].X/fl2vaStride, audioTicks(56, refFPS)
+		drawn[i] = make([]float32, fl2vaChannels*latents*height*width)
+		for j := range drawn[i] {
+			drawn[i][j] = float32(j + i)
+		}
+		testcheck.NoError(t, safetensors.Save(path, map[string][]float32{"video": drawn[i], "audio": make([]float32, audioChannels*audioStreams*ticks)},
+			map[string][]int{"video": {1, fl2vaChannels, latents, height, width}, "audio": {1, audioChannels, audioStreams, ticks}}, nil))
+	}
+	saved := testcheck.Must(clips.saveTail(dir, false))(t)
+	openings := testcheck.Must(ref2vaOpenings(saved.Tail, canvases))(t)
+	for i, video := range drawn {
+		cells := canvases[i].X * canvases[i].Y / (fl2vaStride * fl2vaStride)
+		next := make([]float32, len(video))
+		ref2vaOpen(next, openings[i])
+		for j, got := range next {
+			want := float32(0)
+			if frame := j / cells % latents; frame < held {
+				want = video[j+(latents-held)*cells]
+			}
+			if got != want {
+				t.Fatalf("pass %d: value %d of the next shot opens as %g, want %g", i+1, j, got, want)
+			}
+		}
+	}
+	if _, err := ref2vaOpenings(saved.Tail, [2]image.Point{canvases[0], canvases[0]}); err == nil {
+		t.Error("a refined end of another canvas opens a pass")
+	}
+	video, audio, grid, _, err := readRef2VALatents(saved.Tail)
+	testcheck.NoError(t, err)
+	plain := filepath.Join(dir, "plain")
+	testcheck.NoError(t, writeRef2VATail(plain, video, audio, grid, 0, nil, [2]int{}))
+	if openings := testcheck.Must(ref2vaOpenings(plain, canvases))(t); openings[0] != nil || openings[1] != nil {
+		t.Error("a tail without a refined end opens a pass")
 	}
 }
 

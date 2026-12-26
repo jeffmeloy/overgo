@@ -253,9 +253,15 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		return clips, errors.New("Ref2VA: a shot's seed and its refinement's must be nonnegative")
 	}
 	files, upscaler := Ref2VAFiles(root)
+	var openings [2][]float32
+	if shot.Continuation != "" {
+		if openings, err = ref2vaOpenings(shot.Continuation, shot.Canvases); err != nil {
+			return clips, err
+		}
+	}
 	passes := [2]Ref2VASample{
-		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation},
-		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed},
+		{Steps: len(p.Sigmas) - 1, Denoise: 1, Seed: shot.Seed, Sigmas: p.Sigmas, Drift: shot.Drift, Continuation: shot.Continuation, Opening: openings[0]},
+		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed, Opening: openings[1]},
 	}
 	var sounds []ref2vaSound
 	for i, name := range [2]string{"pass-one", "refine"} {
@@ -282,11 +288,6 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		}
 		clips.Refined = clip
 		if i == 0 {
-			if shot.SaveTail {
-				if clips, err = clips.saveTail(clip, dir, shot.Continuation != ""); err != nil {
-					return clips, err
-				}
-			}
 			clips.First, clips.Upscaled = clip, filepath.Join(dir, "upscaled.safetensors")
 			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
 				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, shot.Canvases[1].X, shot.Canvases[1].Y)
@@ -294,6 +295,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 				return clips, err
 			}
 		}
+	}
+	if shot.SaveTail {
+		return clips.saveTail(dir, shot.Continuation != "")
 	}
 	return clips, nil
 }
@@ -303,9 +307,10 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 // strength are the recipe's own, which a request may state and may not change. A silent shot is one that takes no
 // reference sound, as BookStudio's graph wires none for it: its clip keeps the audio track the model draws, as that
 // graph decodes one for every shot. A continued hop names the stored tail a previous hop saved (save_tail, its
-// tail_latent_id) and hop 1's drift numbers, as BookStudio's v14 chains hops; its clip opens with that hop's last 22
-// frames, and all of its frames are returned for the caller to trim, as BookStudio trims ComfyUI's. PlatosKey asks for
-// the encoder v14 conditions its films through (Ref2VAPrompt), and a shot that does not name it takes the 32B.
+// tail_latent_id) and hop 1's drift numbers, as BookStudio's v14 chains hops; both of its passes keep that hop's
+// last 22 frames as they are, and all of its frames are returned for the caller to trim, as BookStudio trims ComfyUI's.
+// PlatosKey asks for the encoder v14 conditions its films through (Ref2VAPrompt), and a shot that does not name it takes
+// the 32B.
 type Ref2VAShot struct {
 	Prompt        string      `json:"prompt" role:"prompt"`
 	Width         int         `json:"width,omitempty" role:"width"`
@@ -445,16 +450,20 @@ func (r *Ref2VARuntime) Close() error {
 }
 
 // Ref2VAClips are the latents a shot draws: its first pass, that pass resized to the second canvas, and the refined
-// clip; and, where the shot saves its tail, that tail and, for a first hop, the drift reference it computed.
+// clip; and, where the shot saves its tail, the end of both passes and, for a first hop, the drift reference it computed.
 type Ref2VAClips struct {
 	First, Upscaled, Refined, Tail string
 	Reference                      *[2][fl2vaChannels]float32
 }
 
-// saveTail writes the tail of the first pass's clip into dir, drawn with overlap where it continued a previous hop, and
-// computes the drift reference of a first hop.
-func (c Ref2VAClips) saveTail(clip, dir string, continued bool) (Ref2VAClips, error) {
-	video, audio, grid, _, err := readRef2VALatents(clip)
+// saveTail writes the end of both passes' clips into dir, drawn with overlap where they continued a previous hop, and
+// computes the drift reference of a first hop from its first pass.
+func (c Ref2VAClips) saveTail(dir string, continued bool) (Ref2VAClips, error) {
+	video, audio, grid, _, err := readRef2VALatents(c.First)
+	if err != nil {
+		return c, err
+	}
+	finished, _, refined, _, err := readRef2VALatents(c.Refined)
 	if err != nil {
 		return c, err
 	}
@@ -466,7 +475,7 @@ func (c Ref2VAClips) saveTail(clip, dir string, continued bool) (Ref2VAClips, er
 		c.Reference = &reference
 	}
 	c.Tail = filepath.Join(dir, "tail.h3latent")
-	return c, writeRef2VATail(c.Tail, video, audio, grid, overlap)
+	return c, writeRef2VATail(c.Tail, video, audio, grid, overlap, finished, [2]int(refined[1:3]))
 }
 
 // Saved are the two clips a shot's decode takes (DecodeRef2VA): the refined one, whose video it decodes, and the first

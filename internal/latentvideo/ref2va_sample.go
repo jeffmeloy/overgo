@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"os"
 	"path/filepath"
@@ -47,6 +48,9 @@ const (
 	ref2vaTailFrames = 39
 )
 
+// ref2vaFinished names the refined clip's end in a saved tail, beside the first pass's video and audio.
+const ref2vaFinished = "finished"
+
 // Ref2VASample is one sampling pass of the reference-to-video model.
 type Ref2VASample struct {
 	// Condition holds the Qwen3-VL states (conditioning [1,N,5120]), each token's modality (tags [N]) and the encoded
@@ -69,6 +73,9 @@ type Ref2VASample struct {
 	// Continuation, where given, is a previous hop's saved tail (writeRef2VATail) whose last ref2vaContext frames the
 	// clip continues from.
 	Continuation string
+	// Opening, where given, is the clip's first latent frames, planar [24,frames,height,width], which the pass keeps
+	// as they are and draws the rest to follow (ref2vaOpenings).
+	Opening []float32
 }
 
 // refFirstOffset is how far along the model's schedule ComfyUI 892d255e7's er_sde moves a first level of 1, where a
@@ -91,6 +98,10 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 	r := latentimage.H3AVRequest{Width: s.Width / fl2vaStride, Height: s.Height / fl2vaStride, Frames: fl2vaLatentFrames(s.Frames), Ticks: audioTicks(s.Frames, refFPS), Seed: s.Seed}
 	if err := readRef2VACondition(s.Condition, &r); err != nil {
 		return err
+	}
+	held := r.Height * r.Width * fl2vaChannels
+	if r.Held = len(s.Opening) / held; len(s.Opening) != r.Held*held {
+		return errors.New("Ref2VA: the frames to open with are not this canvas's")
 	}
 	if s.Continuation != "" {
 		if r.Guide, err = readRef2VATail(s.Continuation, r); err != nil {
@@ -125,6 +136,8 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 			return err
 		}
 	}
+	pinned := slices.Clone(s.Opening)
+	latentimage.PinH3(pinned, ref2vaFrames(latent[:video], r.Frames, 0, r.Held))
 	// The sampler carries the audio stream scaled onto the video schedule, and starts from noise blended with the clip.
 	for i, noise := range latent {
 		latent[i] = levels[0]*noise + (1-levels[0])*start[i]
@@ -134,7 +147,7 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 		return err
 	}
 	defer func() { err = errors.Join(err, model.Close()) }()
-	if latent, err = ref2vaERSDE(ctx, model, levels, latent, video, s.Seed); err != nil {
+	if latent, err = ref2vaERSDE(ctx, model, levels, latent, video, s.Seed, s.Opening, pinned); err != nil {
 		return err
 	}
 	for i := video; i < len(latent); i++ {
@@ -159,8 +172,10 @@ func SampleRef2VA(ctx context.Context, path, output string, s Ref2VASample) (err
 // ref2vaERSDE steps the packed latent, its first video values the video stream's, down levels with ER-SDE as ComfyUI
 // 892d255e7's sample_er_sde does: a first level of 1 moves refFirstOffset along the video stream's schedule, each
 // step's data prediction is the latent less its level times the velocity, rounded as torch rounds them, and each step
-// but the last draws fresh noise over the whole pack from torch's CUDA generator seeded with the pass's seed.
-func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []float32, video int, seed int64) (_ []float32, err error) {
+// but the last draws fresh noise over the whole pack from torch's CUDA generator seeded with the pass's seed. The frames
+// the clip opens with go into the model pinned and out of every prediction as they are, as KSamplerX0Inpaint keeps what
+// a noise mask holds.
+func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []float32, video int, seed int64, opening, pinned []float32) (_ []float32, err error) {
 	if levels[0] >= 1 {
 		levels[0] = float32(sampling.PercentToFlowSigma(latentimage.H3VideoShift, refFirstOffset))
 	}
@@ -171,6 +186,7 @@ func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []
 	noise := torchrng.NewStream(seed)
 	defer func() { err = errors.Join(err, model.Do(context.WithoutCancel(ctx), noise.Close)) }()
 	for step := range solver.Steps() {
+		ref2vaOpen(latent[:video], pinned)
 		dv, da, err := model.Velocity(ctx, latent[:video], latent[video:], levels[step])
 		if err != nil {
 			return nil, err
@@ -182,6 +198,7 @@ func ref2vaERSDE(ctx context.Context, model *latentimage.H3AV, levels, latent []
 		for i, x := range latent {
 			predicted[i] = x - float32(levels[step]*predicted[i])
 		}
+		ref2vaOpen(predicted[:video], opening)
 		var fresh []float32
 		if solver.Draws(step) {
 			fresh = make([]float32, len(latent))
@@ -292,8 +309,55 @@ func readRef2VATail(path string, r latentimage.H3AVRequest) (*latentimage.H3AVTa
 	return &latentimage.H3AVTail{Video: video, Frames: grid[0], Audio: audio, Overhang: overhang, Context: ref2vaContext}, nil
 }
 
-// readRef2VALatents reads a sampled clip, its video [1,24,T,H,W] and audio [1,32,2,t], their grid T, H, W and t, and
-// the file's metadata.
+// ref2vaOpenings are the frames a shot that continues from a saved tail opens each of its passes with: the last
+// ref2vaContext frames of the tail's first pass and of its refined clip, each on its own canvas. A tail that keeps no
+// refined end, as SGUN writes one, only guides the first pass.
+func ref2vaOpenings(path string, canvases [2]image.Point) (openings [2][]float32, err error) {
+	tail, err := safetensors.OpenFile(path)
+	if err != nil {
+		return openings, err
+	}
+	defer func() { err = errors.Join(err, tail.Close()) }()
+	if _, ok := tail.Tensors[ref2vaFinished]; !ok {
+		return openings, nil
+	}
+	held := fl2vaLatentFrames(ref2vaContext)
+	for i, name := range [2]string{"video", ref2vaFinished} {
+		t, height, width := tail.Tensors[name], canvases[i].Y/fl2vaStride, canvases[i].X/fl2vaStride
+		if t.DType != "F32" || len(t.Shape) != 5 || t.Shape[2] < uint64(held) || !slices.Equal(t.Shape, []uint64{1, fl2vaChannels, t.Shape[2], uint64(height), uint64(width)}) {
+			return openings, fmt.Errorf("Ref2VA: the tail's %s %v is not of this shot's %dx%d", name, t.Shape, canvases[i].X, canvases[i].Y)
+		}
+		video, err := safetensors.ReadF32(t)
+		if err != nil {
+			return openings, err
+		}
+		if !checked.AllFinite32(video) {
+			return openings, errors.New("Ref2VA: nonfinite tail")
+		}
+		openings[i] = ref2vaFrames(video, int(t.Shape[2]), int(t.Shape[2])-held, held)
+	}
+	return openings, nil
+}
+
+// ref2vaFrames are count of the frames of a planar video [24,frames,cells], from the one at start.
+func ref2vaFrames(video []float32, frames, start, count int) (part []float32) {
+	cells := len(video) / (fl2vaChannels * frames)
+	for c := range fl2vaChannels {
+		part = append(part, video[(c*frames+start)*cells:(c*frames+start+count)*cells]...)
+	}
+	return part
+}
+
+// ref2vaOpen puts a planar opening in the place of a planar video's first frames.
+func ref2vaOpen(video, opening []float32) {
+	span, held := len(video)/fl2vaChannels, len(opening)/fl2vaChannels
+	for c := range fl2vaChannels {
+		copy(video[c*span:], opening[c*held:(c+1)*held])
+	}
+}
+
+// readRef2VALatents reads a sampled clip or a saved tail, its video [1,24,T,H,W] and audio [1,32,2,t], their grid T, H,
+// W and t, and the file's metadata.
 func readRef2VALatents(path string) (video, audio []float32, grid [4]int, metadata map[string]string, err error) {
 	clip, err := safetensors.OpenFile(path)
 	if err != nil {
@@ -303,8 +367,11 @@ func readRef2VALatents(path string) (video, audio []float32, grid [4]int, metada
 	if _, ok := clip.Tensors["noise_mask"]; ok {
 		return nil, nil, grid, nil, errors.New("Ref2VA sampling would discard the motion noise_mask")
 	}
-	v, a := clip.Tensors["video"], clip.Tensors["audio"]
-	if len(clip.Tensors) != 2 || v.DType != "F32" || a.DType != "F32" || len(v.Shape) != 5 || len(a.Shape) != 4 ||
+	v, a, held := clip.Tensors["video"], clip.Tensors["audio"], 2
+	if _, ok := clip.Tensors[ref2vaFinished]; ok {
+		held++
+	}
+	if len(clip.Tensors) != held || v.DType != "F32" || a.DType != "F32" || len(v.Shape) != 5 || len(a.Shape) != 4 ||
 		!slices.Equal(v.Shape[:2], []uint64{1, fl2vaChannels}) || !slices.Equal(a.Shape[:3], []uint64{1, audioChannels, audioStreams}) {
 		return nil, nil, grid, nil, errors.New("Ref2VA: the clip is not an F32 video [1,24,T,H,W] and audio [1,32,2,t]")
 	}
@@ -378,22 +445,23 @@ func ref2vaDrift(video []float32, frames, cells int, reference [2][fl2vaChannels
 
 // writeRef2VATail saves a clip's last ref2vaTailFrames frames, its video [1,24,12,H,W] and audio [1,32,2,65], to
 // output as SGUN's latent_io.save_h3_latent writes a .h3latent: the overlap the hop was drawn with and the audio's
-// overhang past the whole clip's frames, printed as Python prints a float, beside the joint format's name.
-func writeRef2VATail(output string, video, audio []float32, grid [4]int, overlap int) error {
-	cells := grid[1] * grid[2]
+// overhang past the whole clip's frames, printed as Python prints a float, beside the joint format's name. The refined
+// clip's end, where given on its own canvas of refined cells, lies beside them (ref2vaFinished).
+func writeRef2VATail(output string, video, audio []float32, grid [4]int, overlap int, finished []float32, refined [2]int) error {
 	overhang := strconv.FormatFloat(ref2vaOverhang(grid), 'g', -1, 64)
 	if !strings.ContainsAny(overhang, ".e") {
 		overhang += ".0"
 	}
 	keep, ticks := min(grid[0], fl2vaLatentFrames(ref2vaTailFrames)), min(grid[3], audioTicks(ref2vaTailFrames, refFPS))
-	tail := map[string][]float32{}
-	for c := range fl2vaChannels {
-		tail["video"] = append(tail["video"], video[((c+1)*grid[0]-keep)*cells:(c+1)*grid[0]*cells]...)
-	}
+	tail := map[string][]float32{"video": ref2vaFrames(video, grid[0], grid[0]-keep, keep)}
 	for row := range audioChannels * audioStreams {
 		tail["audio"] = append(tail["audio"], audio[(row+1)*grid[3]-ticks:(row+1)*grid[3]]...)
 	}
 	shapes := map[string][]int{"video": {1, fl2vaChannels, keep, grid[1], grid[2]}, "audio": {1, audioChannels, audioStreams, ticks}}
+	if finished != nil {
+		tail[ref2vaFinished] = ref2vaFrames(finished, grid[0], grid[0]-keep, keep)
+		shapes[ref2vaFinished] = []int{1, fl2vaChannels, keep, refined[0], refined[1]}
+	}
 	return safetensors.Save(output, tail, shapes, map[string]string{
 		"h3_latent_format":  "joint_av_v1",
 		"segment_info":      fmt.Sprintf(`{"context_frames": %d, "overlap_frames": %d}`, ref2vaContext, overlap),

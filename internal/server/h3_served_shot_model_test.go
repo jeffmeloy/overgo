@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,9 +33,9 @@ import (
 // again is answered with the same clip, tail and drift numbers. A hop of 56 frames, the fewest that leave a body for
 // the drift correction, continued from that stored tail and those numbers and conditioned through the Plato's Key
 // (platos_key), as v14's hops are, is drawn whole, its tail saved as an overlapping hop's; a continuation without the
-// numbers or of another overlap is refused. The hop opens on the first hop's 22 frames in their order: measured in
-// levels of 255, it sits 4.2 from them and 8.5 from them in reverse, and 21.7 where the 32B's was drawn with no
-// continuation. How near the clip lies to ComfyUI's is the parity test's to hold, on the same
+// numbers or of another overlap is refused. The hop opens on the first hop's 22 frames, which both of its passes keep:
+// measured in levels of 255, it sits 1.03 from them, 4.2 where the second pass drew them again, and 21.7 where the 32B's
+// was drawn with no continuation. How near the clip lies to ComfyUI's is the parity test's to hold, on the same
 // passes, and a continued hop's TestMiniMaxH3GuidedShot's; what else the route refuses is the protocol test's, with no
 // card.
 func TestServedH3Ref2VAShot(t *testing.T) {
@@ -167,26 +166,22 @@ func TestServedH3Ref2VAShot(t *testing.T) {
 	if seg := segment(continued); seg != `{"context_frames": 22, "overlap_frames": 22}` || continued.DriftStats != nil {
 		t.Fatalf("the continued hop saved a tail of %s with drift numbers %s", seg, continued.DriftStats)
 	}
-	// apart is the mean absolute difference of two clips' first frames, of 255, over every fourth pixel each way.
-	apart := func(left, right []image.Image) float64 {
-		sum, count := 0.0, 0
-		for index := range frames {
-			for y := 0; y < refineHeight; y += 4 {
-				for x := 0; x < refineWidth; x += 4 {
-					r, g, b, _ := left[index].At(x, y).RGBA()
-					otherR, otherG, otherB, _ := right[index].At(x, y).RGBA()
-					sum += math.Abs(float64(r)-float64(otherR)) + math.Abs(float64(g)-float64(otherG)) + math.Abs(float64(b)-float64(otherB))
-					count += 3
-				}
+	// near is the mean absolute difference of the hop's first frames from the first hop's, of 255, over every fourth
+	// pixel each way.
+	sum, count := 0.0, 0
+	for index := range frames {
+		for y := 0; y < refineHeight; y += 4 {
+			for x := 0; x < refineWidth; x += 4 {
+				r, g, b, _ := opens[index].At(x, y).RGBA()
+				otherR, otherG, otherB, _ := pictures[index].At(x, y).RGBA()
+				sum += math.Abs(float64(r)-float64(otherR)) + math.Abs(float64(g)-float64(otherG)) + math.Abs(float64(b)-float64(otherB))
+				count += 3
 			}
 		}
-		return sum / float64(count) / 257
 	}
-	reversed := slices.Clone(pictures)
-	slices.Reverse(reversed)
-	near, far := apart(opens, pictures), apart(opens, reversed)
-	t.Logf("the continued hop opens %.2f levels from the first hop's frames and %.2f from them in reverse", near, far)
-	if !(near < far) {
+	near := sum / float64(count) / 257
+	t.Logf("the continued hop opens %.2f levels from the first hop's frames", near)
+	if !(near < 2) {
 		t.Fatal("the continued hop does not open on the first hop's frames")
 	}
 }

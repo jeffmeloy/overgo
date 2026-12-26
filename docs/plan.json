@@ -8,28 +8,6 @@
   },
   "items": [
     {
-      "id": "bookstudio-integration",
-      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
-      "steps": [
-        {
-          "id": "held-join",
-          "title": "Hold the frames a continued shot carries over in both of its passes, so that a join does not show them drawn again.",
-          "verify": "go test -count=1 ./internal/latentimage ./internal/latentvideo -run '^(TestH3AVPlacesTheReferencesAShotHas|TestATailKeepsTheEndOfBothPasses)$'",
-          "files": [
-            "cmd/evaluate/h3_shot_model_test.go",
-            "internal/latentimage/h3_av.go",
-            "internal/latentimage/h3_dit_test.go",
-            "internal/latentvideo/ref2va_drift_model_test.go",
-            "internal/latentvideo/ref2va_sample.go",
-            "internal/latentvideo/ref2va_shot.go",
-            "internal/latentvideo/ref2va_shot_test.go",
-            "internal/server/h3_served_shot_model_test.go"
-          ],
-          "rationale": "Owner's order, group 2. Measured by BookStudio on two joins of its v14 films: the carried frames lie 29 and 42 of 255 from the end of the take before them, and 2.3 and 2.1 once both passes hold them. Overgo's second pass redraws them too: it is given neither guide nor tail. A saved tail also keeps the finished pass's end, and each pass holds its own on the pinned pictures' clock. Requests and answers stay as they are. The served pair test measures it on the card."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

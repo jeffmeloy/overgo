@@ -23,6 +23,20 @@
           "rationale": "Reuse saved stages. Pin controls before changing a draw. Pair static backgrounds and intentional light or camera changes. Compare the two passes, decoded overlap, first retained frame and final cut. Record L1, correlation, local luma and chroma, sharpness, motion, stereo lag, timing and peak memory. Measure repeat spread and set per-fault acceptance bounds. A missing fault closes only its measured comparison."
         },
         {
+          "id": "generated-phase",
+          "title": "Align generated H3 overlap sound to the video clock before testing extra model context.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3GeneratedOverlapPhase$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/media"
+          ],
+          "rationale": "The first two 56-frame continuations at 480073ee8 both lead by 267 samples per channel at 32 kHz despite exact video duration. Reproduce this on pinned sound and test the other tick phases and mixed lengths. Distinguish held audio from the retained cut. Compare stereo lag, boundary continuity, high-frequency content, duration, warm reuse and cost before changing defaults. Keep the existing latent hold, first shots and original performances intact.",
+          "depends_on": [
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
           "id": "color-drift",
           "title": "Reduce progressive changes in stable colors while preserving intended lighting changes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ChainColorDrift$'",

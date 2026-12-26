@@ -38,6 +38,8 @@ import (
 	"overgo/internal/repoanalysis"
 )
 
+const webuiStatic = "internal/server/webui_static.go"
+
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
 // whose declaration changed, the package directories whose package-level declarations, files or data files changed
 // (every function of which counts as changed), the package directories whose test code changed beyond its tests' own
@@ -47,6 +49,8 @@ import (
 // every changed path, and the paths outside any package, which the record of what each lane reads decides
 // (StillHolds).
 type codeChanges struct {
+	// Only edits to existing assets can use a previous cache inventory.
+	webuiModified                                  []string
 	methodSetChanged                               bool
 	functions, packages, testPackages, testEntries map[string]bool
 	narrow                                         map[string][]string
@@ -332,12 +336,21 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 	named, packages := map[string][]string{}, map[string]string{}
 	methods := [2]map[string]map[string]string{{}, {}}
 	var data []string
+	webuiWhole := false
 	for line := range strings.Lines(string(listed)) {
 		status, path, found := strings.Cut(strings.TrimSpace(line), "\t")
 		if !found {
 			continue
 		}
 		changes.paths = append(changes.paths, path)
+		if name, asset := strings.CutPrefix(path, "internal/server/webui/"); asset {
+			if status != "M" {
+				webuiWhole = true
+			}
+			changes.webuiModified = append(changes.webuiModified, name)
+		} else if path == webuiStatic {
+			webuiWhole = true
+		}
 		directory := filepath.ToSlash(filepath.Dir(path))
 		// A file beneath a testdata directory, Go among them, is data no package compiles (repoanalysis.Testdata).
 		if repoanalysis.Testdata(path) {
@@ -437,6 +450,9 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 		default:
 			data = append(data, path)
 		}
+	}
+	if webuiWhole {
+		changes.webuiModified = nil
 	}
 	return fileChanges{code: changes, base: baseTree, data: data, named: named, packages: packages, methods: methods}, nil
 }
@@ -1781,9 +1797,24 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 	if changes.testPackages[strings.TrimPrefix(pkg, "./")] {
 		return false
 	}
+	const open = webuiStatic + " openWebUI"
 	for function := range reach.Functions() {
+		// An older or incomplete profile may name only the handler.
+		if function == webuiStatic+" serveWebUIAssets" && changes.functions[open] && !reach.Ran(open) {
+			return false
+		}
 		file, _, _ := strings.Cut(function, " ")
-		if changes.functions[function] || changes.packages[filepath.ToSlash(filepath.Dir(file))] {
+		if changes.packages[filepath.ToSlash(filepath.Dir(file))] {
+			return false
+		}
+		if changes.functions[function] {
+			// openWebUI returns the embedded subtree. A covered server
+			// test observes that filesystem down to each file. Keep every
+			// other reader and any change to openWebUI itself in force.
+			if function == open && len(changes.webuiModified) > 0 &&
+				!slices.ContainsFunc(changes.webuiModified, func(name string) bool { return !slices.Contains(reach.UnopenedWebUI, name) }) {
+				continue
+			}
 			return false
 		}
 	}

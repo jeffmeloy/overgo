@@ -23,5 +23,9 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m), "scripts/githooks/reference-transaction", "scripts/coverguard"))
+	// TestWebUIAssetReach compiles these two files in its own module.
+	// Changes to the embedded scripts themselves do not rebuild this fixture.
+	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m),
+		"scripts/githooks/reference-transaction", "scripts/coverguard",
+		"internal/server/main_test.go", "internal/server/webui_static.go"))
 }

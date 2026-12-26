@@ -29,6 +29,9 @@ type TestReach struct {
 	// (RecordTestReaches), so the mark is judged by the code it was read over, not by the commit it last ran at (SQA-814).
 	ProbedAt string `json:"probed_at,omitempty"`
 	Executed []int  `json:"executed,omitempty"`
+	// UnopenedWebUI names files the embedded server indexed but did not read.
+	// Absence carries no evidence about a file.
+	UnopenedWebUI []string `json:"unopened_webui,omitempty"`
 	// Build, Measured and Capture are a cell's (CellReach): the go list words of the build its command runs, how long its
 	// measurement took and how long the covered run its reach was read from took, which a replay sets against each other.
 	Build    string        `json:"build,omitempty"`
@@ -138,6 +141,7 @@ type ExecutedReach struct {
 	// it executed: the record keeps that probe in place of the run's (RecordTestReaches).
 	Standing          bool
 	Functions         []string
+	UnopenedWebUI     []string
 	Children          int
 	Build, Inputs     string
 	Measured, Capture time.Duration
@@ -179,7 +183,7 @@ func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 		probed = reach.Commit
 	}
 	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered, ProbedAt: probed,
-		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
+		Executed: slices.Compact(executed), UnopenedWebUI: reach.UnopenedWebUI, Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
 }
 
 // keepReaches changes the record the trunk keeps as change says, in one reading and one writing of it under the state

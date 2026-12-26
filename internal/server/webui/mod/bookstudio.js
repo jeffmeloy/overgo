@@ -1,16 +1,14 @@
 /* BookStudio: movies and avatar projects. The server does everything that is done with films
    (bookstudio.Operations). The tab shows one film, and sends each change together with what was there before it, so that
    nobody takes back what another person, or an agent, changed meanwhile. */
-(function () {
-  "use strict";
+export const studio = (function () {
   // An entry of a list goes by one of these, as the server finds it, or by its number.
   const names = ["id", "clip", "name", "who"];
   const at = (value, path) => path.reduce((within, name) => within == null ? undefined : !Array.isArray(within) ? within[name]
     : within.find((entry) => names.some((key) => entry && entry[key] === name)) ?? within[name], value);
   const outfitKey = (who, outfit) => "picture/" + who + (outfit ? "/" + outfit : "");
 
-  window.overgo.registerTab({
-    id: "bookstudio",
+  return {
     async mount(panel, overgo) {
       const { el, api, action, contentURL } = overgo;
       // What went wrong with a person's last change stands over the tab, whatever part of the film they are in.
@@ -1171,5 +1169,5 @@
       overgo.listen(window, "hashchange", followAddress);
       if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length && !asset, projectForm()));
     },
-  });
+  };
 })();

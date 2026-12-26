@@ -36,12 +36,10 @@ const webuiContentSecurityPolicy = "default-src 'self'; " +
 
 // webuiFS: the embedded client rooted at the webui/ directory, so request path
 // "/style.css" maps to "style.css".
-var webuiFS = sync.OnceValue(func() fs.FS {
-	return mustSubFS(webuiEmbed, "webui")
-})
+var webuiFS = sync.OnceValue(openWebUI)
 
-func mustSubFS(embedded embed.FS, dir string) fs.FS {
-	sub, err := fs.Sub(embedded, dir)
+func openWebUI() fs.FS {
+	sub, err := fs.Sub(webuiEmbed, "webui")
 	if err != nil {
 		panic("server: webui embed sub: " + err.Error())
 	}
@@ -68,32 +66,22 @@ type webuiAsset struct {
 	validator    string
 }
 
-// webuiAssets are the embedded client's files as served, by their path under the client's folder, read once: the
-// embed is fixed for the binary.
-var webuiAssets = sync.OnceValue(func() map[string]webuiAsset {
-	assets := map[string]webuiAsset{}
+// Index names once, but read and compress each file only at its first
+// request. Opening the shell then consumes no bytes of an unmounted tab's
+// dynamic imports, and a covered test can account for the files it used.
+var webuiAssets = sync.OnceValue(func() map[string]func() webuiAsset {
+	assets := map[string]func() webuiAsset{}
 	err := fs.WalkDir(webuiFS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := fs.ReadFile(webuiFS(), name)
-		if err != nil {
-			return err
-		}
-		digest := sha256.Sum256(data)
-		asset := webuiAsset{data: data, validator: `W/"` + hex.EncodeToString(digest[:]) + `"`}
-		var zipped bytes.Buffer
-		writer := gzip.NewWriter(&zipped)
-		if _, err := writer.Write(data); err != nil {
-			return err
-		}
-		if err := writer.Close(); err != nil {
-			return err
-		}
-		if zipped.Len() < len(data) {
-			asset.zipped = zipped.Bytes()
-		}
-		assets[name] = asset
+		assets[name] = sync.OnceValue(func() webuiAsset {
+			data, err := fs.ReadFile(webuiFS(), name)
+			if err != nil {
+				panic("server: webui embed read: " + err.Error())
+			}
+			return prepareWebUIAsset(data)
+		})
 		return nil
 	})
 	if err != nil {
@@ -101,6 +89,23 @@ var webuiAssets = sync.OnceValue(func() map[string]webuiAsset {
 	}
 	return assets
 })
+
+func prepareWebUIAsset(data []byte) webuiAsset {
+	digest := sha256.Sum256(data)
+	asset := webuiAsset{data: data, validator: `W/"` + hex.EncodeToString(digest[:]) + `"`}
+	var zipped bytes.Buffer
+	writer := gzip.NewWriter(&zipped)
+	if _, err := writer.Write(data); err != nil {
+		panic("server: webui gzip: " + err.Error())
+	}
+	if err := writer.Close(); err != nil {
+		panic("server: webui gzip: " + err.Error())
+	}
+	if zipped.Len() < len(data) {
+		asset.zipped = zipped.Bytes()
+	}
+	return asset
+}
 
 // headerNames says a comma-separated header names value, as a browser writes If-None-Match and Accept-Encoding: an
 // entity tag is compared without its weakness mark, a coding without its quality.
@@ -161,7 +166,7 @@ func serveWebUIAssets(response http.ResponseWriter, request *http.Request, dir s
 		}
 		asset, cache = webuiAsset{data: data}, "no-store"
 	} else if embedded, found := webuiAssets()[name]; found {
-		asset = embedded
+		asset = embedded()
 	} else {
 		writeError(response, http.StatusNotFound, "not_found", "route not found")
 		return

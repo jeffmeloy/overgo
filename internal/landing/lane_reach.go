@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
@@ -114,6 +115,10 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 			return LaneTestRun{ReachErr: err}, err
 		}
 	}
+	webui := barred && test.Lane.Name == "webui" && test.Package == "./internal/server" && covered.Folder() != ""
+	if webui {
+		testLog = filepath.Join(covered.Folder(), "webui.log")
+	}
 	binary, built, err := binaryRun(ctx, test.Root, test.Module, test.Scratch, testLog, covered.Folder(), covered.Arguments, test.Environment)
 	if err != nil {
 		return LaneTestRun{ReachErr: err}, err
@@ -161,6 +166,11 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	ran := LaneTestRun{Report: report, ReachErr: errors.New("no module is covered")}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
+		// Only this process observed its cache. A child, incomplete run or
+		// missing inventory leaves the ordinary embed dependency intact.
+		if webui && built && ran.ReachErr == nil && !ran.Reach.Spawns && ran.Reach.Children == 0 && err == nil {
+			ran.Reach.UnopenedWebUI, ran.ReachErr = unopenedWebUI(binary.Dir, covered.Folder(), testLog)
+		}
 	}
 	// A reach read whole is kept as read, a declared inapplicability's too: its guard and its declaration ran, and a
 	// change to either, to the test, to the machine or to what it read owes it again, while one to what it never ran
@@ -173,7 +183,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	if test.Reads && barred {
 		ran.Reads, ran.ReadsErr = runtimeReads(notes)
 	}
-	if built && testLog != "" {
+	if built && testLog != "" && !barred {
 		ran.Reads, ran.ReadsErr = logReads(test, ran, base, testLog, notes)
 	}
 	verdict := testevidence.RequiredPass(report, []string{test.Package}, selected)
@@ -182,6 +192,28 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		verdict = nil
 	}
 	return ran, errors.Join(err, verdict)
+}
+
+// A test can also read an asset directly from the checkout. Keep the
+// full embed dependency on any such access, including directory reads.
+func unopenedWebUI(dir, folder, log string) ([]string, error) {
+	var unopened []string
+	if _, err := jsonfile.DecodeKept(filepath.Join(folder, "webui-unopened.json"), &unopened); err != nil || len(unopened) == 0 {
+		return nil, err
+	}
+	reads, err := testlog.Read(log, dir)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(dir, "webui")
+	for _, paths := range []map[string]bool{reads.Opened, reads.Looked} {
+		for path := range paths {
+			if name := filepath.Clean(path); name == root || strings.HasPrefix(name, root+string(filepath.Separator)) {
+				return nil, nil
+			}
+		}
+	}
+	return unopened, nil
 }
 
 // runtimeReads are the programs and runtimes a test barred from the data noted (readnotes.Runtime), each by what its

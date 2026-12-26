@@ -55,7 +55,8 @@ func TestThePagesFilesRevalidateAndCompress(t *testing.T) {
 		t.Fatalf("the gzip copy unpacks to %d bytes that are not the file's %d", len(unpacked), len(script))
 	}
 	seen := map[string]string{}
-	for name, asset := range webuiAssets() {
+	for name, load := range webuiAssets() {
+		asset := load()
 		if earlier, taken := seen[asset.validator]; taken {
 			t.Errorf("%s and %s carry one validator, %s", name, earlier, asset.validator)
 		}

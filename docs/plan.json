@@ -35,6 +35,18 @@
           ]
         },
         {
+          "id": "video-command",
+          "title": "Accept a motion reference and optional paired sound in the H3 evaluation command.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Send a real clip through the same validated joint reference path as the native sampler. Check timing, optional audio and incompatible requests before model load.",
+          "depends_on": [
+            "h3-reference/joint-conditioning"
+          ]
+        },
+        {
           "id": "device-encoder",
           "title": "Bound the cost of encoding a full motion reference on the GPU.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^(TestH3VideoDeviceEncoder|TestRef2VAJointReference)$'",
@@ -46,18 +58,6 @@
           "depends_on": [
             "h3-reference/joint-conditioning"
           ]
-        },
-        {
-          "id": "video-command",
-          "title": "Accept a motion reference and optional paired sound in the H3 evaluation command.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Send a real clip through the same validated joint reference path as the native sampler. Check timing, optional audio and incompatible requests before model load.",
-          "depends_on": [
-            "h3-reference/joint-conditioning"
-          ]
         }
       ]
     },
@@ -65,18 +65,6 @@
       "id": "avatar-quality",
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
-        {
-          "id": "moving-prop",
-          "title": "Verify replacement and removal of a moving object through occlusion.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "SQA-1041. The earlier hue rotation covered color only. Use realistic footage, actual replacement and removal, and independent measures of changed object, occlusion, reappearance, surroundings and soundtrack."
-        },
         {
           "id": "restart",
           "title": "Resume a live portrait after interruption without uploading the same transformer again.",
@@ -87,6 +75,18 @@
             "internal/latentimage"
           ],
           "rationale": "SQA-1040. Reload cost 8.03 s to the first frame against 2.02 s resident. At a clean delivery boundary release the interrupted turn’s history, noise, decoder buffers and audio. Verify the next turn against an evicted draw frame for frame, measure transfers and latency, preserve competing chat and require full cleanup on eviction or failure. A fast restart alone cannot establish sustained generation."
+        },
+        {
+          "id": "moving-prop",
+          "title": "Verify replacement and removal of a moving object through occlusion.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/bookstudio",
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "SQA-1041. The first LiveEdit draw missed the center cross probe in eight frames. Removal retained old colors on eleven. Keep real generated pixels, all 12 visible frames, partial and full occlusion, exact background and AAC. Fix the guidance and verify both edits without loosening the probes."
         },
         {
           "id": "sustained",

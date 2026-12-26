@@ -14,6 +14,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/modelapi"
+	"overgo/internal/tensorstats"
 	"overgo/internal/verifycmd"
 )
 
@@ -487,8 +488,29 @@ func (s searchPlan) advice(ctx context.Context, root string, protocol presencePr
 }
 
 type strategyCandidate struct {
-	Instruction string
-	Score       adviceScore
+	Instruction                                     string
+	Score                                           adviceScore
+	ScreenP, ProjectedPower, JointLower, JointUpper float64
+}
+
+// The historical four-rescue screen and its early stop are part of the
+// pinned receipt. Transfer additionally requires six wins without a loss:
+// the first two-sided exact sign rejection at 5% (2/64 vs 2/32).
+// Estimate power if each control sees this win rate and no losses. They
+// share cases, so bound joint power without assuming independence.
+func (s adviceScore) transfer(instruction string) (strategyCandidate, error) {
+	const firstRejection = 6
+	if instruction == "" || !s.Qualifies || s.Lost != 0 || s.Net != s.Gained || s.Gained < firstRejection || s.Gained+s.Tied != editorCases {
+		return strategyCandidate{}, fmt.Errorf("strategy does not qualify for transfer: %+v", s)
+	}
+	seal, err := heldSeal()
+	if err != nil {
+		return strategyCandidate{}, err
+	}
+	pair := tensorstats.ExactPairedBinary(uint64(s.Gained), 0, uint64(s.Tied))
+	power := tensorstats.BinomialUpperTail(uint64(seal.Scorable), firstRejection, float64(pair.Wins)/float64(pair.Pairs))
+	return strategyCandidate{Instruction: instruction, Score: s, ScreenP: 2 * pair.Tail,
+		ProjectedPower: power, JointLower: max(0, 2*power-1), JointUpper: power}, nil
 }
 
 // Reconstruct the spent screen from its controls before returning any
@@ -511,10 +533,10 @@ func qualifyStrategy(ctx context.Context, store artifact.Reader, roots dataroot.
 	if err != nil {
 		return strategyCandidate{}, err
 	}
-	if !score.Qualifies {
-		return strategyCandidate{}, fmt.Errorf("strategy does not qualify for transfer: %+v", score)
+	if e.Reading.Editor == nil {
+		return strategyCandidate{}, errors.New("missing editor turn")
 	}
-	return strategyCandidate{Instruction: e.Reading.Editor.instruction(protocol), Score: score}, nil
+	return score.transfer(e.Reading.Editor.instruction(protocol))
 }
 
 func (s searchPlan) checkAdvice(ctx context.Context, root string, protocol presenceProtocol, e presenceExport) (adviceScore, error) {

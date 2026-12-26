@@ -12,15 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "transfer-evidence",
-          "title": "Require six audited wins and report uncertainty before releasing a strategy for transfer.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^Test(EditorStrategyScreensAuditedMissesBeforeRetainedRepairs|StrategyQualificationRequiresStoredReceipts)$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1038. Replay the frozen four-rescue screen unchanged. Six wins with no losses are the first two-sided exact sign rejection at 5%. Test four, five and six on 35 paired cases. Use only the public count of 58 to project power against both controls. A successful replay of a negative screen cannot qualify a candidate."
-        },
-        {
           "id": "argument-edit",
           "title": "Compare one reversible argument repair with supplying the tool signature and removing a JSON fence.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolver(RepairCases|ArgumentEdit)$'",

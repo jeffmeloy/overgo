@@ -312,6 +312,36 @@ func TestEditorStrategyScreensAuditedMissesBeforeRetainedRepairs(t *testing.T) {
 	if !got.Qualifies || got.Net != 4 || score.Attempted != 35 || score.CardPerAdditionalFix != (time.Minute+6*time.Second)/4 {
 		t.Fatalf("wrong completed price %+v", score)
 	}
+	// Preserve the frozen screen's four-win result. Reprice successive
+	// independently audited rescues before releasing an instruction.
+	more := p
+	more.Attempts = slices.Clone(p.Attempts)
+	for wins := 4; wins <= 6; wins++ {
+		if wins > 4 {
+			i := 20 - wins
+			a := &more.Attempts[i]
+			a.Outcome, a.Turns = "verified", slices.Clone(p.Attempts[16].Turns)
+			a.Turns[0].Streams = a.PositiveStreams
+			rescue := p.Screened[0]
+			rescue.Base = a.Base
+			more.Screened = slices.Concat([]auditedSolve{rescue}, more.Screened)
+			more.Solved++
+		}
+		export := price(more)
+		testcheck.Must(s.checkReading(export, protocol))(t)
+		candidate, err := s.screen.score("strategy", export).transfer("Read all callers first.")
+		if wins < 6 {
+			if err == nil || candidate != (strategyCandidate{}) {
+				t.Fatalf("released a %d-win strategy", wins)
+			}
+			continue
+		}
+		testcheck.NoError(t, err)
+		if candidate.Score.Net != wins || candidate.ScreenP != 0.03125 || !(candidate.JointLower > 0 && candidate.JointLower < candidate.ProjectedPower && candidate.JointUpper == candidate.ProjectedPower) {
+			t.Fatalf("invalid transfer evidence %+v", candidate)
+		}
+		t.Logf("screen p=%g, projected power %g per control, joint range [%g,%g]", candidate.ScreenP, candidate.ProjectedPower, candidate.JointLower, candidate.JointUpper)
+	}
 	// A forfeited final case leaves all four gains and every protected fix
 	// intact. A charged interruption still supplies no completed comparison.
 	incomplete := p

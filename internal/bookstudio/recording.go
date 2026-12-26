@@ -352,35 +352,40 @@ type RecordedShot struct {
 	Skip     int         `json:"skip,omitzero"` // samples repeated at the front of this clip
 }
 
+// framesCovering locates the first frame at or after a sample boundary.
+func framesCovering(samples, rate, fps int) int {
+	return (samples*fps + rate - 1) / rate
+}
+
 // End every non-final take on an exact decoder boundary. Of the
 // boundaries that need the same number of remaining draws, prefer the
 // quietest point in the mix. All offsets count samples in the source.
-func (track *Soundtrack) takeEnd(begin, end int) int {
+// Return the last sample boundary and the frame limit of the draw.
+func (track *Soundtrack) takeEnd(r AudioRange, start int) (int, int) {
 	l := limitsNow()
 	fps := l.FramesPerSecond.count()
-	longest := l.LongestClipFrames.count()
-	last := begin + longest*track.Rate/fps
-	if end <= last {
-		return end
+	clock := media.AvatarClock{FPS: fps, SampleRate: track.Rate, Samples: r.To - r.From}
+	clock.VisibleFrames = framesCovering(clock.Samples, track.Rate, fps)
+	last := start + l.LongestClipFrames.count()
+	if last >= clock.VisibleFrames {
+		return r.To, last
 	}
-	next := (longest - l.HeldFrames.count()) * track.Rate / fps
-	draws := (end - last + next - 1) / next
+	advance := l.LongestClipFrames.count() - l.HeldFrames.count()
+	draws := (clock.VisibleFrames - last + advance - 1) / advance
+	first := max(start+l.ShortestClipFrames.count(), clock.VisibleFrames-draws*advance)
 	best, level := last, math.MaxInt
-	for frames := longest; frames >= l.ShortestClipFrames.count(); frames -= l.ClipFramesStep.count() {
-		at := begin + frames*track.Rate/fps
-		if end-at > draws*next {
-			break
-		}
+	for frame := last; frame >= first; frame -= l.ClipFramesStep.count() {
+		at := r.From + clock.SampleAt(frame)
 		pieces := track.pieces(at, at+1, false)
 		if len(pieces) == 0 || len(pieces[0].Peaks) == 0 {
 			continue
 		}
 		p := pieces[0]
 		if peak := p.Peaks[(at-p.From)*len(p.Peaks)/(p.To-p.From)]; peak < level {
-			best, level = at, peak
+			best, level = frame, peak
 		}
 	}
-	return best
+	return r.From + clock.SampleAt(best), best
 }
 
 func (f *Film) recorded() ([]RecordedShot, []Step, error) {
@@ -406,19 +411,23 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			continue
 		}
 		var previous *Take
-		for next := r.From; next < r.To; {
+		for next, frame := r.From, 0; next < r.To; {
 			from := next
 			request := f.presenterRequest(p, portrait, artifact.ID{})
-			skip := 0
 			if previous != nil {
 				if !previous.Tail.Valid() || previous.Drift == nil {
 					return nil, nil, errors.New("the previous shot did not save its continuation")
 				}
 				request.Mode, request.Overlap, request.Tail, request.Drift = "continue", limitsNow().HeldFrames.count(), previous.Tail, previous.Drift
-				skip = request.Overlap * track.Rate / request.FPS
 			}
+			start := frame - request.Overlap
+			to, last := track.takeEnd(r, start)
+			// Both ends are on the range clock. Where fractional samples
+			// straddle a draw, shorten only the repeated guide by one
+			// sample so the decoder never rounds up to an extra frame.
+			skip := min(request.Overlap*track.Rate/request.FPS, (last-start)*track.Rate/request.FPS-(to-from))
 			begin := from - skip
-			to := track.takeEnd(begin, r.To)
+			frame = last
 			request.Prompt = r.Performance.Prompt(p.Framing, begin-r.From, to-r.From, track.Rate)
 			next = to
 			request.SaveTail = to < r.To
@@ -549,13 +558,13 @@ func (st *Studio) joinLine(ctx context.Context, audio artifact.ID, shots []Recor
 	for i, shot := range shots {
 		files = append(files, shot.Clip)
 		args = append(args, "-i", shot.Clip.DigestHex())
-		first := (shot.Skip*fps + track.Rate - 1) / track.Rate
+		first := framesCovering(shot.Skip, track.Rate, fps)
 		fmt.Fprintf(&graph, "[%d:v]trim=start_frame=%d,setpts=PTS-STARTPTS[v%d];", i+1, first, i)
 		fmt.Fprintf(&inputs, "[v%d]", i)
 	}
 	// Round once on the original clock. A decoder boundary between two
 	// samples can make separately rounded clips one frame too long.
-	take := Take{Frames: (track.Samples*fps + track.Rate - 1) / track.Rate}
+	take := Take{Frames: framesCovering(track.Samples, track.Rate, fps)}
 	fmt.Fprintf(&graph, "%sconcat=n=%d:v=1:a=0,trim=end_frame=%d[v]", inputs.String(), len(shots), take.Frames)
 	args = append(args, "-filter_complex", graph.String(), "-map", "[v]", "-map", "0:a:0", "-c:a", "aac")
 	args = append(args, strings.Fields(encode)...)

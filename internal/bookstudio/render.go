@@ -31,7 +31,7 @@ type pictureRange struct {
 // The source frame is evaluated at that same instant, even inside an insert.
 func (r *rendition) place(screens []Screen) {
 	fps := limitsNow().FramesPerSecond.count()
-	frame := func(at int) int { return ((min(max(at, r.From), r.To)-r.From)*fps + r.rate - 1) / r.rate }
+	frame := func(at int) int { return framesCovering(min(max(at, r.From), r.To)-r.From, r.rate, fps) }
 	var held layer
 	put := func(from, to int, s Screen, cut *PictureCut) {
 		start, end := frame(from), frame(to)
@@ -43,7 +43,10 @@ func (r *rendition) place(screens []Screen) {
 		}
 		p := pictureRange{frames: end - start, base: held}
 		if s.Clip.Valid() {
-			p.base = source(s.Clip, s.Offset+from-s.At)
+			// The guide may be a sample short of the exact opening.
+			// Remove the held frames as frames, as joinLine does.
+			p.base = source(s.Clip, s.Offset-s.guideSkip+from-s.At)
+			p.base.frame += framesCovering(s.guideSkip, r.rate, fps)
 		}
 		if cut != nil {
 			if cut.Inset > 0 && s.Clip.Valid() {
@@ -68,7 +71,7 @@ func (r *rendition) place(screens []Screen) {
 		put(at, s.At+s.Samples, s, nil)
 		at = s.At + s.Samples
 		if s.Clip.Valid() && s.approved {
-			held = layer{s.Clip, (s.Offset + s.Samples - 1) * fps / r.rate, true}
+			held = layer{s.Clip, (s.Offset-s.guideSkip+s.Samples-1)*fps/r.rate + framesCovering(s.guideSkip, r.rate, fps), true}
 		} else if s.Clip.Valid() {
 			held = layer{}
 		}

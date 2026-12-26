@@ -128,3 +128,59 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 		t.Fatalf("editing the second cue should reuse the opening and guide: %+v", m.filmed)
 	}
 }
+
+// A 362-frame take followed by a 340-frame advance ends exactly at
+// 29.25 seconds. Rounding each take and each 22-frame hold separately
+// moves that cut, and can expose the last held picture a second time.
+func TestH3AudioRateAndStepGrid(t *testing.T) {
+	m := smallScreen(t)
+	const rate = 32000
+	pcm := make([]float32, 1031*rate/24)
+	for _, at := range []int{362 * rate / 24, 702 * rate / 24, len(pcm) - rate/100} {
+		pcm[at] = .75
+	}
+	mix := m.keep(testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t), media.WAVMediaType)
+	p := Presenter{ID: "reader", Portrait: m.keep([]byte("portrait"), media.PNGMediaType), LikenessConsent: true, Framing: "headshot", Layout: "full"}
+	f := river()
+	f.Production = Production{Mode: followAudio, Avatar: "avatar", Recording: mix, Presenters: []Presenter{p}, Ranges: []AudioRange{{To: len(pcm), Speaker: p.ID}}}
+	id := m.create(f).ID
+	testcheck.NoError(t, m.run(id, Filming))
+	st := testcheck.Must(m.State(t.Context(), id))(t)
+	if len(st.Recorded) != 3 || len(m.filmed) != 3 || len(st.Screens) != 3 {
+		t.Fatalf("unexpected continuation count: %+v", st.Recorded)
+	}
+	r := rendition{rate: rate, OutputRequest: OutputRequest{To: len(pcm)}}
+	r.place(st.Screens)
+	for i, end := range []int{362 * rate / 24, 702 * rate / 24, len(pcm)} {
+		shot := st.Recorded[i]
+		if shot.To != end || i > 0 && r.pictures[i].base.frame != 22 {
+			t.Errorf("take %d ends at %d, want %d, first retained frame %d", i, shot.To, end, r.pictures[i].base.frame)
+		}
+		raw, _, err := m.file(t.Context(), m.filmed[i].DrivingAudio)
+		testcheck.NoError(t, err)
+		wave, _, err := media.DecodeAudio(t.Context(), raw, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		if wave.Format.SampleRate != rate || !slices.Equal(wave.Samples, pcm[shot.From-shot.Skip:shot.To]) || i < 2 && (len(wave.Samples)*24+rate-1)/rate != 362 {
+			t.Fatalf("guide %d moved off the decoder grid", i)
+		}
+	}
+	take := testcheck.Must(m.joinLine(t.Context(), mix, st.Recorded, st.Soundtrack))(t)
+	data, _, err := m.file(t.Context(), take.Clip)
+	testcheck.NoError(t, err)
+	if shape := testcheck.Must(media.DecodeMP4Shape(data))(t); shape.Frames != 1031 || shape.FPS != 24 {
+		t.Fatalf("joined video: %+v", shape)
+	}
+	dir := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "line.mp4"), data, 0600))
+	testcheck.Must(ffmpeg(t.Context(), dir, "-i", "line.mp4", "-map", "0:a", "-c:a", "pcm_f32le", "heard.wav"))(t)
+	heard, _, err := media.DecodeAudio(t.Context(), testcheck.Must(os.ReadFile(filepath.Join(dir, "heard.wav")))(t), artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	if heard.Format.SampleRate != rate || len(heard.Samples) < len(pcm) {
+		t.Fatalf("joined audio: %v, %d samples", heard.Format, len(heard.Samples))
+	}
+	for i, x := range pcm {
+		if x != 0 && (heard.Samples[i] < x/2 || heard.Samples[i] != slices.Max(heard.Samples[i-32:i+33])) {
+			t.Errorf("missing or shifted impulse at sample %d", i)
+		}
+	}
+}

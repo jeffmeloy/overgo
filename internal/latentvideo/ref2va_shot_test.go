@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"image"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
@@ -186,6 +188,31 @@ func TestStoredRef2VAMotion(t *testing.T) {
 		bad.Prompt = shot.Prompt
 		if bad.Validate() == nil {
 			t.Fatal("accepted incompatible motion inputs", bad)
+		}
+	}
+}
+
+// A held window spans the difference of two absolute 40 Hz
+// boundaries. 22 frames do not always contain the same tick count.
+func TestH3HeldSoundPhase(t *testing.T) {
+	t.Parallel()
+	for frames := 39; frames <= 362; frames += 17 {
+		grid := [4]int{fl2vaLatentFrames(frames), 1, 1, audioTicks(frames, refFPS)}
+		tail := latentimage.H3AVTail{Frames: 12, Context: 22, Overhang: ref2vaOverhang(grid), Video: make([]float32, 24*12), Audio: make([]float32, 32*2*65)}
+		for i := range tail.Audio {
+			tail.Audio[i] = float32(i + 1)
+		}
+		_, sound, _, err := tail.Opening(latentimage.H3AVRequest{Height: 1, Width: 1, Frames: 17})
+		testcheck.NoError(t, err)
+		first, last := ((frames-22)*5+1)/3, (frames*5+1)/3
+		if grid[3] != last || len(sound) != 64*(last-first) {
+			t.Fatalf("%d frames: wanted ticks [%d,%d), got %d ending at %d", frames, first, last, len(sound)/64, grid[3])
+		}
+		for row := range 64 {
+			end := (row + 1) * 65
+			if !slices.Equal(sound[row*(last-first):(row+1)*(last-first)], tail.Audio[end-(last-first):end]) {
+				t.Fatalf("%d frames: displaced audio row %d", frames, row)
+			}
 		}
 	}
 }

@@ -58,6 +58,7 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 // regardless of the number of visual edits. Each cut seeks within the
 // performance instead of starting the speaker over at the return.
 type Screen struct {
+	guideSkip    int          // source samples representing the repeated opening frames
 	approved     bool         // a hold may extend this picture beyond its own interval
 	Shot         string       `json:"shot"`
 	Chapter      string       `json:"chapter,omitzero"`
@@ -168,6 +169,7 @@ func (s *State) readerScreens() {
 			if shot < len(s.Recorded) && at >= s.Recorded[shot].From {
 				take := s.Recorded[shot]
 				screen.approved = take.Approved
+				screen.guideSkip = take.Skip
 				screen.Clip, screen.Offset = take.Clip, at-take.From+take.Skip
 				end = min(end, take.To)
 			}

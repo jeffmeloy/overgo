@@ -152,7 +152,7 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 	}
 	shown := cues(parts)
 	if o := view.Output; o != nil {
-		frame := func(sample int) int { return (sample*rate.Timebase + o.Rate - 1) / o.Rate }
+		frame := func(sample int) int { return framesCovering(sample, o.Rate, rate.Timebase) }
 		start = frame(o.Samples)
 		caption := func(from, to int, text string) {
 			if text != "" {

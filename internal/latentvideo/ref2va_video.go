@@ -82,7 +82,7 @@ func (v Ref2VAReferenceClip) encode(ctx context.Context, root string, limit int)
 	if err != nil {
 		return ref, q, err
 	}
-	latent, shape, err := EncodeRef2VAVideo(ctx, FL2VAVideoPath(root), source)
+	latent, shape, err := latentimage.H3Ref2VAVideoDevice(ctx, FL2VAVideoPath(root), source.Pixels, source.Frames, source.Height, source.Width)
 	if err != nil {
 		return ref, q, err
 	}

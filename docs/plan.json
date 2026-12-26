@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "h3-reference",
-      "title": "Use the same native video reference path for subject replacement and returning locations.",
-      "steps": [
-        {
-          "id": "device-encoder",
-          "title": "Bound the cost of encoding a full motion reference on the GPU.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^(TestH3VideoDeviceEncoder|TestRef2VAJointReference)$'",
-          "files": [
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "A host encode on just 22 frames at 64 by 64 plus audio took 34.76 s. Reuse the causal residual stack and native device operations. Check measured error on the ComfyUI fixture, peak memory, cleanup and throughput before using the faster path on full references."
-        }
-      ]
-    },
-    {
       "id": "avatar-quality",
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
@@ -188,10 +172,7 @@
           "files": [
             "internal/latentvideo"
           ],
-          "rationale": "Use the character-edit speaker, listener, screen and recording. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert foreground RGB for ref_video_0. Pinned SAM 3.1 selected the listener on all four hidden frames. Compare SAM masks, manual selection and full H3 redraw. Judge identity across lighting and alignment, untouched background and listener pixels, seams, turn, re-entry and total GPU cost including segmentation. Keep the frontal overlay as a separate control.",
-          "depends_on": [
-            "h3-reference/device-encoder"
-          ]
+          "rationale": "Use the character-edit speaker, listener, screen and recording. YAW_H3_R2V_v0_51r_Replacement.json nodes 741–743 invert foreground RGB for ref_video_0. Pinned SAM 3.1 selected the listener on all four hidden frames. Compare SAM masks, manual selection and full H3 redraw. Judge identity across lighting and alignment, untouched background and listener pixels, seams, turn, re-entry and total GPU cost including segmentation. Keep the frontal overlay as a separate control."
         },
         {
           "id": "h3-refmod",

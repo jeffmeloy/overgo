@@ -34,7 +34,7 @@ func h3VAEWeight(source *safetensors.Source, node *tensor.Tensor, buf *weightBuf
 		return nil, err
 	}
 	if k != 1 {
-		data = sliceLastTemporalTap(data, int(out), int(in), [3]int{int(k), int(k), int(k)})
+		data = sliceTemporalTap(data, int(out), int(in), [3]int{int(k), int(k), int(k)}, int(k)-1)
 	}
 	return driver.Bytes(data), nil
 }

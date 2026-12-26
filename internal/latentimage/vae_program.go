@@ -261,7 +261,7 @@ func (g *vaeGraphBuilder) pointwise(x *tensor.Tensor, weight, bias []float32, cI
 func (g *vaeGraphBuilder) convolution(x *tensor.Tensor, weight, bias []float32, cIn, cOut, ch, cw int, extents media.CodecConvolutionExtents) *tensor.Tensor {
 	b := g.b
 	kernel := extents.Kernel
-	tap := sliceLastTemporalTap(weight, cOut, cIn, kernel)
+	tap := sliceTemporalTap(weight, cOut, cIn, kernel, kernel[0]-1)
 	img := b.Reshape(x, uint64(cIn), uint64(cw), uint64(ch)) // [c,width,height]
 	wNode := g.weight(tap, uint64(kernel[2]), uint64(kernel[1]), uint64(cIn), uint64(cOut))
 	bNode := g.weight(bias, uint64(cOut))
@@ -349,15 +349,15 @@ func (g *vaeGraphBuilder) downsample(x *tensor.Tensor, weight, bias []float32, c
 	return b.Reshape(conv, uint64(cOut), uint64((ch/scale)*(cw/scale)))
 }
 
-// sliceLastTemporalTap extracts w[:, :, 2, :, :] from a [cOut,cIn,3,3,3] torch
+// sliceTemporalTap extracts w[:, :, tap, :, :] from a [cOut,cIn,3,3,3] torch
 // weight into a [cOut,cIn,3,3] tap (kw fastest), matching the Conv2D weight
 // memory order [kw,kh,cIn,cOut].
-func sliceLastTemporalTap(weight5d []float32, cOut, cIn int, kernel [3]int) []float32 {
+func sliceTemporalTap(weight5d []float32, cOut, cIn int, kernel [3]int, tap int) []float32 {
 	spatialKernel := kernel[1] * kernel[2]
 	out := make([]float32, cOut*cIn*spatialKernel)
 	for co := range cOut {
 		for ci := range cIn {
-			srcBase := ((co*cIn+ci)*kernel[0] + (kernel[0] - tensor.SingletonExtent)) * spatialKernel
+			srcBase := ((co*cIn+ci)*kernel[0] + tap) * spatialKernel
 			dstBase := (co*cIn + ci) * spatialKernel
 			copy(out[dstBase:dstBase+spatialKernel], weight5d[srcBase:srcBase+spatialKernel])
 		}

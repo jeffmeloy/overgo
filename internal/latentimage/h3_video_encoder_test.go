@@ -65,7 +65,9 @@ func TestH3VideoChunksAndTiles(t *testing.T) {
 		for c := range 3 {
 			for frame := range x.t {
 				src := c*frames + min(17*chunk+frame, 18) + tile*12
-				want := (float32(src)/100 - h3VAEImageMean[c]) / h3VAEImageStd[c]
+				// The reference receives signed F32 before pixel normalization.
+				signed := float32(src)/50 - 1
+				want := ((signed+1)/2 - h3VAEImageMean[c]) / h3VAEImageStd[c]
 				if v := x.data[(c*x.t+frame)*x.h*x.w]; v != want {
 					t.Fatalf("chunk %d tile %d channel %d frame %d got %g want %g", chunk, tile, c, frame, v, want)
 				}

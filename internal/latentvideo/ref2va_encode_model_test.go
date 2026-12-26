@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
@@ -153,4 +155,38 @@ func TestRef2VAJointReference(t *testing.T) {
 	if slices.Equal(with, draw("ablated")) {
 		t.Fatal("sample ignored the reference video")
 	}
+}
+
+// ComfyUI 892d255e7 MiniMaxH3VideoVAE.encode, PyTorch 2.14.1 CPU F32,
+// avatar-ines frames 0..21. Frame 17 starts a new causal chunk.
+func TestH3VideoDeviceEncoder(t *testing.T) {
+	root, raw, want := recordedH3Video(t)
+	input := make([]float32, len(raw))
+	for i, v := range raw {
+		input[i] = media.U8ToUnitF32(v)
+	}
+	pixels := testcheck.Must(media.InterleavedToPlanarRows(input, 1, 3))(t)
+	start := driver.ProcessCurrentBytes()
+	up, down := driver.ProcessTransferBytes()
+	driver.ResetStagePeakBytes()
+	begin := time.Now()
+	got, shape, err := latentimage.H3Ref2VAVideoDevice(t.Context(), FL2VAVideoPath(root), pixels, 22, 64, 64)
+	elapsed := time.Since(begin)
+	peak := driver.StagePeakBytes() - start
+	uploaded, downloaded := driver.ProcessTransferBytes()
+	uploaded, downloaded = uploaded-up, downloaded-down
+	t.Logf("encoder %s, peak device %d bytes, uploaded %d, downloaded %d", elapsed, peak, uploaded, downloaded)
+	if end := driver.ProcessCurrentBytes(); end != start {
+		t.Fatalf("device bytes before %d, after %d", start, end)
+	}
+	testcheck.NoError(t, err)
+	// As for the still encoder, stay within the first GiB above the
+	// resident weights even with two graphs. Only means return to the host.
+	if peak == 0 || peak > 1<<30 || uploaded > 1<<30 || downloaded != uint64(len(want))*4 {
+		t.Error("expected one resident encoder and only the posterior mean read back")
+	}
+	if !slices.Equal(shape, []int{24, 7, 4, 4}) || len(got) != len(want) {
+		t.Fatalf("got %v (%d values), want [24 7 4 4] (%d values)", shape, len(got), len(want))
+	}
+	checkH3VideoMeans(t, got, want)
 }

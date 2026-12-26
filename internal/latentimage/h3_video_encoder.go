@@ -16,7 +16,17 @@ import (
 // H3Ref2VAVideo encodes planar unit RGB [3,frames,height,width] with the
 // video VAE on the host. The result is the normalized posterior mean and
 // its [24,time,height/16,width/16] shape. Pictures use H3Ref2VAPictures.
-func H3Ref2VAVideo(ctx context.Context, path string, pixels []float32, frames, height, width int) (_ []float32, _ []int, err error) {
+func H3Ref2VAVideo(ctx context.Context, path string, pixels []float32, frames, height, width int) ([]float32, []int, error) {
+	return h3Ref2VAVideo(ctx, path, pixels, frames, height, width, false)
+}
+
+// H3Ref2VAVideoDevice runs H3Ref2VAVideo's causal encoder on CUDA. The
+// checkpoint, chunk boundaries, tile blending and output layout are shared.
+func H3Ref2VAVideoDevice(ctx context.Context, path string, pixels []float32, frames, height, width int) ([]float32, []int, error) {
+	return h3Ref2VAVideo(ctx, path, pixels, frames, height, width, true)
+}
+
+func h3Ref2VAVideo(ctx context.Context, path string, pixels []float32, frames, height, width int, device bool) (_ []float32, _ []int, err error) {
 	if err := context.Cause(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -39,7 +49,12 @@ func H3Ref2VAVideo(ctx context.Context, path string, pixels []float32, frames, h
 	if err := errors.Join(e.err, media.ValidateChannelMoments(mean, std, h3VAEChannels)); err != nil {
 		return nil, nil, err
 	}
-	latent, err := h3VideoChunks(pixels, frames, h, w, e.encode)
+	var latent []float32
+	if device {
+		latent, err = e.deviceChunks(path, pixels, frames, h, w)
+	} else {
+		latent, err = h3VideoChunks(pixels, frames, h, w, e.encode)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -66,13 +81,18 @@ func h3VideoChunks(pixels []float32, frames, h, w int, encode func(h3Volume) ([]
 	latent := make([]float32, h3VAEChannels*tokens*h*w)
 	tw, th := min(w, h3VAETile)*h3VAEStride, min(h, h3VAETile)*h3VAEStride
 	width, height := w*h3VAEStride, h*h3VAEStride
+	// Both encoders finish reading the tile before the next crop begins.
+	var crop []float32
 	for chunk := range chunks {
 		n, keep := h3RunFrames, h3RunLatents
 		if chunk == chunks-1 {
 			n, keep = h3HeadFrames, h3HeadLatents
 		}
+		if chunk == 0 {
+			crop = make([]float32, 3*n*th*tw)
+		}
+		tile := h3Volume{crop[:3*n*th*tw], 3, n, th, tw}
 		z, err := h3BlendTiles(w, h, h3VAETile, 1, h3VAEChannels*keep, func(x, y int) ([]float32, error) {
-			tile := h3Volume{make([]float32, 3*n*th*tw), 3, n, th, tw}
 			for c := range 3 {
 				for t := range n {
 					frame := min(chunk*h3RunFrames+t, frames-1)
@@ -80,7 +100,11 @@ func h3VideoChunks(pixels []float32, frames, h, w int, encode func(h3Volume) ([]
 						src := ((c*frames+frame)*height+y*h3VAEStride+j)*width + x*h3VAEStride
 						dst := ((c*n+t)*th + j) * tw
 						for i, v := range pixels[src : src+tw] {
-							tile.data[dst+i] = (v - h3VAEImageMean[c]) / h3VAEImageStd[c]
+							// ComfyUI enters the VAE at [-1,1]. Keep the F32
+							// rounding on both sides of _normalize_pixels.
+							signed := float32(2*v - 1)
+							unit := (signed + 1) * 0.5
+							tile.data[dst+i] = (unit - h3VAEImageMean[c]) / h3VAEImageStd[c]
 						}
 					}
 				}
@@ -120,13 +144,16 @@ func (e *h3VideoEncoder) read(name string, shape ...uint64) []float32 {
 	if w := e.weights[name]; w != nil {
 		return w
 	}
+	e.weights[name], e.err = e.weight(name, shape)
+	return e.weights[name]
+}
+
+func (e *h3VideoEncoder) weight(name string, shape []uint64) ([]float32, error) {
 	t := e.source.Tensors[name]
 	if t.DType != "F16" || !slices.Equal(t.Shape, shape) {
-		e.err = fmt.Errorf("H3 VAE: expected %s F16%v, got %s%v", name, shape, t.DType, t.Shape)
-		return nil
+		return nil, fmt.Errorf("H3 VAE: expected %s F16%v, got %s%v", name, shape, t.DType, t.Shape)
 	}
-	e.weights[name], e.err = safetensors.ReadF32(t)
-	return e.weights[name]
+	return safetensors.ReadF32(t)
 }
 
 func (e *h3VideoEncoder) encode(input h3Volume) ([]float32, error) {

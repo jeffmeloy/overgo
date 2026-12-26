@@ -18,6 +18,8 @@
           "files": [
             "internal/latentvideo",
             "internal/latentimage",
+            "internal/media/pixel_digest.go",
+            "internal/projector/image_memory.go",
             "internal/graphruntime",
             "internal/cuda",
             "kernels/cuda",

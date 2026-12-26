@@ -77,8 +77,10 @@ func conv2D(shape tensor.Shape, input, weight, bias Value, attributes tensor.Con
 	weightChannels, channelsOut := int(weight.Shape.Dims[2]), int(weight.Shape.Dims[3])
 	outputW, outputH := int(shape.Dims[1]), int(shape.Dims[2])
 	output := make([]float32, channelsOut*outputW*outputH)
-	for y := range outputH {
-		for x := range outputW {
+	// Split the output plane. Each sum keeps its bias, tap and channel order.
+	hostmath.ParallelRangeF64(outputH*outputW, channelsOut*kernelH*kernelW*weightChannels, func(lo, hi int) {
+		for pixel := lo; pixel < hi; pixel++ {
+			y, x := pixel/outputW, pixel%outputW
 			for channelOut := range channelsOut {
 				var sum float64
 				if attributes.HasBias {
@@ -107,10 +109,10 @@ func conv2D(shape tensor.Shape, input, weight, bias Value, attributes tensor.Con
 						}
 					}
 				}
-				output[channelOut+channelsOut*(x+outputW*y)] = float32(sum)
+				output[channelOut+channelsOut*pixel] = float32(sum)
 			}
 		}
-	}
+	})
 	return Value{Shape: shape, Data: output}, nil
 }
 

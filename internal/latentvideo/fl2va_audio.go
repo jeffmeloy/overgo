@@ -37,7 +37,7 @@ type audioDecoder struct {
 	source     *safetensors.Source
 	err        error
 	activation []float32            // borrowed until the following convolution consumes it
-	weights    map[string][]float32 // shared by chunks of a single streaming request
+	weights    map[string][]float32 // immutable codec parameters, reusable while the fileset is pinned
 }
 
 func (d *audioDecoder) read(name string, shape ...uint64) []float32 {

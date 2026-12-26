@@ -232,10 +232,10 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 		speechStart := time.Now()
 		var p playedAvatar
 		var wave artifact.Content
-		if live && !turn.interrupt {
+		if live {
 			data := testcheck.Must(json.Marshal(map[string]any{"text": reply.Content, "voice": "alba", "seed": 7, "temperature": 0.5}))(t)
 			t.Logf("%s ASR=%s %q chat first token=%s whole=%s %q", turn.name, chatStart.Sub(asrStart), transcript, firstToken.Sub(chatStart), speechStart.Sub(chatStart), reply.Content)
-			p = play(avatarSpeechInput{Recipe: speech, Input: data}, false)
+			p = play(avatarSpeechInput{Recipe: speech, Input: data}, turn.interrupt)
 		} else {
 			voice := speak(reply.Content, "alba")
 			wave = testcheck.Must(speechsynth.WAVContent(voice))(t)
@@ -250,7 +250,7 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 			t.Fatal("missing cold transformer prefill")
 		}
 		whole := time.Since(start)
-		if live && !turn.interrupt {
+		if live {
 			// Independently synthesize the comparison only after playback.
 			wave = testcheck.Must(speechsynth.WAVContent(speak(reply.Content, "alba")))(t)
 		}
@@ -288,8 +288,13 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 			}
 			continue
 		}
-		if live && turn.name != "cold" && visible.Sub(start) > liveDeadline {
-			t.Errorf("%s first visible after %s, over %s", turn.name, visible.Sub(start), liveDeadline)
+		if live && turn.name != "cold" {
+			if p.Opened <= 0 || p.Opened >= p.Received {
+				t.Errorf("%s: warm audio device was not opened during synthesis", turn.name)
+			}
+			if visible.Sub(start) > liveDeadline {
+				t.Errorf("%s first visible after %s, over %s", turn.name, visible.Sub(start), liveDeadline)
+			}
 		}
 		if turn.name == "warm" {
 			t.Logf("uploads before interruption %d, after restart %d", interruptedUpload, draw.uploaded)

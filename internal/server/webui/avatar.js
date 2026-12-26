@@ -18,12 +18,13 @@ export function avatarMonitor(overgo) {
     canvas.hidden = true;
     brush.clearRect(0, 0, canvas.width, canvas.height);
   }
+  let lastLive;
   async function play(model, portrait, sound, signal, record, note, preview = false) {
     const [width, height] = preview ? [192, 256] : [288, 384];
     signal.throwIfAborted();
     const done = overgo.awaited();
-    // A device left silent through model startup can change output latency
-    // during the first word. Open it only when we have audio to play.
+    // On consecutive live speech turns start the output clock as soon as
+    // synthesis has begun. Never leave a cold device silent through model load.
     let player;
     const live = !!sound?.recipe;
     let pending = live, clock, clip, next = 0, sample = 0;
@@ -85,6 +86,7 @@ export function avatarMonitor(overgo) {
               ![data.frames, data.fps, data.sample_rate, data.samples].every(n => Number.isSafeInteger(n) && n > 0) ||
               data.frames !== Math.ceil(data.samples * data.fps / data.sample_rate)) throw new Error("Invalid avatar clock.");
           clock = data;
+          if (live && lastLive === portrait) player = overgo.speechPlayer(signal);
           const audioBytes = Math.ceil(clock.sample_rate / clock.fps) * clock.channels * Float32Array.BYTES_PER_ELEMENT;
           capacity = Math.floor(budget / (clock.width * clock.height * 3 + audioBytes));
           if (!capacity) throw new Error("Avatar frame exceeds the playback buffer.");
@@ -113,6 +115,7 @@ export function avatarMonitor(overgo) {
           await scheduled;
           if (failure) throw failure;
           await player.drain();
+          lastLive = live ? portrait : undefined;
           return { clock, clip, sound };
         } else throw new Error(data?.failure || "Avatar playback did not finish.");
       }

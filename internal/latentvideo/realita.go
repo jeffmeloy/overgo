@@ -126,12 +126,13 @@ func (p *realitaConditioning) prepare(ctx context.Context, files latentimage.Pac
 // Take it out of the idle slot before any work, so eviction never closes an
 // active draw. A different portrait must have the card free for its encoder.
 type realitaIdle struct {
-	prepared *realitaPrepared
-	path     string
-	seed     int64
-	model    *latentimage.Realita
-	codec    fl2vaDecoder
-	release  func() error
+	prepared     *realitaPrepared
+	path         string
+	seed         int64
+	model        *latentimage.Realita
+	codec        fl2vaDecoder
+	audioWeights map[string][]float32
+	release      func() error
 }
 
 func (idle *realitaIdle) close() error {
@@ -245,7 +246,7 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
 	audioCtx, cancel := context.WithCancel(ctx)
-	encoder := audioDecoder{ctx: audioCtx, source: source, streams: int(r.DrivingAudio.Format.Channels)}
+	encoder := audioDecoder{ctx: audioCtx, source: source, weights: idle.audioWeights, streams: int(r.DrivingAudio.Format.Channels)}
 	audio := make(chan realitaAudioChunk)
 	go encoder.prepareAudio(plan, r, audio)
 	defer func() {
@@ -253,6 +254,9 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		// Join before closing the weights or returning the borrowed samples.
 		for range audio {
 		}
+		// The pinned codec is shared with the next turn. Speech samples,
+		// activation buffers and feature history stay local to this draw.
+		idle.audioWeights = encoder.weights
 	}()
 	end := processmeasure.Stage(ctx, "Realita prefill")
 	if idle.model != nil {

@@ -8,27 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-quality",
-      "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
-      "steps": [
-        {
-          "id": "sustained",
-          "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatar(Conversation|LiveSpeech)$'",
-          "files": [
-            "internal/server",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/cuda",
-            "internal/media",
-            "internal/speechsynth",
-            "internal/tensor/reference"
-          ],
-          "rationale": "SQA-1040. At 288x384, 300 frames ran at 13.39 fps with 146 queued and 21.97 s to first picture. At 192x256, 25.78 fps still took 8.81 s including 5.50 s of speech. Overlap speech and video. Require at least 200 unique frames at 24 fps in production and playback with ASR, voice and chat resident. Check backlog, gaps, sync, memory and interruption. Require first visible playback within 3 s of speech end on warm turns. Never count a preloaded clip as live. Retain full-size coverage."
-        }
-      ]
-    },
-    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [

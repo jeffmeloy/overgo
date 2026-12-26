@@ -35,8 +35,11 @@ const observeAvatarPlayback = `(async () => {
   const events = overgo.sseEvents;
   overgo.sseEvents = async function* (response) {
     for await (const item of events(response)) {
-      if ((item.event === "created" || item.event === "pending") && item.data.turn_id) active.timeline = item.data;
-      if (item.event === "duration") Object.assign(active.timeline, item.data);
+      if ((item.event === "created" || item.event === "pending") && item.data.turn_id) {
+        active.timeline = item.data;
+        active.pending = item.event === "pending";
+      }
+      if (item.event === "duration") { Object.assign(active.timeline, item.data); active.pending = false; }
       if (item.event === "frame") {
         active.arrived = item.data.index + 1;
         active.received ??= now();
@@ -74,7 +77,7 @@ const observeAvatarPlayback = `(async () => {
       s.disconnect = () => { run.live--; disconnect(); };
       return s;
     }
-    constructor() { super(); active.context = this; }
+    constructor() { super(); active.context = this; active.opened = now(); }
     close() {
       active.outputEnd = this.getOutputTimestamp().contextTime;
       return super.close();
@@ -109,7 +112,7 @@ const observeAvatarPlayback = `(async () => {
     } catch (e) { if (!signal.aborted || e.name !== "AbortError") throw e; }
     r.done = now();
     await Promise.all(r.hashes);
-    return {received:r.received, last:r.last, preload:r.preload, backlog:r.backlog, timeline:r.timeline, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
+    return {opened:r.opened, received:r.received, last:r.last, preload:r.preload, backlog:r.backlog, timeline:r.timeline, pending:r.pending, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
             outputEnd:r.outputEnd, cut:r.cut, silent:r.silent, held:r.held, stops:r.stops, hidden:canvas.hidden,
             closed:r.context.state === "closed", width:canvas.width, height:canvas.height};
   };
@@ -135,10 +138,10 @@ type playedAvatar struct {
 	Timeline                                                        avatarTimeline
 	Audio                                                           []playedAudio
 	Pictures                                                        []playedPicture
-	Received, Last, First, Origin, Done, Cut, Silent                int64
+	Opened, Received, Last, First, Origin, Done, Cut, Silent        int64
 	OutputEnd                                                       float64
 	Preload, Backlog, Width, Height, Live, Peak, Held, Stops, Stale int
-	Hidden, Closed                                                  bool
+	Hidden, Closed, Pending                                         bool
 }
 
 func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool) func(any, bool) playedAvatar {
@@ -196,20 +199,30 @@ func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (s playba
 		w, h = 192, 256
 	}
 	n := len(line.Samples)
+	// An interrupted live producer may never announce its final duration.
+	// Its initial reservation must match the protocol. Bound every played
+	// interval below against the independent, completed recording.
+	announced := n
+	if p.Pending {
+		if !interrupt || !p.preview || n > media.AvatarSpeechSeconds*rate {
+			return s, fmt.Errorf("unfinished live timeline")
+		}
+		announced = media.AvatarSpeechSeconds * rate
+	}
 	if line.Format.Channels != 1 || rate < liveFPS || n < rate || p.Width != w || p.Height != h || len(p.Audio) == 0 ||
-		p.Timeline.FPS != liveFPS || p.Timeline.SampleRate != rate || p.Timeline.Channels != 1 || p.Timeline.Samples != n ||
+		p.Timeline.FPS != liveFPS || p.Timeline.SampleRate != rate || p.Timeline.Channels != 1 || p.Timeline.Samples != announced ||
 		p.Live != 0 || !p.Closed || p.Stale != 0 || p.First <= 0 || p.Done <= p.First || p.Origin <= 0 {
 		return s, fmt.Errorf("invalid playback: %dx%d %d samples at %d Hz, live=%d closed=%t stale=%d", p.Width, p.Height, n, rate, p.Live, p.Closed, p.Stale)
 	}
 	want := (n*liveFPS + rate - 1) / rate
-	if p.Timeline.Frames != want {
-		return s, fmt.Errorf("announced %d frames for %d samples, want %d", p.Timeline.Frames, n, want)
+	if frames := (announced*liveFPS + rate - 1) / rate; p.Timeline.Frames != frames {
+		return s, fmt.Errorf("announced %d frames for %d samples, want %d", p.Timeline.Frames, announced, frames)
 	}
 	if interrupt {
 		if p.Cut <= p.First || p.Silent < p.Cut || p.Done < p.Silent || p.Held != 0 || p.Stops == 0 || !p.Hidden {
 			return s, fmt.Errorf("interruption left media: cut=%d silent=%d held=%d stops=%d hidden=%t", p.Cut, p.Silent, p.Held, p.Stops, p.Hidden)
 		}
-		if len(p.Pictures) < 2 || len(p.Pictures) >= want {
+		if len(p.Pictures) < 2 || len(p.Pictures) >= want || len(p.Audio) > want {
 			return s, fmt.Errorf("interruption outside playback")
 		}
 		want = len(p.Pictures)
@@ -430,6 +443,20 @@ func TestAvatarPlaybackDeadlines(t *testing.T) {
 	s := testcheck.Must(p.measure(line, false))(t)
 	if s.FPS != liveFPS || s.Unique != liveFPS {
 		t.Fatalf("one second: %+v", s)
+	}
+	partial := p
+	partial.preview, partial.Pending, partial.Hidden = true, true, true
+	partial.Width, partial.Height = 192, 256
+	partial.Timeline.Samples, partial.Timeline.Frames = media.AvatarSpeechSeconds*rate, media.AvatarSpeechSeconds*liveFPS
+	partial.Pictures, partial.Audio = p.Pictures[:2], p.Audio[:3]
+	partial.Cut, partial.Silent, partial.Stops = p.Pictures[1].Wall, p.Pictures[1].Wall, 1
+	_ = testcheck.Must(partial.measure(line, true))(t)
+	if _, err := partial.measure(line, false); err == nil {
+		t.Error("accepted a provisional clock for a completed reply")
+	}
+	partial.Timeline.Samples--
+	if _, err := partial.measure(line, true); err == nil {
+		t.Error("accepted a different reservation for a live interruption")
 	}
 	for name, breakIt := range map[string]func(*playedAvatar){
 		"duplicate":      func(p *playedAvatar) { p.Pictures[1].Hash = p.Pictures[0].Hash },

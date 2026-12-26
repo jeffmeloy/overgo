@@ -57,8 +57,9 @@ func TestWebUIBrowserBookStudioScriptReader(t *testing.T) {
 })()`)
 	settle(`inputOf(form,'Reading script').value.endsWith('Mira: Wait.')`)
 	check(`(pressStudio(form,'Create project'),true)`)
-	settle(`project()?.value === 'reading'`)
-	check(`!!get('Split by') && get('Script line').options.length === 6 && get('Line text').value === 'Mira: First  light!'`)
+	// The picker and editor load independently from /films and /film.
+	settle(`project()?.value === 'reading' && !!get('Split by')`)
+	check(`get('Script line').options.length === 6 && get('Line text').value === 'Mira: First  light!'`)
 	post := func(path, body string, want int) {
 		t.Helper()
 		requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/"+path, body), want)

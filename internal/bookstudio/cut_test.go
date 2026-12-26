@@ -91,6 +91,10 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	// Each clip turns loud when it turns bright, also after a title, a dissolve and another chapter. The loudspeaker is
 	// heard 0.35 seconds into its shot, while its clip is still silent.
 	b, c := title+60-shared, whole-54
+	screens := testcheck.Must(m.State(t.Context(), id))(t).Screens
+	if len(screens) != 3 || screens[0].At != title*mixRate/24 || screens[1].At != b*mixRate/24 || screens[2].At != c*mixRate/24 || screens[2].SoundOffset != 6*mixRate/24 {
+		t.Fatalf("editor disagrees with the chapter titles, dissolve or trim in the cut: %+v", screens)
+	}
 	for name, at := range map[string]struct{ from, to, light, sound int }{
 		"a": {title + 1, b, title + 12, title + 12}, "b": {b + 1, b + 12, 0, b + 8}, "c": {c + 1, whole, c + 6, c + 6},
 	} {

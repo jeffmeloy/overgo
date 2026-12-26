@@ -225,11 +225,13 @@
           mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
           footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))];
       });
+      const { mixedTimeline } = await import("/mixed_timeline.js");
+      const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act });
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Who and what is in it"), cast.host, overgo.heading("section", "Shots"), shotless, shots.host, shotView);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -246,6 +248,8 @@
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
         sources.show(film.production, film.id, film.soundtrack, film.recorded);
+        timeline.host.hidden = !film.screens?.length;
+        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production);
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);

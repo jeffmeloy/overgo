@@ -137,9 +137,34 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		}
 		add("[%d:v]fps=%g,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,scale=%s:force_original_aspect_ratio=decrease,pad=%s:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p%s%s,settb=AVTB[c%d]",
 			in, rate, shot.from, shot.from+shot.runs, frame, frame, words, black, i)
+		source := fmt.Sprintf("c%d", i)
+		for _, c := range shot.pictures {
+			if float64(c.From) >= seconds*mixRate {
+				continue
+			}
+			insert := input(c.Picture)
+			start, end := float64(c.From)/mixRate, min(seconds, float64(c.To)/mixRate)
+			// A still and a short movie both hold their last frame. Keep the
+			// underlying take running and never route insert sound to the mix.
+			back := fmt.Sprintf("b%d", insert)
+			add("[%d:v]scale=%s:force_original_aspect_ratio=decrease,pad=%s:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS+(%.9f)/TB[%s]", insert, frame, frame, start-float64(c.Offset)/mixRate, back)
+			if c.Inset > 0 {
+				width := max(2, now.Width.count()*c.Inset/100/2*2)
+				add("[%s]split[base%d][original%d]", source, insert, insert)
+				add("[original%d]scale=%d:-2[small%d]", insert, width, insert)
+				source = fmt.Sprintf("base%d", insert)
+			}
+			enable := fmt.Sprintf("enable='gte(t,%.9f)*lt(t,%.9f)'", start, end)
+			add("[%s][%s]overlay=%s[cut%d]", source, back, enable, insert)
+			source = fmt.Sprintf("cut%d", insert)
+			if c.Inset > 0 {
+				add("[%s][small%d]overlay=W-w:H-h:%s[inset%d]", source, insert, enable, insert)
+				source = fmt.Sprintf("inset%d", insert)
+			}
+		}
 		add("[%d:a]%s,atrim=start=%.6f:end=%.6f,asetpts=PTS-STARTPTS%s,apad,atrim=end=%.6f,afade=t=in:d=%.3f,afade=t=out:st=%.3f:d=%.3f[s%d]",
 			in, pcm, from, from+seconds, gain, seconds, opens, seconds-closes, closes, i)
-		join(fmt.Sprintf("c%d", i), fmt.Sprintf("s%d", i), shot.runs, shot.over, shot.shot.Opens == ByFade)
+		join(source, fmt.Sprintf("s%d", i), shot.runs, shot.over, shot.shot.Opens == ByFade)
 	}
 	for _, shot := range p.shots {
 		for _, line := range shot.lines {
@@ -231,6 +256,9 @@ func (p part) files() []artifact.ID {
 	var files []artifact.ID
 	for _, shot := range p.shots {
 		files = append(files, shot.clip)
+		for _, c := range shot.pictures {
+			files = append(files, c.Picture)
+		}
 		for _, line := range shot.lines {
 			files = append(files, line.recording)
 		}

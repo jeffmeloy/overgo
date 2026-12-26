@@ -135,6 +135,7 @@ type Saved struct {
 
 // State is a film with what follows from it.
 type State struct {
+	Screens []Screen `json:"screens,omitzero"`
 	Film
 	Recorded []RecordedShot    `json:"recorded,omitzero"`
 	Preview  *PresenterPreview `json:"preview,omitzero"`
@@ -160,6 +161,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return nil, err
 	}
 	now := State{Film: *film, Shown: map[string]Shown{}}
+	defer func() { attachPictures(now.Screens, film.Production.Cuts) }()
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()
@@ -176,6 +178,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		if err == nil && film.Production.Mode == readScript {
 			now.Lines, err = film.readingLines()
 		}
+		now.readerScreens()
 		return &now, err
 	}
 	now.Found = film.Review()
@@ -198,6 +201,9 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 			shown.Clip = placed.clip
 			now.Found = append(now.Found, placed.review()...)
 			now.Shown[scene.Shots[n].ID] = shown
+			if placed.clip.Valid() && placed.runs > 0 {
+				now.movieScreen(scene, placed)
+			}
 		}
 	}
 	return &now, nil

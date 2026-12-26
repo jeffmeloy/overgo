@@ -48,6 +48,7 @@ type Film struct {
 // Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
+	Cuts       []PictureCut        `json:"cuts,omitzero"`
 	Mode       string              `json:"mode" one:"modes"`
 	Reading    string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
 	Split      string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
@@ -102,6 +103,9 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 		if _, err := media.DecodeMP4Shape(data); err != nil {
 			return fmt.Errorf("footage: %w", err)
 		}
+	}
+	if err := st.checkCuts(ctx, p.Cuts, before.Cuts); err != nil {
+		return err
 	}
 	if err := p.checkReading(); err != nil {
 		return err
@@ -564,6 +568,9 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
 	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Footage, f.Before, f.Changed}
+	for _, cut := range f.Production.Cuts {
+		files = append(files, cut.Picture)
+	}
 	for _, sources := range [][]AudioSource{f.Production.Sources, f.Production.Stem} {
 		for _, src := range sources {
 			files = append(files, src.Parts...)

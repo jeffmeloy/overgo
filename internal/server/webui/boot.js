@@ -220,6 +220,7 @@
         if (controller) {
           if (!node.isConnected || controller.signal.aborted) return;
           node.src = resourceURL(node, body);
+          if (node.onartifact) await tracked(node.onartifact(body));
         } else {
           let name = node.getAttribute('download') || 'artifact';
           if (name === 'audio' && body.type === 'audio/wav') name += '.wav';

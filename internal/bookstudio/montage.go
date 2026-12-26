@@ -1,0 +1,169 @@
+package bookstudio
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+)
+
+// PictureCut replaces only the picture. Bounds are sample offsets in the
+// original take, so moving a sentence leaves its inserts on the same words.
+type PictureCut struct {
+	Shot    string      `json:"shot"`
+	From    int         `json:"from"`
+	To      int         `json:"to"`
+	Offset  int         `json:"offset,omitzero"`
+	Picture artifact.ID `json:"picture"`
+	Inset   int         `json:"inset,omitzero" says:"Width of the original speaker over the new picture, as a percentage. Zero hides the speaker."`
+}
+
+func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) error {
+	if slices.Equal(cuts, before) {
+		return nil
+	}
+	ends := make(map[string]int)
+	seen := make(map[artifact.ID]bool)
+	for _, old := range before {
+		seen[old.Picture] = true
+	}
+	for _, c := range cuts {
+		if c.Shot == "" || c.Offset < 0 || c.From < ends[c.Shot] || c.To <= c.From || c.Inset < 0 || c.Inset > 100 {
+			return errors.New("choose ordered, non-overlapping picture ranges and an inset width from 0 to 100 percent")
+		}
+		ends[c.Shot] = c.To
+		if seen[c.Picture] {
+			continue
+		}
+		info, found, err := st.Store.Artifact(ctx, c.Picture)
+		if err != nil {
+			return err
+		}
+		if !found || !(strings.HasPrefix(info.MediaType, "image/") || info.MediaType == media.MP4MediaType) {
+			return errors.New("choose an image or an MP4 for the picture cut")
+		}
+		seen[c.Picture] = true
+	}
+	return nil
+}
+
+// Screen is a performance on the sample clock. It keeps a single soundtrack
+// regardless of the number of visual edits. Each cut seeks within the
+// performance instead of starting the speaker over at the return.
+type Screen struct {
+	Shot        string       `json:"shot"`
+	Chapter     string       `json:"chapter,omitzero"`
+	Speaker     string       `json:"speaker,omitzero"`
+	Caption     string       `json:"caption,omitzero"`
+	At          int          `json:"at"`
+	Samples     int          `json:"samples"`
+	Rate        int          `json:"rate"`
+	Clip        artifact.ID  `json:"clip,omitzero"`
+	Offset      int          `json:"offset,omitzero"`
+	Sound       artifact.ID  `json:"sound,omitzero"`
+	SoundOffset int          `json:"sound_offset,omitzero"`
+	Pictures    []PictureCut `json:"pictures,omitzero"`
+}
+
+// attachPictures is linear in takes and cuts. Unavailable takes keep their
+// edits on the project, including across a mode switch or an undo.
+func attachPictures(screens []Screen, cuts []PictureCut) {
+	if len(cuts) == 0 {
+		return
+	}
+	byShot := make(map[string]*Screen, len(cuts))
+	for _, cut := range cuts {
+		byShot[cut.Shot] = nil
+	}
+	for i := range screens {
+		if _, ok := byShot[screens[i].Shot]; ok {
+			byShot[screens[i].Shot] = &screens[i]
+		}
+	}
+	for _, cut := range cuts {
+		if s := byShot[cut.Shot]; s != nil && cut.From < s.Samples {
+			cut.To = min(cut.To, s.Samples)
+			s.Pictures = append(s.Pictures, cut)
+		}
+	}
+}
+
+const mixRate = 48000
+
+func (s *State) movieScreen(scene *Scene, p placed) {
+	now := limitsNow()
+	clock := func(frame int) int {
+		return int(math.Round(float64(frame) * mixRate / now.FramesPerSecond.Value))
+	}
+	var at, previous int
+	if n := len(s.Screens); n != 0 {
+		last := s.Screens[n-1]
+		at = last.At + last.Samples
+		if last.Chapter == strconv.Itoa(scene.Chapter) {
+			previous = int(math.Round(float64(last.Samples) * now.FramesPerSecond.Value / mixRate))
+		}
+	}
+	at += clock(now.transition(previous, p.runs, p.shot.Opens, s.Titles))
+	var speakers, lines []string
+	for _, b := range p.shot.Beats {
+		if b.Line == "" {
+			continue
+		}
+		speakers = append(speakers, cmp.Or(b.Who, b.Voice))
+		lines = append(lines, b.Line)
+	}
+	s.Screens = append(s.Screens, Screen{Shot: p.shot.ID, Chapter: strconv.Itoa(scene.Chapter), Speaker: strings.Join(speakers, ", "), Caption: strings.Join(lines, " "), At: at, Samples: clock(p.runs), Rate: mixRate, Clip: p.clip, Offset: clock(p.from), Sound: p.clip, SoundOffset: clock(p.from)})
+}
+
+func (s *State) readerScreens() {
+	for _, l := range s.Lines {
+		if l.Start == nil || l.Samples == 0 {
+			continue
+		}
+		s.Screens = append(s.Screens, Screen{Shot: l.ID, Chapter: l.Group, Speaker: cmp.Or(l.Speaker, l.Presenter, s.Production.Presenter), Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
+	}
+	track := s.Soundtrack
+	if track == nil || s.Production.Mode != followAudio {
+		return
+	}
+	chapter, piece, shot := 0, 0, 0
+	for _, r := range s.Production.Ranges {
+		for at := r.From; at < r.To; {
+			for piece < len(track.Mix) && at >= track.Mix[piece].To {
+				piece++
+			}
+			if piece >= len(track.Mix) {
+				return
+			}
+			part := track.Mix[piece]
+			for chapter+1 < len(track.Chapters) && at >= track.Chapters[chapter+1].At {
+				chapter++
+			}
+			end := min(part.To, r.To)
+			if chapter+1 < len(track.Chapters) {
+				end = min(end, track.Chapters[chapter+1].At)
+			}
+			screen := Screen{Shot: "recording/" + strconv.Itoa(at), Speaker: r.Speaker, Caption: r.Text, At: at, Rate: track.Rate, Sound: part.File, SoundOffset: at - part.From}
+			if len(track.Chapters) > 0 {
+				screen.Chapter = track.Chapters[chapter].Title
+			}
+			for shot < len(s.Recorded) && at >= s.Recorded[shot].To {
+				shot++
+			}
+			if shot < len(s.Recorded) && at >= s.Recorded[shot].From {
+				take := s.Recorded[shot]
+				screen.Clip, screen.Offset = take.Clip, at-take.From
+				end = min(end, take.To)
+			}
+			screen.Samples = end - at
+			s.Screens = append(s.Screens, screen)
+			at = end
+		}
+	}
+}

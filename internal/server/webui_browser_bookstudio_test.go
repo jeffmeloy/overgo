@@ -398,3 +398,58 @@ func TestWebUIBrowserBookStudioPresenterPreview(t *testing.T) {
 	}
 	check(`(set('Presenter scene',''), get('Presenter').value === 'reader' && get('Portrait source').value === 'generate' && !get('Voice source'))`)
 }
+
+func TestWebUIBrowserBookStudioMixedTimeline(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "BookStudio mixed timeline uses the browser lane")
+	h, create := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	png, _, clip := avatarClipFixture(t)
+	source := shotAttachment(t, h, media.MP4MediaType, clip)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+		f.Takes["a"] = []bookstudio.Take{{Clip: source, Frames: 55}}
+		f.Keep["a"] = source.String()
+		return nil
+	}))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	open := func() {
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="Scrub timeline"]')`)
+		check(`(() => {
+            window.panel=document.querySelector('#panel-bookstudio');
+            ` + projectControls + `
+            window.get=label=>inputOf(panel,label);
+            window.scrub = sample => { const bar=get("Scrub timeline"); bar.value=sample; bar.dispatchEvent(new Event("input")); return true; };
+            return get("Timeline shot").value==="a" && panel.textContent.includes("Nobody is coming back.");
+        })()`)
+		settle(`get("Timeline sound").readyState > 0 && get("Original picture").readyState > 0 && get("Timeline waveform").getContext("2d").getImageData(0,0,720,54).data.some(v=>v)`)
+	}
+	open()
+	check(`(() => {window.old=get('Timeline sound'); choose(get('Picture in'),0.25); choose(get('Picture out'),1);
+        choose(get('Presenter width (%)'),30);
+        attachStudio(panel,'Cutaway file','image/png','` + base64.StdEncoding.EncodeToString(png) + `');
+        pressStudio(panel,'Place picture'); return true; })()`)
+	settle(`old!==get("Timeline sound") && get("Timeline sound").readyState > 0`)
+	placed := func() {
+		check(`scrub(24000)`)
+		settle(`panel.querySelector('img[alt="Cutaway"]').naturalWidth && get("Original picture").style.width==="30%" && Math.abs(get("Timeline sound").currentTime-0.5)<0.01`)
+		check(`scrub(48000)`)
+		settle(`panel.querySelector('img[alt="Cutaway"]').hidden && get("Original picture").style.width==="100%" && get("Original picture").currentTime===1`)
+	}
+	placed()
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	placed()
+	check(`(window.old=get("Timeline sound"),pressStudio(panel,"Undo the last change"),true)`)
+	settle(`old!==get("Timeline sound") && get("Timeline sound").readyState > 0`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`scrub(24000) && panel.querySelector('img[alt="Cutaway"]').hidden`)
+	film := testcheck.Must(h.studio.Film(t.Context(), "crossing"))(t)
+	if film.Keep["a"] != source.String() || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		t.Fatal("picture edit changed the approved performance or ran a model")
+	}
+}

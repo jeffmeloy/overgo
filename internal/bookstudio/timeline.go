@@ -14,14 +14,15 @@ import (
 
 // placed is a take where the film shows it. Its times are in frames.
 type placed struct {
-	shot  *Shot
-	clip  artifact.ID
-	from  int // the first frame of the clip that is shown
-	runs  int
-	at    int      // in its chapter
-	over  int      // how long it is on screen together with the shot before it
-	says  []string // on screen
-	lines []placedLine
+	pictures []PictureCut
+	shot     *Shot
+	clip     artifact.ID
+	from     int // the first frame of the clip that is shown
+	runs     int
+	at       int      // in its chapter
+	over     int      // how long it is on screen together with the shot before it
+	says     []string // on screen
+	lines    []placedLine
 }
 
 // placedLine is a recorded line where it is heard, in seconds of its chapter.
@@ -39,12 +40,35 @@ type part struct {
 	runs   int
 }
 
+// transition is the signed gap between pictures, including title cards at
+// chapter boundaries and the shared frames of dissolves inside a chapter.
+func (now limits) transition(previous, runs int, opens string, titles bool) int {
+	inFrames := func(seconds limit) int { return int(math.Round(seconds.Value * now.FramesPerSecond.Value)) }
+	if previous == 0 {
+		if titles {
+			return inFrames(now.TitleSeconds)
+		}
+		return 0
+	}
+	var overlap int
+	switch opens {
+	case ByDissolve:
+		overlap = inFrames(now.DissolveSeconds)
+	case ByFade:
+		overlap = inFrames(now.FadeSeconds)
+	}
+	return -min(overlap, int(now.LongestOverlap.Value*float64(min(previous, runs))))
+}
+
 // timeline places every shot of the film and every recorded line. An error is what it waits for.
 func (f *Film) timeline() ([]part, error) {
 	defer f.listing()()
 	now := limitsNow()
-	inFrames := func(seconds limit) int { return int(math.Round(seconds.Value * now.FramesPerSecond.Value)) }
 	var parts []part
+	inserts := make(map[string][]PictureCut)
+	for _, c := range f.Production.Cuts {
+		inserts[c.Shot] = append(inserts[c.Shot], c)
+	}
 	chapter := 0
 	for i := range f.Script.Scenes {
 		scene := &f.Script.Scenes[i]
@@ -53,7 +77,6 @@ func (f *Film) timeline() ([]part, error) {
 			next := part{}
 			if f.Titles {
 				next.titles = f.Script.titles(chapter, len(parts) == 0)
-				next.runs = inFrames(now.TitleSeconds)
 			}
 			parts = append(parts, next)
 		}
@@ -63,17 +86,13 @@ func (f *Film) timeline() ([]part, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", scene.Shots[n].ID, err)
 			}
+			var previous int
 			if last := len(in.shots) - 1; last >= 0 {
-				overlap := 0
-				switch next.shot.Opens {
-				case ByDissolve:
-					overlap = inFrames(now.DissolveSeconds)
-				case ByFade:
-					overlap = inFrames(now.FadeSeconds)
-				}
-				next.over = min(overlap, int(now.LongestOverlap.Value*float64(min(in.shots[last].runs, next.runs))))
+				previous = in.shots[last].runs
 			}
-			next.at = in.runs - next.over
+			gap := now.transition(previous, next.runs, next.shot.Opens, f.Titles)
+			next.at, next.over = in.runs+gap, max(0, -gap)
+			next.pictures = inserts[next.shot.ID]
 			for l := range next.lines {
 				next.lines[l].at += float64(next.at) / now.FramesPerSecond.Value
 			}

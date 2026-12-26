@@ -8,36 +8,6 @@
   },
   "items": [
     {
-      "id": "avatar-quality",
-      "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
-      "steps": [
-        {
-          "id": "moving-prop",
-          "title": "Verify replacement and removal of a moving object through occlusion.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "SQA-1041. The first LiveEdit draw missed the center cross probe in eight frames. Removal retained old colors on eleven. Keep real generated pixels, all 12 visible frames, partial and full occlusion, exact background and AAC. Fix the guidance and verify both edits without loosening the probes."
-        },
-        {
-          "id": "sustained",
-          "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
-          "files": [
-            "internal/server",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/cuda"
-          ],
-          "rationale": "SQA-1040. Profile at least 200 frames with speech, chat and voice resident. Measure unique frames at playback and at production, backlog, first picture from speech end, gaps, sync, memory and interruption. Improve the limiting native stage. Require sustained generation and playback at 24 fps, with first visible playback inside the three-second read-ahead limit on warm turns. Never count a preloaded clip as live."
-        }
-      ]
-    },
-    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
@@ -116,6 +86,47 @@
           "depends_on": [
             "repair-advice/confirm"
           ]
+        }
+      ]
+    },
+    {
+      "id": "avatar-quality",
+      "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
+      "steps": [
+        {
+          "id": "moving-prop",
+          "title": "Verify replacement and removal of a moving object through occlusion.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/bookstudio",
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "SQA-1041. The first LiveEdit draw missed the center cross probe in eight frames. Removal retained old colors on eleven. Keep real generated pixels, all 12 visible frames, partial and full occlusion, exact background and AAC. Fix the guidance and verify both edits without loosening the probes."
+        },
+        {
+          "id": "browser-restart",
+          "title": "Keep the live portrait resident when browser interruption arrives during sampling.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
+          "files": [
+            "internal/server",
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "SQA-1040. Cutting browser playback during sampling forced a 10.00 s reload to the next draw’s first frame. Verify real interruption with the chat, recognizer and voice present. Check that the next turn reuses its transformer, releases prior speech and plays the new reply in sync. Evict on device or cleanup failure. Keep the sustained test independent."
+        },
+        {
+          "id": "sustained",
+          "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
+          "files": [
+            "internal/server",
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/cuda"
+          ],
+          "rationale": "SQA-1040. On a 300-frame reply, production was 13.39 fps after the first window. Playback reached 24 fps with 146 queued and 21.97 s to first picture. Speech took 8.35 s, sampling 17.77 s and decode 5.10 s. Overlap speech and video. Require at least 200 unique frames at 24 fps in production and playback with ASR, voice and chat resident. Check backlog, gaps, sync, memory and interruption. Require first visible playback within 3 s of speech end on warm turns. Never count a preloaded clip as live."
         }
       ]
     },

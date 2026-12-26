@@ -12,18 +12,6 @@
       "title": "Keep verification current under sustained development and close confirmed runtime and evidence gaps.",
       "steps": [
         {
-          "id": "ampere",
-          "title": "Bind embedded Ampere PTX modules to the CUDA manifest.",
-          "verify": "go test -count=1 ./cmd/kernel-manifest -run '^TestKernelManifestIsCurrent$'",
-          "files": [
-            "cmd/kernel-manifest",
-            "cmd/kernel-bindings",
-            "internal/cuda/kernel",
-            "kernels/manifest.json"
-          ],
-          "rationale": "SQA-1048. Cover all six sm80 modules and catch missing, changed and unlisted binaries. Verify manifest regeneration and existing architectures."
-        },
-        {
           "id": "loads",
           "title": "Remove repeat model loads in measured slow suites and scope measurement reruns by their inputs.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestSlowSuiteLoadAndMeasurementSelection$'",

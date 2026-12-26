@@ -13,4 +13,5 @@ import (
 func TestKernelManifestIsCurrent(t *testing.T) {
 	t.Parallel()
 	testcheck.NoError(t, run(filepath.Join("..", ".."), false))
+	t.Run("regeneration", checkManifestRegeneration)
 }

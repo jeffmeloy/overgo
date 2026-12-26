@@ -131,6 +131,9 @@ type module struct {
 	SourceDependencies []sourceDependency `json:"sourceDependencies,omitempty"`
 	Asset              string             `json:"asset"`
 	AssetSHA256        string             `json:"assetSha256"`
+	// Both targets export the same functions with the same argument layouts.
+	SM80Asset       string `json:"sm80Asset"`
+	SM80AssetSHA256 string `json:"sm80AssetSha256"`
 	// CompilerFlags: optional per-module nvcc flag override recorded when a
 	// module deviates from the manifest-global compilerFlags. torch_cuda_randn
 	// omits -use_fast_math for bit-exact curand normals.
@@ -190,15 +193,13 @@ func run(root string, update bool) error {
 		document.VAEConvTile != cudaKernel.BundleVAEConvTile) {
 		return errors.New("kernel manifest: Go host kernel ABI identity is stale")
 	}
-	runtimePins := map[string]string{
-		"internal/cuda/kernel/vector_add.ptx":    cudaKernel.VectorAddSHA256,
-		"internal/cuda/kernel/ops_f32.ptx":       cudaKernel.OpsF32SHA256,
-		"internal/cuda/kernel/ops_native.ptx":    cudaKernel.OpsNativeSHA256,
-		"internal/cuda/kernel/strata_qsa.ptx":    cudaKernel.StrataQsaSHA256,
-		"internal/cuda/kernel/strata_native.ptx": cudaKernel.StrataNativeSHA256,
+	if len(document.Modules) == 0 {
+		return errors.New("kernel manifest: no modules")
 	}
+	assetDir := path.Dir(document.Modules[0].Asset)
+	ampereDir := path.Join(assetDir, "sm80")
 	seenSource := map[string]struct{}{}
-	seenAsset := map[string]struct{}{}
+	seenAsset := map[string]string{}
 	for index := range document.Modules {
 		item := &document.Modules[index]
 		if _, duplicate := seenSource[item.Source]; duplicate {
@@ -208,29 +209,23 @@ func run(root string, update bool) error {
 			return fmt.Errorf("kernel manifest: duplicate asset %q", item.Asset)
 		}
 		seenSource[item.Source] = struct{}{}
-		seenAsset[item.Asset] = struct{}{}
+		if path.Dir(item.Asset) != assetDir {
+			return fmt.Errorf("kernel manifest: expected %q under %q", item.Asset, assetDir)
+		}
+		ampere := path.Join(ampereDir, path.Base(item.Asset))
+		if update {
+			item.SM80Asset = ampere
+		} else if item.SM80Asset != ampere {
+			return fmt.Errorf("kernel manifest: %q must also pin %q", item.Asset, ampere)
+		}
 		sourceHash, err := fileHash(root, item.Source)
 		if err != nil {
 			return err
 		}
-		assetData, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(item.Asset)))
-		if err != nil {
-			return err
-		}
-		// An update hashes what it finds, so it is refused too: the manifest would record code it did not describe.
-		if err := requireToolchain(document, item.Asset, assetData); err != nil {
-			return err
-		}
-		if err := requireRounded(item, assetData); err != nil {
-			return err
-		}
-		sum := sha256.Sum256(assetData)
-		assetHash := hex.EncodeToString(sum[:])
 		if update {
 			item.SourceSHA256 = sourceHash
-			item.AssetSHA256 = assetHash
-		} else if item.SourceSHA256 != sourceHash || item.AssetSHA256 != assetHash {
-			return fmt.Errorf("kernel manifest: hashes for %q are stale", item.Asset)
+		} else if item.SourceSHA256 != sourceHash {
+			return fmt.Errorf("kernel manifest: hash for %q is stale", item.Source)
 		}
 		included, err := includedSources(root, item.Source)
 		if err != nil {
@@ -256,29 +251,34 @@ func run(root string, update bool) error {
 				)
 			}
 		}
-		if pinned, ok := runtimePins[item.Asset]; ok && pinned != assetHash && !update {
-			return fmt.Errorf("kernel manifest: Go host hash for %q is stale", item.Asset)
+		if err := checkPTX(root, document, item, item.Asset, &item.AssetSHA256, "sm_89", update); err != nil {
+			return err
 		}
-		gotFunctions := ptxEntries(assetData)
-		wantFunctions := append([]string(nil), item.Functions...)
-		slices.Sort(wantFunctions)
-		if !slices.Equal(gotFunctions, wantFunctions) {
-			return fmt.Errorf(
-				"kernel manifest: PTX entries for %q differ: got %v want %v",
-				item.Asset,
-				gotFunctions,
-				wantFunctions,
-			)
+		if err := checkPTX(root, document, item, item.SM80Asset, &item.SM80AssetSHA256, "sm_80", update); err != nil {
+			return err
 		}
-		gotLayouts := ptxEntryABIs(assetData)
-		if update {
-			item.ArgumentLayouts = groupArgumentLayouts(item.Functions, gotLayouts)
+		seenAsset[item.Asset] = item.AssetSHA256
+		seenAsset[ampere] = item.SM80AssetSHA256
+	}
+	for _, dir := range []string{assetDir, ampereDir} {
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil {
+			return err
 		}
-		if err := verifyArgumentLayouts(item, gotLayouts); err != nil {
-			return fmt.Errorf("kernel manifest: argument ABI for %q: %w", item.Asset, err)
+		for _, entry := range entries {
+			name := path.Join(dir, entry.Name())
+			if _, listed := seenAsset[name]; !listed && path.Ext(name) == ".ptx" {
+				return fmt.Errorf("kernel manifest: unlisted PTX %q", name)
+			}
 		}
 	}
 	if !update {
+		for name, pin := range cudaKernel.AssetHashes() {
+			asset := path.Join(assetDir, name)
+			if hash, ok := seenAsset[asset]; ok && hash != pin {
+				return fmt.Errorf("kernel manifest: Go host hash for %q is stale", asset)
+			}
+		}
 		return nil
 	}
 	output, err := json.MarshalIndent(document, "", "  ")
@@ -286,6 +286,44 @@ func run(root string, update bool) error {
 		return err
 	}
 	return clioptions.WriteOutputFile(manifestFile, append(output, '\n'))
+}
+
+// An update derives the ABI from the primary PTX. The fallback must already match it.
+func checkPTX(root string, document manifest, item *module, asset string, pin *string, target string, update bool) error {
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(asset)))
+	if err != nil {
+		return fmt.Errorf("kernel manifest: %w", err)
+	}
+	if err := requireToolchain(document, asset, data); err != nil {
+		return err
+	}
+	if !bytes.Contains(data, []byte("\n.target "+target+"\n")) {
+		return fmt.Errorf("kernel manifest: %q must target %s", asset, target)
+	}
+	if err := requireRounded(item, asset, data); err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	if update {
+		*pin = hash
+	} else if *pin != hash {
+		return fmt.Errorf("kernel manifest: hash for %q is stale", asset)
+	}
+	gotFunctions := ptxEntries(data)
+	wantFunctions := slices.Clone(item.Functions)
+	slices.Sort(wantFunctions)
+	if !slices.Equal(gotFunctions, wantFunctions) {
+		return fmt.Errorf("kernel manifest: PTX entries for %q differ: got %v want %v", asset, gotFunctions, wantFunctions)
+	}
+	gotLayouts := ptxEntryABIs(data)
+	if update && asset == item.Asset {
+		item.ArgumentLayouts = groupArgumentLayouts(item.Functions, gotLayouts)
+	}
+	if err := verifyArgumentLayouts(item, gotLayouts); err != nil {
+		return fmt.Errorf("kernel manifest: argument ABI for %q: %w", asset, err)
+	}
+	return nil
 }
 
 // requireToolchain holds a compiled asset to the toolchain the manifest records.
@@ -305,21 +343,21 @@ func requireToolchain(document manifest, asset string, data []byte) error {
 // the rounding of a float step to the driver's compiler (unroundedArithmetic): a later rewrite cannot move a rounded
 // row's numbers unseen. The row's rule was a test's reading of the manifest, which three landings from 2026-12-21 met
 // only in the test stage (SQA-976); here the update that follows a kernel build refuses it, and a landing's rules stage.
-func requireRounded(item *module, data []byte) error {
+func requireRounded(item *module, asset string, data []byte) error {
 	for _, name := range item.RoundedFunctions {
 		if !slices.Contains(item.Functions, name) {
-			return fmt.Errorf("kernel manifest: %q names %q rounded and exports no such function", item.Asset, name)
+			return fmt.Errorf("kernel manifest: %q names %q rounded and exports no such function", asset, name)
 		}
 	}
 	for _, name := range item.Functions {
 		words := strings.Split(name, "_")
 		if (slices.Contains(words, "norm") || slices.Contains(words, "rms")) && !slices.Contains(item.RoundedFunctions, name) {
-			return fmt.Errorf("kernel manifest: %q exports the normalization row %q and does not name it rounded: name the rounding of each float step it takes (kernels/cuda/rounding.cuh) and add it to roundedFunctions", item.Asset, name)
+			return fmt.Errorf("kernel manifest: %q exports the normalization row %q and does not name it rounded: name the rounding of each float step it takes (kernels/cuda/rounding.cuh) and add it to roundedFunctions", asset, name)
 		}
 	}
 	if unrounded := unroundedArithmetic(data, item.RoundedFunctions); len(unrounded) != 0 {
 		return fmt.Errorf("kernel manifest: %q leaves the rounding of its rounded functions to the driver's compiler: %s",
-			item.Asset, strings.Join(unrounded, "; "))
+			asset, strings.Join(unrounded, "; "))
 	}
 	return nil
 }

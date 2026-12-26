@@ -18,6 +18,8 @@
       "sourceSha256": "7fa0eddf7b06b367f1bb2f72e8f0325eb6b00f790a860d0ccad032461e2da9e2",
       "asset": "internal/cuda/kernel/vector_add.ptx",
       "assetSha256": "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca",
+      "sm80Asset": "internal/cuda/kernel/sm80/vector_add.ptx",
+      "sm80AssetSha256": "dd8e4d19f339ea040b04ab972cbb4f898185b76a8c258a18e8aa4497e3f7ec3f",
       "functions": [
         "vector_add"
       ],
@@ -40,6 +42,8 @@
       "sourceSha256": "03ade7f25eb5924fbc086538c17bad5a38c94b78b7fa6d8585852a9d33a360db",
       "asset": "internal/cuda/kernel/torch_cuda_randn.ptx",
       "assetSha256": "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd",
+      "sm80Asset": "internal/cuda/kernel/sm80/torch_cuda_randn.ptx",
+      "sm80AssetSha256": "391dcc43593df77a4b4672d4ad600ee480147b06b78e1c28298249023ce4a767",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -173,6 +177,8 @@
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
       "assetSha256": "9d65172e0f23926db98062a39139b31dd1aae247e49c0ba46c820a8e7d975698",
+      "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
+      "sm80AssetSha256": "6c573a5756acb5b9f2c43b29f39b63c4e5149eeb2937fb2c59e58a88d9d21b21",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -2896,6 +2902,8 @@
       "sourceSha256": "ee6ca2d243fa4c34929ad7bd1b8c8a52c602f00ee9e5e876ff22ca8f3249aa99",
       "asset": "internal/cuda/kernel/ops_native.ptx",
       "assetSha256": "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7",
+      "sm80Asset": "internal/cuda/kernel/sm80/ops_native.ptx",
+      "sm80AssetSha256": "b5ca8b72d331d16b4616de0f089049915e5077ed5aa354db37af28f72898e55f",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -3064,6 +3072,8 @@
       ],
       "asset": "internal/cuda/kernel/strata_qsa.ptx",
       "assetSha256": "9996276de8d52817610fd99ee180a921f5c8bbf22c35e0495cedb1ec2794f448",
+      "sm80Asset": "internal/cuda/kernel/sm80/strata_qsa.ptx",
+      "sm80AssetSha256": "5f5670f3394f65877d3d7772467fc5ebc98baf968475c49c023098abcb600d05",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -4075,6 +4085,8 @@
       ],
       "asset": "internal/cuda/kernel/strata_native.ptx",
       "assetSha256": "8be4ead3f79249d3cd6df2e7d88ec42db3419a2806b0c2b441be17420dedcd66",
+      "sm80Asset": "internal/cuda/kernel/sm80/strata_native.ptx",
+      "sm80AssetSha256": "1a211580c8cb98bbf2bcd763d580c1ec29e7b679d87b1fb8c3481b584414d503",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",

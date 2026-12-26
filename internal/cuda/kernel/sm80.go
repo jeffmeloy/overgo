@@ -2,34 +2,12 @@ package kernel
 
 import (
 	"bytes"
-	_ "embed"
 	"fmt"
 	"strings"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/envsetting"
 )
-
-// Ampere (compute_80 / sm_80) PTX modules for GPUs with compute capability 8.0-8.8
-// (such as Google Colab A100), compiled from the same kernels/cuda sources.
-//
-//go:embed sm80/vector_add.ptx
-var vectorAddSM80PTX []byte
-
-//go:embed sm80/ops_f32.ptx
-var opsF32SM80PTX []byte
-
-//go:embed sm80/ops_native.ptx
-var opsNativeSM80PTX []byte
-
-//go:embed sm80/torch_cuda_randn.ptx
-var torchCUDARandnSM80PTX []byte
-
-//go:embed sm80/strata_qsa.ptx
-var strataQsaSM80PTX []byte
-
-//go:embed sm80/strata_native.ptx
-var strataNativeSM80PTX []byte
 
 // SupportsSM89 reports whether the current CUDA context's device supports
 // compute capability 8.9+ (Ada Lovelace / Hopper / Blackwell, e.g. RTX 4090 D,
@@ -78,22 +56,12 @@ func SelectPTX(lib *driver.Library, ptx89 []byte) ([]byte, error) {
 			return nil, fmt.Errorf("CUDA device compute capability %d.%d is below Overgo's Ampere (8.0) floor; select an A100, L4, or H100 GPU", major, minor)
 		}
 	}
-	switch {
-	case samePTX(ptx89, VectorAddPTX):
-		return vectorAddSM80PTX, nil
-	case samePTX(ptx89, OpsF32PTX):
-		return opsF32SM80PTX, nil
-	case samePTX(ptx89, OpsNativePTX):
-		return opsNativeSM80PTX, nil
-	case samePTX(ptx89, TorchCUDARandnPTX):
-		return torchCUDARandnSM80PTX, nil
-	case samePTX(ptx89, StrataQsaPTX):
-		return strataQsaSM80PTX, nil
-	case samePTX(ptx89, StrataNativePTX):
-		return strataNativeSM80PTX, nil
-	default:
-		return ptx89, nil
+	for _, asset := range bundleAssets {
+		if samePTX(ptx89, asset.data) {
+			return asset.sm80, nil
+		}
 	}
+	return ptx89, nil
 }
 
 func samePTX(a, b []byte) bool {

@@ -114,15 +114,16 @@ func TestAnAlignedWordLoadsOnce(t *testing.T) {
 func TestANormRowNamesItsRounding(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, directory := range []string{"kernels", "src", "asset"} {
+	for _, directory := range []string{"kernels", "src", "asset/sm80"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, directory), 0o755))
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cu"), []byte("\n"), 0o644))
 	plant := func(body string, rounded string) error {
 		t.Helper()
-		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "asset", "x.ptx"), []byte(fixtureCompiler+
-			".visible .entry x_norm(\n\t.param .u64 x_param_0\n)\n{\n"+body+"}\n"+
-			".visible .entry y(\n\t.param .u64 y_param_0\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"), 0o644))
+		entries := ".visible .entry x_norm(\n\t.param .u64 x_param_0\n)\n{\n" + body + "}\n" +
+			".visible .entry y(\n\t.param .u64 y_param_0\n)\n{\n\tsub.ftz.f32 \t%f1, %f2, %f3;\n}\n"
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "asset", "x.ptx"), []byte(fixtureCompiler+".target sm_89\n"+entries), 0o644))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(root, "asset", "sm80", "x.ptx"), []byte(fixtureCompiler+".target sm_80\n"+entries), 0o644))
 		document := fmt.Sprintf(`{"schema": 2, "abiVersion": %d, "cudaToolkit": "12.9", "nvcc": "12.9.86", "target": "compute_89",
   "compilerFlags": ["-ptx"], "defaultThreads": 256, "vaeConvTile": %d, "sharedMemoryABI": "explicit-per-launch-v1",
   "modules": [{"source": "src/x.cu", "sourceSha256": "", "asset": "asset/x.ptx", "assetSha256": "",
@@ -179,18 +180,20 @@ func TestFileHashCanonicalizesCheckoutNewlines(t *testing.T) {
 	}
 }
 
-func TestRunUpdatesAndRejectsStaleManifest(t *testing.T) {
+func checkManifestRegeneration(t *testing.T) {
 	root := t.TempDir()
-	for _, directory := range []string{"kernels", "src", "asset"} {
+	for _, directory := range []string{"kernels", "src", "asset/sm80"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, directory), 0o755))
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cu"), []byte("#include \"x.cuh\"\n"), 0o644))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cuh"), []byte("table"), 0o644))
-	testcheck.NoError(t, os.WriteFile(
-		filepath.Join(root, "asset", "x.ptx"),
-		[]byte(fixtureCompiler+".visible .entry x(\n\t.param .u64 x_param_0\n)\n"),
-		0o644,
-	))
+	primary := filepath.Join(root, "asset", "x.ptx")
+	ampere := filepath.Join(root, "asset", "sm80", "x.ptx")
+	const entry = ".visible .entry x(\n\t.param .u64 x_param_0\n)\n"
+	const sm80 = fixtureCompiler + ".target sm_80\n" + entry
+	const sm89 = fixtureCompiler + ".target sm_89\n" + entry
+	testcheck.NoError(t, os.WriteFile(primary, []byte(sm89), 0o644))
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(sm80), 0o644))
 	document := fmt.Sprintf(`{
   "schema": 2,
   "abiVersion": %d,
@@ -217,23 +220,50 @@ func TestRunUpdatesAndRejectsStaleManifest(t *testing.T) {
     }]
   }]
 }`, cudaKernel.BundleABIVersion, cudaKernel.BundleVAEConvTile)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, filepath.FromSlash(manifestPath)), []byte(document), 0o644))
+	file := filepath.Join(root, filepath.FromSlash(manifestPath))
+	testcheck.NoError(t, os.WriteFile(file, []byte(document), 0o644))
+	refuse := func(update bool, reason string) {
+		t.Helper()
+		if err := run(root, update); err == nil || !strings.Contains(filepath.ToSlash(err.Error()), reason) {
+			t.Fatalf("update=%v: want refusal naming %q, got %v", update, reason, err)
+		}
+	}
+	refuse(false, "sm80/x.ptx")
 	testcheck.NoError(t, run(root, true))
 	testcheck.NoError(t, run(root, false))
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(sm80+"// changed\n"), 0o644))
+	refuse(false, "sm80/x.ptx")
+	testcheck.NoError(t, run(root, true))
+	testcheck.NoError(t, run(root, false))
+	current := string(testcheck.Must(os.ReadFile(file))(t))
+	testcheck.NoError(t, run(root, true))
+	if string(testcheck.Must(os.ReadFile(file))(t)) != current {
+		t.Fatal("updating unchanged assets changed the manifest")
+	}
+	testcheck.NoError(t, os.Remove(ampere))
+	refuse(false, "sm80/x.ptx")
+	refuse(true, "sm80/x.ptx")
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(sm89), 0o644))
+	refuse(true, "sm_80")
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(strings.Replace(sm80, ".entry x", ".entry y", 1)), 0o644))
+	refuse(true, "PTX entries")
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(strings.Replace(sm80, "12.9.86", "12.9.99", 1)), 0o644))
+	refuse(true, "12.9.99")
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(sm80+"// changed\n"), 0o644))
+	unlisted := filepath.Join(filepath.Dir(ampere), "unlisted.ptx")
+	testcheck.NoError(t, os.WriteFile(unlisted, []byte(sm80), 0o644))
+	refuse(false, "unlisted.ptx")
+	refuse(true, "unlisted.ptx")
+	testcheck.NoError(t, os.Remove(unlisted))
+	testcheck.NoError(t, run(root, false))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cuh"), []byte("changed"), 0o644))
-	if err := run(root, false); err == nil {
-		t.Fatal("stale source dependency was accepted")
-	}
+	refuse(false, "src/x.cuh")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "src", "x.cuh"), []byte("table"), 0o644))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "asset", "x.ptx"), []byte("changed"), 0o644))
-	if err := run(root, false); err == nil {
-		t.Fatal("stale manifest was accepted")
-	}
-	testcheck.NoError(t, os.WriteFile(
-		filepath.Join(root, "asset", "x.ptx"),
-		[]byte(fixtureCompiler+".visible .entry x(\n\t.param .u32 x_param_0\n)\n"),
-		0o644,
-	))
+	testcheck.NoError(t, os.WriteFile(primary, []byte(sm89+"// changed\n"), 0o644))
+	refuse(false, "asset/x.ptx")
+	testcheck.NoError(t, os.WriteFile(primary, []byte(strings.Replace(sm89, ".u64", ".u32", 1)), 0o644))
+	refuse(true, "argument ABI")
+	testcheck.NoError(t, os.WriteFile(ampere, []byte(strings.Replace(sm80, ".u64", ".u32", 1)), 0o644))
 	testcheck.NoError(t, run(root, true))
 	testcheck.NoError(t, run(root, false))
 }

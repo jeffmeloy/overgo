@@ -27,6 +27,8 @@ type kernelManifest struct {
 type kernelModule struct {
 	Asset           string                 `json:"asset"`
 	AssetSHA256     string                 `json:"assetSha256"`
+	SM80Asset       string                 `json:"sm80Asset"`
+	SM80AssetSHA256 string                 `json:"sm80AssetSha256"`
 	Functions       []string               `json:"functions"`
 	ArgumentLayouts []kernelArgumentLayout `json:"argumentLayouts"`
 }
@@ -113,13 +115,16 @@ func generateKernelManifest(document []byte) ([]byte, error) {
 	fmt.Fprintln(&output)
 	fmt.Fprintln(&output, "package kernel")
 	fmt.Fprintln(&output)
+	fmt.Fprintln(&output, `import _ "embed"`)
+	fmt.Fprintln(&output)
 	fmt.Fprintln(&output, "const (")
 	fmt.Fprintf(&output, "\tBundleABIVersion = %d\n", manifest.ABIVersion)
 	fmt.Fprintf(&output, "\tBundleTarget = %q\n", manifest.Target)
 	fmt.Fprintf(&output, "\tBundleDefaultThreads = %d\n", manifest.DefaultThreads)
 	fmt.Fprintf(&output, "\tBundleVAEConvTile = %d\n", manifest.VAEConvTile)
 	for _, module := range manifest.Modules {
-		if module.Asset == "" || module.AssetSHA256 == "" {
+		if module.Asset == "" || module.AssetSHA256 == "" || module.SM80AssetSHA256 == "" ||
+			module.SM80Asset != filepath.ToSlash(filepath.Join(filepath.Dir(module.Asset), "sm80", filepath.Base(module.Asset))) {
 			return nil, errors.New("CUDA kernel asset identity is incomplete")
 		}
 		fmt.Fprintf(
@@ -131,13 +136,16 @@ func generateKernelManifest(document []byte) ([]byte, error) {
 	}
 	fmt.Fprintln(&output, ")")
 	fmt.Fprintln(&output)
+	for _, module := range manifest.Modules {
+		fmt.Fprintf(&output, "//go:embed sm80/%s\nvar sm80%sPTX []byte\n\n", filepath.Base(module.SM80Asset), assetIdentifier(module.Asset))
+	}
 	fmt.Fprintln(&output, "var bundleAssets = [...]bundleAsset{")
 	for _, module := range manifest.Modules {
 		identifier := assetIdentifier(module.Asset)
 		fmt.Fprintf(
 			&output,
-			"\t{name: %q, data: %sPTX, sha256: %sSHA256},\n",
-			filepath.Base(module.Asset), identifier, identifier,
+			"\t{name: %q, data: %sPTX, sha256: %sSHA256, sm80: sm80%sPTX, sm80SHA256: %q},\n",
+			filepath.Base(module.Asset), identifier, identifier, identifier, module.SM80AssetSHA256,
 		)
 	}
 	fmt.Fprintln(&output, "}")

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,17 +16,12 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// Test a shift in the generated sound only. The end of the preceding
-// clip includes a tapered partial tick. The new decode has different
-// future context there, even if it copies every shared audio latent.
+// Compare generated sound on the source clock, before endpoint padding.
 func TestH3GeneratedOverlapPhase(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "long-controls")
-	const cut = ref2vaContext * audioRate / refFPS
 	var previous []float32
 	var first []float32
-	var worse, better int
-	var worst [2]float64
 	for i, digest := range []string{
 		"b487c5170e594ad9df67b062c86cdf710b9b5170130614f7262f74af2eddee92",
 		"b2b8ea120c24e6bb2977c369b8431ec3c28e8b8cbccbdcc2b42afa0c3e1ec637",
@@ -52,34 +48,9 @@ func TestH3GeneratedOverlapPhase(t *testing.T) {
 			checkMixedSoundClocks(t, o, first, tracks.clip.AudioLatent)
 		}
 		if i > 0 {
-			from := len(previous)/2 - cut
-			delta := audioTicks(56-ref2vaContext, refFPS)*audioHop - from
-			for c := range 2 {
-				var steps [2]float64
-				for arm, shift := range []int{0, delta} {
-					r, high := heldSoundMatch(previous, wave, from, shift, c)
-					jump := math.Abs(float64(wave[(cut-shift)*2+c] - previous[len(previous)-2+c]))
-					steps[arm] = jump
-					worst[arm] = max(worst[arm], jump)
-					t.Logf("hop %d ch %d shift %d r %.5f jump %.6f first-difference ratio %.5f", i+1, c, shift, r, jump, high)
-					if arm == 1 && math.Round(r*1000) != 1000 {
-						t.Fatal("phase adjustment failed inside overlap")
-					}
-				}
-				if steps[1] > steps[0] {
-					worse++
-				} else if steps[1] < steps[0] {
-					better++
-				}
-			}
+			checkGeneratedJoin(t, previous, wave, 56)
 		}
 		previous = wave
-	}
-	// A fixed shift fails the boundary test on both stereo channels of
-	// two joins. Do not spend another decode or replace the cached track.
-	t.Logf("cut improvements %d regressions %d peak jumps %.6f", better, worse, worst)
-	if worse != 4 || better != 4 || worst[1] <= worst[0] {
-		t.Fatal("reassess the generated sound shift")
 	}
 }
 
@@ -111,31 +82,17 @@ func checkMixedSoundClocks(t *testing.T, o FL2VAOutput, first, second []float32)
 			return wave.Samples
 		}
 		prev, shot := decode(a, frames), decode(b, next)
-		at := (n - len(opening)/rows) * audioHop
-		for c := range 2 {
-			var xx, yy, xy float64
-			for j := audioRate / 4; j < audioRate/2; j++ {
-				x, y := float64(prev[2*(at+j)+c]), float64(shot[2*j+c])
-				xx += x * x
-				yy += y * y
-				xy += x * y
-			}
-			r := xy / math.Sqrt(xx*yy)
-			t.Logf("%d to %d frames channel %d phase %d r %.6f", frames, next, c, at-(frames-ref2vaContext)*audioRate/refFPS, r)
-			if math.Round(r*1000) != 1000 {
-				t.Fatal("mixed phase mismatch")
-			}
-		}
+		checkGeneratedJoin(t, prev, shot, frames)
 	}
 }
 
 // Use the middle half of the hold to exclude the decoder edges. Compare
 // waveform correlation and the energy in changes between adjacent samples.
-func heldSoundMatch(prev, shot []float32, from, shift, c int) (float64, float64) {
+func heldSoundMatch(prev, shot []float32, from, c int) (float64, float64) {
 	const cut = ref2vaContext * audioRate / refFPS
 	var xx, xy, yy, dx, dy float64
 	for j := cut / 4; j < 3*cut/4; j++ {
-		a, b := (from+j)*2+c, (j-shift)*2+c
+		a, b := (from+j)*2+c, j*2+c
 		x, y := float64(prev[a]), float64(shot[b])
 		xx += x * x
 		xy += x * y
@@ -145,4 +102,51 @@ func heldSoundMatch(prev, shot []float32, from, shift, c int) (float64, float64)
 		dy += v * v
 	}
 	return xy / math.Sqrt(xx*yy), dy / dx
+}
+
+func checkGeneratedJoin(t *testing.T, prev, wave []float32, frames int) {
+	t.Helper()
+	const cut = ref2vaContext * audioRate / refFPS
+	total := len(prev) / 2
+	realEnd := min(total, audioTicks(frames, refFPS)*audioHop)
+	origin := audioTicks(frames-ref2vaContext, refFPS) * audioHop
+	from := total - cut
+	shift := origin - from
+	actual := ref2vaSoundPhase(ref2vaOverhang([4]int{fl2vaLatentFrames(frames), 1, 1, audioTicks(frames, refFPS)}), audioTicks(frames, refFPS)-audioTicks(frames-ref2vaContext, refFPS))
+	if actual != shift {
+		t.Fatalf("phase %d want %d", actual, shift)
+	}
+	started := time.Now()
+	aligned := testcheck.Must(alignRef2VASound(t.Context(), wave, audioStreams, actual))(t)
+	t.Logf("phase correction %s", time.Since(started))
+	if len(aligned) != len(wave) || !slices.Equal(aligned[len(aligned)-audioHop*2:], wave[len(wave)-audioHop*2:]) {
+		t.Fatal("changed the duration or final tick")
+	}
+	if shift == 0 && !slices.Equal(aligned, wave) {
+		t.Fatal("retimed an aligned continuation")
+	}
+	for c := range 2 {
+		r, high := heldSoundMatch(prev, aligned, from, c)
+		// Monitor the last full decoder tick before padding, separately
+		// from the point where the container's artificial fade reaches zero.
+		var diff, sum, rawDiff, before, after float64
+		for j := realEnd - audioHop; j < realEnd; j++ {
+			x, y := float64(prev[2*j+c]), float64(aligned[2*(j-from)+c])
+			diff += (x - y) * (x - y)
+			old := float64(wave[2*(j-from)+c])
+			rawDiff += (x - old) * (x - old)
+			fade := float64(j-realEnd+audioHop) / audioHop
+			before += fade * (1 - fade) * (x - old) * (x - old)
+			after += fade * (1 - fade) * (x - y) * (x - y)
+			sum += x*x + y*y
+		}
+		t.Logf("real tick SSE %.6g -> %.6g crossfade cancellation %.6g -> %.6g", rawDiff, diff, before, after)
+		if shift != 0 && !(diff < rawDiff && after < before) {
+			t.Errorf("phase correction failed to reduce pre-taper error and cancellation")
+		}
+		t.Logf("frames %d ch %d phase %d correlation %.6f first differences %.5f last real tick residual %.4f", frames, c, shift, r, high, diff/sum)
+		if math.Round(1000*r) != 1000 || aligned[2*cut+c] != wave[2*(total-origin)+c] || aligned[2*(realEnd-from-1)+c] != wave[2*(realEnd-origin-1)+c] {
+			t.Errorf("frames %d channel %d skipped or repeated sound at the video trim", frames, c)
+		}
+	}
 }

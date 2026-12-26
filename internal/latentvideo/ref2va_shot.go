@@ -250,6 +250,9 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		{Steps: p.RefineSteps, Denoise: p.RefineDenoise, Seed: shot.Seed + p.RefineSeed, Opening: openings.video[1], openingAudio: openings.sound},
 	}
 	clips.driving = shot.DrivingAudio
+	if clips.driving == nil && openings.guide != nil {
+		clips.phase = ref2vaSoundPhase(openings.guide.Overhang, len(openings.sound)/(audioStreams*audioChannels))
+	}
 	var driving []float32
 	var pack ref2vaPack
 	for i, name := range [2]string{"pass-one", "refine"} {
@@ -488,6 +491,7 @@ func (r *Ref2VARuntime) Close() error {
 // Ref2VAClips holds the first pass and, for final output, the upscaled and refined latents.
 // A saved tail contains the end of both passes and, on a first hop, the drift reference.
 type Ref2VAClips struct {
+	phase                          int
 	playback                       *ref2vaPlayback
 	driving                        *media.DecodedAudio
 	preview                        image.Point // only an explicit draft has a pixel resize target

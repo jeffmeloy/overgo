@@ -205,6 +205,10 @@ func TestH3HeldSoundPhase(t *testing.T) {
 		_, sound, _, err := tail.Opening(latentimage.H3AVRequest{Height: 1, Width: 1, Frames: 17})
 		testcheck.NoError(t, err)
 		first, last := ((frames-22)*5+1)/3, (frames*5+1)/3
+		phase := ref2vaSoundPhase(tail.Overhang, len(sound)/(audioChannels*audioStreams))
+		if phase != first*audioHop+ref2vaContext*audioRate/refFPS-frames*audioRate/refFPS {
+			t.Fatalf("%d frames shifted by %d", frames, phase)
+		}
 		if grid[3] != last || len(sound) != 64*(last-first) {
 			t.Fatalf("%d frames: wanted ticks [%d,%d), got %d ending at %d", frames, first, last, len(sound)/64, grid[3])
 		}

@@ -29,13 +29,14 @@ type ref2vaPlayback struct {
 	sound struct {
 		latent string
 		frames int
+		phase  int
 		format recipecontract.AudioFormat
 	}
 	generated media.DecodedAudio
 	clip      EncodedVideo
 }
 
-func (p *ref2vaPlayback) play(ctx context.Context, o FL2VAOutput, tracks fl2vaTracks, driving *media.DecodedAudio) (EncodedVideo, error) {
+func (p *ref2vaPlayback) play(ctx context.Context, o FL2VAOutput, tracks fl2vaTracks, driving *media.DecodedAudio, phase int) (EncodedVideo, error) {
 	if p == nil {
 		return o.mux(ctx, tracks)
 	}
@@ -51,6 +52,7 @@ func (p *ref2vaPlayback) play(ctx context.Context, o FL2VAOutput, tracks fl2vaTr
 	}
 	next.picture.latent = artifact.SHA256Hex(driver.Bytes(tracks.clip.VideoLatent))
 	next.sound.frames = v.Frames
+	next.sound.phase = phase
 	if driving != nil {
 		next.sound.format = driving.Format
 		next.sound.latent = artifact.SHA256Hex(driver.Bytes(driving.Samples))

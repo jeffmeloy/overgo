@@ -59,18 +59,16 @@ func ResamplePoly(ctx context.Context, destination, x []float32, up, down int, t
 		}
 		center := index*down + half
 		var sum float64
-		for tapIndex, tap := range taps {
-			u := center - tapIndex
-			if u < 0 {
+		// Only taps congruent to the centre modulo up ever see a sample.
+		// Walk this phase in the original summation order.
+		for tapIndex, input := center%up, center/up; tapIndex < len(taps) && input >= 0; input-- {
+			if input < len(x) {
+				sum += float64(x[input]) * taps[tapIndex]
+			}
+			if up >= len(taps)-tapIndex {
 				break
 			}
-			if u%up != 0 {
-				continue
-			}
-			input := u / up
-			if input < len(x) {
-				sum += tap * float64(x[input])
-			}
+			tapIndex += up
 		}
 		destination[index] = float32(sum)
 		if !checked.Finite32(destination[index]) {

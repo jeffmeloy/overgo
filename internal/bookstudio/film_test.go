@@ -65,6 +65,22 @@ func newServed(t *testing.T) *served {
 	return m
 }
 
+const clipWidth, clipHeight = 224, 128
+
+// smallScreen cuts and reviews the clips at their own size. Both passes are a sixth of the usual size,
+// rounded to the model's grid of 32 pixels. The frame and sample rates stay the same.
+// Like the data root in newServed, the screen belongs to one serial test, until its server has stopped.
+func smallScreen(t *testing.T) *served {
+	original := limitsNow
+	screen := original()
+	screen.FirstWidth.Value, screen.FirstHeight.Value = 160, 96
+	screen.Width.Value, screen.Height.Value = clipWidth, clipHeight
+	screen.LookedWidth.Value, screen.LookedHeight.Value = clipWidth, clipHeight
+	limitsNow = func() limits { return screen }
+	t.Cleanup(func() { limitsNow = original })
+	return newServed(t)
+}
+
 func (m *served) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body := string(testcheck.Must(io.ReadAll(r.Body))(m.t))
 	m.asked = append(m.asked, r.URL.Path+" "+body)
@@ -194,14 +210,23 @@ func tone(seconds float64) []float32 {
 	return sound
 }
 
+var clipFixtures sync.Map // [frames, shade, from] to the MP4 before a take adds its own box
+
 // clip is grey and loud from a frame on, and black and silent before it, with a grain that moves all the time.
 func clip(t *testing.T, frames, shade, from int) []byte {
+	shade = 40 + shade%60
+	key := [3]int{frames, shade, from}
+	if data, ok := clipFixtures.Load(key); ok {
+		return bytes.Clone(data.([]byte))
+	}
 	folder := t.TempDir()
 	testcheck.Must(ffmpeg(context.Background(), folder,
-		"-f", "lavfi", "-i", fmt.Sprintf("color=c=black:s=224x128:r=24,drawbox=c=gray@0.%02d:t=fill:enable='gte(n,%d)',noise=alls=12:allf=t", 40+shade%60, from),
+		"-f", "lavfi", "-i", fmt.Sprintf("color=c=black:s=%dx%d:r=24,drawbox=c=gray@0.%02d:t=fill:enable='gte(n,%d)',noise=alls=12:allf=t", clipWidth, clipHeight, shade, from),
 		"-f", "lavfi", "-i", fmt.Sprintf("sine=f=500:r=48000,volume=0:enable='lt(t,%d/24)'", from),
 		"-frames:v", fmt.Sprint(frames), "-t", fmt.Sprint(float64(frames)/24), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "clip.mp4"))(t)
-	return testcheck.Must(os.ReadFile(filepath.Join(folder, "clip.mp4")))(t)
+	data := testcheck.Must(os.ReadFile(filepath.Join(folder, "clip.mp4")))(t)
+	clipFixtures.Store(key, bytes.Clone(data))
+	return data
 }
 
 // river is a film of three short shots in two chapters: one with a spoken line, one with a loudspeaker, one without words.
@@ -274,7 +299,7 @@ func TestAFilmLosesNoChange(t *testing.T) {
 }
 
 func TestAFilmIsMadeOfWhatItNeeds(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := m.create(river()).ID
 	// A person looks at the pictures before anything is drawn from them, and gives one of their own.
 	testcheck.NoError(t, m.run(id, Drawing))
@@ -403,7 +428,7 @@ func TestWhatCannotBeMadeIsLeftAndNamed(t *testing.T) {
 }
 
 func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := m.create(river()).ID
 	m.refuse = func(path, body string) bool {
 		return path == "/v1/videos/generations" && strings.Contains(body, "turns. No one speaks.")
@@ -431,7 +456,7 @@ func TestARunAfterOneThatFailedMakesWhatIsMissing(t *testing.T) {
 
 // A review that could not be made used to count as one that found nothing.
 func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	film := river()
 	film.Models.Look, film.Models.Listen, film.Retakes = "eyes", "ears", 2
 	id := m.create(film).ID
@@ -490,7 +515,7 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 
 // FFmpeg used to choose the frames, and left out the end of a take, where most of its faults are.
 func TestALookSeesATakeToItsEnd(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	film := river()
 	film.fill()
 	film.Models.Look = "eyes"
@@ -855,7 +880,7 @@ func TestALongTakeIsListedShotByShot(t *testing.T) {
 
 // A take of three shots: each is drawn from the end of the one before it, and all are held to the colours of the first.
 func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	film := river()
 	shots := slices.Concat(film.Script.Scenes[0].Shots, film.Script.Scenes[1].Shots)
 	shots[1].Opens, shots[2].Opens = InTake, InTake

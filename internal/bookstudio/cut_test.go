@@ -53,7 +53,7 @@ func (m *served) loudness(film, file string) func(frame int) float64 {
 }
 
 func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := filmed(m).ID
 	testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
 		f.Titles = true
@@ -165,7 +165,7 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 // half of the frames that the two share, and it comes out of it over the other half. Both clips are bright all through, so
 // that a dissolve of the two would show no dark frame.
 func TestAShotComesThroughBlack(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := filmed(m).ID
 	bright := m.keep(clip(t, 60, 0, 0), "video/mp4")
 	film := testcheck.Must(m.Change(context.Background(), id, func(f *Film) error {
@@ -195,7 +195,7 @@ func TestAShotComesThroughBlack(t *testing.T) {
 // put together all the same: the picture and the sound then go out over the whole shot. The fade used to start before the
 // shot did, which FFmpeg refuses.
 func TestAChapterEndsWithAShotShorterThanItsFade(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := filmed(m).ID
 	for _, cut := range []struct {
 		shot     string
@@ -219,7 +219,7 @@ func TestAChapterEndsWithAShotShorterThanItsFade(t *testing.T) {
 // down or brings it to the loudness of a voice. The sound is that of the chapter's own file: the film's loudness is evened
 // out after it, which raises what follows a silence.
 func TestTheSoundOfAShotComesInEvenly(t *testing.T) {
-	m := newServed(t)
+	m := smallScreen(t)
 	id := filmed(m).ID
 	silent, loud := m.keep(clip(t, 60, 0, 60), "video/mp4"), m.keep(clip(t, 60, 0, 0), "video/mp4")
 	unheard := Made{File: m.keep(testcheck.Must(media.EncodeWAVPCM16(make([]float32, 44100), 44100))(t), "audio/wav"), Seconds: 1}

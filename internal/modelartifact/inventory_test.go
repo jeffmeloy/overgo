@@ -253,7 +253,8 @@ func TestVerifyClaimsHashesOnlyMovedShards(t *testing.T) {
 	path := writeSplitGGUFFixture(t)
 	file := testcheck.Must(gguf.Open(path))(t)
 	defer file.Close()
-	claims := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t).Claims
+	was := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel))(t)
+	claims := was.Claims
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
 	// A stopped caller would hear of any read.
@@ -272,5 +273,9 @@ func TestVerifyClaimsHashesOnlyMovedShards(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(second, data, 0o600))
 	if err := VerifyClaims(t.Context(), file, claims); !errors.Is(err, artifact.ErrContentMismatch) {
 		t.Fatalf("verified claims for a changed file: %v", err)
+	}
+	// The earlier inventory does not claim the bytes it never saw.
+	if now := testcheck.Must(FromGGUFContext(t.Context(), file, artifact.KindModel, was.Claim))(t); now.Manifest.ID == was.Manifest.ID {
+		t.Fatal("a changed file kept the identity of its earlier bytes")
 	}
 }

@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "review-ends",
-      "title": "Close what the review of 12-25 left open.",
-      "steps": [
-        {
-          "id": "moved-bytes",
-          "title": "Require that a rewritten model file loses its earlier identity, and hold a pass by the pictures its second process compares.",
-          "verify": "go test -count=1 ./internal/modelartifact -run '^TestVerifyClaimsHashesOnlyMovedShards$'",
-          "files": [
-            "internal/latentimage/zimage_offload_model_test.go",
-            "internal/modelartifact/inventory_test.go"
-          ],
-          "rationale": "SQA-1027 and SQA-1034, both checked. Since 0226eba5b a load trusts the identity its inventory claims; the comparison that drops the claim of a rewritten file can go with no test failing. And the pass of TestZImageCappedCaptionChange names neither recorded picture, because only its child opens them, so it would stand if they changed. Both are a few lines in the tests there are. To note recordings for every child instead would have 487 tests, 3.1 hours, run again."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

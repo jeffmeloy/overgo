@@ -151,12 +151,25 @@ func runTurboBudget(t *testing.T, gib, marker string) processcontrol.Receipt {
 
 func TestZImageCappedCaptionChange(t *testing.T) {
 	const child = "OVERGO_TEST_CAPPED_CAPTION"
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	// The first two changing prompts from the full-stack HTTP control. Both processes open its pictures: a pass keeps
+	// no note of a recording that only a second process read.
+	pins := []struct{ prompt, hash string }{
+		{"a hammer on a table", "450775c6c346acb730680823f58ba2d12030298ef4eb7f022de90fde916470e2"},
+		{"A grey and orange fire hydrant next to a street.", "a81486ab4437d620914b7d2fe6fedbe386bc6744fefb6a9da3e1d80ca8083dd4"},
+	}
+	controls := make([][]byte, len(pins))
+	for i, pin := range pins {
+		path := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-http", "heldout", "z-held-native", strconv.Itoa(42+i)+".png")
+		if controls[i] = testcheck.Must(artifact.ReadContentFile(path))(t); artifact.SHA256Hex(controls[i]) != pin.hash {
+			t.Fatalf("%s is not the recorded control", path)
+		}
+	}
 	if os.Getenv(child) == "" {
 		runTurboBudget(t, "16", child+"=1")
 		return
 	}
 	ctx := t.Context()
-	roots := testcheck.Must(dataroot.Resolve())(t)
 	files, profile, err := ResolvePackedFiles(roots.References("z-image-turbo", "f3474f68ad26d594"))
 	testcheck.NoError(t, err)
 	r := Request{Width: 1024, Height: 1024, Seed: 42, Steps: 8}
@@ -164,16 +177,10 @@ func TestZImageCappedCaptionChange(t *testing.T) {
 	defer func() { testcheck.NoError(t, s.Close()) }()
 	s.hostWeights = make(map[string][]byte)
 	var first *ZImageDenoiser
-	// The first two changing prompts from the full-stack HTTP control.
-	for i, pin := range []struct{ prompt, hash string }{
-		{"a hammer on a table", "450775c6c346acb730680823f58ba2d12030298ef4eb7f022de90fde916470e2"},
-		{"A grey and orange fire hydrant next to a street.", "a81486ab4437d620914b7d2fe6fedbe386bc6744fefb6a9da3e1d80ca8083dd4"},
-	} {
+	for i, pin := range pins {
 		r.Prompt = pin.prompt
 		out := testcheck.Must(s.Draw(ctx, r))(t)
-		path := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "packed-http", "heldout", "z-held-native", strconv.Itoa(42+i)+".png")
-		control := testcheck.Must(artifact.ReadContentFile(path))(t)
-		if artifact.SHA256Hex(control) != pin.hash || !bytes.Equal(turboPixels(t, r, control), turboPixels(t, r, out.PNG)) {
+		if !bytes.Equal(turboPixels(t, r, controls[i]), turboPixels(t, r, out.PNG)) {
 			t.Fatalf("%q differs from full HTTP control", pin.prompt)
 		}
 		if first == nil {

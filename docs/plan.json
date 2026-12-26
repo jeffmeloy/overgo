@@ -22,6 +22,21 @@
       ]
     },
     {
+      "id": "generation-controls",
+      "title": "Expose Generation model choices with their controls after the shot composer loads.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Expose Generation model choices with their controls after the shot composer loads.",
+          "verify": "go test -count=1 ./internal/server -run '^TestSimpleGenerationJourney$'",
+          "files": [
+            "internal/server/webui/workflow.js",
+            "internal/server/simple_generation_test.go"
+          ]
+        }
+      ]
+    },
+    {
       "id": "studio-video",
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [

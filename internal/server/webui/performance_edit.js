@@ -7,7 +7,7 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
   const { duration, currentTime: origin } = picture;
   const visible = keys.filter(k => !k.occluded);
   const speakers = Object.keys(portraits).filter(id => portraits[id].file);
-  const person = menu("Person editor", [["character", "Transfer to presenter"]], "Aligned take");
+  const person = menu("Person editor", [["character", "Frontal portrait overlay"]], "Aligned take");
   const wardrobe = menu("Wardrobe editor", [...(boxed ? [["boxes", "Fit to tracked boxes"]] : []),
     ["corners", "Mark four corners per pose"]], "Aligned take");
   person.onchange = wardrobe.onchange = showMethod;
@@ -128,7 +128,7 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
     neutral.oninput = neutral.onchange = seek;
     consent.onchange = clear;
     host.append(grid(field("Replacement presenter", presenter), field("I have permission to replace this performer and use this likeness", consent)),
-      note("Choose a frontal frame with open eyes and a relaxed, closed mouth. Mark both faces from screen left to right, then the mouth."),
+      note("This 2D overlay follows a front-facing performer. For a head turn or profile, use an aligned take. Choose a frame with open eyes and a relaxed, closed mouth. Mark the eyes from screen left to right, then the mouth on both faces."),
       field("Neutral frame", neutral), time, grid(original.host, target));
     api.get("/artifacts?id=" + encodeURIComponent(source)).then(result => {
       if (!neutral.isConnected) return;

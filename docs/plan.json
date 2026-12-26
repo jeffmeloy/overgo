@@ -66,16 +66,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "overlay-scope",
-          "title": "Show the limits of the frontal portrait overlay before marking a face.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioPerformanceEdits$'",
-          "files": [
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1041. The measured operation is a 2D overlay. Name it and direct profile and head turn edits to aligned takes. The original fixed-crop distance verifies placement only. Test generative identity, turns and seams separately."
-        },
-        {
           "id": "long-turn",
           "title": "Keep longer spoken replies synchronized when the renderer falls behind.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserLongAvatarPlayback$'",

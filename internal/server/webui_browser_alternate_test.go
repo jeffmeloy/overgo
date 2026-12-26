@@ -326,6 +326,8 @@ func TestWebUIBrowserBookStudioPerformanceEdits(t *testing.T) {
   return laneShown(get("Person editor"));
 })()`)
 	check(`(set("Person editor","character"), !laneShown(get("Edited file")) &&
+  get("Person editor").selectedOptions[0].textContent==="Frontal portrait overlay" &&
+  panel.innerText.includes("2D overlay") && panel.innerText.includes("head turn or profile") &&
   panel.innerText.includes("Missing · it waits for the picture of Tomas") && get("Replacement presenter").options.length===3 && !get("Replacement presenter").innerText.includes("Missing"))`)
 	check(`(set("Replacement presenter","Actor"),get("Likeness permission").click(),
   set("Replacement presenter","Ines"),!get("Likeness permission").checked)`)

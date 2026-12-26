@@ -207,8 +207,9 @@ func scorePerformance(t *testing.T, before, after, ref []byte, require bool) per
 		} else {
 			quiet += b.lip
 		}
-		// Compare the face itself to the two pinned identities, including
-		// both lenses, temples and cheeks. Exclude the panel and clothing.
+		// Check placement of this frontal overlay against its exact source
+		// crop. Pixel distance cannot judge identity across framing changes
+		// or the realism of a generated face during a turn.
 		var old, new int64
 		for y := 154; y < 276; y++ {
 			for x := 132; x < 296; x++ {
@@ -232,7 +233,7 @@ func scorePerformance(t *testing.T, before, after, ref []byte, require bool) per
 	if xx > 0 && yy > 0 {
 		correlation = (product - sx*sy/52) / math.Sqrt(xx*yy)
 	}
-	t.Logf("portrait %d/52, 4 hidden, eye displacement error %.1f (static %.1f), lip similarity %.4f, speaking %.0f vs quiet %.0f", matched, pose, still, correlation, spoken, quiet)
+	t.Logf("closer to aligned portrait pixels %d/52, 4 hidden, eye displacement error %.1f (static %.1f), lip similarity %.4f, speaking %.0f vs quiet %.0f", matched, pose, still, correlation, spoken, quiet)
 	// A time-shifted performance can get the two windows right. The
 	// speaking phrase must correlate best at the original timing. A
 	// circular shift leaves both means and magnitudes unchanged.

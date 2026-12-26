@@ -138,6 +138,7 @@ func oscillatorVideoExecutor() capabilityruntime.Executor {
 func videoCapability() Capability {
 	return Capability{
 		Resolve: resolveVideoSource,
+		Avatar:  latentvideo.RealitaRenderer(),
 		Execute: capabilityruntime.ExecutorCatalog{
 			modelrecipe.ModuleLatentVideoPrepare:     lazyExecutor(latentVideoGeneration),
 			modelrecipe.ModuleReferenceVideoPrepare:  lazyExecutor(videoEdit),

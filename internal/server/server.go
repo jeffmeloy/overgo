@@ -527,6 +527,7 @@ const modelVerificationHeader = "X-Overgo-Model-Verification"
 type Handler struct {
 	config   Config
 	inflight inflightRegistry
+	avatars  avatarSessions
 	// runs remembers the numbered workflow submissions, so a repeat starts nothing.
 	runs    runLedger
 	fantasi fantasiMetadata

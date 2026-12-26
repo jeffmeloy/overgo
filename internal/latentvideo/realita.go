@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"path/filepath"
 	"strings"
 
@@ -18,20 +17,21 @@ import (
 // RealitaRequest drives one RefA2V turn. Prompt describes the portrait
 // and scene, Motion the action throughout. BudgetBytes optionally limits
 // each video VAE session. The caller owns the portrait and original PCM.
-type RealitaRequest struct {
-	Portrait       image.Image
-	DrivingAudio   media.DecodedAudio
-	Prompt, Motion string
-	Width, Height  int
-	Seed           int64
-	BudgetBytes    uint64
-}
+type RealitaRequest media.AvatarRequest
 
-// RealitaFrame borrows signed planar RGB for one synchronous callback.
-// [SampleStart,SampleEnd) indexes the original recording per channel.
-type RealitaFrame struct {
-	Index, SampleStart, SampleEnd int
-	RGB                           []float32
+type RealitaFrame = media.AvatarFrame
+
+// RealitaRenderer binds the live video catalog to the MP4 renderer's frame source.
+func RealitaRenderer() media.AvatarRenderer {
+	return media.AvatarRenderer{
+		Plan: func(r media.AvatarRequest) (media.AvatarClock, error) {
+			plan, err := RealitaRequest(r).plan()
+			return plan.AvatarClock, err
+		},
+		Stream: func(ctx context.Context, root string, r media.AvatarRequest, sink func(media.AvatarFrame) error) error {
+			return StreamRealita(ctx, root, RealitaRequest(r), sink)
+		},
+	}
 }
 
 func (r RealitaRequest) plan() (RealitaPlan, error) {

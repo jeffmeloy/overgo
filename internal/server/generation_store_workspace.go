@@ -30,6 +30,7 @@ import (
 // controls a stage's request declares for a model directory, and the
 // media artifact an executor's output becomes.
 type generationCatalog struct {
+	Avatar  media.AvatarRenderer
 	Execute map[recipe.Task]capabilityruntime.Executor
 	// Preview shows, per task that previews, what a run reads of its input before any run (a MOSS depth section's map).
 	Preview       map[recipe.Task]capabilityruntime.Executor
@@ -54,6 +55,7 @@ func BindGenerationCatalog[
 		// Leveller reports what reads the levels of the capability's answer from a model's directory, nil where its
 		// answer has none.
 		Leveller() func(directory string) ([]float64, error)
+		AvatarRenderer() media.AvatarRenderer
 	},
 ](
 	catalog map[recipe.Task]Capability,
@@ -62,7 +64,11 @@ func BindGenerationCatalog[
 ) generationCatalog {
 	execute, preview := make(map[recipe.Task]capabilityruntime.Executor, len(catalog)), map[recipe.Task]capabilityruntime.Executor{}
 	levels := map[recipe.Task]func(string) ([]float64, error){}
+	var avatar media.AvatarRenderer
 	for task, capability := range catalog {
+		if task == recipe.TaskVideoGen {
+			avatar = capability.AvatarRenderer()
+		}
 		execute[task] = capability.Executor()
 		if previewer := capability.Previewer(); previewer != nil {
 			preview[task] = previewer
@@ -72,6 +78,7 @@ func BindGenerationCatalog[
 		}
 	}
 	return generationCatalog{
+		Avatar:  avatar,
 		Execute: execute,
 		Preview: preview,
 		Controls: func(entry recipe.ModuleID, directory string) ([]workflowControl, string) {
@@ -226,11 +233,15 @@ func (workspace *storeGenerationWorkspace) listing(entry discovery.CatalogEntry,
 			refusal = fmt.Sprintf("the levels of the model's answer are unavailable: %v", err)
 		}
 	}
+	var avatar media.AvatarRenderer
+	if definition.Task == recipe.TaskVideoGen && directory != "" && nativeControl(declared, "reference_1").Media == "image" && nativeControl(declared, "driving_audio").Media == "audio" {
+		avatar = workspace.catalog.Avatar
+	}
 	return WorkflowCapability{
 		Task: definition.Task, Recipe: definition.ID, Stages: stages,
 		Inputs: definition.Inputs, Outputs: definition.Outputs, Controls: declared, Levels: levels,
 		Model: entry.Model, Name: filepath.Base(directory), Location: entry.Location, Refusal: refusal, Verification: state,
-		execution: execution, directory: directory,
+		execution: execution, directory: directory, avatar: avatar,
 	}, true
 }
 

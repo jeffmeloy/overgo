@@ -282,8 +282,10 @@ func (recorder *statusRecorder) WriteHeader(status int) {
 func (recorder *statusRecorder) Unwrap() http.ResponseWriter { return recorder.ResponseWriter }
 
 // Flush keeps a streamed route streaming: the handlers find the flusher by asserting it on the writer.
-func (recorder *statusRecorder) Flush() {
-	_ = http.NewResponseController(recorder.ResponseWriter).Flush()
+func (recorder *statusRecorder) Flush() { _ = recorder.FlushError() }
+
+func (recorder *statusRecorder) FlushError() error {
+	return http.NewResponseController(recorder.ResponseWriter).Flush()
 }
 
 // serveInventoryChange serves an inventory route and, when a call other than

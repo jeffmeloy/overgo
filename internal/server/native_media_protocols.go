@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,10 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 	started := time.Now()
 	capability, fields, ok := h.nativeWorkflowRequest(response, request, task)
 	if !ok {
+		return
+	}
+	if task == recipe.TaskVideoGen && request.Header.Get("Accept") == "text/event-stream" {
+		h.avatarStream(response, request, capability, fields)
 		return
 	}
 	format, err := takeNativeString(fields, "response_format")
@@ -320,4 +325,70 @@ func takeNativeString(fields map[string]json.RawMessage, name string) (string, e
 		return "", err
 	}
 	return value, nil
+}
+
+// The operation owns the writer until Wait joins it, including on disconnect.
+// Its ID is the turn ID. A replacement joins the old handler before announcing
+// its own clock, so neither a late callback nor a terminal write can cross turns.
+func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c WorkflowCapability, fields map[string]json.RawMessage) {
+	if h.repository == nil || c.avatar.Plan == nil || c.avatar.Stream == nil {
+		writeError(w, http.StatusNotImplemented, errorCodeUnsupportedOperation, "live video requires a local video recipe with reference_1 and driving_audio")
+		return
+	}
+	refs := nativeReferences{h: h, ctx: r.Context()}
+	if err := refs.visualFields(c.Task, c.Controls, fields); err != nil {
+		writeInvalidRequest(w, err)
+		return
+	}
+	var input avatarInput
+	raw, err := json.Marshal(fields)
+	if err == nil {
+		err = strictjson.DecodeBytes(raw, &input)
+	}
+	if err != nil || strings.TrimSpace(input.Session) == "" || !input.Portrait.Valid() || !input.Audio.Valid() {
+		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and driving_audio")))
+		return
+	}
+	ctx, release := h.avatars.begin(r.Context(), input.Session, h.config.MaxConcurrent)
+	if release == nil {
+		writeError(w, http.StatusTooManyRequests, "server_busy", "all live video sessions are busy")
+		return
+	}
+	defer release()
+	if ctx.Err() != nil {
+		return
+	}
+	turn, err := input.prepare(ctx, h.repository, c.avatar)
+	if err != nil {
+		if ctx.Err() == nil {
+			writeInvalidRequest(w, err)
+		}
+		return
+	}
+	id, err := h.operations.Submit(ctx, operation.Request{Task: c.Task, Recipe: c.Recipe}, func(execution context.Context, reporter operation.Reporter) (operation.Completion, error) {
+		return h.executeObservedOperation(execution, reporter, c.Task, c.Recipe, c.model, func(execution context.Context, reporter operation.Reporter) (operation.Completion, error) {
+			return turn.serve(execution, w, reporter.OperationID(), h.repository, c)
+		})
+	})
+	if err != nil {
+		writeGenerationError(w, err)
+		return
+	}
+	status, err := h.operations.Wait(context.WithoutCancel(ctx), id)
+	if ctx.Err() != nil {
+		return
+	}
+	if turn.stream == nil {
+		if err == nil {
+			err = errors.New(cmp.Or(status.Failure, "live video stopped before playback"))
+		}
+		writeGenerationError(w, err)
+		return
+	}
+	defer interruptResponseWrite(ctx, w)()
+	if err != nil {
+		emitNamedGenerationError(turn.stream.named, "error", err)
+		return
+	}
+	turn.stream.named(string(status.State), status)
 }

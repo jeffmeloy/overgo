@@ -17,6 +17,7 @@ import (
 	"overgo/internal/enhancerchat"
 	"overgo/internal/heldfile"
 	"overgo/internal/jsonfile"
+	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -52,6 +53,7 @@ type Capability struct {
 	// point value, which a reader of the forecast's flat list needs to take it in steps; nil where the capability's
 	// answer has no such layout.
 	Levels func(directory string) ([]float64, error)
+	Avatar media.AvatarRenderer
 }
 
 // Executor reports the capability's executor, so a consumer binding a
@@ -63,6 +65,9 @@ func (capability Capability) Previewer() capabilityruntime.Executor { return cap
 
 // Leveller reports what reads the levels of the capability's answer from a model's directory, nil where it has none.
 func (capability Capability) Leveller() func(string) ([]float64, error) { return capability.Levels }
+
+// AvatarRenderer supplies the live counterpart to video generation.
+func (capability Capability) AvatarRenderer() media.AvatarRenderer { return capability.Avatar }
 
 // Source is what Resolve reads from a model path: the model inventory, the
 // related inventories (a projector), the component-group manifests, and the

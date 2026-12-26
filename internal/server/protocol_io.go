@@ -98,6 +98,12 @@ func (stream *sseEmitter) send(text []byte) {
 		stream.closed = fmt.Errorf("%w: %w", errStreamClosed, err)
 		return
 	}
+	if flusher, ok := stream.flusher.(interface{ FlushError() error }); ok {
+		if err := flusher.FlushError(); err != nil {
+			stream.closed = fmt.Errorf("%w: %w", errStreamClosed, err)
+		}
+		return
+	}
 	stream.flusher.Flush()
 }
 

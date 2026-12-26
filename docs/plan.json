@@ -128,19 +128,6 @@
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [
         {
-          "id": "timed-stream",
-          "title": "Serve one cancellable stream of timestamped video and speech to local clients.",
-          "verify": "go test -count=1 ./internal/server -run '^TestAvatarStreamTimeline$'",
-          "files": [
-            "internal/server",
-            "internal/media",
-            "internal/httpstream",
-            "internal/operation",
-            "internal/latentvideo"
-          ],
-          "rationale": "Use the sample clock, monotonic frame timestamps and turn IDs. Share the file renderer. Bound Go queues and buffer ownership, propagate cancellation on disconnect and release the operation. Replay saved chunks with a slow consumer, partial tail and interruption. No stale frames or sound after a new turn. Keep drift within one frame. Check backpressure and allocation growth on the host."
-        },
-        {
           "id": "overlap-and-precision",
           "title": "Cut time to first playback and sustain speech-driven video alongside chat and speech.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarSchedulingTradeoff$'",
@@ -167,10 +154,7 @@
             "internal/mediacapability",
             "internal/bookstudio"
           ],
-          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available.",
-          "depends_on": [
-            "avatar-live/timed-stream"
-          ]
+          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available."
         },
         {
           "id": "single-gpu",

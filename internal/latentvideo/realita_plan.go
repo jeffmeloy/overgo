@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"overgo/internal/latentimage"
+	"overgo/internal/media"
 )
 
 // RealitaPlan follows OpenSenseNova/SenseNova-Realita
@@ -12,9 +13,9 @@ import (
 // streaming.py. Chunk boundaries are computed on demand, in latent units.
 // Frames includes model padding. Samples counts source samples per channel.
 type RealitaPlan struct {
-	Frames, VisibleFrames              int
+	media.AvatarClock
+	Frames                             int
 	VideoLatents, AudioLatents, Chunks int
-	Samples, SampleRate                int
 }
 
 // RealitaChunk gives half-open input ranges for one transformer step over
@@ -31,9 +32,9 @@ func NewRealitaPlan(frames int) (RealitaPlan, error) {
 		return RealitaPlan{}, errors.New("realita: streaming requires 17*n+5 frames with n >= 1 and a representable sample clock")
 	}
 	return RealitaPlan{
-		Frames: frames, VisibleFrames: frames,
+		Frames: frames, AvatarClock: media.AvatarClock{FPS: refFPS, VisibleFrames: frames, Samples: frames * audioRate / refFPS, SampleRate: audioRate},
 		VideoLatents: fl2vaLatentFrames(frames), AudioLatents: audioTicks(frames, refFPS),
-		Chunks: frames/fl2vaKeep + 1, Samples: frames * audioRate / refFPS, SampleRate: audioRate,
+		Chunks: frames/fl2vaKeep + 1,
 	}, nil
 }
 
@@ -50,15 +51,6 @@ func NewRealitaSpeechPlan(samples, sampleRate int) (RealitaPlan, error) {
 	}
 	p.VisibleFrames, p.Samples, p.SampleRate = visible, samples, sampleRate
 	return p, nil
-}
-
-// SampleAt gives the source sample boundary at a display frame. Adjacent
-// frames share a boundary even at fractional rates, and padding is silent.
-func (p RealitaPlan) SampleAt(frame int) int {
-	if frame >= p.VisibleFrames {
-		return p.Samples
-	}
-	return max(frame, 0) * p.SampleRate / refFPS
 }
 
 func (p RealitaPlan) Chunk(i int) (RealitaChunk, error) {

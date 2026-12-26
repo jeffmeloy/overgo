@@ -182,6 +182,13 @@ func TestRealitaWindowStorage(t *testing.T) {
 func TestRealitaInterrupt(t *testing.T) {
 	p := testcheck.Must(NewRealitaPlan(39))(t)
 	stop := errors.New("interrupted")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	joined := errors.Join(context.Canceled, nil)
+	if !cleanRealitaStop(ctx, errors.Join(joined, nil)) || cleanRealitaStop(t.Context(), joined) ||
+		cleanRealitaStop(ctx, errors.Join(joined, stop)) || cleanRealitaStop(ctx, stop) {
+		t.Fatal("only a clean interruption can lend the transformer to another turn")
+	}
 	for _, tc := range []struct {
 		name   string
 		at     int

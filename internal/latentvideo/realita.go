@@ -141,6 +141,23 @@ var registerRealita = sync.OnceFunc(func() {
 	})
 })
 
+// A failed bind or cache copy joins its error with the release result.
+// Even a successful release leaves a one-element errors.Join wrapper.
+// Never treat cancellation plus another failure as a reusable session.
+func cleanRealitaStop(ctx context.Context, err error) bool {
+	if ctx.Err() != context.Canceled {
+		return false
+	}
+	for err != nil && err != context.Canceled {
+		joined, ok := err.(interface{ Unwrap() []error })
+		if !ok || len(joined.Unwrap()) != 1 {
+			return false
+		}
+		err = joined.Unwrap()[0]
+	}
+	return true
+}
+
 // StreamRealita delivers frames on a 24 Hz clock from the first complete seven-latent
 // window onward. A sink error or cancellation stops the next frame and
 // all future denoising. Only the original audio belongs in playback.
@@ -276,16 +293,17 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		if !ok {
 			return stopTurn()
 		}
+		if cleanRealitaStop(ctx, chunk.err) {
+			return stopTurn()
+		}
 		if chunk.err != nil {
 			return fmt.Errorf("realita audio chunk %d: %w", i, chunk.err)
 		}
 		end = processmeasure.Stage(ctx, "Realita sample")
 		rows, err := idle.model.Sample(ctx, chunk.latent)
 		end()
-		// Worker.Do joins a submitted operation even on cancellation. A
-		// bare cancellation here stopped between submissions. A wrapped
-		// device or cleanup failure must still evict the whole session.
-		if ctx.Err() == context.Canceled && (err == nil || err == context.Canceled) {
+		// Worker.Do joins an accepted submission even on cancellation.
+		if cleanRealitaStop(ctx, err) {
 			return stopTurn()
 		}
 		if err != nil {
@@ -294,10 +312,8 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		end = processmeasure.Stage(ctx, "Realita decode")
 		err = decoder.Push(rows)
 		end()
-		if interrupted != nil {
-			// Push has closed the borrowed decoder. No device operation
-			// was interrupted or failed. Discard the incomplete turn.
-			return idle.model.ReleaseTurn()
+		if cleanRealitaStop(ctx, err) {
+			return stopTurn()
 		}
 		if err != nil {
 			return err

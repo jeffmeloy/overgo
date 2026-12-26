@@ -192,9 +192,9 @@ func (record Record) explained() error {
 // median of levelReadings consecutive readings: one reading far from its neighbours is
 // no level, an improvement is one once two readings hold it, and a run of small
 // declines is judged against where the cell stood before them, not against the
-// reading before the last. What a later reading is allowed is noiseMultiple times the
-// median distance between consecutive readings, which a step among them does not
-// widen. Fewer than fewestReadings say neither, and a cell whose records hold fewer is
+// reading before the last. The allowance starts at noiseMultiple times the median
+// consecutive distance. A confirmed faster level can narrow it (bestLevel).
+// Fewer than fewestReadings say neither, and a cell whose records hold fewer is
 // judged the same way by its own attempts (Cell.Repeats), the newest referenceWindow a
 // measurement read under its environment, runtime policy and preset, so a run that measured
 // a cell fewestReadings times or more judges it from that run on. One with fewer of those
@@ -305,8 +305,7 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
 	best := 0
-	cell.Value, best = bestLevel(readings, direction)
-	cell.allowed = ReadingAllowance(readings)
+	cell.Value, best, cell.allowed = bestLevel(readings, direction, column != metric.PeakMemory)
 	// Equal peaks can span many commits. Use the middle observation of
 	// the actual winning window, keeping chronological order through ties.
 	if len(levels) == len(readings) {
@@ -321,20 +320,37 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 	return cell
 }
 
-// bestLevel returns the best consecutive median and the start of its window.
-func bestLevel(readings []float64, direction runrecord.Direction) (float64, int) {
-	best, at := median(slices.Clone(readings[:levelReadings])), 0
+// bestLevel returns the best consecutive median, its window and the loss
+// allowance. Two readings can establish a faster level. Only narrow the
+// allowance if the old best is outside the new window's own noise and the
+// next historical reading also holds the gain. Both precede the candidate.
+//
+// In 362 published load comparisons (TestAnImprovementDoesNotWidenTheLossAllowance),
+// using only same-revision steps let 86 loads double, up from 82. Capping
+// at eight median absolute deviations of the winning three without waiting
+// for confirmation let 69 double but 12 of 35 declines returned within two
+// runs. With confirmation, 78 could double and 8 of 28 returned, versus 8 of 25.
+func bestLevel(readings []float64, direction runrecord.Direction, timing bool) (best float64, at int, allowed float64) {
+	best = median(slices.Clone(readings[:levelReadings]))
+	allowed = ReadingAllowance(readings)
+	var gain float64
 	for from := 1; from+levelReadings <= len(readings); from++ {
 		held := median(slices.Clone(readings[from : from+levelReadings]))
 		if advantage, _ := direction.Advantage(held, best); advantage > 0 {
-			best, at = held, from
+			best, at, gain = held, from, advantage
 		}
 	}
-	return best, at
+	if next := at + levelReadings; timing && at > 0 && next < len(readings) {
+		local := noiseMultiple * medianDistance(readings[at:next], best)
+		if gain > local && !worse(direction, readings[next], best, local) {
+			allowed = min(allowed, local)
+		}
+	}
+	return best, at, allowed
 }
 
 // ReadingAllowance is how far a later reading may stand from a level read from readings, oldest first: noiseMultiple
-// times their consecutive spread (tensorstats.ConsecutiveSpread), the allowance a reference gives each decline it
+// times their consecutive spread (tensorstats.ConsecutiveSpread), the initial allowance a reference gives each decline it
 // files (judged), and the noise a control-against-control calibration reads of a target set to a reading by hand
 // (JudgeRestorationCalibration), which a comparison of it applies, capped by the owner's practical cap, once.
 func ReadingAllowance(readings []float64) float64 {

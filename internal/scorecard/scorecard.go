@@ -1136,10 +1136,9 @@ func (summary *servingSummary) reachesLimit(commit string) bool {
 		if timing == timingDecodeRate {
 			direction = runrecord.DirectionMaximize
 		}
-		level, _ := bestLevel(previous, direction)
+		level, _, margin := bestLevel(previous, direction, true)
 		loss, _ := direction.Advantage(level, value)
-		margin := ReadingAllowance(previous)
-		if margin > 0 && loss >= margin-margin/noiseMultiple {
+		if loss > 0 && loss >= margin-margin/noiseMultiple {
 			return true
 		}
 	}
@@ -1226,11 +1225,15 @@ type runReading func(run []float64) (value float64, named int, spread float64)
 // neither's: it then names the newer, the measured attempt, which the memory cell reads.
 func medianOfRun(run []float64) (value float64, named int, spread float64) {
 	middle := median(slices.Clone(run))
+	return middle, max(slices.Index(run, middle), 0), medianDistance(run, middle) / middle
+}
+
+func medianDistance(run []float64, middle float64) float64 {
 	distances := make([]float64, len(run))
 	for index, taken := range run {
 		distances[index] = math.Abs(taken - middle)
 	}
-	return middle, max(slices.Index(run, middle), 0), median(distances) / middle
+	return median(distances)
 }
 
 // newestOfRun is a peak memory's reading: what its run's newest attempt held, the bytes the work allocated, which

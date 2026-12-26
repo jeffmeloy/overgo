@@ -91,7 +91,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets through overlap and trim. Carry sound over the 22 repeated frames before trimming so the next opening word survives. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
+          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets. Carry sound through the 22-frame overlap before trimming. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
           "depends_on": [
             "bookstudio-gui/script-reader",
             "bookstudio-gui/audio-reader",

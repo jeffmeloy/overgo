@@ -275,12 +275,22 @@ func (o FL2VAOutput) decodeAudio(ctx context.Context, latent []float32, frames, 
 	if !checked.AllFinite32(wave) {
 		return audio, errors.New("FL2VA: non-finite waveform")
 	}
-	n := min(ticks*audioHop, frames*audioRate/fps)
+	samples := frames * audioRate / fps
+	n := min(ticks*audioHop, samples)
 	audio.Format = recipecontract.AudioFormat{SampleRate: audioRate, Channels: audioStreams, Encoding: "pcm-f32le"}
-	audio.Samples = make([]float32, n*audioStreams)
+	audio.Samples = make([]float32, samples*audioStreams)
 	for i := range n {
 		for stream := range audioStreams {
 			audio.Samples[i*audioStreams+stream] = min(1, max(-1, wave[stream*ticks*audioHop+i]))
+		}
+	}
+	// A nearest-tick draw can end up to half a tick short. Reflect
+	// only this fraction of the last tick with a common stereo fade
+	// to zero. No decoded sample is retimed or overwritten.
+	for i := n; i < samples; i++ {
+		gain := float32(samples-1-i) / float32(samples-n)
+		for stream := range audioStreams {
+			audio.Samples[i*audioStreams+stream] = audio.Samples[(2*n-1-i)*audioStreams+stream] * gain
 		}
 	}
 	return audio, nil

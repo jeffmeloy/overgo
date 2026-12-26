@@ -63,11 +63,14 @@ func openRef2VADecode(ctx context.Context, root, clip, sound string) (o FL2VAOut
 			return wave, err
 		}
 		// torch.std over both channels of the clip, with Bessel's correction.
+		// Keep the reference gain tied to the generated samples, excluding
+		// any partial tick added for the container's end time.
+		generated := wave.Samples[:min(len(wave.Samples), grid[3]*audioHop*audioStreams)]
 		var sum, squares float64
-		for _, x := range wave.Samples {
+		for _, x := range generated {
 			sum, squares = sum+float64(x), squares+float64(x)*float64(x)
 		}
-		n := float64(len(wave.Samples))
+		n := float64(len(generated))
 		if scale := ref2vaLoudness * math.Sqrt((squares-sum*sum/n)/(n-1)); scale > 1 {
 			for i := range wave.Samples {
 				wave.Samples[i] = float32(float64(wave.Samples[i]) / scale)

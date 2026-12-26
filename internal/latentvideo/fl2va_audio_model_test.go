@@ -54,7 +54,7 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 		return tracks, a
 	}
 	tracks, a := decode(clip)
-	if a.Format.SampleRate != 32000 || a.Format.Channels != 2 || a.Format.Encoding != "pcm-f32le" || len(a.Samples) != 2*6400 {
+	if a.Format.SampleRate != 32000 || a.Format.Channels != 2 || a.Format.Encoding != "pcm-f32le" || len(a.Samples) != 2*6666 {
 		t.Fatalf("audio format %+v, samples %d", a.Format, len(a.Samples))
 	}
 	// MiniMaxH3::AudioVAERunner::decode at 532d2c15, ggml CPU,
@@ -85,6 +85,16 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 			t.Errorf("sample %d differs by %g", i, diff)
 		}
 	}
+	// Preserve the model samples above. Only the uncovered 266 samples
+	// per ear may be supplied by a tapered reflection of the last tick.
+	for i := range 266 {
+		for ch := range 2 {
+			want := a.Samples[(6399-i)*2+ch] * (float32(265-i) / 266)
+			if a.Samples[(6400+i)*2+ch] != want {
+				t.Fatalf("wrong endpoint at %d channel %d", i, ch)
+			}
+		}
+	}
 	for _, format := range []ClipFormat{mp4Clip, webmClip} {
 		tracks.clip.Format = format
 		video := testcheck.Must(output.mux(t.Context(), tracks))(t)
@@ -109,8 +119,8 @@ func TestAudioVAEDecodeAndMP4Mux(t *testing.T) {
 		}
 	}
 	// Fantasi rounds two and five seconds to 56 and 124 frames. The
-	// former rounds down to 93 audio ticks, the latter trims tick 207.
-	for _, tc := range []struct{ frames, ticks, samples int }{{56, 93, 74400}, {124, 207, 165333}} {
+	// 107-frame continuation also rounds down. 39 frames fit exactly.
+	for _, tc := range []struct{ frames, ticks, samples int }{{39, 65, 52000}, {56, 93, 74666}, {107, 178, 142666}, {124, 207, 165333}} {
 		long := clip
 		long.Video.Frames = tc.frames
 		long.Video.Pixels = make([]float32, tc.frames*height*width*3)
@@ -195,8 +205,12 @@ func checkMux(t *testing.T, video EncodedVideo, format ClipFormat, pcm []float32
 		ends[frame.Stream] = at + duration
 	}
 	t.Logf("%s %v, decoded endpoints %v", format, probe.Streams, ends)
-	halfTick := float64(audioHop) / (2 * audioRate)
-	if math.Abs(ends[0]-float64(video.Frames)/float64(video.FPS)) > stampError || pcm != nil && math.Abs(ends[0]-ends[1]) > halfTick+stampError {
+	// The MP4 edit list is on the PCM clock. WebM reports milliseconds.
+	audioError := stampError
+	if format == mp4Clip {
+		audioError = 1.0 / audioRate
+	}
+	if math.Abs(ends[0]-float64(video.Frames)/float64(video.FPS)) > stampError || pcm != nil && math.Abs(ends[0]-ends[1]) > audioError {
 		t.Fatalf("%s A/V end times %v", format, ends)
 	}
 	if pcm == nil {

@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"overgo/internal/hostmath"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 )
@@ -71,9 +72,26 @@ func qsaAttention(shape tensor.Shape, inputs []Value, attributes tensor.QSAAtten
 		state.appendIndexerBatch(int(attributes.Cells[0]), tokens, indexerKey.Data, norm.Data, attributes.Epsilon)
 	}
 	indexerWidth := tensor.QSAIndexerHeads * tensor.QSAIndexerWidth
-	for token, cell := range attributes.Cells {
-		selection := state.selectCells(int(cell)+1, indexerQuery.Data[token*indexerWidth:][:indexerWidth])
+	// Appends are complete. Each query reads the same immutable pages and
+	// owns its output row. Pair short and long prefixes to balance the work.
+	// Each selected cell contributes a key dot and a weighted value per head.
+	row := func(token int) {
+		held := int(attributes.Cells[token]) + 1
+		selection := state.selectCells(held, indexerQuery.Data[token*indexerWidth:][:indexerWidth])
 		state.attend(selection, query.Data[token*queryWidth:][:queryWidth], output.Data[token*queryWidth:][:queryWidth])
+	}
+	if tokens == 1 {
+		row(0)
+	} else {
+		cells := int(tensor.QSASelectionWidth(attributes.Cells[0]+1)) + int(tensor.QSASelectionWidth(attributes.Cells[tokens-1]+1))
+		hostmath.ParallelRangeF64((tokens+1)/2, 2*queryWidth*cells, func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				row(i)
+				if j := tokens - 1 - i; j != i {
+					row(j)
+				}
+			}
+		})
 	}
 	return output, nil
 }
@@ -384,7 +402,8 @@ func (s qsaHostState) attend(cells []int, query, output []float32) {
 	group := tensor.QSAQueryHeads / tensor.QSAKeyValueHeads
 	groups := tensor.QSAHeadWidth / tensor.QSAScaleGroup
 	scale := 1 / math.Sqrt(tensor.QSAHeadWidth)
-	weights := make([]float64, len(cells))
+	var scratch [tensor.QSABudget + tensor.QSATailRows]float64
+	weights := scratch[:len(cells)]
 	for head := range tensor.QSAQueryHeads {
 		kvHead := head / group
 		maximum := math.Inf(-1)
@@ -403,14 +422,19 @@ func (s qsaHostState) attend(cells []int, query, output []float32) {
 			weights[index] = math.Exp(weights[index] - maximum)
 			sum += weights[index]
 		}
-		for d := range tensor.QSAHeadWidth {
-			var accumulated float64
-			for index, cell := range cells {
-				row := s.row(cell, kvHead)
-				v := float64(s.valueCodes[row*tensor.QSAHeadWidth+d]) * float64(s.valueScales[row*groups+d/tensor.QSAScaleGroup])
-				accumulated += weights[index] * v
+		// Stream each contiguous value row once. Each component still
+		// sums the selected cells in the original order and precision.
+		var accumulated [tensor.QSAHeadWidth]float64
+		for index, cell := range cells {
+			row := s.row(cell, kvHead)
+			values := s.valueCodes[row*tensor.QSAHeadWidth:][:tensor.QSAHeadWidth]
+			for d, v := range values {
+				value := float64(v) * float64(s.valueScales[row*groups+d/tensor.QSAScaleGroup])
+				accumulated[d] += weights[index] * value
 			}
-			output[head*tensor.QSAHeadWidth+d] = float32(accumulated / sum)
+		}
+		for d, value := range accumulated {
+			output[head*tensor.QSAHeadWidth+d] = float32(value / sum)
 		}
 	}
 }

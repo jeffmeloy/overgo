@@ -195,34 +195,40 @@ func ResolveCandidateGGUF(
 	return loaded, nil
 }
 
+var errProgramUnavailable = errors.New("model recipe: loaded program is unavailable or consumed")
+
+func (l *LoadedProgram) ownsFile() bool {
+	return l != nil && l.state != nil && l.state.File != nil
+}
+
 // Identity returns the compiled authority before transfer.
 func (l *LoadedProgram) Identity() (ProgramIdentity, error) {
-	if l == nil || l.state == nil || l.state.File == nil {
-		return ProgramIdentity{}, errors.New("model recipe: loaded program is unavailable or consumed")
+	if !l.ownsFile() {
+		return ProgramIdentity{}, errProgramUnavailable
 	}
 	return l.state.Program.Identity, nil
 }
 
 // State returns what the store records of the model's verification before transfer.
 func (l *LoadedProgram) State() (ModelState, error) {
-	if l == nil || l.state == nil || l.state.File == nil {
-		return ModelState{}, errors.New("model recipe: loaded program is unavailable or consumed")
+	if !l.ownsFile() {
+		return ModelState{}, errProgramUnavailable
 	}
 	return l.state.State, nil
 }
 
 // Describe returns the resolved program's runtime description before transfer: its stages and their placements.
 func (l *LoadedProgram) Describe() (RuntimeDescription, error) {
-	if l == nil || l.state == nil || l.state.File == nil {
-		return RuntimeDescription{}, errors.New("model recipe: loaded program is unavailable or consumed")
+	if !l.ownsFile() {
+		return RuntimeDescription{}, errProgramUnavailable
 	}
 	return Describe(l.state.Program)
 }
 
 // RuntimePolicy returns the resolved request policy before transfer.
 func (l *LoadedProgram) RuntimePolicy() (RuntimePolicy, error) {
-	if l == nil || l.state == nil || l.state.File == nil {
-		return RuntimePolicy{}, errors.New("model recipe: loaded program is unavailable or consumed")
+	if !l.ownsFile() {
+		return RuntimePolicy{}, errProgramUnavailable
 	}
 	return l.state.Policy, nil
 }
@@ -252,7 +258,7 @@ func (l *LoadedProgram) bindResolved(
 	definition recipe.Definition,
 	resolved ResolvedModelDefinition,
 ) error {
-	if l == nil || l.state == nil || l.state.File == nil {
+	if !l.ownsFile() {
 		return errors.New("model recipe: loaded GGUF is unavailable")
 	}
 	observed, err := model.ReadSpecWithProfile(l.state.File, resolved.Profile.Policy)
@@ -290,9 +296,8 @@ func (l *LoadedProgram) bindResolved(
 func (l *LoadedProgram) Take() (
 	*gguf.File, string, model.Spec, model.Weights, Plan, []modelartifact.SourceClaim, error,
 ) {
-	if l == nil || l.state == nil || l.state.File == nil {
-		return nil, "", model.Spec{}, model.Weights{}, Plan{}, nil,
-			errors.New("model recipe: loaded program is unavailable or consumed")
+	if !l.ownsFile() {
+		return nil, "", model.Spec{}, model.Weights{}, Plan{}, nil, errProgramUnavailable
 	}
 	state := l.state
 	l.state = nil
@@ -301,7 +306,7 @@ func (l *LoadedProgram) Take() (
 
 // Close releases untransferred GGUF ownership.
 func (l *LoadedProgram) Close() error {
-	if l == nil || l.state == nil || l.state.File == nil {
+	if !l.ownsFile() {
 		return nil
 	}
 	err := l.state.File.Close()

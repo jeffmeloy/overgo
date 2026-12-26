@@ -296,7 +296,13 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	inside := surfaceDirectories(t)
 	added := readAddedLines(t, checkoutRoot)
 	all := map[string][]bodySite{}
-	for _, area := range []string{"outside", "surface"} {
+	// Separate budgets keep a reduction outside the inference surface from
+	// paying for duplication inside it. Mixed groups count all excess copies.
+	for _, budget := range []struct {
+		area  string
+		nodes int
+	}{{"outside", 900}, {"surface", 736}} {
+		area := budget.area
 		skeletons := productionBodies(load, linked, func(directory string) bool { return inside[directory] != (area == "surface") })
 		for skeleton, sites := range skeletons {
 			all[skeleton] = append(all[skeleton], sites...)
@@ -308,6 +314,9 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 			found, count := bodyRepeatGroups(skeletons, mode.values)
 			t.Logf("%s%s_%s=%d", testevidence.ShapeCountPrefix, area, mode.metric, count)
 			judgeAddedRepeats(t, area, mode.label, found, added)
+			if mode.values == parameterLeast && count > budget.nodes {
+				t.Errorf("%s parameterised bodies repeat %d nodes, limit %d", area, count, budget.nodes)
+			}
 		}
 	}
 	exact, count := bodyRepeatGroups(all, 0)

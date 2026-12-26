@@ -375,32 +375,21 @@ func preTokenizeDeepSeekLLM(text string) []string {
 		}
 		return 0
 	})
-	parts = splitDeepSeekParts(parts, func(values []rune, position int) int {
-		start := position
-		if unicode.IsSpace(values[position]) {
-			position++
-		}
-		if position >= len(values) || !isDeepSeekLLMLetter(values[position]) {
-			return 0
-		}
-		for position < len(values) && isDeepSeekLLMLetter(values[position]) {
-			position++
-		}
-		return position - start
-	})
-	parts = splitDeepSeekParts(parts, func(values []rune, position int) int {
-		start := position
-		if unicode.IsSpace(values[position]) {
-			position++
-		}
-		if position >= len(values) || !isDeepSeekLLMPunctuation(values[position]) {
-			return 0
-		}
-		for position < len(values) && isDeepSeekLLMPunctuation(values[position]) {
-			position++
-		}
-		return position - start
-	})
+	for _, matches := range []func(rune) bool{isDeepSeekLLMLetter, isDeepSeekLLMPunctuation} {
+		parts = splitDeepSeekParts(parts, func(values []rune, position int) int {
+			start := position
+			if unicode.IsSpace(values[position]) {
+				position++
+			}
+			if position >= len(values) || !matches(values[position]) {
+				return 0
+			}
+			for position < len(values) && matches(values[position]) {
+				position++
+			}
+			return position - start
+		})
+	}
 	parts = splitDeepSeekParts(parts, func(values []rune, position int) int {
 		if !unicode.IsSpace(values[position]) {
 			return 0

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"overgo/internal/apimanifest"
+	"overgo/internal/artifact"
 )
 
 const routeBearer = apimanifest.Bearer
@@ -74,9 +75,9 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		OperationWait:             (*Handler).operationWait,
 		EvaluationCapabilities:    (*Handler).evaluationCapabilities,
 		EvaluationRun:             (*Handler).evaluationRun,
-		EvaluationHistory:         (*Handler).evaluationHistory,
-		EvaluationReport:          (*Handler).evaluationReport,
-		EvaluationFailures:        (*Handler).evaluationFailures,
+		EvaluationHistory:         evaluationRead("model", artifact.KindModel, EvaluationWorkspaceAPI.EvaluationHistory),
+		EvaluationReport:          evaluationRead("id", artifact.KindEvaluation, EvaluationWorkspaceAPI.EvaluationReport),
+		EvaluationFailures:        evaluationRead("id", artifact.KindEvaluation, EvaluationWorkspaceAPI.EvaluationFailures),
 		EvaluationCompare:         (*Handler).evaluationCompare,
 		GenerationCapabilities:    workflowRoute(workflowGeneration, (*Handler).workflowCapabilities),
 		GenerationRun:             workflowRoute(workflowGeneration, (*Handler).workflowRun),

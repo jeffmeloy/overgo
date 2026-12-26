@@ -191,6 +191,17 @@ func readParquetFooter(file *os.File, maximumBytes uint64) (parquetMetadata, err
 	return metadata, err
 }
 
+func parseList[T any](cursor *thriftCursor, fieldType byte, parse func(*thriftCursor) (T, error), values *[]T) error {
+	return cursor.walkList(fieldType, func(byte) error {
+		value, err := parse(cursor)
+		if err != nil {
+			return err
+		}
+		*values = append(*values, value)
+		return nil
+	})
+}
+
 // parseFileMetadata walks FileMetaData: schema is field 2, row groups
 // field 4; everything else skips by type.
 func parseFileMetadata(cursor *thriftCursor) (parquetMetadata, error) {
@@ -198,23 +209,9 @@ func parseFileMetadata(cursor *thriftCursor) (parquetMetadata, error) {
 	err := cursor.walkStruct(func(fieldID int16, fieldType byte) error {
 		switch fieldID {
 		case 2:
-			return cursor.walkList(fieldType, func(elementType byte) error {
-				element, err := parseSchemaElement(cursor)
-				if err != nil {
-					return err
-				}
-				metadata.schema = append(metadata.schema, element)
-				return nil
-			})
+			return parseList(cursor, fieldType, parseSchemaElement, &metadata.schema)
 		case 4:
-			return cursor.walkList(fieldType, func(elementType byte) error {
-				group, err := parseRowGroup(cursor)
-				if err != nil {
-					return err
-				}
-				metadata.rowGroups = append(metadata.rowGroups, group)
-				return nil
-			})
+			return parseList(cursor, fieldType, parseRowGroup, &metadata.rowGroups)
 		default:
 			return cursor.skip(fieldType)
 		}
@@ -266,14 +263,7 @@ func parseRowGroup(cursor *thriftCursor) (parquetRowGroup, error) {
 		if fieldID != 1 {
 			return cursor.skip(fieldType)
 		}
-		return cursor.walkList(fieldType, func(elementType byte) error {
-			column, err := parseColumnChunk(cursor)
-			if err != nil {
-				return err
-			}
-			group.columns = append(group.columns, column)
-			return nil
-		})
+		return parseList(cursor, fieldType, parseColumnChunk, &group.columns)
 	})
 	return group, err
 }

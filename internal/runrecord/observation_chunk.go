@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,6 +99,14 @@ type ObservationMetricSamples struct {
 type ObservationKindSamples struct {
 	Kind    ObservationSampleKind `json:"kind"`
 	Samples uint32                `json:"samples"`
+}
+
+func compareMetricSamples(a, b ObservationMetricSamples) int {
+	return cmp.Compare(a.Metric, b.Metric)
+}
+
+func compareKindSamples(a, b ObservationKindSamples) int {
+	return cmp.Compare(a.Kind, b.Kind)
 }
 
 // observationChunkStats is the bounded projection metadata for one raw blob.
@@ -530,7 +539,7 @@ func canonicalizeObservationChunkSummary(value *ObservationChunkSummary) error {
 	}
 	value.Aggregate = aggregate
 	value.Stats.Metrics = slices.Clone(value.Stats.Metrics)
-	sort.Slice(value.Stats.Metrics, func(i, j int) bool { return value.Stats.Metrics[i].Metric < value.Stats.Metrics[j].Metric })
+	slices.SortFunc(value.Stats.Metrics, compareMetricSamples)
 	for index, count := range value.Stats.Metrics {
 		_, observed := value.Aggregate.Measure(count.Metric)
 		if !validResourceMetric(count.Metric) || count.Samples == 0 || count.Samples > value.Stats.Samples || !observed ||
@@ -545,7 +554,7 @@ func canonicalizeObservationChunkSummary(value *ObservationChunkSummary) error {
 		value.Stats.Metrics = nil
 	}
 	value.Stats.Kinds = slices.Clone(value.Stats.Kinds)
-	sort.Slice(value.Stats.Kinds, func(i, j int) bool { return value.Stats.Kinds[i].Kind < value.Stats.Kinds[j].Kind })
+	slices.SortFunc(value.Stats.Kinds, compareKindSamples)
 	var kindTotal uint64
 	for index, count := range value.Stats.Kinds {
 		if !slices.Contains(observationSampleKinds, count.Kind) || count.Samples == 0 ||

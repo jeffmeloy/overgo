@@ -263,40 +263,28 @@ func launchLinearLayout(
 					)
 				}
 			}
-			if quantStagedMulMat(node) {
-				// Under the native policy, in a shape outside the FP8
-				// alignment, the fp8 rows upconvert to f16 with the row
-				// scale folded and run the tensor-core GEMM, the path the
-				// quantized weights take; the exact F32 staging below
-				// stays for the exact policy.
-				return launchStagedHalfMatMul(
-					state, functions, blas, right, output, inner, leftRows, rightRows, false,
-					func(start, rows, _ uint32) error {
-						elementOffset := uint64(start) * uint64(inner)
-						source := left + driver.DevicePtr(elementOffset)
-						sourceScale := scale + driver.DevicePtr(uint64(start)*leftNode.Type.AuxiliaryRowBytes())
-						return launchGridABI(
-							state, functions[kernelFp8ToF16],
-							kernel.Grid1D(int(rows)), kernel.DefaultBlock1D(),
-							&source, &sourceScale, &blas.staging, &inner, &rows,
-						)
-					},
+			// Native staging folds the row scale into f16 for tensor-core GEMM.
+			// Exact staging keeps the scaled rows in f32.
+			half := quantStagedMulMat(node)
+			conversion := kernelFp8ToF32
+			if half {
+				conversion = kernelFp8ToF16
+			}
+			stage := func(start, rows, _ uint32) error {
+				elementOffset := uint64(start) * uint64(inner)
+				source := left + driver.DevicePtr(elementOffset)
+				sourceScale := scale + driver.DevicePtr(uint64(start)*leftNode.Type.AuxiliaryRowBytes())
+				return launchGridABI(
+					state, functions[conversion],
+					kernel.Grid1D(int(rows)), kernel.DefaultBlock1D(),
+					&source, &sourceScale, &blas.staging, &inner, &rows,
 				)
 			}
+			if half {
+				return launchStagedHalfMatMul(state, functions, blas, right, output, inner, leftRows, rightRows, false, stage)
+			}
 			blas.stagedNode = nil
-			return launchStagedNativeMatMul(
-				state, blas, inner, leftRows, rightRows, right, output,
-				func(start, rows, _ uint32) error {
-					elementOffset := uint64(start) * uint64(inner)
-					source := left + driver.DevicePtr(elementOffset)
-					sourceScale := scale + driver.DevicePtr(uint64(start)*leftNode.Type.AuxiliaryRowBytes())
-					return launchGridABI(
-						state, functions[kernelFp8ToF32],
-						kernel.Grid1D(int(rows)), kernel.DefaultBlock1D(),
-						&source, &sourceScale, &blas.staging, &inner, &rows,
-					)
-				},
-			)
+			return launchStagedNativeMatMul(state, blas, inner, leftRows, rightRows, right, output, stage)
 		}
 		if nativeQuantizedType(leftNode.Type) {
 			if rightNode.Type != dtype.F32 {

@@ -266,25 +266,9 @@ func (w *strataRoundWeights) native(name string) executor.StrataRoundWeight {
 	return executor.StrataRoundWeight{Pointer: tensor.Pointer, Type: int(tensor.Info.Type)}
 }
 
-// f32 is an f32 tensor.
-func (w *strataRoundWeights) f32(name string) driver.DevicePtr {
-	if tensor, found := w.r.deviceWeights.Lookup(name); found {
-		return tensor.Pointer
-	}
-	return w.fail(name)
-}
-
-// bf16 is a tensor the round reads as bf16.
-func (w *strataRoundWeights) bf16(name string) driver.DevicePtr {
-	if tensor, found := w.round.bf16.Lookup(name); found {
-		return tensor.Pointer
-	}
-	return w.fail(name)
-}
-
-// f16 is a tensor the round reads as f16.
-func (w *strataRoundWeights) f16(name string) driver.DevicePtr {
-	if tensor, found := w.round.f16.Lookup(name); found {
+// converted reads a pointer from the store for the requested precision.
+func (w *strataRoundWeights) converted(store *modeldevice.DeviceConvertedWeights, name string) driver.DevicePtr {
+	if tensor, found := store.Lookup(name); found {
 		return tensor.Pointer
 	}
 	return w.fail(name)
@@ -292,9 +276,9 @@ func (w *strataRoundWeights) f16(name string) driver.DevicePtr {
 
 // hyper is a hyper-connection read's weights, prefix "blk.N.hc_attn_" or "output_hc_".
 func (w *strataRoundWeights) hyper(prefix string, inject bool) executor.StrataRoundHyper {
-	hyper := executor.StrataRoundHyper{Norm: w.f32(prefix + "norm.weight"), Q8Down: w.raw(prefix + "down.weight"), Q8Up: w.raw(prefix + "up.weight")}
+	hyper := executor.StrataRoundHyper{Norm: w.converted(w.r.deviceWeights, prefix+"norm.weight"), Q8Down: w.raw(prefix + "down.weight"), Q8Up: w.raw(prefix + "up.weight")}
 	if inject {
-		hyper.Inject = w.bf16(prefix + "inject.weight")
+		hyper.Inject = w.converted(w.round.bf16, prefix+"inject.weight")
 	}
 	return hyper
 }
@@ -347,20 +331,21 @@ func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (
 	if err != nil {
 		return executor.StrataRoundSpec{}, nil, err
 	}
+	f32, bf16 := r.deviceWeights, round.bf16
 	spec.Embedding, spec.Head = w.raw("token_embd.weight"), w.native("output.weight")
 	spec.HeadHyper, spec.Positions = w.hyper("output_hc_", false), cells.positions.Pointer
 	s := r.spec
 	lexical := fmt.Sprintf("blk.%d.", s.NGram.Layer)
 	spec.PLE = executor.StrataRoundPLE{
-		Key: w.native(lexical + "ple_key.weight"), Value: w.bf16(lexical + "ple_value.weight"),
-		NormKey: w.f32(lexical + "ple_norm_key.weight"), NormQuery: w.f32(lexical + "ple_norm_query.weight"),
-		NormConv: w.f32(lexical + "ple_norm_conv.weight"), ConvF16: w.f16(lexical + "ple_conv1d.weight"),
+		Key: w.native(lexical + "ple_key.weight"), Value: w.converted(bf16, lexical+"ple_value.weight"),
+		NormKey: w.converted(f32, lexical+"ple_norm_key.weight"), NormQuery: w.converted(f32, lexical+"ple_norm_query.weight"),
+		NormConv: w.converted(f32, lexical+"ple_norm_conv.weight"), ConvF16: w.converted(round.f16, lexical+"ple_conv1d.weight"),
 	}
 	for layer := range spec.Layers {
 		prefix := fmt.Sprintf("blk.%d.", layer)
 		l := &spec.Layers[layer]
 		l.Attention, l.FFN = w.hyper(prefix+"hc_attn_", true), w.hyper(prefix+"hc_ffn_", true)
-		l.Router, l.SharedGateInput = w.bf16(prefix+"ffn_gate_inp.weight"), w.bf16(prefix+"ffn_gate_inp_shexp.weight")
+		l.Router, l.SharedGateInput = w.converted(bf16, prefix+"ffn_gate_inp.weight"), w.converted(bf16, prefix+"ffn_gate_inp_shexp.weight")
 		l.SharedGate, l.SharedUp = w.native(prefix+"ffn_gate_shexp.weight"), w.native(prefix+"ffn_up_shexp.weight")
 		l.SharedDown = w.native(prefix + "ffn_down_shexp.weight")
 		if l.QSA {
@@ -368,8 +353,8 @@ func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (
 			l.Query, l.Key = w.native(prefix+"attn_q.weight"), w.native(prefix+"attn_k.weight")
 			l.Value, l.Output = w.native(prefix+"attn_v.weight"), w.native(prefix+"attn_output.weight")
 			l.IndexerK, l.IndexerQ = w.raw(prefix+"indexer.k_proj.weight"), w.raw(prefix+"indexer.q_proj.weight")
-			l.QueryNorm, l.KeyNorm = w.f32(prefix+"attn_q_norm.weight"), w.f32(prefix+"attn_k_norm.weight")
-			l.IndexerQNorm, l.IndexerKNorm = w.f32(prefix+"indexer.q_norm.weight"), w.f32(prefix+"indexer.k_norm.weight")
+			l.QueryNorm, l.KeyNorm = w.converted(f32, prefix+"attn_q_norm.weight"), w.converted(f32, prefix+"attn_k_norm.weight")
+			l.IndexerQNorm, l.IndexerKNorm = w.converted(f32, prefix+"indexer.q_norm.weight"), w.converted(f32, prefix+"indexer.k_norm.weight")
 			l.Cells = executor.StrataRoundQSAState{
 				KeyCodes: c.keyCodes.Pointer, ValueCodes: c.valueCodes.Pointer, KeyScales: c.keyScales.Pointer,
 				ValueScales: c.valueScales.Pointer, PageTable: cells.pageTable.Pointer, Tail: live.keys[layer].Pointer,
@@ -383,9 +368,9 @@ func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (
 			}
 		} else {
 			l.QKV, l.AttnGate, l.SSMOut = w.native(prefix+"attn_qkv.weight"), w.native(prefix+"attn_gate.weight"), w.native(prefix+"ssm_out.weight")
-			l.SSMAlpha, l.SSMBeta = w.bf16(prefix+"ssm_alpha.weight"), w.bf16(prefix+"ssm_beta.weight")
-			l.SSMConv, l.SSMNorm = w.f32(prefix+"ssm_conv1d.weight"), w.f32(prefix+"ssm_norm.weight")
-			l.SSMDT, l.SSMA = w.f32(prefix+"ssm_dt.bias"), w.f32(prefix+"ssm_a")
+			l.SSMAlpha, l.SSMBeta = w.converted(bf16, prefix+"ssm_alpha.weight"), w.converted(bf16, prefix+"ssm_beta.weight")
+			l.SSMConv, l.SSMNorm = w.converted(f32, prefix+"ssm_conv1d.weight"), w.converted(f32, prefix+"ssm_norm.weight")
+			l.SSMDT, l.SSMA = w.converted(f32, prefix+"ssm_dt.bias"), w.converted(f32, prefix+"ssm_a")
 			l.History, l.State = live.keys[layer].Pointer, live.values[layer].Pointer
 		}
 	}

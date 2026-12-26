@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"sort"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
@@ -284,15 +283,9 @@ func aggregateObservationStream(pairs []observationStreamPair) (ObservationStrea
 			Kind: kind, Samples: uint32(count),
 		})
 	}
-	sort.Slice(stream.Coverage.Metrics, func(i, j int) bool {
-		return stream.Coverage.Metrics[i].Metric < stream.Coverage.Metrics[j].Metric
-	})
-	sort.Slice(stream.Coverage.HardwareMetrics, func(i, j int) bool {
-		return stream.Coverage.HardwareMetrics[i].Metric < stream.Coverage.HardwareMetrics[j].Metric
-	})
-	sort.Slice(stream.Coverage.Kinds, func(i, j int) bool {
-		return stream.Coverage.Kinds[i].Kind < stream.Coverage.Kinds[j].Kind
-	})
+	slices.SortFunc(stream.Coverage.Metrics, compareMetricSamples)
+	slices.SortFunc(stream.Coverage.HardwareMetrics, compareMetricSamples)
+	slices.SortFunc(stream.Coverage.Kinds, compareKindSamples)
 	measures := make([]ResourceMeasure, 0, len(measureTotals))
 	for metric, value := range measureTotals {
 		measures = append(measures, ResourceMeasure{Metric: metric, Value: value})

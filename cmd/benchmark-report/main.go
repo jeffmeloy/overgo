@@ -224,8 +224,9 @@ func render(rows []modelRow, descriptors map[string]evaluation.SuiteDescriptor) 
 	}
 	output.WriteString("\n")
 	for _, row := range rows {
-		fmt.Fprintf(&output, "| %s | %d | %s | %s | %s | %s | %s |", row.name, row.bytes, promptCell(row), decodeCell(row),
-			longPromptCell(row), longDecodeCell(row), longFormCell(row))
+		fmt.Fprintf(&output, "| %s | %d | %s | %s | %s | %s | %s |", row.name, row.bytes,
+			rateCell(row.measured, row.benchmark.PromptTokensPerSecond), rateCell(row.measured, row.benchmark.DecodeTokensPerSecond),
+			rateCell(row.verified, row.longForm.Result.Measure.PromptTokensPerSecond), rateCell(row.verified, row.longForm.Result.Measure.DecodeTokensPerSecond), longFormCell(row))
 		for _, suite := range columns {
 			output.WriteString(" " + headlineCell(row.suites[suite]) + " |")
 		}
@@ -289,31 +290,18 @@ func render(rows []modelRow, descriptors map[string]evaluation.SuiteDescriptor) 
 	return []byte(output.String())
 }
 
-func decodeCell(row modelRow) string {
-	if !row.measured || row.benchmark.DecodeTokensPerSecond == 0 {
+// Rates are absent for missing records and older summaries without the field.
+func rateCell(present bool, rate float64) string {
+	if !present || rate == 0 {
 		return "—"
 	}
-	return fmt.Sprintf(metricFormat, row.benchmark.DecodeTokensPerSecond)
+	return fmt.Sprintf(metricFormat, rate)
 }
 
 // The long-form cells report the committed long-form verification: the
 // prompt and decode rates at the long prompt, and the verdict with the
 // output measures and the commit it ran on, so a suite score is read
 // beside the long-input behaviour the pass was admitted on.
-func longPromptCell(row modelRow) string {
-	if !row.verified || row.longForm.Result.Measure.PromptTokensPerSecond == 0 {
-		return "—"
-	}
-	return fmt.Sprintf(metricFormat, row.longForm.Result.Measure.PromptTokensPerSecond)
-}
-
-func longDecodeCell(row modelRow) string {
-	if !row.verified || row.longForm.Result.Measure.DecodeTokensPerSecond == 0 {
-		return "—"
-	}
-	return fmt.Sprintf(metricFormat, row.longForm.Result.Measure.DecodeTokensPerSecond)
-}
-
 func longFormCell(row modelRow) string {
 	if !row.verified {
 		return "—"
@@ -326,16 +314,6 @@ func longFormCell(row modelRow) string {
 	return fmt.Sprintf("%s (%d→%d tok, context gain %+.2f nat, distinct 4-gram %.2f, span %d, `%.12s`)", verdict,
 		result.Measure.PromptTokens, result.Measure.OutputTokens, result.Measure.Score.ContextGain,
 		result.Measure.DistinctFourGramRatio, result.Measure.LongestRepeatedSpan, result.Commit)
-}
-
-// promptCell reports the committed benchmark's prompt-processing rate;
-// a record from before the summary carried it, or no record at all,
-// shows the gap rather than a number.
-func promptCell(row modelRow) string {
-	if !row.measured || row.benchmark.PromptTokensPerSecond == 0 {
-		return "—"
-	}
-	return fmt.Sprintf(metricFormat, row.benchmark.PromptTokensPerSecond)
 }
 
 // headlineCell shows the suite's headline metric, the one that stands for

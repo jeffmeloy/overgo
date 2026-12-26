@@ -395,43 +395,29 @@ func admitEvaluationRequest(capabilities []evaluationCapability, request evaluat
 	return recipeID, nil
 }
 
-func (h *Handler) evaluationHistory(response http.ResponseWriter, request *http.Request) {
-	workspace, model, ok := h.evaluationQuery(response, request, "model", artifact.KindModel)
-	if !ok {
-		return
+func evaluationRead[T any](
+	name string,
+	kind artifact.Kind,
+	read func(EvaluationWorkspaceAPI, context.Context, artifact.ID) (T, error),
+) routeHandler {
+	return func(h *Handler, response http.ResponseWriter, request *http.Request) {
+		workspace := h.config.Evaluation
+		if workspace == nil {
+			writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "evaluation workspace is unavailable")
+			return
+		}
+		id, err := parseQueryArtifact(request, name, kind)
+		if err != nil {
+			writeInvalidRequest(response, err)
+			return
+		}
+		value, err := read(workspace, request.Context(), id)
+		if err != nil {
+			writeGenerationError(response, err)
+			return
+		}
+		writeJSON(response, http.StatusOK, value)
 	}
-	history, err := workspace.EvaluationHistory(request.Context(), model)
-	if err != nil {
-		writeGenerationError(response, err)
-		return
-	}
-	writeJSON(response, http.StatusOK, history)
-}
-
-func (h *Handler) evaluationReport(response http.ResponseWriter, request *http.Request) {
-	workspace, id, ok := h.evaluationQuery(response, request, "id", artifact.KindEvaluation)
-	if !ok {
-		return
-	}
-	report, err := workspace.EvaluationReport(request.Context(), id)
-	if err != nil {
-		writeGenerationError(response, err)
-		return
-	}
-	writeJSON(response, http.StatusOK, report)
-}
-
-func (h *Handler) evaluationFailures(response http.ResponseWriter, request *http.Request) {
-	workspace, id, ok := h.evaluationQuery(response, request, "id", artifact.KindEvaluation)
-	if !ok {
-		return
-	}
-	failures, err := workspace.EvaluationFailures(request.Context(), id)
-	if err != nil {
-		writeGenerationError(response, err)
-		return
-	}
-	writeJSON(response, http.StatusOK, failures)
 }
 
 func (h *Handler) evaluationCompare(response http.ResponseWriter, request *http.Request) {
@@ -456,25 +442,6 @@ func (h *Handler) evaluationCompare(response http.ResponseWriter, request *http.
 		return
 	}
 	writeJSON(response, http.StatusOK, comparison)
-}
-
-func (h *Handler) evaluationQuery(
-	response http.ResponseWriter,
-	request *http.Request,
-	name string,
-	kind artifact.Kind,
-) (EvaluationWorkspaceAPI, artifact.ID, bool) {
-	workspace := h.config.Evaluation
-	if workspace == nil {
-		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "evaluation workspace is unavailable")
-		return nil, artifact.ID{}, false
-	}
-	id, err := parseQueryArtifact(request, name, kind)
-	if err != nil {
-		writeInvalidRequest(response, err)
-		return nil, artifact.ID{}, false
-	}
-	return workspace, id, true
 }
 
 func parseQueryArtifact(request *http.Request, name string, kind artifact.Kind) (artifact.ID, error) {

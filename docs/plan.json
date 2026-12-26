@@ -12,17 +12,6 @@
       "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
       "steps": [
         {
-          "id": "round-trip",
-          "title": "Export and reopen a complete recording-driven video after an interrupted render.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioRoundTrip$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows."
-        },
-        {
           "id": "long-clock",
           "title": "Keep long recordings aligned through cuts, crossfades and recovery.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
@@ -30,10 +19,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Drive the real planner with a multi-hour chapter index, several rates, nonintegral frame periods and a fractional last frame. Decode actual joins on short media, checking the first, middle and final samples. Verify no omitted or duplicated source ranges, bounded seeks and memory, continuous timestamps and exact PCM before lossy encoding. Include 64 and 1024 sample overlap regressions.",
-          "depends_on": [
-            "studio-audio/round-trip"
-          ]
+          "rationale": "Drive the real planner with a multi-hour chapter index, several rates, nonintegral frame periods and a fractional last frame. Decode actual joins on short media, checking the first, middle and final samples. Verify no omitted or duplicated source ranges, bounded seeks and memory, continuous timestamps and exact PCM before lossy encoding. Include 64 and 1024 sample overlap regressions."
         }
       ]
     },
@@ -209,8 +195,7 @@
           ],
           "rationale": "Reuse Jobs and the current GPU scheduler. Estimate cold and warm cost from comparable measurements, show unknowns and warn before exceeding available resources. Keep editing another scene while a render runs. Test busy GPU, out-of-space, stale revision and reconnect. A stop targets its own job and completed artifacts remain available.",
           "depends_on": [
-            "studio-video/impact",
-            "studio-audio/round-trip"
+            "studio-video/impact"
           ]
         },
         {

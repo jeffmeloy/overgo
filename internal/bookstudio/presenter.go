@@ -120,13 +120,13 @@ func (f *Film) presenterSpeech(p *Presenter, text string) speechRequest {
 
 // The recording is sliced on its own sample clock. Neither a voice-sample
 // duration limit nor speech synthesis applies to this performance.
-func (st *Studio) previewRange(ctx context.Context, f *Film) (Made, error) {
+func (st *Studio) previewRange(ctx context.Context, f *Film, guide bool) (Made, error) {
 	sel, track := f.Production.Preview, f.Soundtrack
 	from, to := int(math.Round(sel.From*float64(track.Rate))), track.Samples
 	if sel.To != 0 {
 		to = int(math.Round(sel.To * float64(track.Rate)))
 	}
-	return st.selection(ctx, track, from, to, false)
+	return st.selection(ctx, track, from, to, guide)
 }
 
 // A preview only exposes files that still match the selected inputs. Each
@@ -232,7 +232,11 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		out.request = f.presenterRequest(p, out.Portrait, out.Audio)
 		out.cues = performance.Cues
 		out.request.Prompt = performance.Prompt(p.Framing, 0, int(math.Round(made.Seconds*mixRate)), mixRate)
-		out.raw, err = digest(out.request)
+		if shot == previewShot && f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {
+			out.raw, err = digest(out.request, f.Production.Stem, f.Production.GuideOffset, f.Production.Preview.From)
+		} else {
+			out.raw, err = digest(out.request)
+		}
 		if err == nil {
 			out.asked, err = p.placement(out.raw, out.other)
 		}
@@ -402,7 +406,7 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			if f.Production.Mode == readScript {
 				made, err = st.speak(ctx, out.speech)
 			} else {
-				made, err = st.previewRange(ctx, f)
+				made, err = st.previewRange(ctx, f, false)
 			}
 		case Filming:
 			if out.Clip.Valid() {
@@ -414,7 +418,17 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
 					take, err = st.longLine(ctx, f, *p, out.Audio, out.cues, say)
 				} else {
+					if f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {
+						guide, e := st.previewRange(ctx, f, true)
+						if e != nil {
+							return e
+						}
+						out.request.DrivingAudio = guide.File
+					}
 					take, err = st.film(ctx, out.request)
+					if err == nil && out.request.DrivingAudio != out.Audio {
+						err = st.restoreMix(ctx, &take, out.Audio)
+					}
 				}
 				if err != nil {
 					return err
@@ -447,5 +461,22 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			}
 			return nil
 		})
+	})
+}
+
+// Keep generated frames intact. Only the auditioned mix may be heard,
+// even when the video generator returned its driving guide as audio.
+func (st *Studio) restoreMix(ctx context.Context, take *Take, mix artifact.ID) error {
+	return st.stored(ctx, []artifact.ID{take.Clip, mix}, func(dir string) error {
+		if _, err := ffmpeg(ctx, dir, "-i", take.Clip.DigestHex(), "-i", mix.DigestHex(),
+			"-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "preview.mp4"); err != nil {
+			return err
+		}
+		data, err := artifact.ReadContentFile(filepath.Join(dir, "preview.mp4"))
+		if err != nil {
+			return err
+		}
+		take.Clip, err = st.keepFile(ctx, data, media.MP4MediaType)
+		return err
 	})
 }

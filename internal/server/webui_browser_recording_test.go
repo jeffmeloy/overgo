@@ -114,11 +114,7 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	}
 	// The page gives the native player opaque blob URLs. Compare the bytes
 	// backing those URLs against the stored mix and the saved video.
-	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": `(() => {
-  const create = URL.createObjectURL;
-  window.played = new Map();
-  URL.createObjectURL = body => { const url = create(body); played.set(url,body); return url; };
-})()`}, nil))
+	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": rememberPlayed}, nil))
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
 	settle(`has('reader · 28.000 s – 30.250 s') && get('Recorded performance')?.readyState > 0`)
@@ -185,4 +181,116 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	if len(ws.inputs) != 1 {
 		t.Fatal("export ran a model")
 	}
+}
+
+const rememberPlayed = `(() => {
+  const create = URL.createObjectURL;
+  window.played = new Map();
+  URL.createObjectURL = body => { const url = create(body); played.set(url,body); return url; };
+})()`
+
+func TestWebUIBrowserStudioPerformFromTrack(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "Studio audition, guide timing and selected audio in Chromium")
+	png, voice, clip := avatarClipFixture(t)
+	h, _, _ := avatarStudioFixture(t, png, voice, clip)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	picture := ws.completion[recipe.TaskImageGen].Outputs[0]
+	audio, _, err := media.DecodeAudio(t.Context(), voice, artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	// The mix has a quiet gap where both the guide and fixture video have sound.
+	const rate = 44100
+	mixed := append([]float32(nil), audio.Samples...)
+	clear(mixed[rate/2 : 3*rate/2])
+	mix := testcheck.Must(media.EncodeWAVPCM16(mixed, rate))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?asset="+picture.String())
+	defer browser.Close()
+	setup := `(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = name => inputOf(panel,name);
+  window.press = name => pressStudio(panel,name);
+  window.settings = () => [...panel.querySelectorAll("details")].find(d => d.firstChild.textContent === "Project Settings");
+  return true;
+})()`
+	settle(`!!document.querySelector('[aria-label="Performance recipe"]')`)
+	check(setup)
+	check(`(() => {
+  const data = new DataTransfer();
+  data.items.add(new File([Uint8Array.from(atob('` + base64.StdEncoding.EncodeToString(mix) + `'), c=>c.charCodeAt(0))], 'Mix.wav', {type:'audio/wav'}));
+  const accepted = !panel.querySelector('.studio-stage img').dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
+  get('Permission to use this portrait').click();
+  press('Perform');
+  return accepted;
+})()`)
+	settle(`get('Source recording')?.readyState > 0`)
+	check(`(() => {
+  settings().open = true;
+  attachStudio(settings(),'Speech stem','audio/wav','` + base64.StdEncoding.EncodeToString(voice) + `');
+  inputOf(settings(),'Guide offset in samples').value = 128;
+  press('Save settings');
+  return true;
+})()`)
+	settle(`panel.textContent.includes('Speech stem drives lips')`)
+	check(`(() => {
+  press("Full recording");
+  if (+get("End sample").value !== ` + fmt.Sprint(len(audio.Samples)) + `) return false;
+  choose(get("Start sample"),"4411");
+  choose(get("End sample"),"92611");
+  press("Zoom to range");
+  if (+get("Start handle").min !== 4411 || +get("End handle").max !== 92611) return false;
+  const wave = get("Recording waveform");
+  wave.dispatchEvent(new MouseEvent('click',{clientX: wave.getBoundingClientRect().left + wave.clientWidth/2}));
+  return true;
+})()`)
+	settle(`Math.abs(get('Source recording').currentTime*44100-48511)<200`)
+	check(`(press("Use for preview"), true)`)
+	settle(`Math.round(get('From seconds')?.value * 44100)===4411`)
+	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": rememberPlayed}, nil))
+	testcheck.NoError(t, browser.Reload(ctx))
+	settle(`!!document.querySelector('[aria-label="Start sample"]')`)
+	check(setup)
+	check(`(+get("Start sample").value===4411 && +get("End sample").value===92611 && +inputOf(settings(),"Guide offset in samples").value===128)`)
+	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `get("Loop range").click(); press("Play range")`, "userGesture": true}, nil))
+	settle(`!get("Source recording").paused`)
+	check(`(get("Source recording").currentTime=2.12,true)`)
+	settle(`get("Source recording").currentTime < 1 && !get("Source recording").paused`)
+	check(`(get("Source recording").pause(), press("Audition range"),true)`)
+	settle(`get("Preview audio")?.readyState>0`)
+	check(`(press("Accept audio and preview"),true)`)
+	settle(`get("Preview take")?.readyState>0`)
+	assertDrive := func(n, offset int) {
+		t.Helper()
+		if len(ws.inputs) != n {
+			t.Fatalf("expected %d video requests, got %d", n, len(ws.inputs))
+		}
+		var shot struct {
+			Audio artifact.ID `json:"driving_audio"`
+		}
+		testcheck.NoError(t, json.Unmarshal(ws.inputs[n-1], &shot))
+		expected := testcheck.Must(media.EncodeWAVPCM16(audio.Samples[4411-offset:92611-offset], rate))(t)
+		if shot.Audio != shotAttachment(t, h, media.WAVMediaType, expected) {
+			t.Fatalf("incorrect guide for offset %d: %s", offset, ws.inputs[n-1])
+		}
+	}
+	assertDrive(1, 128)
+	check(`(async () => {
+  const context = new AudioContext();
+  try {
+    for (const name of ["Preview audio","Preview take"]) {
+      const sound = await context.decodeAudioData(await played.get(get(name).src).arrayBuffer());
+      const pcm = sound.getChannelData(0);
+      const peak = t => pcm.slice(Math.floor(t*sound.sampleRate),Math.floor((t+.1)*sound.sampleRate)).reduce((v,x)=>Math.max(v,Math.abs(x)),0);
+      if (peak(.1)<.15 || peak(.9)>.01 || peak(1.7)<.15) return false;
+    }
+    return true;
+  } finally { await context.close(); }
+})()`)
+	check(`(inputOf(settings(),"Guide offset in samples").value=-64,press("Save settings"),true)`)
+	settle(`!get("Preview take") && get("Preview audio")?.readyState>0`)
+	check(`(press("Accept audio and preview"),true)`)
+	settle(`get("Preview take")?.readyState>0`)
+	assertDrive(2, -64)
 }

@@ -405,12 +405,13 @@
         return { host, input, key, accept };
       }
 
+      const formats = "audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/webm,video/mp4,video/webm,.m4b,.m4a";
       async function uploadRecording(files, signal) {
         const limit = overgo.capabilities()?.media?.max_media_bytes, sources = [];
         if (!limit) throw new Error("The server has no recording upload limit configured.");
         for (const file of files) {
           const ext = file.name.split(".").pop().toLowerCase();
-          const mediaType = ({ wav: "audio/wav", m4b: "audio/mp4", m4a: "audio/mp4", mp3: "audio/mpeg", flac: "audio/flac" })[ext] || file.type;
+          const mediaType = ({ wav: "audio/wav", mp4: "video/mp4", ogg: "audio/ogg", m4b: "audio/mp4", m4a: "audio/mp4", mp3: "audio/mpeg", flac: "audio/flac" })[ext] || file.type;
           const parts = [];
           for (let start = 0; start < file.size; start += limit) {
             const part = await api.upload("/artifacts/intake?recording", file.slice(start, start + limit), { signal, mediaType });
@@ -428,21 +429,42 @@
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
-        const context = canvas.getContext("2d"), pixel = at => canvas.width * at / samples;
+        let left = 0, right = samples;
+        const context = canvas.getContext("2d"), pixel = at => canvas.width * (at - left) / (right - left);
         const caption = el("p", { class: "note", "aria-label": "Current transcript" });
         const cast = el("p", { class: "note", "aria-label": "Current performance" });
         const player = el("div"), screen = el("div"), first = shots.find(s => s.clip);
         const playhead = el("progress", { class: "recording-position", "aria-label": "Position in recording", max: samples, value: 0 });
         let piece, audio, picture, video, tick, stop = samples, index = -1;
-        // Collapse a whole book to the canvas once. Dragging a handle redraws at most one column per pixel.
+        // Rebuild peak columns only on zoom. Handle drags paint at most one column per pixel.
         const peaks = new Uint8Array(canvas.width);
-        for (const part of mix) {
-          const width = pixel(part.to - part.from) / part.peaks.length;
-          part.peaks.forEach((peak, i) => {
-            const x = Math.floor(pixel(part.from) + i * width);
-            peaks[x] = Math.max(peaks[x], peak);
-          });
+        function zoom(start, end) {
+          left = start;
+          right = end;
+          for (const { slider, value } of [from, to]) {
+            slider.min = left;
+            slider.max = right;
+            slider.value = value();
+          }
+          peaks.fill(0);
+          for (const part of mix) {
+            if (part.to <= left || part.from >= right) continue;
+            const width = (pixel(part.to) - pixel(part.from)) / part.peaks.length;
+            part.peaks.forEach((peak, i) => {
+              const x = pixel(part.from) + i * width;
+              for (let j = Math.max(0, Math.floor(x)); j < Math.min(canvas.width, x + width); j++) peaks[j] = Math.max(peaks[j], peak);
+            });
+          }
+          draw();
         }
+        const loop = overgo.controlInput({ label: "Loop range", type: "check", attrs: { type: "checkbox" } });
+        let repeatFrom;
+        const play = button("Play range", () => seek(from.value(), true, to.value(), from.value()));
+        const focus = button("Zoom to range", () => zoom(from.value(), to.value()));
+        const use = button("Use for preview", () => {
+          audio.pause();
+          edit(["production", "preview"], { ...production.preview, from: from.value() / rate, to: to.value() / rate });
+        });
         const speaker = overgo.controlInput({ label: "Range speaker", ...pick((production.presenters || []).map(p => p.id), "Hold picture") });
         const words = overgo.controlInput({ label: "Range transcript", ...prose });
         const status = el("p", { class: "note", role: "status", "aria-label": "Selected range" });
@@ -451,7 +473,11 @@
           const slider = input("range"), number = input("number");
           const update = value => { slider.value = number.value = value; };
           slider.oninput = () => { number.value = slider.value; draw(); };
-          number.oninput = () => { slider.value = number.value; draw(); };
+          number.oninput = () => {
+            slider.value = number.value;
+            if (number.valueAsNumber < left || number.valueAsNumber > right) zoom(0, samples);
+            else draw();
+          };
           return { update, value: () => number.valueAsNumber, field: overgo.field(label + " sample", number), slider };
         }
         const from = boundary("Start"), to = boundary("End");
@@ -465,11 +491,12 @@
         function draw() {
           const start = from.value(), end = to.value();
           save.disabled = !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= samples);
+          play.disabled = focus.disabled = use.disabled = save.disabled;
           status.textContent = save.disabled ? "Choose a start before the end, within the recording." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
           const style = getComputedStyle(panel);
           context.clearRect(0, 0, canvas.width, canvas.height);
           context.fillStyle = style.getPropertyValue("--acc-soft");
-          context.fillRect(pixel(start), 0, pixel(end - start), canvas.height);
+          context.fillRect(pixel(start), 0, pixel(end) - pixel(start), canvas.height);
           context.fillStyle = style.getPropertyValue("--acc");
           peaks.forEach((peak, x) => {
             const h = Math.max(1, Math.round(peak * canvas.height / 100));
@@ -483,7 +510,11 @@
           if (!audio.paused && audio.isConnected) tick = requestAnimationFrame(sync);
           const at = piece.from + Math.round(audio.currentTime * rate);
           playhead.value = at;
-          if (at >= stop && stop < piece.to && !audio.paused) { audio.pause(); stop = samples; }
+          if (at >= stop && stop < piece.to && !audio.paused) {
+            if (loop.checked && repeatFrom != null) return seek(repeatFrom, true, stop, repeatFrom);
+            audio.pause();
+            stop = samples;
+          }
           const turn = ranges.find(r => r.from <= at && at < r.to);
           const text = turn?.text || "";
           if (caption.textContent !== text) caption.textContent = text;
@@ -505,24 +536,31 @@
           if (Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = Math.min(time, video.duration);
           if (!hold && video.paused && !video.ended) video.play().catch(error => { status.textContent = error.message; });
         }
-        function seek(at, play, until = samples) {
+        function seek(at, play, until = samples, repeat) {
           const next = mix.find(p => p.from <= at && at < p.to);
           if (!next) return;
           stop = until;
+          repeatFrom = repeat;
+          if (!play) audio?.pause();
           if (next !== piece) {
             if (audio) audio.pause();
             piece = next;
             audio = el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(next.file) });
             player.replaceChildren(audio);
             audio.onplay = audio.onpause = audio.onseeked = audio.ontimeupdate = sync;
-            audio.onended = () => { if (current === audio && piece.to < stop) seek(piece.to, true, stop); };
+            audio.onended = () => {
+              if (current !== audio || !audio.isConnected) return;
+              if (piece.to < stop) seek(piece.to, true, stop, repeatFrom);
+              else if (loop.checked && repeatFrom != null) seek(repeatFrom, true, stop, repeatFrom);
+            };
           }
           const current = audio;
           const ready = () => {
-            if (current !== audio) return;
+            if (current !== audio || !current.isConnected) return;
             audio.currentTime = (at - piece.from) / rate;
             if (play) audio.play().catch(error => { status.textContent = error.message; });
           };
+          audio.onloadedmetadata = null;
           if (audio.readyState) ready();
           else audio.onloadedmetadata = ready;
         }
@@ -533,13 +571,21 @@
           to.update(end);
           speaker.value = n < 0 ? production.presenter || "" : ranges[n].speaker || "";
           words.value = ranges[n]?.text || "";
-          draw();
-          audio?.pause();
+          if (left === 0 && right === samples && audio) draw();
+          else zoom(0, samples);
           seek(start, false);
         }
-        canvas.onclick = event => seek(Math.floor(samples * event.offsetX / canvas.clientWidth), false);
+        function scrub(event) {
+          const at = left + Math.floor((right - left) * event.offsetX / canvas.clientWidth);
+          seek(Math.max(left, Math.min(right - 1, at)), false);
+        }
+        canvas.onclick = scrub;
+        canvas.onpointermove = event => { if (event.buttons === 1) scrub(event); };
         const chapter = (c, i) => select(c.at, chapters[i + 1]?.at ?? samples);
-        chapter(chapters[0], 0);
+        const saved = production.preview;
+        const start = Math.round((saved?.from || 0) * rate), end = saved?.to ? Math.round(saved.to * rate) : samples;
+        if ((saved?.from || saved?.to) && start >= 0 && start < end && end <= samples) select(start, end);
+        else chapter(chapters[0], 0);
         const ready = shots.filter(s => s.clip);
         const take = overgo.controlInput({ label: "Recorded take", ...pick(ready.map((s, i) =>
           [String(i), seconds(s.from) + " – " + seconds(s.to) + (s.approved ? " · Approved" : " · Review")])) });
@@ -559,9 +605,11 @@
           el("div", { class: "row" }, ...chapters.map((c, i) => button(c.title + " · " + seconds(c.at), () => chapter(c, i)))),
           from.slider, to.slider, grid(from.field, to.field, overgo.field("Range speaker", speaker)), status,
           overgo.field("Range transcript", words), importText("Import transcript for range", words),
-          el("div", { class: "row" }, button("Play range", () => seek(from.value(), true, to.value())),
+          el("div", { class: "row" }, play, overgo.field("Loop range", loop), focus, button("Zoom out", () => zoom(0, samples)),
+            button("Full recording", () => select(0, samples)), use),
+          el("div", { class: "row" },
             button("Send range to output", () => output.select(from.value(), to.value())), save, remove,
-            button("New range", () => select(0, samples)), el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
+            el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           el("p", { class: "note", text: "Only assigned speakers animate. The picture holds through silence and unassigned sections." }),
           el("div", { class: "row" }, ...ranges.map((r, i) => button((r.speaker || "Hold") + " · " + seconds(r.from) + " – " + seconds(r.to), () => select(r.from, r.to, i)))));
       }
@@ -757,11 +805,12 @@
         const script = el("div", {}, overgo.field("Reading script", reading), importText("Read the script from a file", reading), speech.host,
           !models.speech && overgo.refused("No active speech recipe can read the script."));
         const reader = el("div", {}, avatar.host, !models.avatar && overgo.refused("No active video recipe accepts both a portrait and driving audio."));
-        const formats = "audio/wav,audio/flac,audio/mpeg,audio/mp4,.m4b,.m4a";
         const stem = source(saved, "stem", "Speech stem", formats);
         const removeStem = overgo.controlInput({ type: "check", attrs: { type: "checkbox" }, label: "Remove speech stem" });
-        const speechGuide = el("div", {}, stem.host, saved.stem && overgo.field("Remove speech stem", removeStem),
-          el("p", { class: "note", text: "Files play in selection order. Choose WAV, FLAC, MP3 or M4B at one sample rate. An optional speech stem must match the mix in length and rate." }));
+        const offset = overgo.controlInput({ label: "Guide offset in samples", attrs: { class: "text", type: "number", step: 1 } });
+        offset.value = saved.guide_offset || 0;
+        const speechGuide = el("div", {}, stem.host, overgo.field("Guide offset in samples", offset), saved.stem && overgo.field("Remove speech stem", removeStem),
+          el("p", { class: "note", text: "Audio and clip soundtracks play in selection order at the highest sample rate. Use a voice guide of the same duration. Positive offsets delay the mouth, negative offsets advance it. Only the mix is heard." }));
         const recording = source(saved, "recording", "Recording", formats), footage = source(saved, "footage", "Footage", "video/mp4");
         recording.input.multiple = stem.input.multiple = true;
         const switchMovie = el("p", { class: "note", text: "Save to return to the movie editor and set up the book, cast and shots." });
@@ -793,9 +842,13 @@
               production.recording = production.sources[0].parts[0];
               delete production.stem;
               delete production.ranges;
+              delete production.guide_offset;
+              delete production.preview;
             }
             if (!speechGuide.hidden && stem.input.files.length) production.stem = await uploadRecording(stem.input.files, signal);
             if (!speechGuide.hidden && removeStem.checked) delete production.stem;
+            if (!speechGuide.hidden && production.stem) production.guide_offset = Number(offset.value);
+            if (!production.stem) delete production.guide_offset;
             if (!footage.host.hidden && footage.input.files.length) {
               production.footage = (await api.upload("/artifacts/intake", footage.input.files[0], { signal, mediaType: footage.accept })).id;
             }
@@ -839,11 +892,17 @@
         incoming.replaceChildren();
         if (!page) return;
         incoming.append(studioSource(overgo, page, {
-          button, pick, models, media, films: listing.films,
-          async create(start, title, production) {
+          button, pick, models, media, formats, films: listing.films,
+          async create(start, title, production, files) {
             start.disabled = true;
-            const created = await ask("/bookstudio/create", { title, production });
-            if (created && start.isConnected && asset === page.item.descriptor.id) selectFilm(created.film);
+            const created = await act(async signal => {
+              if (files?.length) {
+                production.sources = await uploadRecording([...files], signal);
+                production.recording = production.sources[0].parts[0];
+              }
+              return api.post("/bookstudio/create", { title, production }, { signal });
+            });
+            if (created && incoming.isConnected && asset === page.item.descriptor.id) selectFilm(created.film);
             start.disabled = false;
           },
           insert: (id, picture) => selectFilm(id, "", picture)

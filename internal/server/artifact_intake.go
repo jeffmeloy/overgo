@@ -41,7 +41,7 @@ func (h *Handler) artifactIntake(response http.ResponseWriter, request *http.Req
 		return
 	}
 	// A BookStudio recording is decoded after all its bounded parts arrive.
-	recording := h.studio != nil && request.URL.Query().Has("recording") && slices.Contains([]string{"audio/mp4", "audio/mpeg", "audio/flac"}, mediaType)
+	recording := h.studio != nil && request.URL.Query().Has("recording") && slices.Contains([]string{"audio/mp4", "audio/mpeg", "audio/flac", "audio/ogg", "audio/webm", "video/webm", "video/mp4", "audio/wav"}, mediaType)
 	if !recording && !slices.Contains(h.acceptedMedia(true, true, true), mediaType) {
 		writeError(response, http.StatusUnsupportedMediaType, "media_unsupported", "the server does not decode "+mediaType)
 		return

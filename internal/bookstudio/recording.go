@@ -68,7 +68,7 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 	p := &f.Production
 	if !p.Recording.Valid() && len(p.Sources) == 0 {
 		f.Soundtrack = nil
-		if len(p.Stem)+len(p.Ranges) != 0 {
+		if len(p.Stem)+len(p.Ranges) != 0 || p.GuideOffset != 0 {
 			return errors.New("choose a recording before adding a speech stem or ranges")
 		}
 		return nil
@@ -87,6 +87,9 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		f.Soundtrack = mix
 	}
 	track := f.Soundtrack
+	if p.GuideOffset != 0 && (len(p.Stem) == 0 || p.GuideOffset <= -track.Samples || p.GuideOffset >= track.Samples) {
+		return errors.New("choose a speech stem and a guide offset shorter than the recording")
+	}
 	if len(p.Stem) == 0 {
 		track.Guide = nil
 	} else if track.Guide == nil || !reflect.DeepEqual(p.Stem, before.Stem) {
@@ -98,6 +101,16 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 			return fmt.Errorf("the speech stem must match the mix (%d samples at %d Hz)", track.Samples, track.Rate)
 		}
 		track.Guide = guide.Mix
+	}
+	// Move only the guide index. Recompute from its current origin on every
+	// edit so repeated offsets, undo and a fresh import are equivalent.
+	if len(track.Guide) > 0 {
+		shift := p.GuideOffset - track.Guide[0].From
+		for i := range track.Guide {
+			track.Guide[i].SourceStart += shift
+			track.Guide[i].From += shift
+			track.Guide[i].To += shift
+		}
 	}
 	slices.SortStableFunc(p.Ranges, func(a, b AudioRange) int { return cmp.Compare(a.From, b.From) })
 	end := 0
@@ -368,7 +381,15 @@ func (st *Studio) selection(ctx context.Context, track *Soundtrack, from, to int
 		made.File = pieces[0].File
 		return made, nil
 	}
-	if len(pieces) == 1 {
+	if len(pieces) == 0 {
+		wav, err := media.EncodeWAVPCM16(make([]float32, to-from), track.Rate)
+		if err != nil {
+			return Made{}, err
+		}
+		made.File, err = st.keepFile(ctx, wav, media.WAVMediaType)
+		return made, err
+	}
+	if len(pieces) == 1 && from >= pieces[0].From && to <= pieces[0].To {
 		piece := pieces[0]
 		data, _, err := st.file(ctx, piece.File)
 		if err != nil {
@@ -408,7 +429,16 @@ func (st *Studio) selection(ctx context.Context, track *Soundtrack, from, to int
 		}
 		filters = append(filters, fmt.Sprintf("[%d:a]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS%s%s", i, max(0, from-p.From), min(to, p.To)-p.From, layout, labels[i]))
 	}
-	filters = append(filters, fmt.Sprintf("%sconcat=n=%d:v=0:a=1[out]", strings.Join(labels, ""), len(labels)))
+	// A shifted guide can begin or end inside this interval. Pad it on
+	// the project sample clock without moving or extending the mix.
+	padding := ""
+	if delay := pieces[0].From - from; delay > 0 {
+		padding = fmt.Sprintf(",adelay=%dS:all=1", delay)
+	}
+	if pieces[len(pieces)-1].To < to {
+		padding += fmt.Sprintf(",apad=whole_len=%d", to-from)
+	}
+	filters = append(filters, fmt.Sprintf("%sconcat=n=%d:v=0:a=1%s[out]", strings.Join(labels, ""), len(labels), padding))
 	err := st.stored(ctx, files, func(dir string) error {
 		if _, err := ffmpeg(ctx, dir, append(args, "-filter_complex", strings.Join(filters, ";"), "-map", "[out]", "-c:a", "pcm_f32le", "selection.wav")...); err != nil {
 			return err
@@ -519,7 +549,11 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 			for _, piece := range pieces {
 				files = append(files, piece.File)
 			}
-			rawKey, err := digest(files, begin-pieces[0].From, to-begin, request)
+			offset := track.Rate // a fully silent guide needs only the rate and length
+			if len(pieces) > 0 {
+				offset = begin - pieces[0].From
+			}
+			rawKey, err := digest(files, offset, to-begin, request)
 			if err != nil {
 				return nil, nil, err
 			}

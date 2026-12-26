@@ -285,3 +285,51 @@ func TestH3AudioRateAndStepGrid(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingGuideEdges(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx := t.Context()
+	const rate = 44100
+	pcm := make([]float32, rate)
+	pcm[rate/2] = .5
+	file := m.keep(testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t), media.WAVMediaType)
+	p := Presenter{ID: "reader", Portrait: m.keep([]byte("face"), media.PNGMediaType), LikenessConsent: true, Framing: "headshot", Layout: "full"}
+	f := river()
+	f.Production = Production{Mode: followAudio, Avatar: "avatar", Recording: file, Stem: []AudioSource{{Parts: []artifact.ID{file}}}, Presenters: []Presenter{p}, Ranges: []AudioRange{{To: rate, Speaker: p.ID}}}
+	id := m.create(f).ID
+	path := []string{"production", "guide_offset"}
+	if err := m.edit(id, path, "null", fmt.Sprint(rate)); err == nil {
+		t.Fatal("accepted an offset that moved the entire guide outside the recording")
+	}
+	before := "null"
+	for _, offset := range []int{1024, -64, 0} {
+		testcheck.NoError(t, m.edit(id, path, before, fmt.Sprint(offset)))
+		before = fmt.Sprint(offset)
+		testcheck.NoError(t, m.run(id, Filming))
+		now := m.film(id)
+		if len(m.filmed) != 1 || now.Soundtrack.Mix[0].File != file || now.Soundtrack.Mix[0].From != 0 {
+			t.Fatalf("guide edit changed the mix or reused a stale take: offset=%d, requests=%d, original=%v, from=%d", offset, len(m.filmed), now.Soundtrack.Mix[0].File == file, now.Soundtrack.Mix[0].From)
+		}
+		data, _, err := m.file(ctx, m.filmed[0].DrivingAudio)
+		testcheck.NoError(t, err)
+		got, _, err := media.DecodeAudio(ctx, data, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		want := make([]float32, rate)
+		want[rate/2+offset] = .5
+		if !slices.Equal(got.Samples, want) {
+			t.Fatalf("offset %d changed the guide length or pulse location", offset)
+		}
+		if offset != 0 {
+			start := 0
+			if offset < 0 {
+				start = rate + offset
+			}
+			pad := testcheck.Must(m.selection(ctx, now.Soundtrack, start, start+64, true))(t)
+			quiet := testcheck.Must(media.EncodeWAVPCM16(make([]float32, 64), rate))(t)
+			if pad.File != m.keep(quiet, media.WAVMediaType) {
+				t.Fatal("guide edge was not silent")
+			}
+		}
+	}
+}

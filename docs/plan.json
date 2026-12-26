@@ -12,16 +12,6 @@
       "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
       "steps": [
         {
-          "id": "perform",
-          "title": "Drop any track onto a portrait and preview a chosen phrase with its original sound.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioPerformFromTrack$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload."
-        },
-        {
           "id": "ranges",
           "title": "Direct who performs, listens or stays off camera over each interval.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioDirection$'",
@@ -29,10 +19,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Assign any interval to a performer, a listener, a cutaway or a hold. Split, trim, undo and move boundaries by keyboard or pointer. Preserve lip strength, expression, gaze, gesture and framing cues where supported. Check a two-person exchange, an instrumental gap and a silent lead-in. An unassigned range keeps the original audio and cannot silently animate a mouth.",
-          "depends_on": [
-            "studio-audio/perform"
-          ]
+          "rationale": "Assign any interval to a performer, a listener, a cutaway or a hold. Split, trim, undo and move boundaries by keyboard or pointer. Preserve lip strength, expression, gaze, gesture and framing cues where supported. Check a two-person exchange, an instrumental gap and a silent lead-in. An unassigned range keeps the original audio and cannot silently animate a mouth."
         },
         {
           "id": "round-trip",
@@ -174,8 +161,7 @@
           ],
           "rationale": "Add frame stepping, aligned waveform, seam flags and jumps to suspect joins. Surface existing brightness, freeze, motion, identity and timing evidence with its source. Where a measurement is absent, say so. Replay a clean cut and deliberate faults including a stale predecessor, a dropped frame and a short audio tail. Intentional cuts remain valid.",
           "depends_on": [
-            "studio-video/impact",
-            "studio-audio/perform"
+            "studio-video/impact"
           ]
         },
         {
@@ -543,10 +529,7 @@
           "files": [
             "internal/server"
           ],
-          "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time.",
-          "depends_on": [
-            "studio-audio/perform"
-          ]
+          "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time."
         },
         {
           "id": "journey",

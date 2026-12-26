@@ -50,26 +50,27 @@ type Film struct {
 // Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
-	Rehearsals []Rehearsal         `json:"rehearsals,omitzero"`
-	Cuts       []PictureCut        `json:"cuts,omitzero"`
-	Selections []TrackedSelection  `json:"selections,omitzero"`
-	Alternates []Alternate         `json:"alternates,omitzero"`
-	Mode       string              `json:"mode" one:"modes"`
-	Reading    string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
-	Split      string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
-	Directions []LineDirection     `json:"directions,omitzero"`
-	Recording  artifact.ID         `json:"recording,omitzero" says:"Stored recording to follow."`
-	Sources    []AudioSource       `json:"sources,omitzero" says:"Ordered source files, starting with recording."`
-	Stem       []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
-	Ranges     []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
-	Still      artifact.ID         `json:"still,omitzero" says:"Stored image for editing."`
-	Footage    artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
-	Speech     string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
-	Avatar     string              `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
-	Presenters []Presenter         `json:"presenters,omitzero"`
-	Presenter  string              `json:"presenter,omitzero" says:"Default presenter ID."`
-	Overrides  []PresenterOverride `json:"overrides,omitzero"`
-	Preview    PreviewSelection    `json:"preview,omitzero"`
+	Rehearsals  []Rehearsal         `json:"rehearsals,omitzero"`
+	Cuts        []PictureCut        `json:"cuts,omitzero"`
+	Selections  []TrackedSelection  `json:"selections,omitzero"`
+	Alternates  []Alternate         `json:"alternates,omitzero"`
+	Mode        string              `json:"mode" one:"modes"`
+	Reading     string              `json:"reading,omitzero" says:"Words to read verbatim, separate from the movie script."`
+	Split       string              `json:"split,omitzero" says:"Group reading lines by paragraph, chapter or speaker."`
+	Directions  []LineDirection     `json:"directions,omitzero"`
+	Recording   artifact.ID         `json:"recording,omitzero" says:"Stored recording to follow."`
+	Sources     []AudioSource       `json:"sources,omitzero" says:"Ordered source files, starting with recording."`
+	GuideOffset int                 `json:"guide_offset,omitzero" says:"Signed delay of the speech stem in project samples. Positive delays the mouth."`
+	Stem        []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
+	Ranges      []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
+	Still       artifact.ID         `json:"still,omitzero" says:"Stored image for editing."`
+	Footage     artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
+	Speech      string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
+	Avatar      string              `json:"avatar,omitzero" says:"Video recipe accepting a portrait and driving audio."`
+	Presenters  []Presenter         `json:"presenters,omitzero"`
+	Presenter   string              `json:"presenter,omitzero" says:"Default presenter ID."`
+	Overrides   []PresenterOverride `json:"overrides,omitzero"`
+	Preview     PreviewSelection    `json:"preview,omitzero"`
 }
 
 const (

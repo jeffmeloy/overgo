@@ -11,7 +11,7 @@ export async function studioLibrary(overgo, id, signal) {
   return { item, library: [item, ...recent.flatMap(r => r.artifacts || []).filter(row => usable(row) && row.descriptor.id !== id)] };
 }
 
-export function studioSource(overgo, { item, library }, { button, pick, models, media, create, films, insert }) {
+export function studioSource(overgo, { item, library }, { button, pick, models, media, formats, create, films, insert }) {
   const { el, field, controlInput, fmt, contentURL } = overgo;
   const { id, media_type } = item.descriptor;
   const kind = overgo.mediaKind(media_type);
@@ -60,20 +60,42 @@ export function studioSource(overgo, { item, library }, { button, pick, models, 
   if (kind !== "video") {
     const partner = kind === "image" ? "audio" : "image";
     const label = partner === "image" ? "Portrait" : "Recording";
-    const sources = library.filter(row => overgo.mediaKind(row.descriptor.media_type) === partner);
+    const sources = library.filter(row => overgo.mediaKind(row.descriptor.media_type) === partner || partner === "audio" && row.descriptor.media_type.startsWith("video/"));
     const other = menu(label, sources.map(row => [row.descriptor.id, name(row)]), "Choose " + label.toLowerCase());
     const recipe = menu("Performance recipe", models.avatar || []);
     const rights = "Permission to use this portrait";
     const consent = controlInput({ label: rights, type: "check", attrs: { type: "checkbox" } });
+    const file = controlInput({ type: "file", label: "Local recording", accept: formats });
+    const filename = note("Drop a track on the portrait or choose a file.");
     const perform = button("Perform", () => create(perform, name(item), {
       mode: "avatar-audio", recording: kind === "audio" ? id : other.value, avatar: recipe.value, presenter: "lead",
       presenters: [{ id: "lead", portrait: kind === "image" ? id : other.value, framing: "headshot", layout: "full", likeness_consent: consent.checked }]
-    }));
-    function update() { perform.disabled = !other.value || !recipe.value || !consent.checked; }
-    other.onchange = () => { if (partner === "image") consent.checked = false; update(); };
+    }, file.files));
+    function update() { perform.disabled = (!other.value && !file.files.length) || !recipe.value || !consent.checked; }
+    other.onchange = () => { file.value = ""; filename.textContent = ""; if (partner === "image") consent.checked = false; update(); };
     recipe.onchange = consent.onchange = update;
     update();
-    if (models.avatar?.length) tools.append(field(label, other), field("Performance recipe", recipe), field(rights, consent));
+    if (models.avatar?.length) {
+      tools.append(field(label, other));
+      if (kind === "image") {
+        file.multiple = true;
+        file.onchange = () => {
+          if (file.files.length) other.value = "";
+          filename.textContent = Array.from(file.files, f => f.name).join(" → ");
+          update();
+        };
+        monitor.ondragover = event => event.preventDefault();
+        monitor.ondrop = event => {
+          event.preventDefault();
+          if (event.dataTransfer.files.length) {
+            file.files = event.dataTransfer.files;
+            file.onchange();
+          }
+        };
+        tools.append(file, button("Choose recording", () => file.click()), filename);
+      }
+      tools.append(field("Performance recipe", recipe), field(rights, consent));
+    }
     else tools.append(note("No active model accepts a portrait and driving audio."));
     tools.append(perform);
   }

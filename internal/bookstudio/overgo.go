@@ -126,15 +126,16 @@ type shotRequest struct {
 // generated is a picture or a clip that was drawn, by its name in the store. A shot that saves its end names that too, and
 // the first of a take gives the numbers that the rest of it is held to.
 type generated struct {
-	id    artifact.ID
-	URL   string      `json:"url"`
-	Tail  artifact.ID `json:"tail_latent_id"`
-	Drift [][]float64 `json:"drift_stats"`
+	id     artifact.ID
+	recipe string
+	URL    string      `json:"url"`
+	Tail   artifact.ID `json:"tail_latent_id"`
+	Drift  [][]float64 `json:"drift_stats"`
 }
 
 // generate has a picture or a clip drawn.
 func (st *Studio) generate(ctx context.Context, path string, request any) (generated, error) {
-	raw, _, err := st.post(ctx, path, request)
+	raw, headers, err := st.post(ctx, path, request)
 	if err != nil {
 		return generated{}, err
 	}
@@ -148,6 +149,7 @@ func (st *Studio) generate(ctx context.Context, path string, request any) (gener
 		return generated{}, fmt.Errorf("%s made %d files where one was asked for", path, len(answer.Data))
 	}
 	made := answer.Data[0]
+	made.recipe = headers.Get("X-Overgo-Recipe")
 	at, err := url.Parse(made.URL)
 	if err != nil {
 		return generated{}, fmt.Errorf("the answer of %s: %w", path, err)

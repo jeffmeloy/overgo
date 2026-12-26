@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
 	"overgo/internal/media"
+	"overgo/internal/operation"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
@@ -397,6 +398,89 @@ func TestWebUIBrowserBookStudioPresenterPreview(t *testing.T) {
 		t.Fatalf("recording ran %v", ws.executed)
 	}
 	check(`(set('Presenter scene',''), get('Presenter').value === 'reader' && get('Portrait source').value === 'generate' && !get('Voice source'))`)
+}
+
+func TestWebUIBrowserStudioCompareTakes(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "Studio compares and branches saved takes in Chromium")
+	h, create := studioFixture(t)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		return serveTestRequest(h, http.MethodPost, "/bookstudio/"+path, body)
+	}
+	requireStatus(t, post("create", create), http.StatusOK)
+	requireStatus(t, post("make", `{"film":"crossing","shot":"a","until":"shots"}`), http.StatusOK)
+	if left := studioRun(t, h); left != "" {
+		t.Fatal(left)
+	}
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	answer := ws.answer
+	last := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 39, 24))
+	ws.answer = func(c WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
+		if strings.Contains(string(input), "Sunrise on the river") {
+			// A second editor chooses A and changes the script while B's rewrite is in flight.
+			testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
+				f.Keep["a"] = f.Takes["a"][0].Clip.String()
+				f.Script.Scenes[0].Shots[0].Prompt = "A different shot"
+				return nil
+			}))(t)
+			return operation.Completion{Run: ws.completion[recipe.TaskImageGen].Run, Outputs: []artifact.ID{last}}, true
+		}
+		return answer(c, input)
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio")
+	defer browser.Close()
+	open := func() {
+		t.Helper()
+		settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('#panel-bookstudio [aria-label="shot a"]')`)
+		check(`(() => {
+  window.panel = document.querySelector('#panel-bookstudio');
+` + projectControls + `
+  window.get = label => inputOf(panel,label);
+  window.press = name => pressStudio(panel,name);
+  window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
+  window.kept = n => [...panel.querySelectorAll("button")].some(b => b.textContent.startsWith("Take "+n+" · ") && b.textContent.includes(" · kept"));
+  window.readFilm = () => overgo.api.get("/bookstudio/film?film=crossing");
+  window.pair = () => [get("A clip"),get("B clip")];
+  return has("Another seed") && get("Branch prompt").value.length>0;
+})()`)
+	}
+	open()
+	check(`(press("Another seed"),true)`)
+	settle(`has("Compare takes")`)
+	check(`(press("Compare takes"),true)`)
+	settle(`pair().every(v=>v?.readyState>=2 && !v.seeking)`)
+	check(`(async () => {
+  const [a,b] = (await readFilm()).takes.a;
+  if (a.clip===b.clip || b.parent!==a.clip || a.seed===b.seed || !a.inputs.model ||
+      !a.inputs.reference_images.length || JSON.stringify({...a.inputs,seed:b.seed})!==JSON.stringify(b.inputs) ||
+      pair()[0].dataset.output!==a.clip || pair()[1].dataset.output!==b.clip) return false;
+  const scrub = get("Clip scrub");
+  scrub.value = 500;
+  scrub.dispatchEvent(new Event("input"));
+  return true;
+})()`)
+	settle(`pair().every(v=>!v.seeking && Math.abs(v.currentTime-v.duration/2)<.01)`)
+	check(`(press("Branch from B"),press("Keep this take"),true)`)
+	settle(`kept(2)`)
+	check(`(get("Branch prompt").value="Sunrise on the river",press("Rewrite prompt"),true)`)
+	settle(`kept(1) && has("Take 3 · 39 frames")`)
+	check(`(async () => {
+  const f = await readFilm(), [a,b,c] = f.takes.a;
+  return f.shown.a.clip===a.clip && c.parent===b.clip && c.prompt==="Sunrise on the river" &&
+    JSON.stringify({...b.inputs,prompt:c.prompt})===JSON.stringify(c.inputs);
+})()`)
+	check(`(press("Undo the last change"),true)`)
+	settle(`kept(2) && has("Redo the last change")`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`(press("Redo the last change"),true)`)
+	settle(`kept(1) && !has("Redo the last change")`)
+	check(`(press("Take 3 · 39 frames"),press("Compare takes"),press("Branch from A"),
+    get("Branch prompt").value==="Sunrise on the river" && !overgo.errors.length)`)
+	requireStatus(t, post("undo", `{"film":"crossing","revision":1}`), http.StatusConflict)
+	requireStatus(t, post("make", `{"film":"crossing","shot":"a","branch":{"revision":1,"take":1}}`), http.StatusConflict)
 }
 
 func TestWebUIBrowserBookStudioMixedTimeline(t *testing.T) {

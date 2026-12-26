@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-workspace",
-      "title": "Open a useful project from an existing result without requiring a book or a model choice.",
-      "steps": [
-        {
-          "id": "takes",
-          "title": "Compare two versions, branch from either and restore the earlier choice.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCompareTakes$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Reuse alternate takes and Gallery comparison. Offer synchronized before and after views or a draggable divider. Save the prompt, source, masks and settings with each result. Distinguish another seed from rewriting the prompt. Undo, redo and reopen a branch with its original inputs. A late result must stay attached to the request that made it."
-        }
-      ]
-    },
-    {
       "id": "studio-audio",
       "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
       "steps": [
@@ -61,8 +45,7 @@
           ],
           "rationale": "First release. Use short saved speech windows, with model quality claimed only for verified routes. Change one range, review its replacements, stop, reload, resume and export through the real page. Decode the file and compare its pictures, duration and original mix with the expected timeline. Catch a duplicated boundary, a truncated last word and guide audio leaking into the mix. Count reused windows.",
           "depends_on": [
-            "studio-audio/ranges",
-            "studio-workspace/takes"
+            "studio-audio/ranges"
           ]
         },
         {
@@ -92,10 +75,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model.",
-          "depends_on": [
-            "studio-workspace/takes"
-          ]
+          "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model."
         },
         {
           "id": "mask",
@@ -154,10 +134,7 @@
             "internal/mediacapability",
             "internal/latentvideo"
           ],
-          "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint.",
-          "depends_on": [
-            "studio-workspace/takes"
-          ]
+          "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint."
         },
         {
           "id": "continue",
@@ -386,8 +363,7 @@
           ],
           "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact.",
           "depends_on": [
-            "studio-edits/track",
-            "studio-workspace/takes"
+            "studio-edits/track"
           ]
         },
         {

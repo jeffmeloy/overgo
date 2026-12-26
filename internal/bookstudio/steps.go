@@ -387,6 +387,10 @@ func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
 		}
 		request.Voices[i].SHA256 = sent.DigestHex()
 	}
+	return st.drawTake(ctx, request)
+}
+
+func (st *Studio) drawTake(ctx context.Context, request shotRequest) (Take, error) {
 	made, err := st.generate(ctx, "/v1/videos/generations", request)
 	if err != nil {
 		return Take{}, err
@@ -394,8 +398,67 @@ func (st *Studio) film(ctx context.Context, request shotRequest) (Take, error) {
 	if request.Drift != nil {
 		made.Drift = request.Drift // only the first shot of a take is measured
 	}
+	request.Model = cmp.Or(made.recipe, request.Model)
 	frames, err := st.framesOf(ctx, made.id)
-	return Take{Clip: made.id, Seed: request.Seed, Prompt: request.Prompt, Frames: frames, From: request.Overlap, Tail: made.Tail, Drift: made.Drift}, err
+	return Take{Inputs: &request, Clip: made.id, Seed: request.Seed, Prompt: request.Prompt, Frames: frames, From: request.Overlap, Tail: made.Tail, Drift: made.Drift}, err
+}
+
+type takeBranch struct {
+	Revision int     `json:"revision"`
+	Take     int     `json:"take" says:"Take number in the shot, starting at 1."`
+	Prompt   *string `json:"prompt,omitzero" says:"Replace the prompt at the same seed. Omit to change only the seed."`
+}
+
+// A branch uses the prepared references of the reviewed take. It never
+// replans the shot or changes what the film shows when the result arrives.
+func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
+	f, err := st.Film(ctx, ask.Film)
+	if err != nil {
+		return err
+	}
+	b, takes := ask.Branch, f.Takes[ask.Shot]
+	if b.Revision != f.Revision {
+		return ErrChanged
+	}
+	if f.Production.Mode != movie || ask.Output != nil || ask.Preview != 0 || ask.Until != "" || b.Take < 1 || b.Take > len(takes) {
+		return errors.New("choose a saved movie take to branch from")
+	}
+	if _, _, err := f.Script.Shot(ask.Shot); err != nil {
+		return err
+	}
+	parent := takes[b.Take-1]
+	if parent.Inputs == nil || parent.Inputs.Model == "" {
+		return errors.New("this take has no saved generation inputs or recipe")
+	}
+	request, asked := *parent.Inputs, parent.Asked
+	if b.Prompt == nil {
+		for _, take := range takes {
+			request.Seed = max(request.Seed, take.Seed)
+		}
+		request.Seed++
+	} else {
+		if strings.TrimSpace(*b.Prompt) == "" || *b.Prompt == request.Prompt {
+			return errors.New("enter a different prompt to keep the same seed")
+		}
+		request.Prompt, request.Seed = *b.Prompt, 0
+		asked, err = digest(request)
+		if err != nil {
+			return err
+		}
+		request.Seed = parent.Seed
+	}
+	return st.start(ctx, ask.Film, func(ctx context.Context, say func(string)) error {
+		say(fmt.Sprintf("%s: %s from take %d", Filming, ask.Shot, b.Take))
+		take, err := st.drawTake(ctx, request)
+		if err != nil {
+			return err
+		}
+		take.Asked, take.Parent, take.Says = asked, parent.Clip, parent.Says
+		return st.record(ctx, ask.Film, func(now *Film) error {
+			now.Takes[ask.Shot] = append(now.Takes[ask.Shot], take)
+			return nil
+		})
+	})
 }
 
 // checking lists the checks of a take that were not made.

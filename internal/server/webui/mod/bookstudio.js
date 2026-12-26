@@ -28,6 +28,10 @@
         return answer;
       };
       const ask = (path, asked) => act((signal) => api.post(path, asked, { signal }));
+      const history = redo => {
+        watched = "";
+        return ask("/bookstudio/undo", { film: film.id, revision: film.revision, redo });
+      };
       const edit = (path, to, was = at(film, path)) => ask("/bookstudio/edit", { film: film.id, at: path, was: was ?? null, to });
       const again = (key) => edit(["again", key], ((film.again || {})[key] || 0) + 1);
 
@@ -115,7 +119,7 @@
       const found = (findings) => (findings || []).map((each) => el("p", { class: each.stops ? "refusal" : "note", text: each.detail + ". " + each.fix }));
 
       // ---- the film ----
-      const head = part((run, needs, findings, first, mode) => {
+      const head = part((run, needs, findings, first, mode, redo) => {
         const until = overgo.controlInput({ type: "pick", label: "Make it up to", options: [["", "the whole film"], ...(listing.choices.stages || []).map((stage) => [stage, "the " + stage])] });
         const count = {};
         for (const need of needs) count[need.stage] = (count[need.stage] || 0) + 1;
@@ -125,7 +129,8 @@
           el("div", { class: "row my-s2" },
             run.running ? button("Stop", () => ask("/bookstudio/stop", { film: film.id })) : action("primary", { text: mode === "avatar-audio" ? "Animate speakers" : "Make the film", disabled: !needs.length || !!blocked, onclick: () => ask("/bookstudio/make", { film: film.id, until: until.value }) }),
             run.running || blocked || mode === "avatar-audio" ? null : overgo.field("Make it up to", until),
-            first ? null : button("Undo the last change", () => ask("/bookstudio/undo", { film: film.id }))),
+            first ? null : button("Undo the last change", () => history(false)),
+            redo && button("Redo the last change", () => history(true))),
           el("p", { class: "note", role: "status", "aria-label": "how the film goes", text: run.running ? "Being made: " + ((run.said || [])[0] || "started") :
             blocked || (needs.length ? "Still to be made: " + Object.entries(count).map(([stage, n]) => stage + " " + n).join(", ") : "Everything is made.") }),
           run.left ? el("div", { class: "refusal" }, ...run.left.split("\n").map((line) => el("div", { text: line }))) : null,
@@ -175,15 +180,62 @@
       const shots = part((scenes) => scenes.map((scene) => el("div", { class: "row my-s2", role: "group", "aria-label": scene.title || scene.id },
         el("span", { class: "note", text: scene.title || scene.place }),
         ...scene.shots.map((each) => action("chip", { text: each.id + " · " + each.state, "aria-pressed": String(each.id === shot), onclick: () => { shot = each.id; watched = ""; showShot(); } })))));
-      const takes = part((id, shown, taken, kept, findings, clip) => {
-        const take = (taken || []).find((each) => each.clip === clip);
+      const takes = part((id, shown, taken = [], kept, findings, index, revision, project) => {
+        const take = taken[index], clip = take?.clip || shown.clip;
+        const row = (...items) => el("div", { class: "row my-s2" }, ...items);
+        const label = each => "Take " + (taken.indexOf(each) + 1);
+        const monitor = el("div"), controls = el("div");
+        const stop = () => { for (const video of monitor.querySelectorAll("video")) video.pause(); };
+        function watch(each) {
+          stop();
+          watched = each;
+          if (each === take) single();
+          else showShot();
+        }
+        function compare() {
+          stop();
+          const others = taken.filter(each => each !== take);
+          const other = overgo.controlInput({ label: "Compare with", ...pick(others.map((each, i) => [String(i), label(each)])) });
+          const pair = el("div");
+          const draw = () => {
+            stop();
+            const b = others[other.selectedIndex];
+            pair.replaceChildren(overgo.compareResults(clip, b.clip, "video"),
+              row(button("Branch from A", () => watch(take)), button("Branch from B", () => watch(b))));
+          };
+          other.onchange = draw;
+          monitor.replaceChildren(row(el("strong", { text: "A · " + label(take) }), overgo.field("B", other)), pair);
+          controls.hidden = true;
+          draw();
+        }
+        function single() {
+          controls.hidden = false;
+          monitor.replaceChildren(clip ? el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id })
+            : el("p", { class: "note", text: shown.waits || "It is not drawn yet." }));
+        }
+        single();
+        if (take) {
+          controls.append(row(taken.length > 1 && button("Compare takes", compare),
+            button("Select in this take", () => selection.open(clip)), clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null, kept)) : button("Keep this take", () => edit(["keep", id], clip, kept ?? null)),
+            ...ends(["takes", id, String(index)])));
+          if (take.inputs?.model) {
+            const prompt = overgo.controlInput({ type: "prose", label: "Branch prompt", rows: 3 });
+            prompt.value = take.inputs.prompt;
+            const parent = taken.find(each => each.clip === take.parent);
+            const branch = prompt => ask("/bookstudio/make", { film: project, shot: id, branch: { revision, take: index + 1, prompt } });
+            controls.append(card(label(take) + (parent ? " from " + label(parent) : "") + " · Seed " + take.seed,
+              overgo.field("Branch prompt", prompt),
+              row(button("Another seed", () => branch()), button("Rewrite prompt", () => branch(prompt.value))),
+              el("p", { class: "note", text: "Another seed uses the saved prompt. Rewrite prompt keeps the seed. Choose Keep this take to change the film." }),
+              overgo.fold("Saved inputs", false, el("div", { class: "preview-text", text: JSON.stringify(take.inputs, null, 2) }))));
+          } else controls.append(el("p", { class: "note", text: "This take has no saved generation inputs or recipe. Select an area to edit it." }));
+        }
         return [
-          clip ? el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id }) : el("p", { class: "note", text: shown.waits || "It is not drawn yet." }),
-          el("div", { class: "row my-s2" }, ...(taken || []).map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
-            "aria-pressed": String(each.clip === clip), onclick: () => { watched = each.clip; showShot(); } }))),
-          take ? el("div", { class: "row my-s2" }, button("Select in this take", () => selection.open(take.clip)), take.clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null)) : button("Keep this take", () => edit(["keep", id], take.clip)),
-            ...ends(["takes", id, take.clip])) : null,
-          el("div", { class: "row my-s2" }, button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: film.id, shot: id }))),
+          monitor,
+          row(...taken.map((each, n) => action("chip", { text: "Take " + (n + 1) + " · " + each.frames + " frames" + (each.clip === kept ? " · kept" : "") + ((each.found || []).length ? " · " + each.found.length + " found" : ""),
+            "aria-pressed": String(each === take), onclick: () => watch(each) }))),
+          controls,
+          row(!take?.inputs && button("Draw another take", () => again(id)), button("Make only this shot", () => ask("/bookstudio/make", { film: film.id, shot: id }))),
           found(take && take.found), found(findings)];
       });
       const words = part((path, each) => {
@@ -216,7 +268,11 @@
         if (!shot) return;
         const each = scene.shots.find((one) => one.id === shot), now = (film.shown || {})[shot] || {}, taken = (film.takes || {})[shot];
         const path = ["script", "scenes", scene.id, "shots", shot], voiced = Object.fromEntries(Object.entries(film.made || {}).filter(([key]) => key.startsWith("line/" + shot + "/")));
-        takes.show(shot, now, taken, (film.keep || {})[shot], (film.found || []).filter((finding) => finding.shot === shot), (taken || []).some((take) => take.clip === watched) ? watched : now.clip);
+        // Distinct requests can produce the same clip. Keep browsing the
+        // exact request selected even after a background result arrives.
+        const index = (taken || []).findIndex(t => t.clip === watched?.clip && t.asked === watched.asked && t.seed === watched.seed);
+        takes.show(shot, now, taken, film.keep?.[shot], (film.found || []).filter(f => f.shot === shot),
+          index >= 0 ? index : (taken || []).findIndex(t => t.clip === now.clip), film.revision, film.id);
         words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
       }
@@ -263,7 +319,7 @@
         view.hidden = !film;
         if (!film) return;
         const script = film.script;
-        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode);
+        head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode, !!film.after);
         needed.show(film.needs || []);
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);

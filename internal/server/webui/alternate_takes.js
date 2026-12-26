@@ -3,7 +3,7 @@ import { performanceEdit } from "./performance_edit.js";
 // Aligned takes and local edits share one masked comparison. Only
 // accepting the result changes the film.
 export function alternateTakes(overgo, { card, grid, pick, button, edit, editors },
-  { selection, picture, options, shots, alternates, film, revision, portraits, paintMask }) {
+  { selection, picture, options, shots, alternates, film, revision, portraits, paintMask, save }) {
   const { el, field, controlInput, api } = overgo;
   const { source, still, label, from, to } = selection;
   const { duration } = picture;
@@ -18,6 +18,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const editor = menu("Object editor", recipes.map(r => r.choice), "Aligned take (no model)");
   const method = recipes.length ? field("Object editor", editor) : note("No compatible local editor for this source.");
   const instruction = controlInput({ label: "Edit instruction", type: "prose", rows: 2, placeholder: "Describe how the edited selection should look." });
+  const seed = controlInput({ label: "Edit seed", attrs: { type: "number", class: "text", min: 0, step: 1, value: "0" } });
   const boxed = selection.keys.every(k => k.occluded || k.strokes[0].tool === "box");
   const guidance = note("");
   function inputs(picture, savedLabel, fileLabel, empty) {
@@ -42,7 +43,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
   const erase = controlInput({ label: "Guide removal", attrs: { type: "checkbox" } });
   const removal = field("Guide removal", erase);
-  const local = el("div", {}, field("Instruction", instruction), removal, guidance, replacement.fields);
+  const local = el("div", {}, grid(field("Instruction", instruction), field("Edit seed", seed)), removal, guidance, replacement.fields);
   const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
     { selection, picture, boxed, portraits, paintMask });
   const target = menu("Use alternate in", [...shots.map(shot => [shot, "Shot " + shot]), ["", "Library only"]]);
@@ -74,14 +75,14 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     comparison.replaceChildren();
     status.textContent = "";
   }
-  function compare(picture, title, previous) {
+  function compare(picture, title, previous, request) {
     clear();
     const change = button(previous ? (previous.shot ? "Restore original in " + previous.shot : "Remove from library") : "Accept alternate", async () => {
       const affected = targets();
       const next = previous ? alternates.filter(a => a !== previous) :
         alternates.filter(a => a.source !== source || !affected.includes(a.shot || ""));
       if (!previous) for (const shot of affected) {
-        next.push({ source, picture, kind: kind.value, name: name.value.trim() || title, shot: shot || undefined });
+        next.push({ source, picture, kind: kind.value, name: name.value.trim() || title, shot: shot || undefined, inputs: { request } });
       }
       change.disabled = true;
       for (const v of comparison.querySelectorAll("video")) v.pause();
@@ -89,13 +90,44 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       else change.disabled = false;
     }, previous ? "secondary" : "primary");
     comparison.append(note("A · Original " + label + "   /   B · " + title),
-      overgo.compareResults(source, picture, still ? "image" : "video", from),
+      overgo.compareResults(source, picture, still ? "image" : "video", previous?.inputs?.mask.from ?? from),
       row(change, button(previous ? "Close comparison" : "Discard alternate", clear)));
+    if (!previous?.inputs) return;
+    const { mask, request: { object, candidate } } = previous.inputs;
+    comparison.append(overgo.fold("Saved edit inputs", false,
+      el("div", { class: "preview-text", text: JSON.stringify(previous.inputs, null, 2) })));
+    if (JSON.stringify(mask) !== JSON.stringify(selection)) {
+      comparison.append(button("Restore saved mask", () => save(mask)));
+    } else if (candidate || object) {
+      comparison.append(button("Use saved edit inputs", () => {
+        if (object && !recipes.some(r => r.choice[0] === object.recipe)) {
+          status.textContent = "The saved editor is unavailable.";
+          return;
+        }
+        kind.value = previous.kind;
+        editor.value = object?.recipe || "";
+        instruction.value = object?.instruction || "";
+        seed.value = object?.seed || 0;
+        erase.checked = !!object?.remove;
+        const input = candidate ? take : replacement, asset = candidate || object.replacement;
+        input.file.value = "";
+        if (asset && ![...input.saved.options].some(o => o.value === asset)) {
+          input.saved.append(el("option", { value: asset, text: "Saved input · " + previous.name }));
+        }
+        input.saved.value = asset || "";
+        remove.hidden = !replacement.saved.value;
+        if (candidate) performance?.show("object");
+        showMethod();
+      }));
+    }
   }
   const preview = button("Preview alternate", async () => {
     clear();
     const recipe = editor.value, text = instruction.value.trim();
     if (recipe && !text) { status.textContent = "Enter an edit instruction first."; instruction.focus(); return; }
+    if (recipe && (!Number.isSafeInteger(seed.valueAsNumber) || seed.valueAsNumber < 0)) {
+      status.textContent = "Enter a nonnegative whole number for the seed."; seed.focus(); return;
+    }
     const ask = { film, revision, source };
     const error = performance?.prepare(ask);
     if (error) { status.textContent = error; return; }
@@ -112,20 +144,20 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     try {
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
-      if (recipe) ask.object = { recipe, color_only: recipes.find(r => r.choice[0] === recipe)?.color,
+      if (recipe) ask.object = { recipe, seed: seed.valueAsNumber, color_only: recipes.find(r => r.choice[0] === recipe)?.color,
         remove: !removal.hidden && erase.checked || undefined, instruction: text, replacement: asset || undefined };
       else if (ask.wardrobe) ask.wardrobe.garment = asset;
       else if (!ask.character) ask.candidate = asset;
       const title = recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
       const result = await api.post("/bookstudio/alternate", ask, { signal });
-      if (preview.isConnected && !signal.aborted) compare(result, title);
+      if (preview.isConnected && !signal.aborted) compare(result, title, null, ask);
     } catch (err) {
       if (!signal.aborted) status.textContent = overgo.friendlyError(err);
     } finally {
       if (!signal.aborted) pending(null);
     }
   });
-  instruction.oninput = instruction.onchange = clear;
+  seed.oninput = seed.onchange = instruction.oninput = instruction.onchange = clear;
   function showMethod() {
     clear();
     method.hidden = kind.value !== "object";

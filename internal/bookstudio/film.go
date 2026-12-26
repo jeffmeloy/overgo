@@ -43,6 +43,7 @@ type Film struct {
 	Cut        *Cut              `json:"cut,omitzero"`     // the film as it was last put together
 	Before     artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
 	Changed    artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
+	After      artifact.ID       `json:"after,omitzero"`   // the record just before undo, including any remaining redo history
 	asks       map[string]ask    // while the film is listed: how each shot is drawn, by shot (listing)
 }
 
@@ -113,7 +114,7 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 	if err := st.checkCuts(ctx, p.Cuts, before.Cuts); err != nil {
 		return err
 	}
-	if err := st.checkAlternates(ctx, p.Alternates, before.Alternates); err != nil {
+	if err := st.checkAlternates(ctx, f, before.Alternates); err != nil {
 		return err
 	}
 	if err := st.checkSelections(ctx, p.Selections, before.Selections); err != nil {
@@ -165,18 +166,20 @@ func (m Made) given() bool { return m.File.Valid() && m.Asked == "" }
 
 // Take is one drawing of a shot.
 type Take struct {
-	Clip    artifact.ID `json:"clip"`
-	Asked   string      `json:"asked"` // the digest of what it was drawn from, without its seed
-	Seed    int64       `json:"seed"`
-	Prompt  string      `json:"prompt"`
-	Says    []string    `json:"says,omitzero"`    // the lines that are spoken in it
-	Frames  int         `json:"frames"`           // at the film's rate
-	From    int         `json:"from,omitzero"`    // the first frame that is shown
-	To      int         `json:"to,omitzero"`      // the frame after the last that is shown, zero for the whole clip
-	Tail    artifact.ID `json:"tail,omitzero"`    // its end, which a shot that goes on from it is drawn from
-	Drift   [][]float64 `json:"drift,omitzero"`   // the colours that the shots after it in its take are held to
-	Checked []string    `json:"checked,omitzero"` // the checks that were made of it: keys of checks
-	Found   []Finding   `json:"found,omitzero"`
+	Inputs  *shotRequest `json:"inputs,omitzero"` // as sent, including prepared voice references and the selected recipe
+	Parent  artifact.ID  `json:"parent,omitzero"` // the take whose inputs a person branched from
+	Clip    artifact.ID  `json:"clip"`
+	Asked   string       `json:"asked"` // the digest of what it was drawn from, without its seed
+	Seed    int64        `json:"seed"`
+	Prompt  string       `json:"prompt"`
+	Says    []string     `json:"says,omitzero"`    // the lines that are spoken in it
+	Frames  int          `json:"frames"`           // at the film's rate
+	From    int          `json:"from,omitzero"`    // the first frame that is shown
+	To      int          `json:"to,omitzero"`      // the frame after the last that is shown, zero for the whole clip
+	Tail    artifact.ID  `json:"tail,omitzero"`    // its end, which a shot that goes on from it is drawn from
+	Drift   [][]float64  `json:"drift,omitzero"`   // the colours that the shots after it in its take are held to
+	Checked []string     `json:"checked,omitzero"` // the checks that were made of it: keys of checks
+	Found   []Finding    `json:"found,omitzero"`
 }
 
 // shown is the part of a take that is in the film, in frames.
@@ -425,7 +428,9 @@ func (st *Studio) Create(ctx context.Context, film Film, book string) (*Film, er
 
 // Change makes a person's change to a film, which Undo takes back.
 func (st *Studio) Change(ctx context.Context, id string, change func(*Film) error) (*Film, error) {
-	return st.change(ctx, id, change, func(film *Film, at artifact.ID) { film.Before, film.Changed = at, artifact.ID{} })
+	return st.change(ctx, id, change, func(film *Film, at artifact.ID) {
+		film.Before, film.Changed, film.After = at, artifact.ID{}, artifact.ID{}
+	})
 }
 
 // record keeps what a run made for a film. Undo leaves it there.
@@ -464,34 +469,56 @@ func (st *Studio) change(ctx context.Context, id string, change func(*Film) erro
 	return film, st.write(ctx, film, at)
 }
 
-// Undo takes back the last change that a person made to a film. What runs made since then stays.
-func (st *Studio) Undo(ctx context.Context, id string) (*Film, error) {
+func (st *Studio) history(ctx context.Context, ask askHistory) (*Film, error) {
 	st.changing.Lock()
 	defer st.changing.Unlock()
-	film, at, err := st.read(ctx, id)
+	film, at, err := st.read(ctx, ask.Film)
 	if err != nil {
 		return nil, err
 	}
-	changed := *film
-	if film.Changed.Valid() {
-		if changed, err = artifact.RequireJSON[Film](ctx, st.Store, filmRecord, film.Changed); err != nil {
+	if ask.Revision != 0 && ask.Revision != film.Revision {
+		return nil, ErrChanged
+	}
+	after := *film
+	if ask.Redo {
+		if !film.After.Valid() {
+			return nil, fmt.Errorf("%s has no change to redo", ask.Film)
+		}
+		if after, err = artifact.RequireJSON[Film](ctx, st.Store, filmRecord, film.After); err != nil {
+			return nil, err
+		}
+	}
+	changed := after
+	if after.Changed.Valid() {
+		if changed, err = artifact.RequireJSON[Film](ctx, st.Store, filmRecord, after.Changed); err != nil {
 			return nil, err
 		}
 	}
 	if !changed.Before.Valid() {
-		return nil, fmt.Errorf("%s has no change to take back", id)
+		return nil, fmt.Errorf("%s has no change to take back", ask.Film)
 	}
 	before, err := artifact.RequireJSON[Film](ctx, st.Store, filmRecord, changed.Before)
 	if err != nil {
 		return nil, err
 	}
-	undone, err := film.without(&before, &changed)
+	// Replay only the person's delta in either direction. Results made after
+	// the edit (or while it was undone) still belong to their original takes.
+	to, from, base, next := &before, &changed, changed.Before, at
+	if ask.Redo {
+		to, from, base, next = &changed, &before, film.After, after.After
+	}
+	restored, err := film.without(to, from)
 	if err != nil {
 		return nil, err
 	}
-	undone.Revision, undone.Before, undone.Changed = film.Revision, before.Before, before.Changed
-	undone.follows(changed.Before)
-	return undone, st.write(ctx, undone, at)
+	restored.Revision, restored.After = film.Revision, next
+	if ask.Redo {
+		restored.Before, restored.Changed = after.Before, after.Changed
+	} else {
+		restored.Before, restored.Changed = before.Before, before.Changed
+	}
+	restored.follows(base)
+	return restored, st.write(ctx, restored, at)
 }
 
 // without is a film with a change taken back that made one record of it from another.
@@ -535,7 +562,7 @@ func (f *Film) without(before, changed *Film) (*Film, error) {
 // and those drawn since stay after them.
 func takesWithout(before, changed, now []Take) []Take {
 	in := func(takes []Take, take Take) int {
-		return slices.IndexFunc(takes, func(t Take) bool { return t.Clip == take.Clip && t.Asked == take.Asked })
+		return slices.IndexFunc(takes, func(t Take) bool { return t.Clip == take.Clip && t.Asked == take.Asked && t.Seed == take.Seed })
 	}
 	var takes []Take
 	for _, take := range before {
@@ -579,7 +606,7 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
-	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Still, f.Production.Footage, f.Before, f.Changed}
+	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Still, f.Production.Footage, f.Before, f.Changed, f.After}
 	for _, take := range f.Production.Rehearsals {
 		files = append(files, take.Clip, take.Sound)
 	}
@@ -588,6 +615,15 @@ func (f *Film) files() []artifact.ID {
 	}
 	for _, a := range f.Production.Alternates {
 		files = append(files, a.Source, a.Picture)
+		if i := a.Inputs; i != nil {
+			files = append(files, i.Request.Candidate, i.Portrait)
+			if o := i.Request.Object; o != nil {
+				files = append(files, o.Recipe, o.Replacement)
+			}
+			if w := i.Request.Wardrobe; w != nil {
+				files = append(files, w.Garment)
+			}
+		}
 	}
 	for _, selection := range f.Production.Selections {
 		files = append(files, selection.Source)
@@ -612,7 +648,17 @@ func (f *Film) files() []artifact.ID {
 	}
 	for _, takes := range f.Takes {
 		for _, take := range takes {
-			files = append(files, take.Clip, take.Tail)
+			files = append(files, take.Clip, take.Tail, take.Parent)
+			if r := take.Inputs; r != nil {
+				recipe, _ := artifact.ParseID(r.Model)
+				files = append(files, recipe, r.Portrait, r.DrivingAudio, r.LocationReference, r.Tail)
+				for _, refs := range [][]reference{r.Pictures, r.Voices} {
+					for _, ref := range refs {
+						id, _ := artifact.ParseID("file:sha256:" + ref.SHA256)
+						files = append(files, id)
+					}
+				}
+			}
 		}
 	}
 	files = slices.DeleteFunc(files, func(id artifact.ID) bool { return !id.Valid() })

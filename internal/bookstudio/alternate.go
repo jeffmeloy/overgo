@@ -11,7 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -289,11 +289,18 @@ func (stream *maskStream) performance(ctx context.Context, dir string, paint fun
 // shot using the same source keeps its own picture. A blank shot keeps an
 // edited upload in the project library without changing the timeline.
 type Alternate struct {
-	Source  artifact.ID `json:"source"`
-	Picture artifact.ID `json:"picture"`
-	Kind    string      `json:"kind" says:"Person, object or wardrobe."`
-	Name    string      `json:"name"`
-	Shot    string      `json:"shot,omitzero"`
+	Inputs  *alternateInputs `json:"inputs,omitzero"`
+	Source  artifact.ID      `json:"source"`
+	Picture artifact.ID      `json:"picture"`
+	Kind    string           `json:"kind" says:"Person, object or wardrobe."`
+	Name    string           `json:"name"`
+	Shot    string           `json:"shot,omitzero"`
+}
+
+type alternateInputs struct {
+	Request  askAlternate     `json:"request"`
+	Mask     TrackedSelection `json:"mask,omitzero"`
+	Portrait artifact.ID      `json:"portrait,omitzero"`
 }
 
 type pictureUse struct {
@@ -329,8 +336,9 @@ func (s *State) applyPictures() {
 	}
 }
 
-func (st *Studio) checkAlternates(ctx context.Context, edits, before []Alternate) error {
-	if slices.Equal(edits, before) {
+func (st *Studio) checkAlternates(ctx context.Context, f *Film, before []Alternate) error {
+	edits := f.Production.Alternates
+	if reflect.DeepEqual(edits, before) {
 		return nil
 	}
 	seen := map[pictureUse]bool{}
@@ -344,6 +352,25 @@ func (st *Studio) checkAlternates(ctx context.Context, edits, before []Alternate
 			return errors.New("choose one named person, object or wardrobe alternate per source and shot")
 		}
 		seen[k] = true
+		if inputs := a.Inputs; inputs != nil && find(before, func(old *Alternate) bool {
+			return old.Picture == a.Picture && old.Source == a.Source && reflect.DeepEqual(old.Inputs, inputs)
+		}) == nil {
+			// The saved selection can change after acceptance. Snapshot the one
+			// reviewed by the editor, even for a result used in several shots.
+			ask := inputs.Request
+			mask := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == a.Source })
+			if mask == nil || ask.Source != a.Source || ask.Film != f.ID || ask.Revision != f.Revision {
+				return ErrChanged
+			}
+			inputs.Mask = *mask
+			if ask.Character != nil {
+				portrait, err := f.characterPortrait(*ask.Character)
+				if err != nil {
+					return err
+				}
+				inputs.Portrait = portrait
+			}
+		}
 		if known[a.Picture] == a.Source {
 			continue
 		}

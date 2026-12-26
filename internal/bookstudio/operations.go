@@ -71,6 +71,11 @@ type (
 	askFilm    struct {
 		Film string `json:"film"`
 	}
+	askHistory struct {
+		Film     string `json:"film"`
+		Revision int    `json:"revision,omitzero" says:"The revision reviewed before changing history."`
+		Redo     bool   `json:"redo,omitzero" says:"Reapply the last change taken back."`
+	}
 	askPart struct {
 		Film string   `json:"film"`
 		At   []string `json:"at,omitzero" says:"The names that lead to one part of it, as in edit, when only that is wanted."`
@@ -93,6 +98,7 @@ type (
 		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
 	}
 	askMake struct {
+		Branch  *takeBranch    `json:"branch,omitzero" says:"Make a variation from one saved movie take without changing the chosen take."`
 		Output  *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
 		Film    string         `json:"film"`
 		Shot    string         `json:"shot,omitzero" says:"The only shot to make."`
@@ -308,15 +314,17 @@ var Operations = sync.OnceValue(func() []Operation {
 		operation("edit", "Changes one part of a film: a shot, a look, a model, the take that is kept, a picture, a recording or a clip of your own. It is refused when the part is no longer what it was. What depends on it is made again by the next run.", false, func(ctx context.Context, st *Studio, asked Edit) (any, error) {
 			return saved(st.Edit(ctx, asked))
 		}),
-		operation("undo", "Takes back the last change of a film that edit or rewrite made. What was made for the film since then stays.", false, func(ctx context.Context, st *Studio, asked askFilm) (any, error) {
-			return saved(st.Undo(ctx, asked.Film))
+		operation("undo", "Takes back or redoes the last change of a film. What was made for the film since then stays.", false, func(ctx context.Context, st *Studio, asked askHistory) (any, error) {
+			return saved(st.history(ctx, asked))
 		}),
 		operation("rewrite", "Has the film's writing model change one shot, and leave the rest of it as it is.", false, func(ctx context.Context, st *Studio, asked askRewrite) (any, error) {
 			return saved(st.Rewrite(ctx, asked.Film, asked.Shot, asked.Wish))
 		}),
 		operation("make", "Starts to make what a film needs, in the background. Ask progress how it goes.", false, func(ctx context.Context, st *Studio, asked askMake) (any, error) {
 			var err error
-			if asked.Output != nil {
+			if asked.Branch != nil {
+				err = st.startBranch(ctx, asked)
+			} else if asked.Output != nil {
 				err = st.startOutput(ctx, asked)
 			} else if asked.Preview != 0 {
 				err = st.startPreview(ctx, asked)

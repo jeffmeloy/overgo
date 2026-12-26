@@ -78,10 +78,7 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 		case "made":
 			return st.measure(ctx, film, before.Made)
 		case "takes":
-			if err := st.takeIn(ctx, film, before.Takes); err != nil {
-				return err
-			}
-			return film.cutWithin()
+			return st.takeIn(ctx, film, before.Takes)
 		}
 		return nil
 	})
@@ -90,13 +87,27 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 // takeIn has the clips that a person gave run at the film's rate and have sound as long as their picture: silence where they
 // had none, and after theirs where it ends first.
 func (st *Studio) takeIn(ctx context.Context, film *Film, before map[string][]Take) error {
+	var changed error
 	for shot, takes := range film.Takes {
 		for i := range takes {
 			given := &takes[i]
 			// A clip is as long as it was measured, whatever an edit says: one the shot had, as its take of before, and one
 			// that a model drew, as the store holds it. A record can hold a take of 0 frames, of a clip that was given again
 			// without its length, and every edit of a take was refused for it: it is measured too.
-			was := slices.IndexFunc(before[shot], func(t Take) bool { return t.Clip == given.Clip })
+			was := slices.IndexFunc(before[shot], func(t Take) bool {
+				return t.Clip == given.Clip && (given.Inputs == nil || t.Asked == given.Asked && t.Seed == given.Seed)
+			})
+			// A cut can change both ends, never what drew the clip.
+			if given.Inputs != nil || given.Parent.Valid() || was >= 0 && before[shot][was].Inputs != nil {
+				var old Take
+				if was >= 0 {
+					old = before[shot][was]
+				}
+				old.From, old.To, old.Frames = given.From, given.To, given.Frames
+				if !reflect.DeepEqual(old, *given) {
+					changed = errors.New("branch from a take to change its inputs")
+				}
+			}
 			if was >= 0 && before[shot][was].Frames > 0 {
 				given.Frames = before[shot][was].Frames
 				continue
@@ -132,7 +143,7 @@ func (st *Studio) takeIn(ctx context.Context, film *Film, before map[string][]Ta
 			}
 		}
 	}
-	return nil
+	return errors.Join(film.cutWithin(), changed)
 }
 
 // measure checks the files that an edit gave, and says how long the recordings among them are, whatever the edit says: one of a

@@ -81,6 +81,17 @@ func TestAChangeIsMadeFromWhatThePartWas(t *testing.T) {
 	if now := m.film(id); now.Script.Scenes[0].Shots[0].Beats[0].Tone != "hoarse" || len(now.Keep) != 0 {
 		t.Errorf("after two changes were taken back: %+v", now.Script.Scenes[0].Shots[0].Beats[0])
 	}
+	for _, want := range []string{"chosen", ""} {
+		testcheck.Must(m.do("undo", askHistory{Film: id, Revision: m.film(id).Revision, Redo: true}))(t)
+		if got := m.film(id).Keep["a"]; got != want {
+			t.Fatalf("redo kept %q, want %q", got, want)
+		}
+	}
+	testcheck.Must(m.history(t.Context(), askHistory{Film: id}))(t)
+	testcheck.NoError(t, m.edit(id, []string{"keep", "a"}, `"chosen"`, `"another"`))
+	if _, err := m.do("undo", askHistory{Film: id, Redo: true}); err == nil || m.film(id).Keep["a"] != "another" {
+		t.Fatal("redo crossed a new choice")
+	}
 }
 
 func TestAPersonGivesTheirOwnFiles(t *testing.T) {

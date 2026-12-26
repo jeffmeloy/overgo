@@ -114,6 +114,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 				return
 			}
 			made.URL = "/artifacts/content?id=" + url.QueryEscape(id.String())
+			response.Header().Set("X-Overgo-Recipe", capability.Recipe.String())
 			writeJSON(response, http.StatusOK, nativeImageResponse{Created: started.Unix(), Data: []nativeImageData{made}})
 			return
 		}

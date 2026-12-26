@@ -160,7 +160,7 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	if err := m.run(id, ""); err == nil || !strings.Contains(err.Error(), "unfinished.mp4") {
 		t.Fatalf("a film is put together where there is no room for it: %v", err)
 	}
-	testcheck.Must(m.Undo(context.Background(), id))(t)
+	testcheck.Must(m.history(context.Background(), askHistory{Film: id}))(t)
 	if now := string(testcheck.Must(os.ReadFile(filepath.Join(home, m.film(id).Cut.Subtitles)))(t)); now != words {
 		t.Errorf("the subtitles of the film that stayed are now\n%s", now)
 	}

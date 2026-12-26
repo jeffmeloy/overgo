@@ -287,7 +287,7 @@ func TestAFilmLosesNoChange(t *testing.T) {
 	if film := m.film(first.ID); film.Again["a"] != each || film.Revision != 1+each {
 		t.Errorf("%d changes at once became %d, in revision %d", each, film.Again["a"], film.Revision)
 	}
-	testcheck.Must(m.Undo(ctx, first.ID))(t)
+	testcheck.Must(m.history(ctx, askHistory{Film: first.ID}))(t)
 	testcheck.Must(m.Change(ctx, first.ID, func(f *Film) error { f.Again["a"]++; return nil }))(t)
 	if film := m.film(first.ID); film.Again["a"] != each {
 		t.Errorf("a change taken back and made again is %d", film.Again["a"])
@@ -296,7 +296,7 @@ func TestAFilmLosesNoChange(t *testing.T) {
 	if _, err := m.Change(ctx, first.ID, func(f *Film) error { f.Titles = true; return refused }); !errors.Is(err, refused) || m.film(first.ID).Titles {
 		t.Errorf("a refused change: %v", err)
 	}
-	if _, err := m.Undo(ctx, second.ID); err == nil {
+	if _, err := m.history(ctx, askHistory{Film: second.ID}); err == nil {
 		t.Error("a film without a change was taken back")
 	}
 	for name, film := range map[string]Film{"without a title": {}, "of nothing": {Script: Script{Title: "Empty"}}} {
@@ -576,7 +576,7 @@ func TestUndoTakesBackWhatAPersonChanged(t *testing.T) {
 	ctx := context.Background()
 	id := m.create(river()).ID
 	testcheck.NoError(t, m.run(id, Filming))
-	if _, err := m.Undo(ctx, id); err == nil {
+	if _, err := m.history(ctx, askHistory{Film: id}); err == nil {
 		t.Error("what a run made was taken back")
 	}
 	drawn := m.film(id)
@@ -606,7 +606,7 @@ func TestUndoTakesBackWhatAPersonChanged(t *testing.T) {
 		if takes := len(m.film(id).Takes["a"]) - len(before.Takes["a"]) + 1; takes != changed.takes {
 			t.Errorf("%s: a run draws %d takes, want %d", name, takes-1, changed.takes-1)
 		}
-		testcheck.Must(m.Undo(ctx, id))(t)
+		testcheck.Must(m.history(ctx, askHistory{Film: id}))(t)
 		film := m.film(id)
 		if shows() != first || !reflect.DeepEqual(film.Script, drawn.Script) || !reflect.DeepEqual(film.Made, drawn.Made) || film.Takes["a"][0].From != 0 || len(film.Keep) != 0 {
 			t.Errorf("%s, taken back after a run: %+v", name, film)
@@ -626,12 +626,12 @@ func TestUndoTakesBackWhatAPersonChanged(t *testing.T) {
 	if len(m.asked) > 0 || shows() == first {
 		t.Errorf("another take is drawn twice: %v", m.asked)
 	}
-	testcheck.Must(m.Undo(ctx, id))(t)
+	testcheck.Must(m.history(ctx, askHistory{Film: id}))(t)
 	if film := m.film(id); film.Retakes != 0 || film.Again["a"] != 1 {
 		t.Errorf("of two changes the last is not the one that was taken back: %d retakes, %v", film.Retakes, film.Again)
 	}
-	testcheck.Must(m.Undo(ctx, id))(t)
-	if _, err := m.Undo(ctx, id); shows() != first || err == nil {
+	testcheck.Must(m.history(ctx, askHistory{Film: id}))(t)
+	if _, err := m.history(ctx, askHistory{Film: id}); shows() != first || err == nil {
 		t.Errorf("after every change was taken back: %v", err)
 	}
 }
@@ -763,7 +763,7 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 		return nil
 	}))(t)
 	testcheck.NoError(t, m.run(film.ID, Writing))
-	for n, shot := range testcheck.Must(m.Undo(context.Background(), film.ID))(t).Script.Scenes[1].Shots {
+	for n, shot := range testcheck.Must(m.history(context.Background(), askHistory{Film: film.ID}))(t).Script.Scenes[1].Shots {
 		if shot.ID != planned[n].ID || (shot.Action == "") != (n == len(planned)-1) {
 			t.Errorf("with the last of %d shots back, shot %d is %s, and says %q", len(planned), n+1, shot.ID, shot.Action)
 		}
@@ -783,7 +783,7 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	if shots != 6 || film.Script.Title != "Ferry" || film.Script.Look.Medium != "ink drawing" {
 		t.Errorf("%d shots of %q", shots, film.Script.Title)
 	}
-	if undone := testcheck.Must(m.Undo(context.Background(), film.ID))(t); undone.Models.Write != "qwen" || !reflect.DeepEqual(undone.Script, film.Script) {
+	if undone := testcheck.Must(m.history(context.Background(), askHistory{Film: film.ID}))(t); undone.Models.Write != "qwen" || !reflect.DeepEqual(undone.Script, film.Script) {
 		t.Errorf("with the model that writes it the script was taken back: %+v", undone.Script)
 	}
 }

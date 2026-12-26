@@ -45,10 +45,14 @@ export function trackedSelection(overgo, controls) {
         if (s.keys) {
           preview = alternateTakes(overgo, controls, {
             selection: s, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-            alternates, film: id, revision: reviewed, portraits,
+            alternates, film: id, revision: reviewed, portraits, save,
             paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });
           alternate.append(preview.host);
+        } else {
+          for (const a of alternates) {
+            if (a.source === key && a.inputs) alternate.append(button("Restore mask from " + a.name, () => save(a.inputs.mask)));
+          }
         }
         maskEditor(s, source, display, editor, status, save, alternate);
       }, { once: true });
@@ -80,7 +84,8 @@ export function trackedSelection(overgo, controls) {
       const sources = [], uses = [];
       const { selections, alternates } = film.production;
       for (const a of alternates || []) {
-        const original = selections?.find(s => s.source === a.source);
+        const original = selections?.find(s => s.source === a.source) || a.inputs?.mask;
+        if (a.inputs) sources.push({ source: a.source, label: original.label, still: original.still });
         if (original) sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original.still });
       }
       if (film.production.still) sources.push({ source: film.production.still, label: "Project image", still: true, primary: true });

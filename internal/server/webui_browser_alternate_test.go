@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -154,8 +155,10 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
 	check(`(async () => {
-  const [a,b] = await screens();
-  return a.original_clip===a.sound && a.clip===asset("Visitor").value &&
+  const {screens:[a,b],production} = await overgo.api.get("/bookstudio/film?film=crossing");
+  const {request,mask} = production.alternates[0].inputs;
+  return request.candidate===b.clip && JSON.stringify(mask)===JSON.stringify(production.selections[0]) &&
+    a.original_clip===a.sound && a.clip===asset("Visitor").value &&
     b.pictures[0].picture===a.original_clip && !b.pictures[0].original;
 })()`)
 	check(`(press("Compare Visitor · a"),true)`)
@@ -199,7 +202,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 		t.Fatal("accepting a library result disturbed the original film or started a model")
 	}
 	for _, a := range f.Production.Alternates {
-		if a != first[0] && (a.Source != still || a.Kind != "object" || a.Name != "New sign" || a.Shot != "") {
+		if !reflect.DeepEqual(a, first[0]) && (a.Source != still || a.Kind != "object" || a.Name != "New sign" || a.Shot != "") {
 			t.Fatalf("unexpected library result: %+v", a)
 		}
 	}
@@ -253,7 +256,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	settle(`!!get("Alternate kind")`)
 	check(`(set("Alternate kind","object"),set("Object editor","` + single.Recipe.String() + `"),
   get("Object editor").options.length===3 && !laneShown(get("Replacement file")))`)
-	check(`(set("Object editor","` + image.Recipe.String() + `"),set("Edit instruction","Replace the sign"),
+	check(`(set("Object editor","` + image.Recipe.String() + `"),set("Edit instruction","Replace the sign"),set("Edit seed",17),
   attachStudio(panel,"Replacement file","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),press("Preview alternate"),true)`)
 	settle(`panel.querySelector(".ab-b")?.naturalWidth===80 && has("Accept alternate")`)
 	check(`red(panel.querySelector(".ab-b"),10)>245 && red(panel.querySelector(".ab-b"),70)<10`)
@@ -262,6 +265,18 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	}
 	check(`(press("Accept alternate"),true)`)
 	settle(`has("Compare Replace the sign · Library") && !asset("New sign") && !overgo.errors.length`)
+	check(`(press("Delete selection"),true)`)
+	settle(`has("Restore mask from Replace the sign")`)
+	check(`(press("Restore mask from Replace the sign"),true)`)
+	settle(`has("Compare Replace the sign · Library")`)
+	check(`(press("Compare Replace the sign · Library"),press("Use saved edit inputs"),
+    get("Edit seed").value==="17" && get("Edit instruction").value==="Replace the sign" && !!get("Replacement picture").value)`)
+	check(`(async () => {
+  const f = await overgo.api.get("/bookstudio/film?film=crossing");
+  const {mask,request} = f.production.alternates.find(a => a.name==="Replace the sign").inputs;
+  return mask.source===request.source && mask.keys[0].strokes[0].points[1].x===.5 &&
+    request.object.instruction==="Replace the sign" && request.object.recipe==="` + image.Recipe.String() + `" && !!request.object.replacement;
+})()`)
 }
 
 func TestWebUIBrowserBookStudioPerformanceEdits(t *testing.T) {

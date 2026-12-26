@@ -48,6 +48,15 @@
           ]
         },
         {
+          "id": "omission-edit",
+          "title": "Test a reversible 4B edit for deciding when a function argument may be omitted.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolverOmissionEdit$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "BFCL simple cases 0–99 for fitting, 100–199 for testing on disjoint functions and parameter names. One optional argument per API. Fit a rank-one failure correction orthogonal to correct development activations. One Y/N token, stronger of two prompts with its best bias, base, both prompt and bias controls and two norm-matched edits. Protect base hits and four anchors. Stop on loss or futility. Ten minutes. A loss closes only this diagnostic. No access to sealed repairs."
+        },
+        {
           "id": "qualified-edit",
           "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",

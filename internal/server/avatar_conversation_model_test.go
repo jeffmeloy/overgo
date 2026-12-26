@@ -1,0 +1,233 @@
+//go:build modeltest
+
+package server
+
+import (
+	"context"
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
+	"overgo/internal/heldfile"
+	"overgo/internal/inference"
+	"overgo/internal/media"
+	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/modeltest"
+	"overgo/internal/processmeasure"
+	"overgo/internal/recipe"
+	"overgo/internal/sampling"
+	"overgo/internal/servingtest"
+	"overgo/internal/speechrecognition"
+	"overgo/internal/speechsynth"
+	"overgo/internal/testcheck"
+)
+
+// Observe delivery without changing when the renderer may reuse its buffers.
+// The first seven-latent Realita decoder window releases 17 display frames.
+// Compare playback with the last frame, excluding teardown and publication.
+type avatarDraw struct {
+	start, last, end time.Time
+	first, window    time.Duration
+	frames           int
+}
+
+func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avatarDraw {
+	draws := make(chan avatarDraw, 1)
+	stream := renderer.Stream
+	renderer.Stream = func(ctx context.Context, root string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
+		ctx, stages := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+		d := avatarDraw{start: time.Now()}
+		err := stream(ctx, root, r, func(f media.AvatarFrame) error {
+			d.last = time.Now()
+			if err := send(f); err != nil {
+				return err
+			}
+			d.frames++
+			switch d.frames {
+			case 1:
+				d.first = time.Since(d.start)
+			case 17:
+				d.window = time.Since(d.start)
+			}
+			return nil
+		})
+		d.end = time.Now()
+		parts, traceErr := stages.Parts()
+		if traceErr != nil {
+			t.Error(traceErr)
+		}
+		t.Logf("Realita frames=%d first=%s first window=%s whole=%s err=%v stages=%+v",
+			d.frames, d.first, d.window, d.end.Sub(d.start), err, parts)
+		draws <- d
+		return err
+	}
+	return draws
+}
+
+// TestLocalAvatarConversation uses Ines and her original line from
+// TestCausalAvatarWindows. Later input utterances are synthesized locally
+// before their speech ends. Keep the recognizer, 4B chat model, voice,
+// portrait, browser session and fileset resident across the three replies.
+// Cold includes the first model loads, after fixture registration and page
+// setup. Headless playback measures Web Audio output and canvas presentation.
+func TestLocalAvatarConversation(t *testing.T) {
+	// Serial: the process peaks cover all four models. CUDA work uses card zero.
+	ctx := t.Context()
+	lib := testcheck.Must(driver.Open())(t)
+	defer lib.Close()
+	testcheck.NoError(t, lib.Init())
+	card := testcheck.Must(lib.DeviceInfo(0))(t)
+	t.Logf("device %+v", card)
+	// CUDA excludes the driver reservation (581 MiB on this 48 GiB board).
+	if !strings.Contains(card.Name, "RTX 4090 D") || math.Ceil(float64(card.TotalMemoryBytes)/(1<<30)) != 48 {
+		t.Fatal("conversation requires the 48 GiB RTX 4090 D")
+	}
+	defer func() {
+		t.Logf("server process peak VRAM=%d bytes peak RSS=%d bytes", driver.ProcessPeakBytes(), testcheck.Must(processmeasure.SelfPeakWorkingSet())(t))
+	}()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	release := testcheck.Must(heldfile.Session.Own(roots.References("bookstudio")))(t)
+	defer func() { testcheck.NoError(t, release()) }()
+	h, experiments, _ := servedShotHandler(t)
+	ws := h.config.Workflows.(*storeGenerationWorkspace)
+	draws := observeAvatarDraw(t, &ws.catalog.Avatar)
+	listed := testcheck.Must(ws.WorkflowCapabilities(ctx, workflowGeneration))(t)
+	if len(listed) != 1 || listed[0].avatar.Stream == nil {
+		t.Fatal("expected one native streaming video recipe")
+	}
+	read := func(name, digest string) []byte {
+		data := testcheck.Must(artifact.ReadContentFile(filepath.Join(experiments, "h3-video", "avatar-ines", name)))(t)
+		if artifact.SHA256Hex(data) != digest {
+			t.Fatalf("changed fictional input %s", name)
+		}
+		return data
+	}
+	portrait := shotAttachment(t, h, media.PNGMediaType, read("ines.png", "a74bff24309f00c882a955ed30f34f4ea2b985988fc4dbf4dfb9cb9224ae6b4c"))
+	raw := read("early.wav", "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85")
+	input, _, err := media.DecodeAudio(ctx, raw, uint64(len(raw)))
+	testcheck.NoError(t, err)
+	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait)
+	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
+		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
+		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
+	))(t)
+	const listenBytes = 4 << 30 // Same recognizer budget as TestServedDrama3Speech.
+	history := []modelapi.ChatMessage{{Role: "system", Content: "You are Ines, a fictional lighthouse keeper. Reply to each visitor in one plain English sentence of eight to twelve words."}}
+	start := time.Now()
+	synth := testcheck.Must(speechsynth.LoadSynthesizer(filepath.Join(roots.Models, "pocket-tts")))(t)
+	recognizer := testcheck.Must(mediacapability.OpenRecognizer(ctx, filepath.Join(roots.Models, "nemotron-3.5-asr-streaming-0.6b"), listenBytes))(t)
+	defer func() { testcheck.NoError(t, recognizer.Close()) }()
+	testcheck.NoError(t, recognizer.BindDevice(ctx, 0))
+	chat := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{DeviceOrdinal: 0}))(t)
+	defer func() { testcheck.NoError(t, chat.Close()) }()
+	t.Logf("cold load=%s resident device bytes=%d", time.Since(start), driver.ProcessCurrentBytes())
+	speak := func(text, voice string) speechsynth.Audio {
+		t.Helper()
+		audio := testcheck.Must(synth.Speak(ctx, speechsynth.DocumentRequest{Text: text, Voice: voice, Seed: 7, Temperature: 0.5}))(t)
+		if !audio.Complete || audio.Channels != 1 {
+			t.Fatalf("incomplete speech for %q", text)
+		}
+		return audio
+	}
+	var drift time.Duration
+	for _, turn := range []struct {
+		name, question string
+		interrupt      bool
+	}{
+		{"cold", "", false},
+		{"interrupt", "What can you see from the tower?", true},
+		{"warm", "Tell me how you light the lamp.", false},
+	} {
+		samples, rate := input.Samples, int(input.Format.SampleRate)
+		if turn.question != "" {
+			visitor := speak(turn.question, "marius")
+			samples, rate = visitor.PCM, visitor.SampleRate
+			start = time.Now()
+		}
+		asrStart := time.Now()
+		heard := testcheck.Must(media.ResampleTo(ctx, samples, rate, recognizer.SampleRate()))(t)
+		transcript := testcheck.Must(recognizer.Transcribe(ctx, speechrecognition.TranscriptionRequest{
+			Audio: testcheck.Must(media.EncodeWAVPCM16(heard, recognizer.SampleRate()))(t), MaximumSamples: uint64(len(heard)), MemoryBytes: listenBytes,
+		}))(t)
+		if strings.TrimSpace(transcript) == "" {
+			t.Fatal("empty ASR result")
+		}
+		chatStart := time.Now()
+		history = append(history, modelapi.ChatMessage{Role: "user", Content: transcript})
+		prompt := testcheck.Must(chat.FormatChatWithOptions(history, modelapi.ChatFormatOptions{AddGenerationPrompt: true}))(t)
+		var text strings.Builder
+		var firstToken time.Time
+		_, _, err := chat.Generate(ctx, prompt, modelapi.GenerateOptions{
+			MaxNewTokens: 64, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true, CachePrompt: true, Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t),
+			OnToken: func(event modelapi.TokenEvent) error {
+				if firstToken.IsZero() {
+					firstToken = time.Now()
+				}
+				text.WriteString(event.Piece)
+				return nil
+			},
+		})
+		testcheck.NoError(t, err)
+		reply := testcheck.Must(chat.ParseChatOutput(text.String(), nil))(t)
+		if strings.TrimSpace(reply.Content) == "" {
+			t.Fatalf("empty chat reply for %q: %q", transcript, text.String())
+		}
+		history = append(history, reply)
+		speechStart := time.Now()
+		voice := speak(reply.Content, "alba")
+		wave := testcheck.Must(speechsynth.WAVContent(voice))(t)
+		sound := shotAttachment(t, h, media.WAVMediaType, wave.Data)
+		t.Logf("%s ASR=%s %q chat first token=%s whole=%s %q speech=%s (%d samples at %d Hz)",
+			turn.name, chatStart.Sub(asrStart), transcript, firstToken.Sub(chatStart), speechStart.Sub(chatStart),
+			reply.Content, time.Since(speechStart), len(voice.PCM), voice.SampleRate)
+		p := play(sound, turn.interrupt)
+		draw := <-draws
+		whole := time.Since(start)
+		line, _, err := media.DecodeAudio(ctx, wave.Data, uint64(len(wave.Data)))
+		testcheck.NoError(t, err)
+		stats, err := p.measure(line, turn.interrupt)
+		if err != nil {
+			t.Errorf("%s: %v", turn.name, err)
+		}
+		if len(p.Pictures) == 0 || len(p.Audio) == 0 || p.Origin == 0 {
+			t.Fatal("missing audio output clock or displayed pictures")
+		}
+		audio := p.audible(line)
+		if audio.IsZero() {
+			t.Fatal("silent reply")
+		}
+		t.Logf("%s first received to scheduled=%s read ahead=%d peak unscheduled=%d", turn.name, time.Duration(p.First-p.Received)*time.Microsecond, p.Preload, p.Backlog)
+		if p.Backlog > 3*liveFPS || p.Preload <= 0 || p.Received > p.First {
+			t.Errorf("invalid read ahead for %s", turn.name)
+		}
+		visible := time.UnixMicro(p.Pictures[0].Wall)
+		t.Logf("%s speech end to scheduled=%s audio output=%s visible=%s whole turn=%s playback=%+v peak VRAM=%d bytes peak RSS=%d bytes",
+			turn.name, time.UnixMicro(p.First).Sub(start), audio.Sub(start), visible.Sub(start), whole, stats,
+			driver.ProcessPeakBytes(), testcheck.Must(processmeasure.SelfPeakWorkingSet())(t))
+		if turn.interrupt {
+			cut := time.UnixMicro(p.Cut)
+			t.Logf("interrupt to sources disconnected and canvas cleared=%s player closed=%s renderer stopped=%s",
+				time.UnixMicro(p.Silent).Sub(cut), time.UnixMicro(p.Done).Sub(cut), draw.end.Sub(cut))
+			if audio.After(cut) || !cut.Before(draw.end) || draw.frames >= p.Timeline.Frames {
+				t.Error("interruption did not stop the live render")
+			}
+			continue
+		}
+		if draw.window == 0 || !audio.Before(draw.last) || !visible.Before(draw.last) || audio.Before(draw.start) || visible.Before(draw.start) {
+			t.Errorf("%s: first playback must be inside rendering", turn.name)
+		}
+		elapsed := time.Duration(p.Pictures[len(p.Pictures)-1].Wall-p.Pictures[0].Wall) * time.Microsecond
+		drift += max(0, elapsed-time.Duration(len(p.Pictures)-1)*time.Second/liveFPS)
+		t.Logf("%s cumulative playback delay=%s", turn.name, drift)
+		if drift > time.Second/liveFPS {
+			t.Errorf("%s: cumulative playback delay %s exceeds one frame", turn.name, drift)
+		}
+	}
+}

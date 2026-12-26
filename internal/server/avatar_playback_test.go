@@ -1,0 +1,377 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"image/color"
+	"math"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/binaryschema"
+	"overgo/internal/media"
+	"overgo/internal/operation"
+	"overgo/internal/testcheck"
+)
+
+// Observe the client's own two-buffer player and live canvas. Keep the same
+// monitor (and therefore session) through cancellation and the next turn.
+// Map the Web Audio output clock to local wall microseconds once a complete
+// buffer has reached output. currentTime alone runs ahead by the output
+// latency. Retain the scheduling clock separately to detect underruns.
+const observeAvatarPlayback = `(async () => {
+  const {avatarMonitor} = await import("/avatar.js");
+  const monitor = avatarMonitor(overgo), canvas = monitor.canvas;
+  document.body.prepend(canvas);
+  const brush = canvas.getContext("2d"), paint = brush.putImageData.bind(brush);
+  const now = () => Math.round((performance.timeOrigin + performance.now()) * 1000);
+  const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    b => b.toString(16).padStart(2, "0")).join("");
+  let stale = 0, active, painting;
+  const events = overgo.sseEvents;
+  overgo.sseEvents = async function* (response) {
+    for await (const item of events(response)) {
+      if (item.event === "created" && item.data.turn_id) active.timeline = item.data;
+      if (item.event === "frame") {
+        active.arrived = item.data.index + 1;
+        active.received ??= now();
+        active.backlog = Math.max(active.backlog || 0, active.arrived-active.audio.length);
+      }
+      yield item;
+    }
+  };
+  const player = overgo.speechPlayer;
+  overgo.speechPlayer = signal => {
+    const p = player(signal), append = p.append.bind(p);
+    p.append = (chunk, draw) => append(chunk, () => {
+      if (signal.aborted) stale++;
+      painting = chunk.index;
+      draw();
+    });
+    return p;
+  };
+  window.AudioContext = class extends AudioContext {
+    createBufferSource() {
+      const s = super.createBufferSource(), run = active;
+      const start = s.start.bind(s), stop = s.stop.bind(s), disconnect = s.disconnect.bind(s);
+      s.start = at => {
+        if (run.signal.aborted || run !== active) stale++;
+        start(at);
+        const b = s.buffer;
+        run.peak = Math.max(run.peak, ++run.live);
+        const entry = {at, rate:b.sampleRate, samples:b.length, depth:at+b.duration-this.currentTime};
+        run.audio.push(entry);
+        run.hashes.push(digest(b.getChannelData(0)).then(hash => entry.hash = hash));
+        if (!run.first) { run.first = now(); run.preload = run.arrived; }
+      };
+      s.stop = () => { run.stops++; stop(); };
+      s.disconnect = () => { run.live--; disconnect(); };
+      return s;
+    }
+    constructor() { super(); active.context = this; }
+    close() {
+      active.outputEnd = this.getOutputTimestamp().contextTime;
+      return super.close();
+    }
+  };
+  brush.putImageData = (image, ...where) => {
+    const r = active;
+    paint(image, ...where);
+    const output = r.context.getOutputTimestamp();
+    const frame = {index:painting, wall:now(), clock:r.context.currentTime};
+    const first = r.audio[0];
+    if (output.performanceTime > 0 && output.contextTime >= first.at + first.samples/first.rate) {
+      frame.origin = Math.round((performance.timeOrigin + output.performanceTime - output.contextTime*1000)*1000);
+      r.origin ??= frame.origin;
+    }
+    r.pictures.push(frame);
+    r.hashes.push(digest(image.data).then(hash => frame.hash = hash));
+    if (r.interrupt && r.pictures.length >= 2 && (r.origin || painting === r.timeline.frames-1)) {
+      r.cut = now();
+      r.controller.abort();
+      monitor.clear();
+      r.silent = now();
+      r.held = r.live;
+    }
+  };
+  window.playTurn = async (model, portrait, sound, interrupt) => {
+    const controller = new AbortController(), signal = controller.signal, note = {};
+    const r = active = {controller, signal, interrupt, pictures:[], audio:[], hashes:[], live:0, peak:0, stops:0};
+    try {
+      await monitor.play(model, portrait, sound, signal, false, note);
+      if (note.textContent) throw Error(note.textContent);
+    } catch (e) { if (!signal.aborted || e.name !== "AbortError") throw e; }
+    r.done = now();
+    await Promise.all(r.hashes);
+    return {received:r.received, preload:r.preload, backlog:r.backlog, timeline:r.timeline, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
+            outputEnd:r.outputEnd, cut:r.cut, silent:r.silent, held:r.held, stops:r.stops, hidden:canvas.hidden,
+            closed:r.context.state === "closed", width:canvas.width, height:canvas.height};
+  };
+  return true;
+})()`
+
+type playedAudio struct {
+	At, Depth     float64
+	Rate, Samples int
+	Hash          string
+}
+
+type playedPicture struct {
+	Index  int
+	Wall   int64
+	Clock  float64
+	Hash   string
+	Origin int64
+}
+
+type playedAvatar struct {
+	Timeline                                                        avatarTimeline
+	Audio                                                           []playedAudio
+	Pictures                                                        []playedPicture
+	Received, First, Origin, Done, Cut, Silent                      int64
+	OutputEnd                                                       float64
+	Preload, Backlog, Width, Height, Live, Peak, Held, Stops, Stale int
+	Hidden, Closed                                                  bool
+}
+
+func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID) func(artifact.ID, bool) playedAvatar {
+	t.Helper()
+	server := httptest.NewServer(h)
+	t.Cleanup(server.Close)
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL)
+	t.Cleanup(func() { testcheck.NoError(t, browser.Close()) })
+	settle(`!!window.overgo?.speechPlayer && !!overgo.sseEvents`)
+	pressKey(t, ctx, browser, "a", 65)
+	check(observeAvatarPlayback)
+	return func(sound artifact.ID, interrupt bool) playedAvatar {
+		t.Helper()
+		var p playedAvatar
+		testcheck.NoError(t, browser.Evaluate(ctx, fmt.Sprintf("playTurn(%q,%q,%q,%t)", recipe, portrait, sound, interrupt), &p))
+		state := testcheck.Must(h.operations.Wait(ctx, p.Timeline.Turn))(t)
+		if interrupt && (state.State != operation.StateCancelled || len(state.Outputs) != 0) || !interrupt && state.State != operation.StateCompleted {
+			t.Fatalf("interrupted=%t, operation %+v", interrupt, state)
+		}
+		return p
+	}
+}
+
+const liveFPS = 24
+
+type playbackStats struct {
+	Unique, Gaps                               int
+	PeakBuffer, ScheduleSkew, WorstSync, Drift time.Duration
+	FPS                                        float64
+}
+
+// Charge initial silence to reply latency. The source is the PCM16 recording
+// that went to the browser, so the first nonzero sample is unambiguous.
+func (p playedAvatar) audible(line media.DecodedAudio) time.Time {
+	onset := slices.IndexFunc(line.Samples, func(x float32) bool { return x != 0 })
+	if onset >= 0 {
+		for _, b := range p.Audio {
+			if onset < b.Samples && b.Rate > 0 {
+				return time.UnixMicro(p.Origin).Add(time.Duration(b.At*1e9) + time.Duration(onset)*time.Second/time.Duration(b.Rate))
+			}
+			onset -= b.Samples
+		}
+	}
+	return time.Time{}
+}
+
+// Count distinct RGB pictures actually displayed over elapsed playback,
+// including underruns. Each picture must occupy its own slot on the audio
+// clock. A short final buffer cannot buy an extra frame per second.
+func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (s playbackStats, err error) {
+	rate := int(line.Format.SampleRate)
+	n := len(line.Samples)
+	if line.Format.Channels != 1 || rate < liveFPS || n < rate || p.Width != 288 || p.Height != 384 || len(p.Audio) == 0 ||
+		p.Timeline.FPS != liveFPS || p.Timeline.SampleRate != rate || p.Timeline.Channels != 1 || p.Timeline.Samples != n ||
+		p.Live != 0 || !p.Closed || p.Stale != 0 || p.First <= 0 || p.Done <= p.First || p.Origin <= 0 {
+		return s, fmt.Errorf("invalid playback: %dx%d %d samples at %d Hz, live=%d closed=%t stale=%d", p.Width, p.Height, n, rate, p.Live, p.Closed, p.Stale)
+	}
+	want := (n*liveFPS + rate - 1) / rate
+	if p.Timeline.Frames != want {
+		return s, fmt.Errorf("announced %d frames for %d samples, want %d", p.Timeline.Frames, n, want)
+	}
+	if interrupt {
+		if p.Cut <= p.First || p.Silent < p.Cut || p.Done < p.Silent || p.Held != 0 || p.Stops == 0 || !p.Hidden {
+			return s, fmt.Errorf("interruption left media: cut=%d silent=%d held=%d stops=%d hidden=%t", p.Cut, p.Silent, p.Held, p.Stops, p.Hidden)
+		}
+		if len(p.Pictures) < 2 || len(p.Pictures) >= want {
+			return s, fmt.Errorf("interruption outside playback")
+		}
+		want = len(p.Pictures)
+	}
+	// Rendered buffers can still be in the device queue when we interrupt.
+	// Bound live sources directly and allow only one future start on the
+	// rendering clock, independently of how many pictures have reached output.
+	if len(p.Audio) < want || len(p.Audio) > p.Timeline.Frames || p.Peak < 1 || p.Peak > 2 ||
+		interrupt && p.Audio[len(p.Audio)-2].At > p.Pictures[want-1].Clock || !interrupt && p.Hidden {
+		return s, fmt.Errorf("played %d pictures and scheduled %d buffers (peak %d), want %d", len(p.Pictures), len(p.Audio), p.Peak, want)
+	}
+	last := p.Audio[len(p.Audio)-1]
+	if !interrupt && p.OutputEnd < last.At+float64(last.Samples)/float64(rate) {
+		return s, fmt.Errorf("closed before the final sample reached output at %f", p.OutputEnd)
+	}
+	seen := make(map[string]bool)
+	first := p.Audio[0].At
+	for i, a := range p.Audio {
+		start, end := i*rate/liveFPS, min(n, (i+1)*rate/liveFPS)
+		if a.Rate != rate || a.Samples != end-start || a.Hash != artifact.SHA256Hex(binaryschema.LittleEndian.Float32s(line.Samples[start:end])) {
+			return s, fmt.Errorf("stale or incorrect PCM at frame %d", i)
+		}
+		s.PeakBuffer = max(s.PeakBuffer, time.Duration(a.Depth*1e9))
+		if i > 0 && math.Round((a.At-p.Audio[i-1].At)*float64(rate)) != float64(p.Audio[i-1].Samples) {
+			s.Gaps++
+		}
+	}
+	for i, f := range p.Pictures {
+		if f.Index < i || f.Index >= want || f.Hash == "" || f.Wall < p.First || f.Wall > p.Done ||
+			i > 0 && (f.Index <= p.Pictures[i-1].Index || f.Wall <= p.Pictures[i-1].Wall) || interrupt && f.Wall > p.Cut {
+			return s, fmt.Errorf("stale or out-of-order picture at frame %d", i)
+		}
+		a := p.Audio[f.Index]
+		seen[f.Hash] = true
+		origin := f.Origin
+		if origin == 0 {
+			origin = p.Origin
+		}
+		s.ScheduleSkew = max(s.ScheduleSkew, time.Duration(math.Abs(f.Clock-a.At)*1e9))
+		s.WorstSync = max(s.WorstSync, (time.Duration(f.Wall-origin)*time.Microsecond - time.Duration(a.At*1e9)).Abs())
+		late := time.Duration(f.Wall-p.Pictures[0].Wall)*time.Microsecond - time.Duration(f.Index)*time.Second/liveFPS
+		s.Drift = max(s.Drift, late)
+	}
+	s.Unique = len(seen)
+	// Measure on the original sample grid so a floating-point addition in
+	// AudioBufferSourceNode.start cannot turn a full second into a miss.
+	span := math.Round((p.Audio[want-1].At-first)*float64(rate)) + float64(rate)/liveFPS
+	if len(p.Pictures) > 0 {
+		span = max(span, float64(p.Pictures[len(p.Pictures)-1].Wall-p.Pictures[0].Wall)*float64(rate)/1e6)
+	}
+	s.FPS = float64(s.Unique*rate) / span
+	if s.Unique != want || s.Gaps != 0 || s.WorstSync > time.Second/liveFPS || s.Drift > time.Second/liveFPS || s.FPS < liveFPS {
+		return s, fmt.Errorf("missed %d unique fps or playback deadline over %d frames: %+v", liveFPS, want, s)
+	}
+	return s, nil
+}
+
+// The host control uses the same browser, HTTP stream and clock as the
+// model trial. Require a clean interruption and restart, then repeat one
+// RGB picture to prove counting callbacks alone cannot pass.
+func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "observes the live player's canvas and Web Audio clock")
+	h, id := videoOutputFixture(t, media.MP4MediaType, []byte("offline"))
+	c := &h.config.Workflows.(*nativeMediaWorkspace).capabilities[0]
+	bindAvatarFixture(t, h, c)
+	portrait := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 32, 32, color.RGBA{R: 75, A: 255}))
+	const rate = 24000
+	pcm := make([]float32, rate)
+	for i := range pcm {
+		pcm[i] = float32(i%47) / 128
+	}
+	wave := testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t)
+	line, _, err := media.DecodeAudio(t.Context(), wave, uint64(len(wave)))
+	testcheck.NoError(t, err)
+	sound := shotAttachment(t, h, media.WAVMediaType, wave)
+	c.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
+		clock, err := c.avatar.Plan(r)
+		if err != nil {
+			return err
+		}
+		turn := len(h.operations.List())
+		pixels := make([]float32, r.Width*r.Height*3)
+		for i := range clock.VisibleFrames {
+			// Three seconds of video in half-second bursts arriving at
+			// less than playback rate. Starting at either end is wrong.
+			if turn == 4 && i > 0 && i%(liveFPS/2) == 0 {
+				select {
+				// Pace each burst by the audio span of one 17-frame Realita window.
+				case <-time.After(time.Second * time.Duration(clock.SampleAt(17)) / time.Duration(clock.SampleRate)):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			if turn != 3 || i != clock.VisibleFrames-1 {
+				pixels[0] = float32(i) / 96
+			}
+			if err := send(media.AvatarFrame{Index: i, SampleStart: clock.SampleAt(i), SampleEnd: clock.SampleAt(i + 1), RGB: pixels}); err != nil {
+				return err
+			}
+		}
+		if turn == 1 {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}
+	play := openAvatarPlayback(t, h, id, portrait)
+	stop := play(sound, true)
+	stats, err := stop.measure(line, true)
+	t.Logf("interrupted after %d pictures, %d buffers scheduled, peak %d live: %+v", len(stop.Pictures), len(stop.Audio), stop.Peak, stats)
+	if err != nil {
+		t.Error(err)
+	}
+	restart := play(sound, false)
+	stats, err = restart.measure(line, false)
+	t.Logf("host playback %+v", stats)
+	if err != nil {
+		t.Error(err)
+	}
+	stats, err = play(sound, false).measure(line, false)
+	if err == nil || stats.Unique != liveFPS-1 {
+		t.Fatalf("one repeated frame: %+v, %v", stats, err)
+	}
+	wave = testcheck.Must(media.EncodeWAVPCM16(slices.Repeat(pcm, 3), rate))(t)
+	line, _, err = media.DecodeAudio(t.Context(), wave, uint64(len(wave)))
+	testcheck.NoError(t, err)
+	bursts := play(shotAttachment(t, h, media.WAVMediaType, wave), false)
+	stats = testcheck.Must(bursts.measure(line, false))(t)
+	if bursts.Preload <= liveFPS/2 || bursts.Preload >= bursts.Timeline.Frames || bursts.Backlog > 3*liveFPS {
+		t.Fatalf("burst playback %+v, started at %d of %d, peak queued %d", stats, bursts.Preload, bursts.Timeline.Frames, bursts.Backlog)
+	}
+}
+
+// A known second on the output clock isolates individual failures, even
+// when the host browser has more than one frame of device latency.
+func TestAvatarPlaybackDeadlines(t *testing.T) {
+	t.Parallel()
+	const rate = 24000
+	wave := testcheck.Must(media.EncodeWAVPCM16(make([]float32, rate), rate))(t)
+	line, _, err := media.DecodeAudio(t.Context(), wave, uint64(len(wave)))
+	testcheck.NoError(t, err)
+	p := playedAvatar{
+		Timeline: avatarTimeline{FPS: liveFPS, Frames: liveFPS, Channels: 1, SampleRate: rate, Samples: rate},
+		Width:    288, Height: 384, Closed: true, Origin: 1e6, First: 1e6, Done: 2e6, Peak: 2, OutputEnd: 1,
+	}
+	for i := range liveFPS {
+		at := float64(i) / liveFPS
+		p.Audio = append(p.Audio, playedAudio{At: at, Rate: rate, Samples: rate / liveFPS, Hash: artifact.SHA256Hex(make([]byte, 4*rate/liveFPS))})
+		p.Pictures = append(p.Pictures, playedPicture{Index: i, Clock: at, Wall: p.First + int64(at*1e6), Hash: fmt.Sprint(i)})
+	}
+	s := testcheck.Must(p.measure(line, false))(t)
+	if s.FPS != liveFPS || s.Unique != liveFPS {
+		t.Fatalf("one second: %+v", s)
+	}
+	for name, breakIt := range map[string]func(*playedAvatar){
+		"duplicate":      func(p *playedAvatar) { p.Pictures[1].Hash = p.Pictures[0].Hash },
+		"stall":          func(p *playedAvatar) { p.Audio[1].At += 1.0 / rate },
+		"output skew":    func(p *playedAvatar) { p.Origin += int64(1e6)/liveFPS + 1 },
+		"stale PCM":      func(p *playedAvatar) { p.Audio[0].Hash = "stale" },
+		"stale callback": func(p *playedAvatar) { p.Stale++ },
+		"missing tail":   func(p *playedAvatar) { p.Pictures = p.Pictures[:liveFPS-1] },
+		"early close":    func(p *playedAvatar) { p.OutputEnd -= 1.0 / rate },
+		"excess sources": func(p *playedAvatar) { p.Peak++ },
+	} {
+		bad := p
+		bad.Audio = slices.Clone(p.Audio)
+		bad.Pictures = slices.Clone(p.Pictures)
+		breakIt(&bad)
+		if _, err := bad.measure(line, false); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}

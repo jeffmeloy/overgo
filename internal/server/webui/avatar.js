@@ -25,8 +25,40 @@ export function avatarMonitor(overgo) {
   }
   async function play(model, portrait, sound, signal, record, note) {
     signal.throwIfAborted();
-    const player = overgo.speechPlayer(signal), done = overgo.awaited();
+    const done = overgo.awaited();
+    // A device left silent through model startup can change output latency
+    // during the first word. Open it only when we have audio to play.
+    let player;
     let clock, clip, next = 0, sample = 0;
+    // Video arrives in bursts. Read ahead while the player schedules only
+    // two audio buffers. Measure the producer before starting the clock,
+    // then cover the predicted shortfall and one more inter-burst gap.
+    // Cap unscheduled pictures at three seconds (31 MiB at 288x384).
+    let begin, failure, first, last, interval = 0, cost = 0;
+    const waiting = [];
+    let scheduled = new Promise(resolve => { begin = resolve; });
+    function buffer(frame, picture) {
+      const now = performance.now() / 1000, fps = clock.fps;
+      first ??= now;
+      if (last !== undefined && now - last > 1 / fps) {
+        interval = Math.max(interval, now - last);
+        cost = (now - first) / frame.index;
+      }
+      last = now;
+      const deficit = (clock.frames-next) * Math.max(0, cost - 1/fps);
+      if (next === clock.frames || next >= Math.min(3*fps, Math.max(fps, (interval+deficit)*fps))) begin();
+      scheduled = scheduled.then(async () => {
+        if (failure) return;
+        signal.throwIfAborted();
+        player ??= overgo.speechPlayer(signal);
+        await player.append(frame, () => {
+          canvas.hidden = false;
+          brush.putImageData(picture, 0, 0);
+        });
+      }).catch(err => { failure = err; });
+      waiting.push(scheduled);
+      return waiting.length >= 3*fps ? waiting.shift() : null;
+    }
     try {
       const response = await api.stream("/v1/videos/generations", {
         session_id: session, model, reference_1: portrait, record,
@@ -37,7 +69,7 @@ export function avatarMonitor(overgo) {
       for await (const { event, data } of overgo.sseEvents(response)) {
         signal.throwIfAborted();
         if (event === "created") {
-          if (!id || clock || data.turn_id !== id || data.width !== 288 || data.height !== 384 ||
+          if (!id || clock || data.turn_id !== id || data.fps !== 24 || data.width !== 288 || data.height !== 384 ||
               ![data.frames, data.fps, data.sample_rate, data.samples].every(n => Number.isSafeInteger(n) && n > 0) ||
               data.frames !== Math.ceil(data.samples * data.fps / data.sample_rate)) throw new Error("Invalid avatar clock.");
           clock = data;
@@ -52,29 +84,37 @@ export function avatarMonitor(overgo) {
           for (let i = 0, j = 0; i < rgb.length;) {
             picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = 255;
           }
-          await player.append({ ...data, channels: clock.channels, sample_rate: clock.sample_rate }, () => {
-            canvas.hidden = false;
-            brush.putImageData(picture, 0, 0);
-          });
           next++; sample = data.sample_end;
+          await buffer({ index: data.index, sample_start: data.sample_start, sample_end: data.sample_end,
+            pcm_f32le: data.pcm_f32le, channels: clock.channels, sample_rate: clock.sample_rate }, picture);
+          if (failure) throw failure;
         } else if (event === "take" && record && data.turn_id === id && !clip) {
           clip = new Blob([bytes(data.mp4)], { type: "video/mp4" });
         } else if (event === "completed" && clock && data.id === id && data.state === event &&
                    next === clock.frames && (!record || clip?.size)) {
+          await scheduled;
+          if (failure) throw failure;
           await player.drain();
           return { clock, clip, sound };
         } else throw new Error(data?.failure || "Avatar playback did not finish.");
       }
       throw new Error("Avatar stream disconnected.");
     } catch (err) {
+      failure = err;
+      begin();
       signal.throwIfAborted();
       // A failed draw must never restart speech that already played.
-      if (player.played || record) throw err;
+      if (player?.played || record) throw err;
       clear();
       note.textContent = "Video unavailable · playing speech only";
+      // A pending first append can still be waiting for device output.
+      // Discard that queue before starting the fallback on a fresh clock.
+      await player?.close();
+      signal.throwIfAborted();
+      player = overgo.speechPlayer(signal);
       await player.fallback(sound instanceof Blob ? sound : await api.blob(overgo.contentURL(sound), { signal }));
       await player.drain();
-    } finally { done(); await player.close(); }
+    } finally { done(); await player?.close(); }
   }
   return { canvas, play, clear };
 }

@@ -20,6 +20,7 @@ import (
 	"overgo/internal/heldfile"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
@@ -174,6 +175,38 @@ func inesMotion(prev, now []byte) (int, int) {
 		}
 	}
 	return best, change(152, shift)
+}
+
+// Exercise both edges of the moving convolution window on a short line.
+// The original full pass is the reference, including its padding at each cut.
+func TestRealitaSpeechFeatures(t *testing.T) {
+	root := testcheck.Must(dataroot.Resolve())(t).References("bookstudio")
+	source := testcheck.Must(safetensors.OpenFile(FL2VAAudioPath(root)))(t)
+	defer func() { testcheck.NoError(t, source.Close()) }()
+	const window = 150 // slide the left boundary on the last two chunks
+	plan := testcheck.Must(NewRealitaPlan(107))(t)
+	var line media.DecodedAudio
+	line.Format.SampleRate, line.Format.Channels = audioRate, 1
+	line.Samples = make([]float32, plan.AudioLatents*audioHop)
+	for i := range line.Samples {
+		line.Samples[i] = float32((i*37)%127-63) / 64
+	}
+	d := audioDecoder{ctx: t.Context(), source: source, streams: 1}
+	var previous []float32
+	for i := range plan.Chunks {
+		chunk := testcheck.Must(plan.Chunk(i))(t)
+		begin := time.Now()
+		previous = testcheck.Must(d.audioFeatures(line, previous, chunk, window))(t)
+		elapsed := time.Since(begin)
+		begin = time.Now()
+		cold := audioDecoder{ctx: t.Context(), source: source, streams: 1}
+		full := cold.encoder(line.Samples[max(0, chunk.AudioEnd-window)*audioHop : chunk.AudioEnd*audioHop])
+		testcheck.NoError(t, cold.err)
+		t.Logf("chunk %d incremental %s full %s", i, elapsed, time.Since(begin))
+		if len(previous) != min(chunk.AudioEnd, window)*audioLatentWidth || !slices.Equal(previous, full) {
+			t.Fatalf("chunk %d changed convolutional features", i)
+		}
+	}
 }
 
 // The stereo path provides the original two independent encoder passes.

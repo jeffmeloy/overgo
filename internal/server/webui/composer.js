@@ -59,7 +59,43 @@
   function speechPlayer(signal) {
     const context = new AudioContext(), ready = context.resume(), pending = new Set();
     let end = 0, played = false, stopped = false;
-    const stop = () => { stopped = true; for (const item of pending) { item.source.stop(); item.finish(); } };
+    // Sources end on the rendering clock, which can run several pictures
+    // ahead of the speakers. Release them independently of presentation.
+    const pictures = [];
+    let frame, wake, video = false;
+    function outputTime() {
+      return context.getOutputTimestamp?.().contextTime ?? context.currentTime - (context.outputLatency || 0);
+    }
+    // Animation frames pause in hidden tabs. Schedule the next clock read
+    // for the remaining audio interval so startup and drain still progress.
+    function waitForOutput(at) {
+      return new Promise(resolve => {
+        let timer;
+        wake = () => { clearTimeout(timer); resolve(); };
+        function read() {
+          const remaining = at - outputTime();
+          if (remaining > 0) timer = setTimeout(read, remaining * 1000);
+          else { wake = null; resolve(); }
+        }
+        read();
+      });
+    }
+    function present() {
+      frame = null;
+      const output = outputTime();
+      // After a missed refresh show only the picture now due.
+      let due;
+      while (pictures.length && pictures[0].start <= output) due = pictures.shift();
+      due?.picture();
+      if (pictures.length) frame = requestAnimationFrame(present);
+    }
+    const stop = () => {
+      stopped = true;
+      if (frame != null) cancelAnimationFrame(frame);
+      pictures.length = 0;
+      wake?.();
+      for (const item of pending) { item.source.stop(); item.finish(); }
+    };
     signal.addEventListener('abort', stop, { once: true });
     function check() { signal.throwIfAborted(); if (stopped) throw new DOMException('Speech playback stopped', 'AbortError'); }
     // Two buffers permit one to play while its immediate successor is prepared.
@@ -82,6 +118,12 @@
             samples[i] = value;
           }
         }
+        if (picture && !video) {
+          // A starting device can report a near-zero timestamp repeatedly
+          // while its latency grows. Let one interval reach output first.
+          await waitForOutput(buffer.duration); check();
+          video = true;
+        }
         this.schedule(buffer, picture);
       },
       async fallback(blob) {
@@ -93,21 +135,25 @@
       schedule(buffer, picture) {
         const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination);
         let finish, finished = false;
-        let frame;
-        const ended = new Promise(resolve => { finish = () => { if (finished) return; finished = true; if (frame) cancelAnimationFrame(frame); source.disconnect(); pending.delete(item); resolve(); }; });
+        const ended = new Promise(resolve => { finish = () => { if (finished) return; finished = true; source.disconnect(); pending.delete(item); resolve(); }; });
         const item = { source, ended, finish }; pending.add(item); source.onended = finish;
         const start = Math.max(context.currentTime, end); end = start + buffer.duration;
         source.start(start); played = true;
         if (picture) {
-          const show = () => {
-            if (finished || stopped) return;
-            if (context.currentTime >= start) picture();
-            else frame = requestAnimationFrame(show);
-          };
-          show();
+          if (document.hidden) pictures.length = 0;
+          pictures.push({ start, picture });
+          frame ??= requestAnimationFrame(present);
         }
       },
-      async drain() { await Promise.all([...pending].map(item => item.ended)); check(); },
+      async drain() {
+        await Promise.all([...pending].map(item => item.ended)); check();
+        if (video) {
+          await waitForOutput(end); check();
+          // A short final interval can fit between two screen refreshes.
+          if (frame != null) { cancelAnimationFrame(frame); present(); }
+          check();
+        }
+      },
       async close() { signal.removeEventListener('abort', stop); stop(); await context.close(); },
     };
   }

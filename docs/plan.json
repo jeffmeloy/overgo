@@ -12,20 +12,6 @@
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [
         {
-          "id": "single-gpu",
-          "title": "Sustain an interruptible 24 fps local conversation on the 48 GiB RTX 4090 D.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
-          "files": [
-            "internal/server",
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/graphruntime",
-            "internal/inference",
-            "cmd/evaluate"
-          ],
-          "rationale": "Run local ASR, chat, TTS and video together at 288 by 384, 24 fps. Measure cold and warm speech-end to audible and visible reply, buffer depth, sync, interruption delay and peak VRAM and RAM. Require first playback before render ends, 24 unique frames/s without stalls or accumulating delay across turns, sync within one frame and no stale media after interrupt. Report first chunk and whole turn separately. If short, retry only the measured bottleneck."
-        },
-        {
           "id": "alternate-engine",
           "title": "Measure where Vidu S3 adds value over the best native H3 avatar recipe.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarEngineComparison$'",

@@ -36,7 +36,8 @@ type audioDecoder struct {
 	ctx        context.Context
 	source     *safetensors.Source
 	err        error
-	activation []float32 // borrowed until the following convolution consumes it
+	activation []float32            // borrowed until the following convolution consumes it
+	weights    map[string][]float32 // shared by chunks of a single streaming request
 }
 
 func (d *audioDecoder) read(name string, shape ...uint64) []float32 {
@@ -51,8 +52,17 @@ func (d *audioDecoder) read(name string, shape ...uint64) []float32 {
 		d.err = fmt.Errorf("FL2VA: expected %s F32%v, got %s%v", name, shape, t.DType, t.Shape)
 		return nil
 	}
-	var values []float32
-	values, d.err = safetensors.ReadF32(t)
+	if cached := d.weights[name]; cached != nil {
+		return cached
+	}
+	values, err := safetensors.ReadF32(t)
+	if err != nil {
+		d.err = fmt.Errorf("FL2VA: read %s: %w", name, err)
+		return nil
+	}
+	if d.weights != nil {
+		d.weights[name] = values
+	}
 	return values
 }
 
@@ -495,7 +505,7 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
 	d := audioDecoder{ctx: ctx, source: source, streams: streams}
-	latent, err := d.encode(wave, ticks)
+	latent, err := d.encode(d.encoder(wave), ticks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -504,17 +514,16 @@ func EncodeRef2VAAudio(ctx context.Context, path string, audio media.DecodedAudi
 
 // encode returns the last keep ticks of the normalized posterior mode,
 // planar [channel,stream,tick]. Earlier ticks condition the encoder only.
-func (d *audioDecoder) encode(wave []float32, keep int) ([]float32, error) {
-	ticks := len(wave) / (d.streams * audioHop)
+func (d *audioDecoder) encode(features []float32, keep int) ([]float32, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	ticks := len(features) / (d.streams * audioLatentWidth)
 	mean, std := d.read("latents_mean", audioChannels), d.read("latents_std", audioChannels)
 	if err := errors.Join(d.err, media.ValidateChannelMoments(mean, std, audioChannels)); err != nil {
 		return nil, err
 	}
-	x := d.encoder(wave)
-	if d.err != nil {
-		return nil, d.err
-	}
-	z := d.posterior(x, ticks)
+	z := d.posterior(features, ticks)
 	if d.err != nil {
 		return nil, d.err
 	}

@@ -21,6 +21,7 @@ type realitaAudioChunk struct {
 // device. The first chunk runs during prefill, later ones during sampling.
 func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, out chan<- realitaAudioChunk) {
 	defer close(out)
+	var previous []float32
 	for i := range plan.Chunks {
 		if d.ctx.Err() != nil {
 			return
@@ -28,7 +29,10 @@ func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, o
 		chunk, err := plan.Chunk(i)
 		var z []float32
 		if err == nil {
-			z, err = d.driving(line, chunk)
+			previous, err = d.audioFeatures(line, previous, chunk, realitaAudioWindow)
+			if err == nil {
+				z, err = d.encode(previous, chunk.AudioEnd-chunk.AudioStart)
+			}
 		}
 		if err != nil {
 			select {
@@ -45,14 +49,72 @@ func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, o
 	}
 }
 
-func (d *audioDecoder) driving(source media.DecodedAudio, chunk RealitaChunk) ([]float32, error) {
-	start := max(0, chunk.AudioEnd-realitaAudioWindow)
-	n := (chunk.AudioEnd - start) * audioHop
-	wave := make([]float32, d.streams*n)
-	if err := realitaWave(d.ctx, wave, source, start*audioHop); err != nil {
+// Bound the distance from a tick to either edge of its convolutional
+// receptive field. Each residual unit has one dilated filter and a 1x1.
+// Strided filters span [-pad, 2*stride-1-pad] at the incoming sample rate.
+func encoderMarginTicks() int {
+	margin, step := audioEncoderTaps/2, 1
+	for _, stride := range audioEncoderStrides {
+		for _, dilation := range audioEncoderDilations {
+			margin += step * (audioEncoderTaps / 2) * dilation
+		}
+		pad := (stride + 1) / 2
+		margin += step * max(pad, 2*stride-1-pad)
+		step *= stride
+	}
+	margin += step * (audioEncoderLast / 2)
+	return (margin + audioHop - 1) / audioHop
+}
+
+// Only the convolutional features strictly inside the previous window
+// remain valid. Recompute both margins when the left boundary moves,
+// and always run causal attention over the entire new window.
+func (d *audioDecoder) audioFeatures(source media.DecodedAudio, previous []float32, chunk RealitaChunk, window int) ([]float32, error) {
+	if d.weights == nil {
+		d.weights = make(map[string][]float32)
+	}
+	start, end := max(0, chunk.AudioEnd-window), chunk.AudioEnd
+	encode := func(lo, hi int) ([]float32, error) {
+		wave := make([]float32, d.streams*(hi-lo)*audioHop)
+		if err := realitaWave(d.ctx, wave, source, lo*audioHop); err != nil {
+			return nil, err
+		}
+		features := d.encoder(wave)
+		return features, d.err
+	}
+	rows := d.streams * audioLatentWidth
+	old := len(previous) / rows
+	margin := encoderMarginTicks()
+	shift := start - (chunk.AudioStart - old)
+	left, right := 0, chunk.AudioStart-start-margin
+	if shift > 0 {
+		left = margin
+	}
+	// A full pass is cheaper when the two expanded margins overlap.
+	if old == 0 || right <= 2*left+margin {
+		return encode(start, end)
+	}
+	var head []float32
+	var err error
+	if left > 0 {
+		head, err = encode(start, start+2*left)
+		if err != nil {
+			return nil, err
+		}
+	}
+	tail, err := encode(start+right-margin, end)
+	if err != nil {
 		return nil, err
 	}
-	return d.encode(wave, chunk.AudioEnd-chunk.AudioStart)
+	n := end - start
+	features := make([]float32, rows*n)
+	for i := range rows {
+		dst := features[i*n:][:n]
+		copy(dst[:left], head[i*2*left:])
+		copy(dst[left:right], previous[i*old+shift+left:])
+		copy(dst[right:], tail[i*(n-right+margin)+margin:])
+	}
+	return features, nil
 }
 
 // data.py _load_audio uses torchaudio 2.11.0 functional.resample, default

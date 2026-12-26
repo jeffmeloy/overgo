@@ -12,6 +12,16 @@
       "title": "Bring what BookStudio's v14 films with to the port on trunk.",
       "steps": [
         {
+          "id": "fileset-name",
+          "title": "Name a model kept in ComfyUI's folders after its own folder, not after text_encoders.",
+          "verify": "go test -count=1 ./internal/discovery -run '^TestLocationNameNamesTheModelNotItsParts$'",
+          "files": [
+            "internal/discovery/name.go",
+            "internal/discovery/name_test.go"
+          ],
+          "rationale": "The scorecard lists H3's reference shots, active since 2026-12-25, as text_encoders: a model is named after the folder of its first file, and the rule skips the folder names every model shares, but not this one of ComfyUI's layout. Its own folder then names it, as the server's list already does. One more entry in the rule and its test."
+        },
+        {
           "id": "film-models",
           "title": "Activate the models BookStudio films with in the live store, so that a film can be made on this machine.",
           "verify": "go run ./cmd/validate -inventory references/bookstudio,models/Drama-3-GGUF",

@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 
 	"overgo/internal/artifact"
@@ -18,12 +19,15 @@ import (
 // mode changes. Times are fractions of the source duration, independent of
 // the project's sample rate and of the (possibly variable) video frame rate.
 type TrackedSelection struct {
-	Source artifact.ID    `json:"source"`
-	Label  string         `json:"label"`
-	Still  bool           `json:"still,omitzero"`
-	From   float64        `json:"from" says:"Inclusive fraction of the source duration. Zero for a still."`
-	To     float64        `json:"to" says:"Exclusive fraction of the source duration. One for a still."`
-	Keys   []MaskKeyframe `json:"keys"`
+	Source    artifact.ID    `json:"source"`
+	Label     string         `json:"label"`
+	Still     bool           `json:"still,omitzero"`
+	From      float64        `json:"from" says:"Inclusive fraction of the source duration. Zero for a still."`
+	To        float64        `json:"to" says:"Exclusive fraction of the source duration. One for a still."`
+	Keys      []MaskKeyframe `json:"keys"`
+	Inverted  bool           `json:"inverted,omitzero" says:"Edit the complement of the still mask."`
+	Feather   int            `json:"feather,omitzero" says:"Still mask feather radius in source pixels."`
+	Reference artifact.ID    `json:"reference,omitzero" says:"Replacement picture for the still edit."`
 }
 
 // An occlusion clears the mask until the next visible keyframe. Never
@@ -66,8 +70,20 @@ func (st *Studio) checkSelections(ctx context.Context, selections, before []Trac
 		if err != nil {
 			return err
 		}
+		if s.Feather > min(width, height) {
+			return errors.New("keep the feather radius within the shorter side of the image")
+		}
+		if s.Reference.Valid() {
+			if _, _, err := st.selectionShape(ctx, s.Reference, true); err != nil {
+				return errors.Join(errors.New("choose a replacement picture"), err)
+			}
+		}
 		for _, key := range s.Keys {
-			if !key.Occluded && bytes.IndexByte(s.MaskAt(key.At, width, height).Pix, 255) < 0 {
+			if key.Occluded {
+				continue
+			}
+			mask := s.MaskAt(key.At, width, height)
+			if !slices.ContainsFunc(mask.Pix, func(a byte) bool { return a != 0 }) {
 				return errors.New("an empty mask must be marked hidden or corrected")
 			}
 		}
@@ -107,6 +123,12 @@ func (st *Studio) selectionShape(ctx context.Context, source artifact.ID, still 
 }
 
 func (s TrackedSelection) check() error {
+	if s.Feather < 0 || !s.Still && (s.Feather != 0 || s.Inverted || s.Reference.Valid()) {
+		return errors.New("use feather, invert and a separate replacement picture only on stills")
+	}
+	if s.Reference.Valid() && s.Reference == s.Source {
+		return errors.New("choose a different replacement picture")
+	}
 	if s.From < 0 || s.To > 1 || s.From >= s.To || len(s.Keys) == 0 ||
 		s.Still && (s.From != 0 || s.To != 1 || len(s.Keys) != 1 || s.Keys[0].At != 0) {
 		return errors.New("select a range within the source and draw a mask")
@@ -144,10 +166,50 @@ func (s TrackedSelection) check() error {
 
 // MaskAt rasterizes a checked selection at a source time fraction (zero for
 // a still). Opaque pixels take the edit. The range, hidden intervals and
-// stroke order match the viewer, with hard edges sampled at pixel centres.
+// stroke order match the viewer. Sample at pixel centres before feathering.
 func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 	mask, _ := s.raster(at, width, height)
+	if s.Still && at >= s.From && at < s.To {
+		if s.Inverted {
+			for i, a := range mask.Pix {
+				mask.Pix[i] = 255 - a
+			}
+		}
+		if s.Feather > 0 {
+			featherMask(mask, s.Feather)
+		}
+	}
 	return mask
+}
+
+// Average along each axis, clipping the window at the image edge so a
+// selection reaching the border stays opaque. Reuse one scanline.
+func featherMask(mask *image.Alpha, radius int) {
+	w, h := mask.Rect.Dx(), mask.Rect.Dy()
+	line := make([]byte, max(w, h))
+	pass := func(count, length, step, stride int) {
+		for i := range count {
+			p := mask.Pix[i*stride:]
+			sum, left, right := 0, 0, 0
+			for x := range length {
+				for right < length && right <= x+radius {
+					sum += int(p[right*step])
+					right++
+				}
+				if left < x-radius {
+					sum -= int(p[left*step])
+					left++
+				}
+				n := right - left
+				line[x] = byte((sum + n/2) / n)
+			}
+			for x := range length {
+				p[x*step] = line[x]
+			}
+		}
+	}
+	pass(h, w, 1, mask.Stride)
+	pass(w, h, mask.Stride, 1)
 }
 
 // interval holds the last visible pose until a new visible key or a cut.

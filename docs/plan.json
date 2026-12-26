@@ -12,16 +12,6 @@
       "title": "Create, edit and animate stills without leaving the project.",
       "steps": [
         {
-          "id": "mask",
-          "title": "Paint, erase, feather and invert a selection in source image coordinates.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageMask$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Reuse the tracked selection tools for a single frame. Support zoom, pan, undo and a visible protected area. Test a scaled high-DPI canvas and a rotated source. Save and reopen the mask, compare exact source coordinates and reject stale masks after a crop. Show the source and replacement reference together as in LocAvatar."
-        },
-        {
           "id": "region",
           "title": "Replace or remove the selected region, or extend the canvas beyond its edges.",
           "verify": "go test -count=1 ./internal/latentimage -run '^TestStudioMaskedComposite$'",
@@ -31,10 +21,7 @@
             "internal/mediacapability",
             "internal/server"
           ],
-          "rationale": "Route compatible image edits through existing recipes. Expose the change in the editor. Distinguish native inpainting from compositing a generated replacement. Preserve untouched pixels exactly before encoding, including alpha. Exercise a hole in the mask, a feathered edge and outpainting on two sides. Reject a mismatched result size and demonstrate that an empty mask schedules no generation.",
-          "depends_on": [
-            "studio-canvas/mask"
-          ]
+          "rationale": "Route compatible image edits through existing recipes. Expose the change in the editor. Distinguish native inpainting from compositing a generated replacement. Preserve untouched pixels exactly before encoding, including alpha. Exercise a hole in the mask, a feathered edge and outpainting on two sides. Reject a mismatched result size and demonstrate that an empty mask schedules no generation."
         },
         {
           "id": "finish",
@@ -273,7 +260,6 @@
           ],
           "rationale": "Open tracked selection outside a book. Add keyframes, brush corrections, occluded intervals and protected foreground. Overlay the mask during scrubbing. Offer assisted tracking only with a compatible verified local model. Test a crossing hand and a disappearing object. A seek or resized preview must not move the saved mask.",
           "depends_on": [
-            "studio-canvas/mask",
             "studio-video/shot"
           ]
         },
@@ -364,8 +350,7 @@
           "rationale": "Qualify a native editor on consented footage with turns, speech pauses and an occlusion. Require changed mouth timing versus shifted audio while preserving head pose, other faces, background and timestamps. Compare with the unchanged clip and a portrait overlay. A still-face overlay alone cannot establish dubbing. Keep unqualified recipes unavailable.",
           "depends_on": [
             "studio-performance/sync",
-            "studio-video/shot",
-            "studio-canvas/mask"
+            "studio-video/shot"
           ]
         },
         {

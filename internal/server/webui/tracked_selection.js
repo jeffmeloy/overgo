@@ -1,4 +1,5 @@
 import { alternateTakes } from "./alternate_takes.js";
+import { stillMask } from "./still_mask.js";
 
 // A mask belongs to the source, even when a take is trimmed, moved or
 // replaced. The editor works in milliseconds. Only the saved record uses
@@ -6,11 +7,12 @@ import { alternateTakes } from "./alternate_takes.js";
 export function trackedSelection(overgo, controls) {
   const { part, card, grid, pick, button, edit } = controls;
   const { el, field, controlInput, api, contentURL } = overgo;
-  let project, current, open, revision, preview;
+  let project, primary, current, open, revision, preview;
   const reset = () => preview?.clear();
   overgo.whileActive(() => reset);
-  const section = part((id, sources, saved = [], uses, alternates = [], portraits = {}, reviewed) => {
-    if (project !== id) { project = id; current = ""; }
+  const section = part((id, sources, production, uses, portraits = {}, reviewed) => {
+    const { selections: saved = [], alternates = [], still } = production;
+    if (project !== id || primary !== still) { project = id; current = primary = still; }
     const options = new Map();
     for (const s of [...saved, ...sources]) if (!options.has(s.source)) options.set(s.source, s);
     const menu = controlInput({ label: "Selection source", ...pick([...options].map(([key, s]) =>
@@ -39,6 +41,9 @@ export function trackedSelection(overgo, controls) {
         const save = async selection => {
           const next = saved.filter(item => item.source !== key);
           if (selection) next.unshift(selection);
+          // Include the immutable project picture in the optimistic check.
+          // A crop may have replaced it while this canvas was open.
+          if (key === still) return edit(["production"], { ...production, selections: next.length ? next : undefined }, production);
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
         if (!source.isConnected) return;
@@ -73,7 +78,7 @@ export function trackedSelection(overgo, controls) {
         choose(stored.id);
       } catch (err) { status.textContent = overgo.friendlyError(err); }
     };
-    choose(options.has(current) ? current : saved[0]?.source || sources.find(s => s.primary)?.source || "");
+    choose(options.has(current) ? current : still || saved[0]?.source || "");
     return [card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status), alternate];
   });
   return {
@@ -88,7 +93,7 @@ export function trackedSelection(overgo, controls) {
         if (a.inputs) sources.push({ source: a.source, label: original.label, still: original.still });
         if (original) sources.push({ source: a.picture, label: a.name + " · " + a.kind, still: original.still });
       }
-      if (film.production.still) sources.push({ source: film.production.still, label: "Project image", still: true, primary: true });
+      if (film.production.still) sources.push({ source: film.production.still, label: "Project image", still: true });
       if (film.production.footage) sources.push({ source: film.production.footage, label: "Project footage" });
       for (const s of film.screens || []) {
         const source = s.original_clip || s.clip;
@@ -101,7 +106,7 @@ export function trackedSelection(overgo, controls) {
       for (const [key, made] of Object.entries(film.made || {})) {
         if (key.startsWith("picture/")) sources.push({ source: made.file, label: key, still: true });
       }
-      section.show(film.id, sources, selections, uses, alternates, film.portraits, revision);
+      section.show(film.id, sources, film.production, uses, film.portraits, revision);
     }
   };
 
@@ -121,15 +126,17 @@ export function trackedSelection(overgo, controls) {
     const start = () => Math.round(from.valueAsNumber * 1000), end = () => Math.round(to.valueAsNumber * 1000);
     const seek = input("Scrub selection", "range", 0, duration - 1, start());
     const time = el("output", { "aria-label": "Selection time" });
-    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase"]) });
+    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase", ...(s.still ? ["Pan"] : [])]) });
     const size = input("Brush size", "range", 1, 100, 5);
     const markers = el("div", { class: "row my-s2" });
     const row = (...items) => el("div", { class: "row my-s2" }, ...items);
-    let at = start(), drag;
+    let at = start(), drag, pan;
+    const still = s.still && stillMask(overgo, controls, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row });
     const inside = () => at >= start() && at < end();
     function draw(strokes = maskAt(keys, at)) {
       time.textContent = seconds(at) + " s" + (inside() ? "" : " · Outside range");
       drawMask(canvas, inside() ? strokes : []);
+      if (still) still.finish(!!drag);
     }
     function jump(ms) {
       source.pause?.();
@@ -148,24 +155,33 @@ export function trackedSelection(overgo, controls) {
     }
     function change(key) {
       source.pause?.();
+      if (still) still.before(key);
       const i = keys.findIndex(k => k.at === at);
       if (i >= 0) keys.splice(i, 1);
       if (key) { keys.push(key); keys.sort((a, b) => a.at - b.at); }
+      if (still) return still.refresh();
       list();
       draw();
       dirty();
     }
     const point = e => {
       const b = canvas.getBoundingClientRect();
-      return { x: clamp((e.clientX - b.left) / b.width), y: clamp((e.clientY - b.top) / b.height) };
+      const x = clamp((e.clientX - b.left) / b.width), y = clamp((e.clientY - b.top) / b.height);
+      return still ? still.point(x, y) : { x, y };
     };
     canvas.onpointerdown = e => {
-      if (drag || e.button !== 0) return;
+      if (drag || pan || e.button !== 0) return;
       source.pause?.();
       if (!inside()) { status.textContent = "Move inside the selection range first."; return; }
-      const mode = tool.value.toLowerCase(), base = maskAt(keys, at);
+      let mode = tool.value.toLowerCase();
+      const base = maskAt(keys, at);
       if (!base.length && (mode === "erase" || mode === "move")) { status.textContent = "Draw a box or paint a mask first."; return; }
       if (e.isPrimary) canvas.setPointerCapture(e.pointerId);
+      if (mode === "pan") { pan = still.pan(e); return; }
+      if (still && still.state.inverted) {
+        if (mode === "paint") mode = "erase";
+        else if (mode === "erase") mode = "paint";
+      }
       const p = point(e), stroke = { tool: mode, width: size.valueAsNumber / 100, points: [p] };
       drag = event => {
         const q = point(event);
@@ -178,9 +194,10 @@ export function trackedSelection(overgo, controls) {
         return [...base, stroke];
       };
     };
-    canvas.onpointermove = e => { if (drag) draw(drag(e)); };
-    canvas.onpointercancel = () => { drag = null; draw(); };
+    canvas.onpointermove = e => { if (pan) pan(e); else if (drag) draw(drag(e)); };
+    canvas.onpointercancel = () => { drag = pan = null; draw(); };
     canvas.onpointerup = e => {
+      if (pan) { pan(e); pan = null; return; }
       if (!drag) return;
       const strokes = drag(e);
       drag = null;
@@ -236,9 +253,10 @@ export function trackedSelection(overgo, controls) {
         status.textContent = "Choose a range within the source containing every keyframe."; return;
       }
       if (!keys.some(k => k.strokes)) { status.textContent = "Draw a visible mask first."; return; }
+      if (still?.pending) { status.textContent = "Wait for the reference to open."; return; }
       commit.disabled = true;
       if (await save({ source: s.source, label: s.label, still: s.still, from: start() / duration, to: end() / duration,
-        keys: keys.map(k => ({ ...k, at: k.at / duration })) })) {
+        ...still?.state, keys: keys.map(k => ({ ...k, at: k.at / duration })) })) {
         alternate.hidden = false;
         status.textContent = "Selection saved.";
       }

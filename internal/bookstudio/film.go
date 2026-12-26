@@ -627,7 +627,7 @@ func (f *Film) files() []artifact.ID {
 		}
 	}
 	for _, selection := range f.Production.Selections {
-		files = append(files, selection.Source)
+		files = append(files, selection.Source, selection.Reference)
 	}
 	for _, sources := range [][]AudioSource{f.Production.Sources, f.Production.Stem} {
 		for _, src := range sources {

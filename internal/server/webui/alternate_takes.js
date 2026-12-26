@@ -36,7 +36,11 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     remove.hidden = true;
     clear();
   });
-  remove.hidden = true;
+  if (selection.reference) {
+    if (!options.has(selection.reference)) replacement.saved.append(el("option", { value: selection.reference, text: "Mask reference" }));
+    replacement.saved.value = selection.reference;
+  }
+  remove.hidden = !selection.reference;
   replacement.fields.append(remove);
   replacement.fields.onchange = () => { remove.hidden = !replacement.saved.value && !replacement.file.files.length; };
   const manual = el("div", {}, note("Import an already edited " + (still ? "picture with the same dimensions." :

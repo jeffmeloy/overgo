@@ -480,19 +480,22 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 		if !misused && slices.Equal(flag.Args(), []string{"reach"}) {
 			return readReach(ctx)
 		}
-		fresh, forfeit, search, scoped := 0, false, false, ""
+		fresh, forfeit, search, scoped, check := 0, false, false, "", false
 		for _, arg := range flag.Args() {
 			_, level := presenceInformation[arg]
+			run, known := scopedRunOf(arg)
 			switch {
 			case arg == "original" && !original:
 				original = true
 			case (arg == "fresh1" || arg == "fresh2") && fresh == 0:
 				fresh = int(arg[len(arg)-1] - '0')
+			case arg == "check" && !check:
+				check = true
 			case arg == "forfeit" && !forfeit:
 				forfeit = true
 			case arg == "search" && !search:
 				search = true
-			case (arg == "scoped" || arg == "named") && scoped == "":
+			case known && arg == run.name && scoped == "":
 				scoped = arg
 			case level && shows == "":
 				shows = arg
@@ -500,10 +503,10 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 				misused = true
 			}
 		}
-		if misused {
-			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | scoped tests | named tests (per task); forfeit charges a dead run's attempt as interrupted")
+		if misused || check && (forfeit || scoped != "cited" && scoped != "placebo") {
+			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | scoped tests | named tests | cited tests [check] | placebo tests [check] (per task); forfeit charges a dead run's attempt as interrupted")
 		}
-		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, func() (context.Context, context.CancelFunc) {
+		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, check, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))
 		})
 	}

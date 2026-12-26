@@ -401,6 +401,14 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 		}
 	}
 	audit := solveAudit{Rule: auditRule, Reading: reading, Reviews: reviews}
+	var reused []auditedSolve
+	if p.Protocol.Shown != "" {
+		table, err := scopeTable(scopeHeld, scopeRule)
+		if err != nil {
+			return solveAudit{}, artifact.ID{}, err
+		}
+		reused = table.Run.Audited
+	}
 	scratch, cache, modules, err := repairBench(ctx, root, "audit-")
 	defer os.RemoveAll(scratch)
 	if err != nil {
@@ -408,6 +416,14 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 	}
 	for i, a := range p.Attempts {
 		if a.Outcome != "verified" {
+			continue
+		}
+		if i < len(p.Reused) && p.Protocol.Shown != "" {
+			at := slices.IndexFunc(reused, func(s auditedSolve) bool { return s.Base == a.Base })
+			if at < 0 {
+				return solveAudit{}, artifact.ID{}, fmt.Errorf("missing scoped audit of reused solve %s", a.Base)
+			}
+			audit.Solves = append(audit.Solves, reused[at])
 			continue
 		}
 		solve, err := cases[i].audit(ctx, root, scratch, cache, modules, p.Protocol.Information, a)
@@ -427,6 +443,9 @@ func (p presenceReading) audited(ctx context.Context, store artifact.Reader, roo
 
 // conclude audits a complete reading's verified patches and exports the reading with what the audit found.
 func (p presenceReading) conclude(ctx context.Context, store artifact.Reader, roots dataroot.Roots, cases []presenceCase, reading artifact.ID, protocol presenceProtocol, alias, root string) error {
+	if err := p.verify(protocol); err != nil {
+		return err
+	}
 	audit, receipt, err := p.audited(ctx, store, roots, cases, reading, alias+".audit", root)
 	if err != nil {
 		return err

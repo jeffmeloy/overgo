@@ -87,7 +87,12 @@ type scopedRun struct {
 	table, rule, reach string
 }
 
-var scopedRuns = []scopedRun{{"scoped", scopeHeld, scopeRule, scopedRule, reachChecks}, {"named", reachHeld, reachRule, namedRule, reachNamed}}
+var scopedRuns = []scopedRun{
+	{"scoped", scopeHeld, scopeRule, scopedRule, reachChecks},
+	{"named", reachHeld, reachRule, namedRule, reachNamed},
+	{"cited", scopeHeld, scopeRule, citedRule, reachChecks},
+	{"placebo", scopeHeld, scopeRule, placeboRule, reachChecks},
+}
 
 // scopedRunOf finds a run under a scope by its name or by its rule.
 func scopedRunOf(key string) (scopedRun, bool) {
@@ -117,6 +122,9 @@ func planScoped(ctx context.Context, store artifact.Reader, root string, protoco
 	}
 	if len(table.Repairs) == 0 || protocol.Wall != panel.Budget || protocol.Information != panel.Shows || protocol.Search.DigestHex() != freshWorker {
 		return searchPlan{}, fmt.Errorf("the %s run scores its kept table at the %s level and %v a task on worker %s", run.name, panel.Shows, panel.Budget, freshWorker[:12])
+	}
+	if run.rule == citedRule || run.rule == placeboRule {
+		return planLessons(ctx, store, root, protocol, table, panel, run.rule == placeboRule)
 	}
 	tasks, admitted, err := repairWave(ctx, store)
 	if err != nil {

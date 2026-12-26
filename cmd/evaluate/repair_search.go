@@ -82,6 +82,17 @@ type searchPlan struct {
 	sources   []artifact.ID
 	// windows are the texts placed first in each case's window (cited); the search and the scoped runs place none.
 	windows []string
+	shown   string
+}
+
+func (s searchPlan) bind(p presenceProtocol, rule string) (presenceProtocol, error) {
+	selection, err := artifact.JSONID(artifact.KindEvidence, s.cases)
+	if err != nil {
+		return p, err
+	}
+	controls, err := presenceReading{Attempts: s.attempts()}.controlID()
+	p.Selection, p.Rule, p.Controls, p.Shown = selection.String(), rule, controls.DigestHex(), s.shown
+	return p, err
 }
 
 // window is what the plan places first in a case's window, nothing where it names none.

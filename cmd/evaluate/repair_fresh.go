@@ -232,7 +232,10 @@ func freshCase(ctx context.Context, root string, task repairTask, key repairLedg
 	if len(key.Checks) == 0 {
 		return presenceCase{}, errors.New("the repair names no assertion check")
 	}
-	c := presenceCase{Base: task.Base, Checks: key.Checks, solution: key.Commit}
+	return repairFiles(ctx, root, presenceCase{Base: task.Base, Checks: key.Checks, solution: key.Commit})
+}
+
+func repairFiles(ctx context.Context, root string, c presenceCase) (presenceCase, error) {
 	names, err := gitauthority.Query(ctx, root, "diff", "--name-only", "--no-renames", c.Base, c.solution, "--", "cmd", "internal")
 	if err != nil {
 		return presenceCase{}, err

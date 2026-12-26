@@ -52,6 +52,8 @@ type presenceProtocol struct {
 	PositiveControls                      bool        `json:",omitempty"`
 	Controls                              string      `json:",omitempty"`
 	Information                           string      `json:",omitempty"`
+	// Shown is the digest of the texts a run places first in its windows, where it places any.
+	Shown string `json:",omitempty"`
 }
 
 func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presenceProtocol, error) {
@@ -59,7 +61,7 @@ func freezePresence(manuals []agenttool.Manual, wall time.Duration) (presencePro
 	if err != nil {
 		return presenceProtocol{}, err
 	}
-	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false, "", ""}
+	p := presenceProtocol{presencePanel, presenceRule, presenceSelection, presenceWorker, presenceModel, presenceRecipe, presencePolicy, "plain greedy, thinking off", catalog.ID, repairPrompt, repairTurns, repairContext, repairOutput, wall, artifact.ID{}, false, "", "", ""}
 	key, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || key.DigestHex() != "7b88a60bafa261336eecdf2e04e8c52d67bb8ec13d0ef99c0de3dcfcd7fcd113" {
 		return presenceProtocol{}, errors.Join(err, errors.New("changed worker protocol or budget"))
@@ -177,6 +179,7 @@ type presenceExport struct {
 	AuditReceipt artifact.ID `json:",omitzero"`
 	// Exposures tallies a search by what each of its repairs had been shown before.
 	Exposures map[string]searchCount `json:",omitempty"`
+	Price     *lessonPrice           `json:",omitempty"`
 }
 
 // Reproduction and localization count cases. A case may have several
@@ -502,6 +505,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		suffix = fmt.Sprintf("-qualification-%s-stage%d", protocol.Search.DigestHex()[:12], stage)
 	}
 	var exposures []string
+	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
 	kept := false
 	if panelRun(protocol.Rule) {
 		panel, err := frozenPanel()
@@ -519,6 +523,12 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 				return err
 			}
 			stands, name = scopes.Run, run.name
+			if protocol.Shown != "" {
+				export.Price, err = export.price(stands)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		suffix, kept = fmt.Sprintf("-%s-%s-wave%d", name, protocol.Search.DigestHex()[:12], panel.Wave), stands != nil && stands.Receipt == id
 		for _, c := range p.Cases {
@@ -530,7 +540,6 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		}
 	}
 	path := presencePath(roots, suffix)
-	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
 	for i, a := range p.Attempts {
 		score := a.score()
 		if score.Tested > 0 {
@@ -574,17 +583,27 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		export.Calibration = append(export.Calibration, score)
 	}
 	export.Interpretation = p.Verdict
+	if protocol.Rule == citedRule && export.Price != nil {
+		export.Interpretation = "null: cited did not earn four net audited gains within the scoped budget"
+		if export.Price.Qualifies {
+			export.Interpretation = "cited qualifies for the wave one placebo"
+		}
+	}
 	if id.DigestHex() == "35ce14facbf1e752c136a6f8e5507279923cd076ee17f3cd2cd56f4ef3cc20b5" {
 		export.Interpretation = "harness limited: all attempts ended at the repeat guard"
 	}
 	if err := jsonfile.Write(path, export, 0600); err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{
+	report := map[string]any{
 		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited.String(), "attempts": len(p.Attempts), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
 		"stages": export.Stages, "exposures": export.Exposures, "reused": len(p.Reused), "kept": kept,
-	})
+	}
+	if export.Price != nil {
+		report["price"] = export.Price
+	}
+	return json.NewEncoder(os.Stdout).Encode(report)
 }
 
 // originalReading is the reading whose cases and controls the first spent set runs with, held to its digest.
@@ -605,7 +624,7 @@ func originalReading(roots dataroot.Roots) (presenceReading, error) {
 // cannot silently rerun a task or publish a ceiling.
 //
 // A fresh stage scores the worker the ladder measured, at the level it measured, on repairs frozen before it ran.
-func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, scoped string, shows string, forfeit bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
+func workerPresence(ctx context.Context, budget time.Duration, original bool, fresh int, search bool, scoped string, shows string, forfeit, check bool, attempt func() (context.Context, context.CancelFunc)) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -682,32 +701,42 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "panel run: %d repairs, %d of them standing as attempts already scored\n", len(plan.cases), len(plan.reused))
-		selection, err := artifact.JSONID(artifact.KindEvidence, plan.cases)
-		if err != nil {
+		if protocol, err = plan.bind(protocol, rule); err != nil {
 			return err
 		}
-		controls, err := presenceReading{Attempts: plan.attempts()}.controlID()
-		if err != nil {
-			return err
+		if rule == placeboRule {
+			cited := protocol
+			cited.Rule = citedRule
+			price, err := plan.checkExport(ctx, db, roots, cited, "cited")
+			if err != nil {
+				return err
+			}
+			if !price.Qualifies {
+				return fmt.Errorf("placebo requires four net audited gains within %v; cited gained %d, lost %d and cost %v", scopedCardWall, price.Gained, price.Lost, price.ChargedWall)
+			}
 		}
-		protocol.Selection, protocol.Rule, protocol.Controls = selection.String(), rule, controls.DigestHex()
 		if series, err = artifact.JSONID(artifact.KindProfile, protocol); err != nil {
 			return err
 		}
 	}
 	alias := "evaluation.worker-presence." + series.String()
-	pin, err := model.OpenPinnedRecipe(presenceWorker, roots.ResolveModelPath(presenceWorker))
-	if err != nil {
-		return err
-	}
-	path := pin.Paths()[0]
-	desc, policy, err := modelcli.ResolveProgram(ctx, db, path)
-	if err != nil || desc.Identity.Model.String() != protocol.Model || desc.Identity.Recipe.String() != protocol.Recipe || policy.ID.String() != protocol.Policy {
-		return errors.Join(err, errors.New("expired repair worker"))
-	}
 	previous, resuming, err := db.ResolveAlias(ctx, alias)
 	if err != nil {
 		return err
+	}
+	if check {
+		fmt.Fprintf(os.Stderr, "series %s, stored reading %t\n", series, resuming)
+		price, err := plan.checkExport(ctx, db, roots, protocol, scoped)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(price)
+	}
+	if protocol.Shown != "" && !resuming {
+		path := lessonPath(roots, scoped)
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(err, fmt.Errorf("no binding for %s beside %s, refusing a duplicate run", series, path))
+		}
 	}
 	// A stage that has begun is resumed, and one that is complete is audited and exported again. The rule gates a start.
 	if fresh != 0 && !resuming {
@@ -715,15 +744,14 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			return err
 		}
 	}
-	cases, err := presenceCases(ctx, db, root, prior.Cases)
+	cases := plan.cases
 	if fresh != 0 {
 		cases, err = freshCases(ctx, db, root, frozen)
+	} else if !paneled {
+		cases, err = presenceCases(ctx, db, root, prior.Cases)
 	}
 	if err != nil {
 		return err
-	}
-	if paneled {
-		cases = plan.cases
 	}
 	var p presenceReading
 	start := 0
@@ -734,6 +762,11 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		if len(cases) != len(p.Cases) {
 			return errors.New("worker selection size changed")
+		}
+		if protocol.Shown != "" {
+			if err := plan.checkReuse(p); err != nil {
+				return err
+			}
 		}
 		for i, c := range cases {
 			if c.Base != p.Cases[i].Base {
@@ -769,6 +802,15 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	selection, err := artifact.JSONID(artifact.KindEvidence, cases)
 	if err != nil || selection.String() != protocol.Selection {
 		return errors.Join(err, errors.New("changed worker selection"))
+	}
+	pin, err := model.OpenPinnedRecipe(presenceWorker, roots.ResolveModelPath(presenceWorker))
+	if err != nil {
+		return err
+	}
+	path := pin.Paths()[0]
+	desc, policy, err := modelcli.ResolveProgram(ctx, db, path)
+	if err != nil || desc.Identity.Model.String() != protocol.Model || desc.Identity.Recipe.String() != protocol.Recipe || policy.ID.String() != protocol.Policy {
+		return errors.Join(err, errors.New("expired repair worker"))
 	}
 	scratch := filepath.Join(root, "tmp", "rsi-repair")
 	if err = os.MkdirAll(scratch, 0700); err != nil {
@@ -897,6 +939,11 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		p.Verdict = "in flight"
 		p.CardWall = priorWall + time.Since(heldSince)
+		if protocol.Shown != "" {
+			// A hard crash leaves only this claim. Reserve the attempt's budget until
+			// the measured charge below replaces it, including on a reported error.
+			p.CardWall += protocol.Wall
+		}
 		previous, err = p.publish(ctx, roots.Store, alias, previous)
 		if err != nil {
 			return err

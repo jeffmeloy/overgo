@@ -19,10 +19,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Reuse cited results and available traces. An editor sees only earlier admitted failures and fixes and proposes one change to instructions, retrieval or tool order for the largest recoverable loss. Evaluate later spent cases chronologically, hiding answers. Match worker, judge, tools, scope, context, seeds and total cost to search and cited arms. Charge advice, timeouts and invalid attempts. Stop a losing screen when even all remaining wins cannot justify it.",
-          "depends_on": [
-            "repair-memory/retrieval-wave1"
-          ]
+          "rationale": "Reuse cited results and available traces. An editor sees only earlier admitted failures and fixes and proposes one change to instructions, retrieval or tool order for the largest recoverable loss. Evaluate later spent cases chronologically, hiding answers. Match worker, judge, tools, scope, context, seeds and total cost to search and cited arms. Charge advice, timeouts and invalid attempts. Stop a losing screen when even all remaining wins cannot justify it."
         },
         {
           "id": "confirm",
@@ -60,15 +57,6 @@
       "title": "Use the existing repair panels for retrieval, feedback and compounding. Preserve frozen budgets, controls and independent checks. Spend each panel only on a qualifying receipt. Reuse the same live and portability evaluations for R³ where they match.",
       "steps": [
         {
-          "id": "retrieval-wave1",
-          "title": "Price cited lessons on the 41 spent repairs against the existing audited search.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestACitedLessonIsPricedOnWaveOne$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the scoped worker, file reach, budget and cited window. Reuse matching search attempts. Exclude each target and future fixes from its lessons. Count audited gains minus losses including withdrawals. Run a length-matched unrelated placebo only at four or more net credits over search. Otherwise record the null and keep all 58 fresh cases sealed. Reuse each matching attempt and check the export on the host. Draft in overgo_plans/parked/retrieval-wave1-arms.patch."
-        },
-        {
           "id": "retrieval",
           "title": "Judge cited retrieval against both ordinary search and an unrelated, length-matched panel 1 placebo on panel 2's scorable repairs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRSIStage1Retrieval$'",
@@ -76,10 +64,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "Read the spent-panel receipt first. Only at four or more net audited credits for cited over search, freeze the index, rule and export. On the 58 sealed repairs under the check’s packages compare search, cited and unrelated length-matched panel 1 lessons at equal budgets. Record gained, lost and tied solves and cost per fix. Require exclusive wins over both controls by two-sided exact sign p\u003c0.05. Separate the 18 local-credit lessons (SQA-998). Repeat search as specified.",
-          "depends_on": [
-            "repair-memory/retrieval-wave1"
-          ]
+          "rationale": "Read the spent-panel receipt first. Only at four or more net audited credits for cited over search, freeze the index, rule and export. On the 58 sealed repairs under the check’s packages compare search, cited and unrelated length-matched panel 1 lessons at equal budgets. Record gained, lost and tied solves and cost per fix. Require exclusive wins over both controls by two-sided exact sign p\u003c0.05. Separate the 18 local-credit lessons (SQA-998). Repeat search as specified."
         },
         {
           "id": "prefix-feedback-text",

@@ -23,6 +23,27 @@
           "rationale": "For a measured opening discontinuity, prepend prior refined latents before the overlap, decode and remove the exact added frames. Compare cold decode on identical inputs. Measure the first retained frames, brightness, drift, cost and memory. Derive required history from hold plus discard plus lead-in. A 22-frame hold and two 17-frame windows need 56 frames instead of 39."
         },
         {
+          "id": "audio-splice",
+          "title": "Check generated sound against the original PCM before padding and align retained audio without losing samples.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3GeneratedOverlapPhase$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/bookstudio"
+          ],
+          "rationale": "SQA-1043. The tapered endpoint used in f64dc162d always ends at zero. Replace that comparison with real pre-taper PCM, crossfade loss and timeline continuity across 56 to 56, 39 to 73 and 73 to 39 frames. Detect missing or repeated samples. Keep original performances and exact duration."
+        },
+        {
+          "id": "color-span",
+          "title": "Compare H3 color stabilization throughout long and short chains.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ChainColorSpan$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-1044. The single central adjustment on the fifth 56-frame shot rejects only that geometry. Check repeated application with a smooth interior on 107-frame shots under steady and changing light. Compare removing or reshaping the single-latent first-pass adjustment on 56-frame shots. Protect temporal stability, motion, lighting and cost."
+        },
+        {
           "id": "pass2-chain-lock",
           "title": "Test shared timeline noise against existing refined-tail pinning on offline continuations.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3Pass2ChainRefinementLock$'",
@@ -53,7 +74,10 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "After measuring residual ticks with the aligned hold, end extra context immediately before the held audio on negative coordinates. Measure stereo continuity, high-frequency loss, intelligibility and cost. Preserve original driving audio and mix music separately."
+          "rationale": "After measuring residual ticks with the aligned hold, end extra context immediately before the held audio on negative coordinates. Measure stereo continuity, high-frequency loss, intelligibility and cost. Preserve original driving audio and mix music separately.",
+          "depends_on": [
+            "h3-chain/audio-splice"
+          ]
         },
         {
           "id": "shared-continuation",

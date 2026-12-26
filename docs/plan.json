@@ -12,6 +12,15 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
+          "id": "script-first",
+          "title": "Keep a whole book on writing until all shots are written and blocking script errors are resolved.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestBookScriptBeforeMedia$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Reproduce a blocked last shot with drawable earlier ones. Continue independent writing, show the reason, and resume media preparation only after correction. Preserve explicit single-shot previews."
+        },
+        {
           "id": "continuity",
           "title": "Keep people in the right scene and carry their positions through a take.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestWriterContinuity$'",

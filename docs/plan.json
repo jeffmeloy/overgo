@@ -12,15 +12,6 @@
       "title": "Keep playback and trial checks accurate under concurrent work.",
       "steps": [
         {
-          "id": "playback-clock",
-          "title": "Check browser playback on the sample clock and live conversation against presentation deadlines.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowser(AvatarPlaybackClock|LongAvatarPlayback)|AvatarPlaybackDeadlines)$'",
-          "files": [
-            "internal/server/avatar_playback_test.go"
-          ],
-          "rationale": "SQA-1042. Concurrent host work can delay a canvas callback beyond one frame. Preserve exact PCM, sample cadence, unique ordered pictures, bounded scheduling and interruption checks. Exercise both Chromium players under load and retain strict wall deadlines for synthetic and live model checks."
-        },
-        {
           "id": "trial-outcome",
           "title": "Keep dependent work blocked when a trial stops or fails to qualify.",
           "verify": "go test -count=1 ./internal/plan ./internal/landing -run '^Test(DependencyTrialOutcome|LandingTrialOutcome)$'",

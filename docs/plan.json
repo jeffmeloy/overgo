@@ -12,15 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "cache-rows",
-          "title": "Copy each segment of the live portrait’s attention history once per table read.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$'",
-          "files": [
-            "internal/cuda/executor"
-          ],
-          "rationale": "SQA-1040. The growing BF16 prefix took 70 ms of one 192 × 256 sampling window. Remove repeated copies of earlier rows. Compare against unfused results bit for bit on device, preserve shared and retained intermediates, and measure the same window. Keep the full conversation target separate."
-        },
-        {
           "id": "sustained",
           "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",

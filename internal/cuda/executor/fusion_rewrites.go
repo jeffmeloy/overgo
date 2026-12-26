@@ -209,6 +209,7 @@ var graphRewriteCatalog = [...]graphRewrite{
 	{name: "axis-rope", apply: applyAxisRoPERewrite},
 	{name: "spatial-silu", apply: applySpatialSiLURewrite},
 	{name: "partial-rotary", apply: applyPartialRotaryRewrite},
+	{name: "cache-rows", apply: applyCacheRowsRewrite},
 	{name: "gated-bias-add", apply: applyGatedBiasAddRewrite},
 	{name: "q8-emission", apply: applyQ8EmissionRewrite},
 	{name: "q8-argmax", apply: applyQ8ArgmaxRewrite},
@@ -2017,4 +2018,43 @@ func q8Source(node *tensor.Tensor) *tensor.Tensor {
 		node = node.Inputs[0]
 	}
 	return node
+}
+
+// Realita reads the whole history as one table. Copy each contiguous
+// BF16 input once into its final row range. Leave the gather untouched
+// because its row numbers can change between executions.
+func applyCacheRowsRewrite(c *rewriteContext) {
+	isJoin := func(n *tensor.Tensor) bool {
+		return n.Op == tensor.OpConcat && n.Type == dtype.BF16 && n.Shape.Rank == 2 &&
+			n.Attrs.(tensor.ConcatAttributes).Axis == 1 && c.fusableIntermediate(n, 1) && c.compiled.fusions[n] == nil
+	}
+	for _, read := range c.order {
+		if read.Op != tensor.OpGetRows || !isJoin(read.Inputs[0]) {
+			continue
+		}
+		table := read.Inputs[0]
+		var inputs, joins []*tensor.Tensor
+		left := table
+		for isJoin(left) && left.Inputs[1].Op == tensor.OpInput {
+			joins = append(joins, left)
+			inputs = append(inputs, left.Inputs[1])
+			left = left.Inputs[0]
+		}
+		if len(joins) < 2 || left.Op != tensor.OpInput {
+			continue
+		}
+		inputs = append(inputs, left)
+		slices.Reverse(inputs)
+		fusion := &compiledFusion{kind: compiledFusionCacheRows, operands: inputs}
+		for _, part := range inputs {
+			fusion.cacheCounts = append(fusion.cacheCounts, shapeCount32(part.Shape))
+		}
+		c.compiled.setFusion(table, fusion)
+		if c.compiled.skipped == nil {
+			c.compiled.skipped = make(map[*tensor.Tensor]struct{})
+		}
+		for _, join := range joins[1:] {
+			c.compiled.skipped[join] = struct{}{}
+		}
+	}
 }

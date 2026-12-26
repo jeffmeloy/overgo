@@ -1047,12 +1047,14 @@ const (
 	compiledFusionGatedRMS
 	compiledFusionBF16GeluLinear
 	compiledFusionPartialRotary
+	compiledFusionCacheRows
 	// compiledFusionKinds follows the last kind, so every kind lies below it: a kind no edge case folds is refused
 	// without the card (TestEveryFusionKindHasAnEdgeCase).
 	compiledFusionKinds
 )
 
 type compiledFusion struct {
+	cacheCounts []uint32
 	// Private rounded activations feeding their projections.
 	packedInput, packedOutput bool
 	kind                      compiledFusionKind
@@ -2475,6 +2477,16 @@ func launchCompiledFusion(
 		return "q8_pair", nil
 	case compiledFusionQ8GatedAdd:
 		return "q8_gated_add", launchQ8GatedAdd(state, functions, q8Input, node, pointers)
+	case compiledFusionCacheRows:
+		out := pointers.output()
+		for i, count := range fusion.cacheCounts {
+			in := pointers.input(i)
+			if err := launch1DABI(state, functions[kernelCopyBf16], count, &in, &out, &count); err != nil {
+				return "cache_rows", err
+			}
+			out += driver.DevicePtr(count) * 2
+		}
+		return "cache_rows", nil
 	case compiledFusionPartialRotary:
 		count, err := elementCount32(node.Shape)
 		if err != nil {

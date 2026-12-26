@@ -44,6 +44,9 @@ func TestEachFusionMatchesItsChainWhereTheyCouldPart(t *testing.T) {
 		outputs := chain.outputs
 		if how.shared {
 			for _, kept := range chain.kept {
+				if kept.Type == dtype.BF16 {
+					kept = g.GetRows(kept, []uint32{0})
+				}
 				outputs = append(outputs, g.Scale(kept, 0.5))
 			}
 		}

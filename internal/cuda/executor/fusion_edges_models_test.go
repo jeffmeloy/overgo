@@ -46,6 +46,13 @@ func modelFusionCases() []fusionEdgeCase {
 			conv := g.Conv2DWinogradF32(view, g.input("kernel", 0.1, 0, 3, 3, 32, 32), bias)
 			return fusionChain{outputs: []*tensor.Tensor{conv}, kept: []*tensor.Tensor{norm, act, view}}
 		}},
+		{"cache rows", 1, folding(compiledFusionCacheRows), func(g *chainGraph, edge bool) fusionChain {
+			width := pick(edge, 128, 39)
+			first := g.Concat(g.weight("head", dtype.BF16, width, 2), g.weight("audio", dtype.BF16, width, 3), 1)
+			table := g.Concat(first, g.weight("current", dtype.BF16, width, 1), 1)
+			read := g.GetRows(table, []uint32{5, 1, 0, 2, 3, 4, 5})
+			return fusionChain{outputs: []*tensor.Tensor{read}, kept: []*tensor.Tensor{first}}
+		}},
 		{"partial rotary", 2, folding(compiledFusionPartialRotary), func(g *chainGraph, edge bool) fusionChain {
 			width, pairs := pick(edge, 128, 64), pick(edge, 48, 24)
 			const heads, tokens = 3, 5

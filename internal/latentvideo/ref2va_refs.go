@@ -5,10 +5,12 @@ import (
 	"errors"
 	"image"
 	"path/filepath"
+	"reflect"
 	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/heldfile"
+	"overgo/internal/inferencesurface"
 	"overgo/internal/latentimage"
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
@@ -55,6 +57,9 @@ func (s *Ref2VASession) Load(store artifact.Repository, root string, program rec
 		return nil, errors.Join(err, s.Close())
 	}
 	r.last = &s.last
+	if identity, counted := inferencesurface.Execution(reflect.TypeFor[Ref2VARuntime]().PkgPath()); counted {
+		r.retry = ref2vaRetry{store: store, execution: identity, selection: selection}
+	}
 	return r, nil
 }
 

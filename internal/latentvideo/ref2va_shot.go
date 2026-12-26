@@ -180,6 +180,7 @@ type Ref2VADraw struct {
 	SaveTail     bool
 	Draft        bool
 	refs         ref2vaSources
+	retry        ref2vaRetry
 }
 
 var errDraftTail = errors.New("Ref2VA: continuing a shot or saving its tail requires the final preset")
@@ -270,7 +271,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 		}
 		clip := filepath.Join(own, "clip.safetensors")
 		pass.DrivingAudio = driving
-		if err := ref2vaPart(ctx, name+" sample", func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
+		if err := shot.retry.latent(ctx, name+" sample", clip, pass, shot.Continuation, func(ctx context.Context) error { return SampleRef2VA(ctx, files.Transformer, clip, pass) }); err != nil {
 			return clips, err
 		}
 		if i == 0 {
@@ -280,8 +281,15 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 				break
 			}
 			clips.Upscaled = filepath.Join(dir, "upscaled.safetensors")
-			if err := ref2vaPart(ctx, "upscale", func(ctx context.Context) error {
-				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, shot.Canvases[1].X, shot.Canvases[1].Y)
+			target := shot.Canvases[1]
+			up := Ref2VASample{Start: clip, Width: target.X, Height: target.Y, Frames: shot.Frames}
+			if shot.retry.store != nil {
+				if err := boundFiles(map[string]string{upscaler: refUpscalerDigest}); err != nil {
+					return clips, err
+				}
+			}
+			if err := shot.retry.latent(ctx, "upscale", clips.Upscaled, up, "", func(ctx context.Context) error {
+				return UpscaleRef2VA(ctx, upscaler, clip, clips.Upscaled, target.X, target.Y)
 			}); err != nil {
 				return clips, err
 			}
@@ -441,6 +449,7 @@ type Ref2VARuntime struct {
 	store artifact.Reader
 	dir   string
 	last  *ref2vaPack
+	retry ref2vaRetry
 }
 
 // LoadRef2VAShot binds a shot to the fileset under root: the recipe's profile is the one this code draws, and the
@@ -520,6 +529,7 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	p := Ref2VA()
 	draw := Ref2VADraw{Seed: shot.Seed, Canvases: shot.canvases(p), Frames: cmp.Or(shot.Frames, p.Frames), SaveTail: shot.SaveTail}
 	draw.Draft = shot.Preset == "draft"
+	draw.retry = r.retry
 	draw.Prompt, draw.PlatosKey = shot.Prompt, shot.PlatosKey
 	pictures, sounds, _ := shot.references()
 	draw.refs = ref2vaSources{pictures: pictures, sounds: sounds, last: r.last}

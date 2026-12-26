@@ -1001,21 +1001,23 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 		writeGenerationError(response, err)
 		return
 	}
-	defer func() {
-		cancel()
-		if owner {
-			_, _ = h.operations.Wait(context.WithoutCancel(ctx), id)
-		}
-	}()
 	response.Header().Set("X-Overgo-Operation", id.String())
 	flusher, _ := beginSSE(response)
 	stream = newSSEEmitter(ctx, response, flusher)
 	defer interruptResponseWrite(ctx, response)()
 	stream.named("created", workflowResponse{Operation: id})
 	close(ready)
-	status, err := h.operations.Wait(ctx, id)
+	// The owner must join the last audio write before touching the emitter
+	// again. The request still cancels execution. A replay owns no writer.
+	wait := ctx
+	if owner {
+		wait = context.WithoutCancel(ctx)
+	}
+	status, err := h.operations.Wait(wait, id)
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
-		// A wait its client's departure ended writes nothing; any other end of it is the stream's error.
 		emitNamedGenerationError(stream.named, "error", err)
 		return
 	}

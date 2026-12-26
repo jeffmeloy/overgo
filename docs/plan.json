@@ -8,6 +8,24 @@
   },
   "items": [
     {
+      "id": "bookstudio-integration",
+      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
+      "steps": [
+        {
+          "id": "whole-scene",
+          "title": "Put a place that is planned in pieces back into one scene, so that a take goes on over them.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestMoreShotsThanAQuestionAsksForGoOnInTheScene$'",
+          "files": [
+            "internal/bookstudio/limits.json",
+            "internal/bookstudio/outline.go",
+            "internal/bookstudio/plan_test.go",
+            "internal/bookstudio/review.go"
+          ],
+          "rationale": "The other half of the owner's word that chaining has no limit. The planner asks for five shots at once, makes each answer a scene of its own and opens it with a cut, so no planned take passes five shots. The pieces only keep a question short. A piece is told that it goes on in the take and how the camera ended, and is put back into the scene it goes on from. Where someone has left or changed clothes a cut stays."
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

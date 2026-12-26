@@ -8,6 +8,92 @@
   },
   "items": [
     {
+      "id": "targeted-studies",
+      "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
+      "steps": [
+        {
+          "id": "h3-refmod",
+          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/bookstudio",
+            "internal/server",
+            "cmd/evaluate",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "The v14 compiler 95e528fb staged master_8_final f49f2149 as 59 shots with four marked returns (ch3-sc4, sc6, sc8, sc9). Use this edited screenplay only for routing. Reuse the selected last shot from the previous scene at the same location. Apply its final 8 s as separate picture and sound blocks on pass one of the first hop only, without a music-bed condition. Match MiniMaxH3Mod 54f93eb (MIT) recorded in place. Reuse the avatar VAEs."
+        },
+        {
+          "id": "reference",
+          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
+        },
+        {
+          "id": "consolidate-route",
+          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
+          "files": [
+            "cmd/validate",
+            "internal/trainingworkflow",
+            "internal/inference"
+          ],
+          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
+        },
+        {
+          "id": "post-ref-wan-attention",
+          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/cuda",
+            "cmd/validate"
+          ],
+          "rationale": "Its condition from the master plan was lost in the 12-22 restore: the owner accepted the 5-14% gap to ComfyUI when the references closed (3d1d6517c, 0e9dba5ba), so it starts when the owner asks for more Wan speed and a fresh Ada profile names attention or FFN. Then isolate packing and text KV reuse, split queries and overlapped loads, FP16 P/V partial sums and measured centering. Combine only single wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
+        },
+        {
+          "id": "matched-target-image",
+          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentimage"
+          ],
+          "rationale": "No input to start on. The image and bridge verdicts are negative (bb71cec7, e3e9bbe1, code last at 8d469be5b). Ten sealed MOSS families remain, native answers 7 of 10 spatial requests, and the sign test at ten pairs needs nine wins. It starts when a second image recipe wins an open panel and fresh families are sealed to its MDE. Pin MOSS, judge and VidGen by video, noise and schedule. Beat native and best-of-k at matched cost. Report protected regions, failures and latency."
+        },
+        {
+          "id": "matched-target-motion",
+          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo"
+          ],
+          "rationale": "Closed pilots' code is at 8d469be5b. Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
+          "depends_on": [
+            "targeted-studies/matched-target-image"
+          ]
+        },
+        {
+          "id": "offline-donor-reader",
+          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/inference"
+          ],
+          "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
+        }
+      ]
+    },
+    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
@@ -76,89 +162,6 @@
           "depends_on": [
             "repair-advice/confirm"
           ]
-        }
-      ]
-    },
-    {
-      "id": "targeted-studies",
-      "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
-      "steps": [
-        {
-          "id": "h3-refmod",
-          "title": "Attach BookStudio's 8 s joint video and audio reference on a chain's first hop at a returning location.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMiniMaxH3RefMod$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Start when a staged film marks several returns. The v14 example uses this on only one of 25 hops. Match its first hop at a previously used location without a music-bed condition. Record the reference in place with MiniMaxH3Mod 54f93eb (MIT). Use the shared joint reference for the Overgo film path. Reuse matching inputs from the avatar work."
-        },
-        {
-          "id": "reference",
-          "title": "Freeze one human-approved golden chapter in OvergoDB with replayable stage inputs, outputs and frame and audio splice checks.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBookStudioGoldenFixtureReplay$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Keep Ch1 candidate 2a72373b, replay cb32e40d, 13 Colab L4 clips, master 1dea099d. Replay ef7296a0 matches 11 PCM deltas in 8f62fb8f. Check 64/1024-sample overlaps. Ch2 afed87be replay 2b36a47e has 8 holds and 6 PCM changes. Pin edit choices, guides, voice, screenplay, IDs, pacing, table read, browser, v2, seeds, times, spread and assets. Compare range cost and untouched frames. Separate local runs. Keep pending until documented human review. Continue independent work."
-        },
-        {
-          "id": "consolidate-route",
-          "title": "Qualify the smallest recurring route or edit fold with actual net savings and intact retention after quantized reload.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestConsolidatedRecipeBreakEvenAndReload$'",
-          "files": [
-            "cmd/validate",
-            "internal/trainingworkflow",
-            "internal/inference"
-          ],
-          "rationale": "Only for a measured recurring route, qualified reader, repair, smaller parent or compatible specialist with positive savings after build, verification and invalidation. Measure break-even calls. Index changing facts. Compare simple and covariance folds, components, explicit route, combination, ablations and zero change. Require full gate, retention, packed reload and break-even at observed volume. Bind parents, artifact, format and expiry."
-        },
-        {
-          "id": "post-ref-wan-attention",
-          "title": "Verify an Ada Wan speedup on paired whole clips within quality and memory bounds or keep the restored kernel.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanPostRefAttentionPairedClips$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/cuda",
-            "cmd/validate"
-          ],
-          "rationale": "Its condition from the master plan was lost in the 12-22 restore: the owner accepted the 5-14% gap to ComfyUI when the references closed (3d1d6517c, 0e9dba5ba), so it starts when the owner asks for more Wan speed and a fresh Ada profile names attention or FFN. Then isolate packing and text KV reuse, split queries and overlapped loads, FP16 P/V partial sums and measured centering. Combine only single wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
-        },
-        {
-          "id": "matched-target-image",
-          "title": "Judge a one-draw MOSS placement intervention on unseen real families against native and best-of-k at matched cost.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetImageIntervention$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentimage"
-          ],
-          "rationale": "No input to start on. The image and bridge verdicts are negative (bb71cec7, e3e9bbe1, code last at 8d469be5b). Ten sealed MOSS families remain, native answers 7 of 10 spatial requests, and the sign test at ten pairs needs nine wins. It starts when a second image recipe wins an open panel and fresh families are sealed to its MDE. Pin MOSS, judge and VidGen by video, noise and schedule. Beat native and best-of-k at matched cost. Report protected regions, failures and latency."
-        },
-        {
-          "id": "matched-target-motion",
-          "title": "Test one Wan motion or event-order intervention on independent unseen complete clips and seeds.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMatchedTargetWanMotion$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo"
-          ],
-          "rationale": "Closed pilots' code is at 8d469be5b. Require a sound image method and independent complementary VidGen scenes sized by MDE. Verify visible actions. Separate phase from timestep. Pair seed, noise, conditioning, camera and timing. Contrast correct, changed and omitted instructions and reversible edits against native and selection. Require clip gains with worst-frame, order, identity, motion and continuity intact. Key model, family split and judge.",
-          "depends_on": [
-            "targeted-studies/matched-target-image"
-          ]
-        },
-        {
-          "id": "offline-donor-reader",
-          "title": "Test offline donor values on full generations for benefit beyond cited retrieval or lower total cost at live-donor quality.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestOfflineDonorReaderPresenceAndControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/inference"
-          ],
-          "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
         }
       ]
     },

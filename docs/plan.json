@@ -8,6 +8,181 @@
   },
   "items": [
     {
+      "id": "h3-chain",
+      "title": "Improve long takes using ComfyUI-H3-Motion-Context 4f4771d as a conceptual reference only. Copy no GPL code, plugins, planner or UI. Use native Go and saved stages. Test only observed faults on matched inputs. Keep defaults on a tie, regression or unproven benefit. No v14 handoff is needed for independent H3 work.",
+      "steps": [
+        {
+          "id": "recorded-take",
+          "title": "Replay the five recorded H3 hops and measure the four visible joins without drawing.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3RecordedTake$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Pin the original MP4s under experiments/h3-video/recorded-take. Check the 24 fps clock, 22-frame trim, retained saturation and luma, edge jumps, motion over the last 17 frames and 32 kHz audio endpoints. Distinguish a short stream from audible lag. Keep this playback baseline separate from fixed-seed evidence."
+        },
+        {
+          "id": "audio-endpoint",
+          "title": "Fit generated H3 sound to the exact video endpoint without changing the source recording or model grid.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAudioVAEDecodeAndMP4Mux$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media"
+          ],
+          "rationale": "Four 107-frame clips end 8.33 ms short. Keep the 40 Hz model input, stereo phase and decoded prefix intact. Check both rounding directions and exact grid hits through MP4 and WebM. Preserve silent clips, original driving audio and Realita. Measure container timestamps separately from decoded padding.",
+          "depends_on": [
+            "h3-chain/recorded-take"
+          ]
+        },
+        {
+          "id": "audio-rate-and-grid",
+          "title": "Use one absolute sample clock for H3 continuation and BookStudio joins.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestH3AudioRateAndStepGrid$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "rationale": "Derive trims from cumulative positions at 24 fps and 40 ticks/s. Carry fractional phase across 22-frame overlaps and variable hops. Check lag with impulses, actual speech and end markers through export. Inspect stream rates and reject incompatible audio copy or convert once. Preserve the 48 kHz mix, original driving PCM, Drama 3 and post-mixed music. Check the existing clean sound hold.",
+          "depends_on": [
+            "h3-chain/recorded-take"
+          ]
+        },
+        {
+          "id": "stage-reuse",
+          "title": "Reuse unchanged H3 stages across retries, decoding, sound edits and final composition.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ChainStageReuse$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/bookstudio",
+            "internal/server",
+            "internal/overgodb"
+          ],
+          "rationale": "Extend saved passes and OvergoDB identities. Bind model, recipe, precision, prompts, seeds, sources, prior tail, clocks and transform inputs per stage. Check first pass, upscale, refinement, picture decode, sound and mux independently. Compare warm and cold outputs, calls, time, storage and peak memory. Invalidate descendants on real changes. Reject stale or partial artifacts and honor cancellation."
+        },
+        {
+          "id": "measure-long-take",
+          "title": "Establish fixed-seed controls and locate drift, seam, motion and sound faults across 5–12 native hops.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3LongTakeSeamAndDriftBaseline$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/bookstudio"
+          ],
+          "rationale": "Reuse saved stages. Pin controls before changing a draw. Pair static backgrounds and intentional light or camera changes. Compare the two passes, decoded overlap, first retained frame and final cut. Record L1, correlation, local luma and chroma, sharpness, motion, stereo lag, timing and peak memory. Measure repeat spread and set per-fault acceptance bounds. A missing fault closes only its measured comparison.",
+          "depends_on": [
+            "h3-chain/stage-reuse",
+            "h3-chain/recorded-take"
+          ]
+        },
+        {
+          "id": "color-drift",
+          "title": "Reduce progressive changes in stable colors while preserving intended lighting changes.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ChainColorDrift$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate"
+          ],
+          "rationale": "The recorded take rose from 5.69 to 7.43 mean saturation. Isolate composition changes with tracked stable regions. Compare native first-pass drift correction, a fixed first-hop reference, per-pass correction and decode-only lead-in. Protect faces, motion, contrast, intentional changes and seam quality. Combine only independently measured wins.",
+          "depends_on": [
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
+          "id": "dense-join-window",
+          "title": "Test a dense query window only at routed continuation joins.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3SparseJoinDenseWindow$'",
+          "files": [
+            "internal/latentimage",
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/cuda/executor"
+          ],
+          "rationale": "If retained joins lose detail, extend the existing SinkQueryBlocks through the held head and up to 24 new frames. Keep SinkKeyBlocks and later routing unchanged. Check block alignment, unchanged first hop, audio and references, sharpness, late reference snapback and step time. Use the existing kernel unless a measured limit requires a change.",
+          "depends_on": [
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
+          "id": "vae-decode-leadin",
+          "title": "Test causal decode history before the held overlap on saved latents.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3CausalVAEDecodeLeadIn$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/bookstudio"
+          ],
+          "rationale": "For a measured opening discontinuity, prepend prior refined latents before the overlap, decode and remove the exact added frames. Compare cold decode on identical inputs. Measure the first retained frames, brightness, drift, cost and memory. Derive required history from hold plus discard plus lead-in. A 22-frame hold and two 17-frame windows need 56 frames instead of 39.",
+          "depends_on": [
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
+          "id": "pass2-chain-lock",
+          "title": "Test shared timeline noise against existing refined-tail pinning on offline continuations.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3Pass2ChainRefinementLock$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/latentimage"
+          ],
+          "rationale": "Only for a seam reopened by refinement. Preserve the current two-pass video hold and clean audio. Compare absolute latent-step noise keyed by chain seed, stream and solver step. Check overlap identity, independent later noise and restart. Separately evaluate latent crossfade on an unrefined path only where supported. Derive synchronized lengths from the grid and retained span.",
+          "depends_on": [
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
+          "id": "geiru-drop-17f",
+          "title": "Test discarding one 17-frame cycle on non-final movie hops with measured slowdown.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3SeventeenFrameTailDrop$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/bookstudio",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use one chain option to select both tails, sound, refinement, decode history and final trims. Regenerate the discarded interval once. Require unchanged total duration, speech timing, final hop and no missing or repeated events. Compare motion, sharpness and extra render cost. Keep disabled for live streams.",
+          "depends_on": [
+            "h3-chain/measure-long-take",
+            "h3-chain/audio-rate-and-grid"
+          ]
+        },
+        {
+          "id": "negative-timeline-audio",
+          "title": "Test pre-join sound context only for residual ambience or rhythm restarts.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3NegativeTimelineAudioContext$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "After measuring residual ticks with the aligned hold, end extra context immediately before the held audio on negative coordinates. Measure stereo continuity, high-frequency loss, intelligibility and cost. Preserve original driving audio and mix music separately.",
+          "depends_on": [
+            "h3-chain/audio-rate-and-grid",
+            "h3-chain/measure-long-take"
+          ]
+        },
+        {
+          "id": "shared-continuation",
+          "title": "Verify adopted continuation behavior through the video API, BookStudio and applicable live avatar paths.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ContinuationConsumers$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/server",
+            "internal/bookstudio",
+            "internal/media",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use one Go implementation per operation. Test saved-tail reuse and recovery on /v1/videos/generations, movies and presenter exports. Keep Realita’s streaming clock and chunking. Share only applicable zero-lookahead operations after proving 24 fps, first-frame latency, sync, interruption and memory. Verify opt-out and original recordings.",
+          "depends_on": [
+            "h3-chain/audio-rate-and-grid",
+            "h3-chain/stage-reuse",
+            "h3-chain/measure-long-take"
+          ]
+        }
+      ]
+    },
+    {
       "id": "repair-advice",
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [

@@ -44,20 +44,16 @@ func patchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2 int
 // (vector layout ((kt*p1+kh)*p2+kw)*channels + channel) -> channel-major
 // latent [channels, frames, height, width] with frames = (seq/(grid1*grid2))*p0.
 func UnpatchifyChannelMajor(dst, src []float32, channels, frames, height, width, p0, p1, p2 int) {
-	unpatchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2, func(rowIndex, latentIndex int) {
-		dst[latentIndex] = src[rowIndex]
-	})
+	unpatchifyChannelMajor(dst, src, channels, frames, height, width, p0, p1, p2, false)
 }
 
 // UnpatchifyChannelMajorTranspose: exact transpose of UnpatchifyChannelMajor
 // — the latent gradient gathers back into the token-row gradient.
 func UnpatchifyChannelMajorTranspose(dRows, dLatent []float32, channels, frames, height, width, p0, p1, p2 int) {
-	unpatchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2, func(rowIndex, latentIndex int) {
-		dRows[rowIndex] = dLatent[latentIndex]
-	})
+	unpatchifyChannelMajor(dRows, dLatent, channels, frames, height, width, p0, p1, p2, true)
 }
 
-func unpatchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2 int, visit func(rowIndex, latentIndex int)) {
+func unpatchifyChannelMajor(dst, src []float32, channels, frames, height, width, p0, p1, p2 int, transpose bool) {
 	grid1, grid2 := height/p1, width/p2
 	seq := frames / p0 * grid1 * grid2
 	patchOut := channels * p0 * p1 * p2
@@ -71,7 +67,12 @@ func unpatchifyChannelMajorIndexed(channels, frames, height, width, p0, p1, p2 i
 				for kw := range p2 {
 					for channel := range channels {
 						latentIndex := (((channel*frames+frame*p0+kt)*height + row*p1 + kh) * width) + column*p2 + kw
-						visit(base+((kt*p1+kh)*p2+kw)*channels+channel, latentIndex)
+						rowIndex := base + ((kt*p1+kh)*p2+kw)*channels + channel
+						if transpose {
+							dst[rowIndex] = src[latentIndex]
+						} else {
+							dst[latentIndex] = src[rowIndex]
+						}
 					}
 				}
 			}

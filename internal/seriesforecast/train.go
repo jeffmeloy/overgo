@@ -113,13 +113,11 @@ func NewTrainer(model *Model, config optimizer.Config) (*Trainer, error) {
 	}
 	trainer.execution, err = trainingprogram.BindObjective(
 		trainer.program, trainer.forwardStep, trainer.backwardStep, func(state *trainingStep) error {
-			if err := trainer.stepper.Step(); err != nil {
-				return err
+			result, err := optimizer.Advance(trainer.stepper, trainer.config, &trainer.step, state.result.Total, state.result.GradientL2)
+			if err == nil {
+				state.result.Step, state.result.LearningRate = result.Step, result.LearningRate
 			}
-			trainer.step++
-			state.result.Step = trainer.step
-			state.result.LearningRate = trainer.config.LearningRate(trainer.step)
-			return nil
+			return err
 		},
 	)
 	if err != nil {

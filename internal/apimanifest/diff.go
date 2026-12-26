@@ -42,7 +42,7 @@ func Compare(previous, current Manifest) ([]Change, error) {
 	changes = append(changes, compareEntries("build", ChangeBuildSelection, previous.BuildContexts, current.BuildContexts, func(value BuildContext) string { return value.ID })...)
 	changes = append(changes, compareEntries("binary", ChangeContract, previous.Binaries, current.Binaries, func(value Binary) string { return value.Name })...)
 	changes = append(changes, compareEntries("route", ChangeContract, previous.Routes, current.Routes, func(value Route) string { return value.Method + " " + value.Path })...)
-	changes = append(changes, compareEntries("document", ChangeContract, previous.Documents, current.Documents, func(value Document) string { return documentKey(value.Kind, value.MediaType, value.Schema) })...)
+	changes = append(changes, compareEntries("document", ChangeContract, previous.Documents, current.Documents, func(value Document) string { return value.contract().key() })...)
 	changes = append(changes, compareEntries("module", ChangeContract, previous.Modules, current.Modules, func(value Module) string { return value.ID })...)
 	changes = append(changes, compareEntries("protocol", ChangeContract, previous.Protocols, current.Protocols, func(value Protocol) string { return value.Name })...)
 	changes = append(changes, compareEntries("workspace", ChangeContract, previous.Workspaces, current.Workspaces, func(value Workspace) string { return value.Name })...)

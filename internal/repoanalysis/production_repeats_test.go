@@ -179,6 +179,9 @@ func bodyRepeatGroups(skeletons map[string][]bodySite, most int) ([]bodyRepeatGr
 	var groups []bodyRepeatGroup
 	repeated := 0
 	for _, sites := range skeletons {
+		if len(sites) < 2 {
+			continue
+		}
 		sites = slices.SortedFunc(slices.Values(sites), func(a, b bodySite) int { return strings.Compare(a.at, b.at) })
 		var open [][]bodySite
 		for _, site := range sites {
@@ -265,13 +268,12 @@ func repeatFixture(t *testing.T) string {
 	})
 }
 
-// TestRepeatedProductionBodiesStayUnderTheirCeiling logs whole-tree repeat and
-// local-forwarder counts without failing on pre-existing code, and refuses any
-// new repeated production body (exact or differing in at most parameterLeast
-// values, outside or inside the inference surface) or local forwarder added by
-// the current change. The module's tests hold to testRepeatMost bodies of one
-// skeleton, alike or differing in at most parameterLeast values, except the
-// group testParameterHeld names. A fixture module pins each reading.
+// TestRepeatedProductionBodiesStayUnderTheirCeiling refuses exact production
+// repeats across the whole tree, including pairs straddling the inference
+// surface. Within each area it also refuses added repeats differing in at
+// most parameterLeast values, and outside the surface, added local forwarders.
+// Each package's tests hold to testRepeatMost bodies of one skeleton,
+// alike or differing in at most parameterLeast values.
 func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	t.Parallel()
 	repeats, repeatsLinked := linkedPackages(t, repeatFixture(t))
@@ -293,8 +295,12 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	load, linked := linkedPackages(t, checkoutRoot)
 	inside := surfaceDirectories(t)
 	added := readAddedLines(t, checkoutRoot)
+	all := map[string][]bodySite{}
 	for _, area := range []string{"outside", "surface"} {
 		skeletons := productionBodies(load, linked, func(directory string) bool { return inside[directory] != (area == "surface") })
+		for skeleton, sites := range skeletons {
+			all[skeleton] = append(all[skeleton], sites...)
+		}
 		for _, mode := range []struct {
 			values        int
 			metric, label string
@@ -303,6 +309,11 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 			t.Logf("%s%s_%s=%d", testevidence.ShapeCountPrefix, area, mode.metric, count)
 			judgeAddedRepeats(t, area, mode.label, found, added)
 		}
+	}
+	exact, count := bodyRepeatGroups(all, 0)
+	t.Logf("%sproduction_repeat=%d", testevidence.ShapeCountPrefix, count)
+	for _, group := range exact {
+		t.Errorf("%d nodes repeated exactly at %s; fold the copies into one body", group.nodes, strings.Join(group.at, " "))
 	}
 	t.Run("local forwarders", func(t *testing.T) {
 		fixture := fixtureModule(t, map[string]string{

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
@@ -192,7 +193,7 @@ func validateQwen35VisionConfig(config qwen35VisionConfig, processor qwen35Visio
 		return errors.New("HF/GGUF adapter: Qwen 3.5 vision configuration is unsupported")
 	}
 	for channel := range processor.ImageStd {
-		if processor.ImageStd[channel] <= 0 || !finiteFloat32(processor.ImageMean[channel]) || !finiteFloat32(processor.ImageStd[channel]) {
+		if !checked.PositiveFinite32(processor.ImageStd[channel]) || !checked.Finite32(processor.ImageMean[channel]) {
 			return fmt.Errorf("HF/GGUF adapter: Qwen 3.5 processor channel %d is invalid", channel)
 		}
 	}
@@ -203,14 +204,10 @@ func resolveQwen35VisionRope(configured *float32) (float32, error) {
 	if configured == nil {
 		return qwen35VisionDefaultRope, nil
 	}
-	if *configured <= 0 || !finiteFloat32(*configured) {
+	if !checked.PositiveFinite32(*configured) {
 		return 0, errors.New("HF/GGUF adapter: Qwen 3.5 vision rope theta is invalid")
 	}
 	return *configured, nil
-}
-
-func finiteFloat32(value float32) bool {
-	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
 func qwen35ProjectorTensors(source *safetensors.Source, config qwen35VisionConfig) ([]gguf.ViewTensor, error) {

@@ -188,7 +188,7 @@ func canonicalize(value *Manifest) error {
 		return cmp.Or(cmp.Compare(left.Path, right.Path), cmp.Compare(left.Method, right.Method))
 	})
 	slices.SortFunc(value.Documents, func(left, right Document) int {
-		return cmp.Compare(documentKey(left.Kind, left.MediaType, left.Schema), documentKey(right.Kind, right.MediaType, right.Schema))
+		return compareContract(left.contract(), right.contract())
 	})
 	slices.SortFunc(value.Modules, func(left, right Module) int { return cmp.Compare(left.ID, right.ID) })
 	slices.SortFunc(value.Protocols, func(left, right Protocol) int { return cmp.Compare(left.Name, right.Name) })
@@ -210,8 +210,9 @@ func validate(value Manifest) error {
 	}
 	documents := map[string]bool{}
 	for _, document := range value.Documents {
-		key := documentKey(document.Kind, document.MediaType, document.Schema)
-		if !validText(document.Name) || !validText(document.Owner) || !validText(document.VersionOwner) || !validText(document.Source) || !artifact.ValidHexDigest(document.SourceIdentity) || !validContract(ContractRef{Kind: document.Kind, MediaType: document.MediaType, Schema: document.Schema}) || documents[key] || !knownContexts(document.BuildContexts, contexts) {
+		contract := document.contract()
+		key := contract.key()
+		if !validText(document.Name) || !validText(document.Owner) || !validText(document.VersionOwner) || !validText(document.Source) || !artifact.ValidHexDigest(document.SourceIdentity) || !validContract(contract) || documents[key] || !knownContexts(document.BuildContexts, contexts) {
 			return errors.New("API manifest document contract is invalid")
 		}
 		documents[key] = true
@@ -306,7 +307,7 @@ func validateNamedContent[T any](values []T, fields func(T) (string, string, str
 
 func knownContracts(values []ContractRef, documents map[string]bool) bool {
 	for _, value := range values {
-		if !validContract(value) || !documents[documentKey(value.Kind, value.MediaType, value.Schema)] {
+		if !validContract(value) || !documents[value.key()] {
 			return false
 		}
 	}
@@ -332,11 +333,15 @@ func knownContexts(values []string, contexts map[string]bool) bool {
 func compareParameter(left, right Parameter) int { return cmp.Compare(left.Name, right.Name) }
 
 func compareContract(left, right ContractRef) int {
-	return cmp.Compare(documentKey(left.Kind, left.MediaType, left.Schema), documentKey(right.Kind, right.MediaType, right.Schema))
+	return cmp.Compare(left.key(), right.key())
 }
 
-func documentKey(kind artifact.Kind, mediaType, schema string) string {
-	return kind.String() + "\x00" + mediaType + "\x00" + schema
+func (document Document) contract() ContractRef {
+	return ContractRef{Kind: document.Kind, MediaType: document.MediaType, Schema: document.Schema}
+}
+
+func (ref ContractRef) key() string {
+	return ref.Kind.String() + "\x00" + ref.MediaType + "\x00" + ref.Schema
 }
 
 func duplicateParameters(values []Parameter) bool {

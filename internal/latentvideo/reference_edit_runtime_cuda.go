@@ -145,12 +145,7 @@ func NewReferenceEditRuntime(config ReferenceEditRuntimeConfig) (runtime *refere
 	runtime = &referenceEditRuntime{
 		config: config, base: base, checkpoint: checkpoint, sourcePlan: sourcePlan, editPlan: editPlan,
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, runtime.Close())
-			runtime = nil
-		}
-	}()
+	defer closeOnError(&runtime, &err)
 	if !checkpoint.student() {
 		runtime.encoder, err = newVAEEncoderCUDASession(vaeCheckpoint, encoderGraph, config.DeviceOrdinal)
 	}

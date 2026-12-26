@@ -73,13 +73,11 @@ func NewTrainer(head *Head, config optimizer.Config) (*Trainer, error) {
 	}
 	trainer := &Trainer{head: head, pack: pack, gradients: gradients, stepper: stepper, config: config, program: program}
 	trainer.execution, err = trainingprogram.BindObjective(program, trainer.forward, trainer.backward, func(state *decoderTrainingStep) error {
-		if err := trainer.stepper.Step(); err != nil {
-			return err
+		result, err := optimizer.Advance(trainer.stepper, trainer.config, &trainer.step, state.result.Loss, state.result.GradientL2)
+		if err == nil {
+			state.result = TrainStepResult(result)
 		}
-		trainer.step++
-		state.result.Step = trainer.step
-		state.result.LearningRate = trainer.config.LearningRate(trainer.step)
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, errors.Join(err, stepper.Close())

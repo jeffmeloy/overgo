@@ -109,12 +109,7 @@ func NewGenerator(config GeneratorConfig) (generator *Generator, err error) {
 		eightBitAttention: config.Precision.EightBitAttention, stats: config.LatentStats, denoiser: denoiser,
 		branches: make(map[[sha256.Size]byte]any, tensor.PairedExtent),
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, generator.Close())
-			generator = nil
-		}
-	}()
+	defer closeOnError(&generator, &err)
 	checkpoint := cmp.Or(config.VAEPath, AutoencoderWeights(config.ModelDirectory))
 	metadata, err := readWanCatalog(checkpoint)
 	if err != nil {

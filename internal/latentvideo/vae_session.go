@@ -111,12 +111,7 @@ func newVAECUDASession(checkpoint string, plan vaePlanCore, ordinal int) (sessio
 	if envsetting.Neutral("OVERGO_VAE_PROFILE", "prints the VAE's stage times") == "1" {
 		session.profile = make(map[string]time.Duration)
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, session.Close())
-			session = nil
-		}
-	}()
+	defer closeOnError(&session, &err)
 	// The constructor takes no caller context, so the load runs to its end.
 	ctx := context.Background()
 	if err = worker.Do(ctx, func(state *device.State) error {

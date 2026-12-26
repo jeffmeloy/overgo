@@ -1,7 +1,9 @@
 package checked
 
 import (
+	"context"
 	"errors"
+	"io"
 	"math"
 	"unsafe"
 )
@@ -367,4 +369,17 @@ func RoundUpMultiple(value, multiple uint64) (uint64, bool) {
 		return value, true
 	}
 	return Add64(value, multiple-remainder)
+}
+
+// ContextReader checks for cancellation before each read of a payload.
+type ContextReader struct {
+	Context context.Context
+	Reader  io.Reader
+}
+
+func (r ContextReader) Read(p []byte) (int, error) {
+	if err := r.Context.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
 }

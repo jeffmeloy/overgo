@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sort"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -92,9 +91,7 @@ func canonicalizeAgentDefinition(value *AgentDefinition) error {
 				return errors.New("recipe: invalid agent capability identity")
 			}
 		}
-		sort.Slice(*group.values, func(left, right int) bool {
-			return artifact.CompareID((*group.values)[left], (*group.values)[right]) < 0
-		})
+		slices.SortFunc(*group.values, artifact.CompareID)
 		if compact := slices.Compact(*group.values); len(compact) != len(*group.values) {
 			return errors.New("recipe: duplicate agent capability identity")
 		}

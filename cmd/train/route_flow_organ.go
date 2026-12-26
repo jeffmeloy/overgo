@@ -198,17 +198,11 @@ func runEditHead(run organRun) error {
 	if err != nil {
 		return err
 	}
-	normalize := func(name string) string {
-		for _, prefix := range []string{"_fsdp_wrapped_module.", "module.", "model."} {
-			name = strings.TrimPrefix(name, prefix)
-		}
-		return name
-	}
 	wanted := map[string]int{"head.modulation": 0, "head.head.weight": 1, "head.head.bias": 2}
 	metas := make([]pytorchzip.TensorMeta, len(wanted))
 	found := 0
 	for _, meta := range catalog.Tensors {
-		if slot, ok := wanted[normalize(meta.Name)]; ok {
+		if slot, ok := wanted[meta.UnwrappedName()]; ok {
 			metas[slot] = meta
 			found++
 		}

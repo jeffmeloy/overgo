@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gguf"
@@ -267,7 +268,7 @@ func fromView(ctx context.Context, file *gguf.File, kind artifact.Kind, claimer 
 // a model, hashed with cancellation between reads.
 func identifyView(ctx context.Context, file *gguf.File) (artifact.ID, error) {
 	shard := file.Shards()[0]
-	id, _, err := artifact.Identify(artifact.KindTensorSet, inventoryReader{ctx: ctx, reader: io.NewSectionReader(shard.Source, 0, int64(shard.Size))})
+	id, _, err := artifact.Identify(artifact.KindTensorSet, checked.ContextReader{Context: ctx, Reader: io.NewSectionReader(shard.Source, 0, int64(shard.Size))})
 	return id, err
 }
 
@@ -404,19 +405,6 @@ func identifyFile(path string, kind artifact.Kind, mediaType string) (artifact.D
 // weights are read once and not at every inventory of them. A nil Identifier reads every file whole.
 type Identifier func(ctx context.Context, path string, kind artifact.Kind) (artifact.ID, uint64, error)
 
-type inventoryReader struct {
-	ctx    context.Context
-	reader io.Reader
-}
-
-// Read refuses cancelled inventory work before reading more source bytes.
-func (r inventoryReader) Read(data []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.reader.Read(data)
-}
-
 // ReadIdentity is the identity of kind of the regular file at path, its bytes read whole with cancellation between
 // reads, and the stat it held while they were read: a directory is none, and bytes whose size or modification time
 // changed while they were read are none.
@@ -435,7 +423,7 @@ func ReadIdentity(ctx context.Context, path string, kind artifact.Kind) (artifac
 	if err != nil {
 		return artifact.ID{}, nil, err
 	}
-	id, size, hashErr := artifact.Identify(kind, inventoryReader{ctx: ctx, reader: file})
+	id, size, hashErr := artifact.Identify(kind, checked.ContextReader{Context: ctx, Reader: file})
 	if err := errors.Join(hashErr, file.Close()); err != nil {
 		return artifact.ID{}, nil, err
 	}

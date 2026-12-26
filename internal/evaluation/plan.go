@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
@@ -421,7 +420,7 @@ func canonicalizeAgentTrajectoryAuthorities(agent *agentTrajectoryAuthorities) e
 				return errors.New("evaluation: invalid agent trajectory authority")
 			}
 		}
-		sort.Slice(*group.values, func(i, j int) bool { return artifact.CompareID((*group.values)[i], (*group.values)[j]) < 0 })
+		slices.SortFunc(*group.values, artifact.CompareID)
 		*group.values = slices.Compact(*group.values)
 	}
 	return nil

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
@@ -68,7 +69,7 @@ func (r SourceReceipt) Verify(ctx context.Context, directory string) (SourceRece
 		}
 		hash := sha256.New()
 		// Context checks run between bounded reads rather than after an entire shard.
-		size, copyErr := io.Copy(hash, sourceReader{ctx: ctx, reader: handle})
+		size, copyErr := io.Copy(hash, checked.ContextReader{Context: ctx, Reader: handle})
 		closeErr := handle.Close()
 		if err := errors.Join(copyErr, closeErr); err != nil {
 			return SourceReceipt{}, err
@@ -78,17 +79,4 @@ func (r SourceReceipt) Verify(ctx context.Context, directory string) (SourceRece
 		}
 	}
 	return r, ctx.Err()
-}
-
-type sourceReader struct {
-	ctx    context.Context
-	reader io.Reader
-}
-
-// Read checks cancellation before reading the next payload chunk.
-func (r sourceReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.reader.Read(p)
 }

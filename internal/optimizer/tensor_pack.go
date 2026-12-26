@@ -150,8 +150,13 @@ func (p *TensorPack) ClearGradients() { clear(p.gradients) }
 
 // GradientL2 is the L2 norm of the whole packed gradient slab.
 func (p *TensorPack) GradientL2() float64 {
+	return GradientL2(p.gradients)
+}
+
+// GradientL2 accumulates the norm of a gradient slab in float64.
+func GradientL2(gradients []float32) float64 {
 	var squared float64
-	for _, gradient := range p.gradients {
+	for _, gradient := range gradients {
 		squared += float64(gradient) * float64(gradient)
 	}
 	return math.Sqrt(squared)

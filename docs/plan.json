@@ -12,25 +12,13 @@
       "title": "Fold repeated production bodies and local forwarders when the shared implementation is smaller and preserves contracts. Keep all independent reference tests, numerical results and the existing module. Compare Go nodes, all five shape counts and commit costs at close.",
       "steps": [
         {
-          "id": "exact-repeats",
-          "title": "Fold every exactly repeated production body into one and hold the whole tree at none.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "At 8e58f7e2a, 2955550 production and 3200857 test Go nodes. Outside 203 and surface 111 exact excess nodes, 405 combined with cross-area groups. Use the existing module load to report sites and hold zero exact repeats across areas. Check types, side effects and error contracts before folding. Preserve independent oracles and refuse new repeats."
-        },
-        {
           "id": "parameter-repeats",
           "title": "Fold production bodies that differ only in a few values by passing those values, largest groups first, and hold what remains under a ceiling.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Baseline outside_param_repeat 1160 and surface_param_repeat 1006. Recount after exact folds. Only mixed groups include exact copies. Work largest groups first. Keep only net node reductions, no flags obscuring distinct contracts. Preserve bitwise behavior and separate reference math. Name reasons for remaining differences and enforce the reduced counts in the existing shape check.",
-          "depends_on": [
-            "fold-repeats/exact-repeats"
-          ]
+          "rationale": "Baseline outside_param_repeat 1160 and surface_param_repeat 1006. Recount after exact folds. Only mixed groups include exact copies. Work largest groups first. Keep only net node reductions, no flags obscuring distinct contracts. Preserve bitwise behavior and separate reference math. Name reasons for remaining differences and enforce the reduced counts in the existing shape check."
         },
         {
           "id": "local-forwarders",

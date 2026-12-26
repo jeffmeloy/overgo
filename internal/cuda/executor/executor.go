@@ -1343,20 +1343,14 @@ func (c *CompiledGraph) retainedLayout(targeted func(int) bool, storage []bool, 
 
 // Compile: validates and plans an immutable tensor graph.
 func Compile(outputs ...*tensor.Tensor) (*CompiledGraph, error) {
-	program, err := tensor.CompileProgram(outputs...)
-	if err != nil {
-		return nil, err
-	}
-	return CompileProgram(program)
+	return tensor.CompileFor(CompileProgram, outputs...)
 }
 
 // CompileExternal plans outputs in caller-owned device buffers.
 func CompileExternal(outputs ...*tensor.Tensor) (*CompiledGraph, error) {
-	program, err := tensor.CompileProgram(outputs...)
-	if err != nil {
-		return nil, err
-	}
-	return compileGraph(true, program)
+	return tensor.CompileFor(func(program tensor.Program) (*CompiledGraph, error) {
+		return compileGraph(true, program)
+	}, outputs...)
 }
 
 // CompileIndexed compiles managed outputs and allocates indexed inputs.

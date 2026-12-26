@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 )
 
 const (
@@ -114,7 +115,7 @@ func compileTablePrediction(suite TablePredictionSuite) (tablePredictionPlan, er
 	}
 	columns, shown := len(suite.Context[0].Columns), map[int]bool{}
 	malformed := func(row TableRow) bool {
-		return len(row.Columns) != columns || columns == 0 || row.Class < 0 || !finiteValues(row.Columns)
+		return len(row.Columns) != columns || columns == 0 || row.Class < 0 || !checked.AllFinite32(row.Columns)
 	}
 	for index, row := range suite.Context {
 		if malformed(row) {

@@ -41,6 +41,15 @@ func CompileProgram(outputs ...*Tensor) (Program, error) {
 	}, nil
 }
 
+// CompileFor validates the outputs before passing the program to a backend.
+func CompileFor[T any](compile func(Program) (*T, error), outputs ...*Tensor) (*T, error) {
+	program, err := CompileProgram(outputs...)
+	if err != nil {
+		return nil, err
+	}
+	return compile(program)
+}
+
 // Outputs returns the validated result nodes.
 func (p Program) Outputs() []*Tensor { return slices.Clone(p.outputs) }
 

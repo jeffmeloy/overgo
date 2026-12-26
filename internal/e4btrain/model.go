@@ -285,12 +285,3 @@ func (m *Model) TrainedTensor(name string) ([]float32, bool) {
 func (m *Model) SaveWeights(path string) error {
 	return optimizer.SavePlanWeights(path, m.plan, m.weights)
 }
-
-// gradientL2 is the L2 norm of the gradient slab.
-func (m *Model) gradientL2() float64 {
-	var squared float64
-	for _, value := range m.gradients {
-		squared += float64(value) * float64(value)
-	}
-	return math.Sqrt(squared)
-}

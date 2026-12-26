@@ -37,7 +37,7 @@ func CompileReferenceEditCheckpoint(path string, base DenoiserConfig) (reference
 	seen := make(map[string]bool, len(metas))
 	layers := make(map[int]bool)
 	for index, meta := range metas {
-		meta.Name = normalizeReferenceEditName(meta.Name)
+		meta.Name = meta.UnwrappedName()
 		if !checked.Nonzero(meta.Name) || seen[meta.Name] {
 			return plan, fmt.Errorf("reference edit checkpoint: duplicate or empty tensor %q", meta.Name)
 		}
@@ -117,13 +117,6 @@ func CompileReferenceEditCheckpoint(path string, base DenoiserConfig) (reference
 		byName[projectionTensorNames[index]] = binding
 	}
 	return referenceEditCheckpoint{Path: path, Config: live, SourceChannels: sourceChannels, Layers: len(layers), bindings: byName}, nil
-}
-
-func normalizeReferenceEditName(name string) string {
-	for _, prefix := range []string{"_fsdp_wrapped_module.", "module.", "model."} {
-		name = strings.TrimPrefix(name, prefix)
-	}
-	return name
 }
 
 func findTensor(metas []pytorchzip.TensorMeta, name string) (pytorchzip.TensorMeta, bool) {

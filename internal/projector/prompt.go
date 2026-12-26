@@ -453,10 +453,7 @@ func compileGranite4VisionImagePrompt(r *granite4VisionRunner) compiledImageProm
 func compileLlama4VisionImagePrompt(r *llama4VisionRunner) compiledImagePromptProgram {
 	encode := func(ctx context.Context, source image.Image) (imagePromptItem, error) {
 		output, err := r.EncodeImage(ctx, source)
-		if err != nil {
-			return imagePromptItem{}, err
-		}
-		return imagePromptItem{Embeddings: output.Embeddings.Data, Count: int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])}, nil
+		return promptEmbedding(output.Embeddings, err)
 	}
 	return compileFramedImagePromptProgram(imagePromptPlan{
 		Family: "Llama-4", Placeholder: llama4ImagePad, PlaceholderLabel: "Llama-4 placeholder",
@@ -516,10 +513,7 @@ func compilePaddleOCRImagePrompt(r *paddleOCRRunner) compiledImagePromptProgram 
 func compileMiMoVLImagePrompt(r *miMoVLRunner) compiledImagePromptProgram {
 	encode := func(ctx context.Context, source image.Image) (imagePromptItem, error) {
 		output, err := r.EncodeImage(ctx, source)
-		if err != nil {
-			return imagePromptItem{}, err
-		}
-		return imagePromptItem{Embeddings: output.Embeddings.Data, Count: int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])}, nil
+		return promptEmbedding(output.Embeddings, err)
 	}
 	return compileFramedImagePromptProgram(imagePromptPlan{
 		Family: "MiMo-VL", Placeholder: qwen3VLImagePad, PlaceholderLabel: "MiMo-VL placeholder",
@@ -617,13 +611,7 @@ func compileGemma4ImageProgram(r gemmaPromptSource) compiledImagePromptProgram {
 				return imagePromptItem{}, r.policyErr
 			}
 			output, err := r.image(ctx, source)
-			if err != nil {
-				return imagePromptItem{}, err
-			}
-			return imagePromptItem{
-				Embeddings: output.Embeddings.Data,
-				Count:      int(output.Embeddings.Shape.Dims[tensor.SingletonExtent]),
-			}, nil
+			return promptEmbedding(output.Embeddings, err)
 		},
 		Prepare: func(text []string, options modelapi.PromptOptions) ([]string, error) {
 			if len(text) < tensor.SingletonExtent {
@@ -662,10 +650,7 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 						return imagePromptItem{}, r.policyErr
 					}
 					output, err := r.image(ctx, input.Image)
-					if err != nil {
-						return imagePromptItem{}, err
-					}
-					return imagePromptItem{Embeddings: output.Embeddings.Data, Count: int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])}, nil
+					return promptEmbedding(output.Embeddings, err)
 				},
 			},
 			modelapi.MediaAudio: {
@@ -673,10 +658,7 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 				Open: "<|audio>", Close: "<audio|>",
 				Encode: func(ctx context.Context, input modelapi.MediaInput) (imagePromptItem, error) {
 					output, err := r.audio(ctx, input.Audio)
-					if err != nil {
-						return imagePromptItem{}, err
-					}
-					return imagePromptItem{Embeddings: output.Embeddings.Data, Count: int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])}, nil
+					return promptEmbedding(output.Embeddings, err)
 				},
 			},
 		},

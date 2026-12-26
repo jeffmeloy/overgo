@@ -108,12 +108,7 @@ func newReferenceEditDenoiserCUDASession(
 		targets: make(map[int]*executor.RetainedTargets), ctx: ctx,
 		stats: referenceEditDenoiserStats{Layers: layers, HistoryTokens: localAttentionFrames * geometry.Seq / framesPerChunk},
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, session.Close())
-			session = nil
-		}
-	}()
+	defer closeOnError(&session, &err)
 	session.contextExecution, err = executor.CompileIndexed(contextOutputs(cold.contextKeys, cold.contextValues)...)
 	if err == nil {
 		session.coldExecution, err = executor.CompileExternalIndexed(stepHistoryOutputs(cold)...)

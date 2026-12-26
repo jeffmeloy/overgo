@@ -44,11 +44,7 @@ type Workspace struct {
 
 // Compile validates and indexes one reference graph.
 func Compile(outputs ...*tensor.Tensor) (*Program, error) {
-	program, err := tensor.CompileProgram(outputs...)
-	if err != nil {
-		return nil, err
-	}
-	return CompileProgram(program)
+	return tensor.CompileFor(CompileProgram, outputs...)
 }
 
 // CompileProgram indexes one validated neutral program.

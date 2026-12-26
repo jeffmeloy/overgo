@@ -127,6 +127,13 @@ func (plan imagePromptPlan) render(text []string, items []imagePromptItem) strin
 	return prompt.String()
 }
 
+func promptEmbedding(value reference.Value, err error) (imagePromptItem, error) {
+	if err != nil {
+		return imagePromptItem{}, err
+	}
+	return imagePromptItem{Embeddings: value.Data, Count: int(value.Shape.Dims[tensor.SingletonExtent])}, nil
+}
+
 func referenceImageEncoder(encode func(context.Context, image.Image) (reference.Value, error)) imagePromptEncoder {
 	return func(ctx context.Context, source image.Image) (imagePromptItem, error) {
 		value, err := encode(ctx, source)

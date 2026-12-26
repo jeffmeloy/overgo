@@ -195,10 +195,18 @@ func (c *safetensorsCheckpoint) Close() error {
 	return closeField(&c.source)
 }
 
-func closeField[T interface {
+type closeableField interface {
 	comparable
 	Close() error
-}](slot *T) error {
+}
+
+func closeOnError[T closeableField](slot *T, err *error) {
+	if *err != nil {
+		*err = errors.Join(*err, closeField(slot))
+	}
+}
+
+func closeField[T closeableField](slot *T) error {
 	var zero T
 	if *slot == zero {
 		return nil

@@ -51,7 +51,7 @@ func (t *Trainer) Step() (optimizer.ObservedStepResult, error) {
 	if err != nil {
 		return optimizer.ObservedStepResult{}, err
 	}
-	norm := t.gradientL2()
+	norm := optimizer.GradientL2(t.gradients)
 	if err := t.muon.Step(t.weights, t.gradients, t.momentum, t.plan, t.step+1, t.config); err != nil {
 		return optimizer.ObservedStepResult{}, err
 	}

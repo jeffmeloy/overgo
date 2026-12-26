@@ -2,9 +2,9 @@ package modelapi
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
+	"overgo/internal/checked"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 )
@@ -41,7 +41,7 @@ func (document ProjectedInputsJSON) ProjectedInputs() (ProjectedInputs, error) {
 	}
 	result.EmbeddingOverrides = make([]EmbeddingOverride, len(document.EmbeddingOverrides))
 	for index, item := range document.EmbeddingOverrides {
-		if len(item.Embedding) == 0 || !finiteProjectedFloats(item.Embedding) {
+		if len(item.Embedding) == 0 || !checked.AllFinite32(item.Embedding) {
 			return ProjectedInputs{}, fmt.Errorf("projected embedding override %d is empty or non-finite", index)
 		}
 		result.EmbeddingOverrides[index] = EmbeddingOverride{
@@ -55,7 +55,7 @@ func (document ProjectedInputsJSON) ProjectedInputs() (ProjectedInputs, error) {
 		if err != nil {
 			return ProjectedInputs{}, fmt.Errorf("projected deepstack tensor %d shape: %w", index, err)
 		}
-		if !finiteProjectedFloats(item.Data) {
+		if !checked.AllFinite32(item.Data) {
 			return ProjectedInputs{}, fmt.Errorf("projected deepstack tensor %d contains non-finite data", index)
 		}
 		value, err := reference.NewValue(shape, item.Data)
@@ -65,13 +65,4 @@ func (document ProjectedInputsJSON) ProjectedInputs() (ProjectedInputs, error) {
 		result.DeepstackEmbeddings[index] = value
 	}
 	return result, nil
-}
-
-func finiteProjectedFloats(values []float32) bool {
-	for _, value := range values {
-		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return false
-		}
-	}
-	return true
 }

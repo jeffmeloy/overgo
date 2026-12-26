@@ -93,12 +93,7 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 		cuda:         cuda,
 		weightAllocs: device.NewAllocationSet(worker),
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, session.Close())
-			session = nil
-		}
-	}()
+	defer closeOnError(&session, &err)
 	session.contextCompiled, err = executor.CompileIndexed(contextOutputs(program.contextKeys, program.contextValues)...)
 	if err != nil {
 		return session, fmt.Errorf("denoiser session context graph: %w", err)

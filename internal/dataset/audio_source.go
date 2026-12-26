@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 	"overgo/internal/dataroot"
 )
 
@@ -77,12 +78,7 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 			return nil, errors.New("dataset: audio file exceeds payload bound or is empty")
 		}
 		data = make([]byte, int(info.Size()))
-		if _, err := io.ReadFull(audioReadFunc(func(p []byte) (int, error) {
-			if err := ctx.Err(); err != nil {
-				return 0, err
-			}
-			return file.Read(p)
-		}), data); err != nil {
+		if _, err := io.ReadFull(checked.ContextReader{Context: ctx, Reader: file}, data); err != nil {
 			return nil, err
 		}
 		var excess [1]byte
@@ -106,12 +102,7 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 			if err != nil {
 				return nil, err
 			}
-			id, _, err := artifact.Identify(reference.Origin.Container.Kind(), audioReadFunc(func(p []byte) (int, error) {
-				if err := ctx.Err(); err != nil {
-					return 0, err
-				}
-				return rows.file.Read(p)
-			}))
+			id, _, err := artifact.Identify(reference.Origin.Container.Kind(), checked.ContextReader{Context: ctx, Reader: rows.file})
 			if err != nil || id != reference.Origin.Container {
 				return nil, errors.Join(errors.New("dataset: parquet container identity differs"), err, rows.Close())
 			}
@@ -181,8 +172,3 @@ func (reader *AudioPayloadReader) Close() error {
 	reader.rows = nil
 	return err
 }
-
-type audioReadFunc func([]byte) (int, error)
-
-// Read delegates one context-aware source read.
-func (read audioReadFunc) Read(p []byte) (int, error) { return read(p) }

@@ -12,24 +12,14 @@ import (
 
 	"github.com/mewkiz/flac"
 
+	"overgo/internal/checked"
 	"overgo/internal/recipecontract"
 )
 
 const flacMinimumSampleBits = 4
 
-type audioReadFunc func([]byte) (int, error)
-
-// Read delegates byte reads to the context-checked source function.
-func (read audioReadFunc) Read(data []byte) (int, error) { return read(data) }
-
 func decodeFLAC(ctx context.Context, data []byte, maximumSamples uint64) (DecodedAudio, error) {
-	source := bytes.NewReader(data)
-	reader := bufio.NewReader(audioReadFunc(func(buffer []byte) (int, error) {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		return source.Read(buffer)
-	}))
+	reader := bufio.NewReader(checked.ContextReader{Context: ctx, Reader: bytes.NewReader(data)})
 	// flac.New reuses this bufio.Reader. Peeking before each frame prevents an
 	// incomplete sync word from being mistaken for a graceful end of stream.
 	stream, err := flac.New(reader)

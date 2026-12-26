@@ -19,6 +19,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -45,6 +46,15 @@ type TensorMeta struct {
 	Stride        []int64
 	RequiresGrad  bool
 	Numel         int64
+}
+
+// UnwrappedName removes the optional outer module prefixes in checkpoint order.
+func (meta TensorMeta) UnwrappedName() string {
+	name := meta.Name
+	for _, prefix := range []string{"_fsdp_wrapped_module.", "module.", "model."} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	return name
 }
 
 type Catalog struct {

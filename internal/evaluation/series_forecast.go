@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/checked"
 	"overgo/internal/runrecord"
 )
 
@@ -83,7 +84,7 @@ func compileSeriesForecast(suite SeriesForecastSuite) (seriesForecastPlan, error
 	names := make(map[string]struct{}, len(suite.Cases))
 	for _, testCase := range suite.Cases {
 		if strings.TrimSpace(testCase.Name) == "" || len(testCase.Context) == 0 || len(testCase.Target) == 0 ||
-			!finiteValues(testCase.Context) || !finiteValues(testCase.Target) {
+			!checked.AllFinite32(testCase.Context) || !checked.AllFinite32(testCase.Target) {
 			return seriesForecastPlan{}, errors.New("evaluation: invalid series-forecast case")
 		}
 		if _, duplicate := names[testCase.Name]; duplicate {
@@ -92,15 +93,6 @@ func compileSeriesForecast(suite SeriesForecastSuite) (seriesForecastPlan, error
 		names[testCase.Name] = struct{}{}
 	}
 	return identifyKind(suite, suite.Cases)
-}
-
-func finiteValues(values []float32) bool {
-	for _, value := range values {
-		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return false
-		}
-	}
-	return true
 }
 
 func bindSeriesForecast(compiled seriesForecastPlan, authorities ExactAuthorities) (Plan, error) {
@@ -133,7 +125,7 @@ func evaluateSeriesForecast(
 		if err != nil {
 			return seriesForecastReport{}, fmt.Errorf("evaluation: series-forecast case %q: %w", testCase.Name, err)
 		}
-		if len(forecast) != len(testCase.Target) || !finiteValues(forecast) {
+		if len(forecast) != len(testCase.Target) || !checked.AllFinite32(forecast) {
 			return seriesForecastReport{}, fmt.Errorf("evaluation: series-forecast case %q: the forecast holds %d finite steps of the %d asked", testCase.Name, len(forecast), len(testCase.Target))
 		}
 		var errorSum float64

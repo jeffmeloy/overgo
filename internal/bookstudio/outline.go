@@ -271,13 +271,16 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 }
 
 type outfitAnswer struct {
-	Outfits []struct {
-		Name      string   `json:"name" max:"40"`
-		Paragraph int      `json:"paragraph" in:"paragraphs"`
-		Garments  []string `json:"garments" max:"12" each:"60"`
-		PutOn     []string `json:"put_on" max:"12" each:"60"`
-		Look      string   `json:"look" max:"600"`
-	} `json:"outfits" max:"4"`
+	Outfits []worn `json:"outfits" max:"4"`
+}
+
+// worn is what one person puts on, from a paragraph on.
+type worn struct {
+	Name      string   `json:"name" max:"40"`
+	Paragraph int      `json:"paragraph" in:"paragraphs"`
+	Garments  []string `json:"garments" max:"12" each:"60"`
+	PutOn     []string `json:"put_on" max:"12" each:"60"`
+	Look      string   `json:"look" max:"600"`
 }
 
 // dress records when the characters of a part change clothes. It asks about each by themselves: asked about all at once,
@@ -303,6 +306,9 @@ func (o *outliner) dress(ctx context.Context, part []Paragraph) error {
 			about: fmt.Sprintf("THE PERSON: %s: %s\nBEFORE THESE PARAGRAPHS THEY WORE: %s\n\nPARAGRAPHS:\n%s", c.Name, c.Description, cmp.Or(wore, "not known"), numbered(part)),
 			spans: map[string][2]int{"paragraphs": {part[0].Number, part[len(part)-1].Number}},
 			check: func(a *outfitAnswer) error {
+				// An entry without garments tells of no clothes. A book that has none for a guest had the model name his face,
+				// six times, and the outline of the whole story stopped there.
+				a.Outfits = slices.DeleteFunc(a.Outfits, func(each worn) bool { return len(each.Garments) == 0 })
 				var looks []error
 				for i := range a.Outfits {
 					each := &a.Outfits[i]
@@ -310,8 +316,8 @@ func (o *outliner) dress(ctx context.Context, part []Paragraph) error {
 					if each.Paragraph < part[0].Number || each.Paragraph > part[len(part)-1].Number || i > 0 && each.Paragraph <= a.Outfits[i-1].Paragraph {
 						return fmt.Errorf("%q starts at paragraph %d: outfits are in the order of the paragraphs, %d to %d", each.Name, each.Paragraph, part[0].Number, part[len(part)-1].Number)
 					}
-					if slug(each.Name) == "" || each.Look == "" || len(each.Garments) == 0 {
-						return fmt.Errorf("the outfit at paragraph %d needs a name, garments and a look", each.Paragraph)
+					if slug(each.Name) == "" || each.Look == "" {
+						return fmt.Errorf("the outfit at paragraph %d needs a name and a look", each.Paragraph)
 					}
 					for _, later := range a.Outfits[i+1:] {
 						for _, new := range later.PutOn {

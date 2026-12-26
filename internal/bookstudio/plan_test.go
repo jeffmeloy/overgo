@@ -278,6 +278,19 @@ func TestClothesAreWornFromThePartThatNamesThem(t *testing.T) {
 	}
 }
 
+// The book says nothing of a guest's clothes, and the model answered with his face and no garments, six times over.
+func TestAnOutfitWithoutGarmentsIsNone(t *testing.T) {
+	t.Parallel()
+	m := &model{t: t, answers: map[string][]string{opening(outfitRules): {
+		`{"outfits":[{"name":"arrival clothes","paragraph":2,"garments":[],"put_on":[],"look":"a tall, burly man with beady eyes"}]}`,
+	}}}
+	o := &outliner{script: &Script{Characters: []Character{{ID: "tomas", Name: "Tomas"}}}, ask: m.ask, say: func(string) {}, changes: map[string][]change{}}
+	testcheck.NoError(t, o.dress(context.Background(), []Paragraph{{Number: 1, Text: "Tomas took off nothing, not even his coat."}, {Number: 2, Text: "He sat."}}))
+	if got := o.wears("tomas", 2); got != "" || len(m.asked) != 1 {
+		t.Errorf("he wears %q after %d questions", got, len(m.asked))
+	}
+}
+
 // A cat that every other paragraph named was left out of the people, and drawn without a picture.
 func TestWhoIsNamedOftenIsAskedAfterOnce(t *testing.T) {
 	t.Parallel()

@@ -188,3 +188,24 @@ func TestTheLinesOfAShotAreTheBooks(t *testing.T) {
 		t.Errorf("rewritten, it says %q", says)
 	}
 }
+
+// Both saved adaptations gave the father a different final wish. The
+// prose reports the action without saying which words he used.
+func TestReportedSpeechKeepsTheActionWithoutInventingWords(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	shot := s.Scenes[0].Shots[0]
+	shot.Source = "He found the charm and frantically breathed his third and last wish."
+	answer := &clipAnswer{Action: "Tomas holds the charm.", Beats: []beatAnswer{
+		{Who: "tomas", Does: "raises the charm", Line: "Bring him home.", Tone: "urgent"},
+		{Voice: "ines", Line: "He found the charm."},
+	}}
+	got := s.apply(shot, answer, false, false)
+	if len(got.Beats) != 2 || got.Beats[0] != (Beat{Who: "tomas", Does: "raises the charm"}) || got.Beats[1].Line != "He found the charm." || got.Beats[1].Voice != "ines" {
+		t.Errorf("the book gives no words for the wish: %+v", got.Beats)
+	}
+	changed := s.apply(shot, answer, true, false)
+	if !slices.Equal(changed.says(), []string{"Bring him home."}) {
+		t.Errorf("the director asked for a new line: %+v", changed.Beats)
+	}
+}

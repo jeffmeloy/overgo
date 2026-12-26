@@ -211,7 +211,11 @@ func (s *Script) apply(shot Shot, answer *clipAnswer, wished, continues bool) Sh
 	shot.Beats, shot.Cast, shot.Places = nil, slices.Clone(shot.Cast), slices.Clone(shot.Places)
 	for _, b := range answer.Beats {
 		beat := Beat{Who: b.Who, Does: s.steady(b.Does), Feels: director.Steady(b.Feels), Line: spokenLine(b.Line)}
-		if beat.Line != "" {
+		// A report that someone spoke gives no words to put in their mouth.
+		// Keep their action and allow narration over it.
+		if !wished && shot.Source != "" && len(shot.Talk) == 0 && b.Voice == "" {
+			beat.Line = ""
+		} else if beat.Line != "" {
 			beat.Voice, beat.Tone = b.Voice, b.Tone
 		}
 		shot.Beats = append(shot.Beats, beat)

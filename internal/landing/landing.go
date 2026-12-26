@@ -153,8 +153,7 @@ type landing struct {
 	// moved says what the trunk's plan changed of the rows' terms between
 	// the commit the change was written on and the tip it was brought up to.
 	moved string
-	// card gives back the card's turn while the landing holds it, from a step's check on the card to its end
-	// (holdCard).
+	// card gives back the reservation for a verifier and its undo run (holdCard).
 	card func() error
 	// candidate is the tree the checks validate and the commit publishes.
 	candidate string
@@ -430,7 +429,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		defer func() { err = errors.Join(err, release()) }()
 	}
-	// The card's turn the landing holds from its first stage on the card is given back as it ends (holdCard).
+	// Cover an early return while taking back the checkout or running a verifier.
 	defer func() {
 		if l.card != nil {
 			err = errors.Join(err, l.card())
@@ -465,8 +464,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		// the stage's own: one set after the hold recorded a 130-minute wait on 2026-11-14 under the stage before it.
 		l.spent.Outcome = check.name
 		l.writeSpent(ctx)
-		// The card's turn is held from a step's check on the card to the landing's end (onCard).
-		if !options.Preflight && l.card == nil && l.onCard(check.name) {
+		if !options.Preflight && l.onCard(check.name) {
 			if err := l.holdCard(ctx); err != nil {
 				return "", refused(fmt.Errorf("%scard turn: %w", stagePrefix, err))
 			}
@@ -475,6 +473,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		fmt.Fprintf(options.Log, "land: stage %d of %d: %s\n", index+1, len(checks), check.name)
 		started := time.Now()
 		err := check.run(ctx)
+		// Only the verifier uses the device. Leave the checkout locked
+		// through the host lanes and publication, but let another draw start.
+		if l.card != nil {
+			err = errors.Join(err, l.card())
+			l.card = nil
+		}
 		wall := time.Since(started).Round(time.Millisecond)
 		if l.spent.Stages[check.name] = wall; err != nil {
 			failures = append(failures, fmt.Errorf("%s%s: %w", stagePrefix, check.name, err))

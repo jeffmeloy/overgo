@@ -17,7 +17,8 @@ import (
 // each waiting out a render's clip.
 func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	t.Parallel()
-	ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("check-turn")), nil)
+	name := testcheck.MachineName("check-turn")
+	ctx := withLanes(atLaneTurn(t.Context(), name), nil)
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test -tags modeltest ./internal/p -run '^TestA$' -count=1"
@@ -33,10 +34,20 @@ func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	freed := make(chan struct{})
 	var said strings.Builder
 	var before string
+	var heldDuringCheck, reachedLanes, heldDuringLanes bool
+	observe := func(stage string) {
+		switch {
+		case strings.HasSuffix(stage, ": verify"):
+			heldDuringCheck = strings.Contains(uncachedHeldTurns(), name)
+		case strings.HasSuffix(stage, ": lanes"):
+			reachedLanes = true
+			heldDuringLanes = strings.Contains(uncachedHeldTurns(), name)
+		}
+	}
 	landed := make(chan error, 1)
 	group.Go(func() {
 		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do",
-			Log:     freedLog{freed: sync.OnceFunc(func() { before = said.String(); close(freed) }), said: &said},
+			Log:     freedLog{stage: observe, freed: sync.OnceFunc(func() { before = said.String(); close(freed) }), said: &said},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})
@@ -51,6 +62,9 @@ func TestACheckOnTheCardHoldsTheCardsTurn(t *testing.T) {
 	group.Wait()
 	if err := <-landed; err != nil {
 		t.Fatalf("the landing refused once the turn was free: %v", err)
+	}
+	if !heldDuringCheck || !reachedLanes || heldDuringLanes {
+		t.Errorf("device reservation during verification=%t, reached host lanes=%t, still reserved=%t", heldDuringCheck, reachedLanes, heldDuringLanes)
 	}
 	if !strings.Contains(before, "land: form ok") || !strings.Contains(before, "land: invariants ok") || !strings.Contains(before, "land: test ok") || strings.Contains(before, "land: verify ok") {
 		t.Errorf("the landing waited for the card's turn before its host stages passed, or ran its card check without the turn:\n%s", before)

@@ -17,6 +17,7 @@ import (
 // freedLog is a landing's log that says when the landing let the checkout go where freed is set, and when it said it
 // waits for the turn named where waits is set, and keeps what it said when said is set.
 type freedLog struct {
+	stage func(string)
 	freed func()
 	turn  string
 	waits func()
@@ -24,6 +25,9 @@ type freedLog struct {
 }
 
 func (f freedLog) Write(p []byte) (int, error) {
+	if f.stage != nil && bytes.HasPrefix(p, []byte("land: stage ")) {
+		f.stage(strings.TrimSpace(string(p)))
+	}
 	if f.freed != nil && bytes.Contains(p, []byte("the checkout is free")) {
 		f.freed()
 	}

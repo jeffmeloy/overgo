@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "verification",
-      "title": "Keep CPU checks and independent model trials moving together.",
-      "steps": [
-        {
-          "id": "release-card",
-          "title": "Return the GPU when the verifier and its undo finish, before the host lanes.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestACheckOnTheCardHoldsTheCardsTurn$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "The cast landing held the card through the browser suite while a matched trial waited. Keep the device throughout verification and undo, release it on failure or success and retain the checkout lock through publication. Verify the reservation at both stage boundaries."
-        }
-      ]
-    },
-    {
       "id": "avatar-direction",
       "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
       "steps": [

@@ -12,17 +12,6 @@
       "title": "Improve long takes using ComfyUI-H3-Motion-Context 4f4771d as a conceptual reference only. Copy no GPL code, plugins, planner or UI. Use native Go and saved stages. Test only observed faults on matched inputs. Keep defaults on a tie, regression or unproven benefit. No v14 handoff is needed for independent H3 work.",
       "steps": [
         {
-          "id": "vae-decode-leadin",
-          "title": "Test causal decode history before the held overlap on saved latents.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3CausalVAEDecodeLeadIn$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate",
-            "internal/bookstudio"
-          ],
-          "rationale": "For a measured opening discontinuity, prepend prior refined latents before the overlap, decode and remove the exact added frames. Compare cold decode on identical inputs. Measure the first retained frames, brightness, drift, cost and memory. Derive required history from hold plus discard plus lead-in. A 22-frame hold and two 17-frame windows need 56 frames instead of 39."
-        },
-        {
           "id": "audio-splice",
           "title": "Check generated sound against the original PCM before padding and align retained audio without losing samples.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3GeneratedOverlapPhase$'",

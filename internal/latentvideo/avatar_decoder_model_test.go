@@ -248,6 +248,47 @@ func TestAvatarDecoderFixtures(t *testing.T) {
 	}
 }
 
+// The control was saved with only 93 whole audio ticks. Re-encode that
+// prefix against the saved picture to verify the original soundtrack, then
+// supply the missing fraction of a tick independently. AAC's final packets
+// depend on the tail, so trimming decoded AAC would change the comparison.
+func controlSound(t *testing.T, f avatarFixture, saved string, video EncodedVideo) string {
+	t.Helper()
+	ctx := t.Context()
+	_, tracks, err := openRef2VADecode(ctx, f.runtime.root, f.clips.Refined, f.clips.First)
+	testcheck.NoError(t, err)
+	wave := testcheck.Must(tracks.audio(ctx))(t)
+	const original = 93 * 800
+	const end = avatarFrames * 32000 / 24
+	if wave.Format.SampleRate != 32000 || wave.Format.Channels != 2 || len(wave.Samples) != end*2 {
+		t.Fatalf("control audio format %+v, %d samples", wave.Format, len(wave.Samples))
+	}
+	ffmpeg := testcheck.Must(media.FFmpeg())(t)
+	encode := func(samples []float32) string {
+		t.Helper()
+		tracks.audio = func(context.Context) (media.DecodedAudio, error) {
+			return media.DecodedAudio{Format: wave.Format, Samples: samples}, nil
+		}
+		mux := testcheck.Must(replaceRef2VASound(ctx, ffmpeg, EncodedVideo{Data: f.mp4}, tracks))(t)
+		return playAvatar(t, mux.Data).audio
+	}
+	pcm := wave.Samples
+	if got := encode(pcm[:2*original]); got != saved {
+		t.Fatalf("control before endpoint correction: %q, want saved %q", got, saved)
+	}
+	// This shot has unity gain. Mirror both channels with the same fade.
+	for i := range end - original {
+		gain := float32(end-original-1-i) / float32(end-original)
+		for ear := range 2 {
+			if pcm[2*(original+i)+ear] != pcm[2*(original-1-i)+ear]*gain {
+				t.Fatalf("control tail sample %d channel %d", i, ear)
+			}
+		}
+	}
+	checkMux(t, video, mp4Clip, pcm)
+	return encode(pcm)
+}
+
 // TestAvatarDecoderTradeoff keeps the full H3 VAE in both arms. The saved runs spent more wall in
 // conditioning and sampling than pixels. No Sol-H3 24L, FastH3 8L or NanoVSR weights accompanied them.
 // Alternate the order and include file reads, weight uploads, tile transfers, resize and mux in decode.
@@ -288,10 +329,14 @@ func TestAvatarDecoderTradeoff(t *testing.T) {
 				thumb := testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Stdin: bytes.NewReader(video.Data), Args: []string{"-v", "error", "-i", "pipe:0", "-an", "-vf", "scale=144:172", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"}}))(t)
 				mediatest.InesSpeech(t, tc.name, thumb, [2]bool{tc.name != "late", tc.name != "first"})
 			}
-			if arm == 0 && !bytes.Equal(video.Data, f.mp4) {
+			if arm == 0 {
 				saved := playAvatar(t, f.mp4)
-				if p.audio != saved.audio || !bytes.Equal(p.pixels, saved.pixels) {
-					t.Errorf("%s final replay changed the saved export: %+v", tc.name, compareAvatar(saved.pixels, p.pixels))
+				want := saved.audio
+				if tc.wav == "" {
+					want = controlSound(t, f, saved.audio, video)
+				}
+				if p.audio != want || !bytes.Equal(p.pixels, saved.pixels) {
+					t.Errorf("%s final replay audio %q, want %q, picture difference %+v", tc.name, p.audio, want, compareAvatar(saved.pixels, p.pixels))
 				}
 			}
 			played[arm] = p

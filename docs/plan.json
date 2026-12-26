@@ -63,6 +63,7 @@
           "verify": "go test -count=1 ./cmd/kernel-manifest -run '^TestKernelManifestIsCurrent$'",
           "files": [
             "cmd/kernel-manifest",
+            "cmd/kernel-bindings",
             "internal/cuda/kernel",
             "kernels/manifest.json"
           ],

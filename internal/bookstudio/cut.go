@@ -80,6 +80,7 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		return len(made.args)/2 - 1
 	}
 	frame := fmt.Sprintf("%d:%d", now.Width.count(), now.Height.count())
+	samples := func(frames int) int { return frames * mixRate / now.FramesPerSecond.count() }
 	picture, sound, runs := "", "", 0
 	join := func(nextPicture, nextSound string, frames, over int, black bool) {
 		name := strconv.Itoa(len(graph))
@@ -95,21 +96,23 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 			seconds := float64(over) / rate
 			// Half a frame early, so that rounding cannot move the first mixed frame.
 			add("[%s][%s]xfade=transition=%s:duration=%.6f:offset=%.6f,settb=AVTB[v%s]", picture, nextPicture, kind, seconds, (float64(runs-over)-0.5)/rate, name)
-			add("[%s][%s]acrossfade=d=%.6f:c1=tri:c2=tri[a%s]", sound, nextSound, seconds, name)
+			add("[%s][%s]acrossfade=ns=%d:c1=tri:c2=tri[a%s]", sound, nextSound, samples(over), name)
 		default:
-			add("[%s][%s][%s][%s]concat=n=2:v=1:a=1[j%s][a%s]", picture, sound, nextPicture, nextSound, name, name)
-			add("[j%s]settb=AVTB[v%s]", name, name)
+			// A joint concat pads sound to the inferred video duration.
+			// After a dissolve even a fraction of a frame moves the next word.
+			add("[%s][%s]concat=n=2:v=1:a=0,settb=AVTB[v%s]", picture, nextPicture, name)
+			add("[%s][%s]concat=n=2:v=0:a=1[a%s]", sound, nextSound, name)
 		}
 		picture, sound, runs = "v"+name, "a"+name, runs+frames-over
 	}
 	if len(p.titles) > 0 {
-		seconds := now.TitleSeconds.Value
+		seconds := float64(p.shots[0].at) / rate
 		words, err := made.words(p.titles, true)
 		if err != nil {
 			return made, err
 		}
 		add("color=c=black:s=%s:r=%g:d=%.6f,setsar=1,format=yuv420p%s,fade=t=in:d=%.3f,fade=t=out:st=%.3f:d=%.3f,settb=AVTB[tv]", strings.Replace(frame, ":", "x", 1), rate, seconds, words, fade, seconds-fade, fade)
-		add("anullsrc=r=48000:cl=stereo,%s,atrim=end=%.6f[ta]", pcm, seconds)
+		add("anullsrc=r=48000:cl=stereo,%s,atrim=end_sample=%d[ta]", pcm, samples(p.shots[0].at))
 		join("tv", "ta", p.shots[0].at, 0, false)
 	}
 	for i, shot := range p.shots {
@@ -167,8 +170,8 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 				source = fmt.Sprintf("inset%d", insert)
 			}
 		}
-		add("[%d:a]%s,atrim=start=%.6f:end=%.6f,asetpts=PTS-STARTPTS%s,apad,atrim=end=%.6f,afade=t=in:d=%.3f,afade=t=out:st=%.3f:d=%.3f[s%d]",
-			in, pcm, from, from+seconds, gain, seconds, opens, seconds-closes, closes, i)
+		add("[%d:a]%s,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS%s,apad,atrim=end_sample=%d,afade=t=in:d=%.3f,afade=t=out:st=%.3f:d=%.3f[s%d]",
+			in, pcm, samples(shot.from), samples(shot.from+shot.runs), gain, samples(shot.runs), opens, seconds-closes, closes, i)
 		join(source, fmt.Sprintf("s%d", i), shot.runs, shot.over, shot.shot.Opens == ByFade)
 	}
 	for _, shot := range p.shots {
@@ -193,7 +196,7 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		add("[under][told]amix=inputs=2:duration=first:normalize=0[mixed]")
 		sound = "mixed"
 	}
-	add("[%s]apad,atrim=end=%.6f[whole]", sound, float64(p.runs)/rate)
+	add("[%s]apad,atrim=end_sample=%d,asettb=1/%d,asetpts=N[whole]", sound, samples(p.runs), mixRate)
 	made.args = append(made.args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+picture+"]", "-map", "[whole]")
 	made.args = append(append(made.args, strings.Fields(encode)...), "-c:a", "pcm_s16le", "-f", "mov")
 	return made, nil

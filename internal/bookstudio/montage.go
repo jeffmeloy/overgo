@@ -58,6 +58,8 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 // regardless of the number of visual edits. Each cut seeks within the
 // performance instead of starting the speaker over at the return.
 type Screen struct {
+	holdBack     int          // consecutive hold screens ending here
+	takeStart    int          // first retained sample of this take within its performance
 	guideSkip    int          // source samples representing the repeated opening frames
 	approved     bool         // a hold may extend this picture beyond its own interval
 	Shot         string       `json:"shot"`
@@ -126,6 +128,15 @@ func (s *State) movieScreen(scene *Scene, p placed) {
 }
 
 func (s *State) readerScreens() {
+	add := func(screen Screen) {
+		if screen.Speaker == "" && !screen.Clip.Valid() {
+			screen.holdBack = 1
+			if n := len(s.Screens); n > 0 {
+				screen.holdBack += s.Screens[n-1].holdBack
+			}
+		}
+		s.Screens = append(s.Screens, screen)
+	}
 	for _, l := range s.Lines {
 		if l.Start == nil || l.Samples == 0 {
 			continue
@@ -136,7 +147,7 @@ func (s *State) readerScreens() {
 		if l.Kind != "narration" && l.presenter != nil {
 			speaker = l.presenter.ID
 		}
-		s.Screens = append(s.Screens, Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: speaker, Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
+		add(Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: speaker, Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
 	}
 	track := s.Soundtrack
 	if track == nil || s.Production.Mode != followAudio {
@@ -169,12 +180,13 @@ func (s *State) readerScreens() {
 			if shot < len(s.Recorded) && at >= s.Recorded[shot].From {
 				take := s.Recorded[shot]
 				screen.approved = take.Approved
+				screen.takeStart = take.From - r.From
 				screen.guideSkip = take.Skip
 				screen.Clip, screen.Offset = take.Clip, at-take.From+take.Skip
 				end = min(end, take.To)
 			}
 			screen.Samples = end - at
-			s.Screens = append(s.Screens, screen)
+			add(screen)
 			at = end
 		}
 	}

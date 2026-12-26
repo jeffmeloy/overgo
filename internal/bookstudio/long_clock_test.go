@@ -1,0 +1,253 @@
+package bookstudio
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
+)
+
+func TestStudioLongRecordingClock(t *testing.T) {
+	t.Parallel()
+	for _, rate := range []int{32000, 44100, 48000} {
+		t.Run(fmt.Sprint(rate), func(t *testing.T) {
+			// A fractional last frame, then an exact end after a fractional cut.
+			testLongIndex(t, rate, 14*3600*rate+rate/24+1)
+			testLongIndex(t, rate, (14*3600+10)*rate)
+		})
+	}
+	t.Run("joins", testChapterJoins)
+	t.Run("mix", testOriginalMix)
+}
+
+func testLongIndex(t *testing.T, rate, end int) {
+	const fps = 24
+	// Fourteen hours crosses the signed 32-bit sample boundary at 44.1 and 48 kHz.
+	track := &Soundtrack{Rate: rate, Samples: end + rate}
+	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("clip")))(t)
+	s := State{}
+	s.Soundtrack = track
+	s.Production.Mode = followAudio
+	span := AudioRange{To: end, Speaker: "reader"}
+	// Two explicit holds followed by a gap must all keep the same frame.
+	s.Production.Ranges = []AudioRange{span, {From: end, To: end + rate/4}, {From: end + rate/4, To: end + rate/2}}
+	for at := 0; at < track.Samples; at += 10*rate + 1 {
+		track.Mix = append(track.Mix, AudioPiece{From: at, To: min(track.Samples, at+10*rate+1), File: id})
+	}
+	for at := 0; at < end; at += 60*rate + 17 {
+		track.Chapters = append(track.Chapters, AudioChapter{At: at, Title: fmt.Sprint(at)})
+	}
+	for at, frame := 0, 0; at < end; {
+		skip := min(frame, 22)
+		to, last := track.takeEnd(span, frame-skip)
+		if to <= at || to > end || to != end && to != last*rate/fps {
+			t.Fatalf("draw at %d ended at %d for frame %d", at, to, last)
+		}
+		s.Recorded = append(s.Recorded, RecordedShot{From: at, To: to, Skip: skip * rate / fps, Approved: true, Clip: id})
+		at, frame = to, last
+	}
+	s.readerScreens()
+	s.Output = s.outputTimeline()
+	req := OutputRequest{Scope: "production", Quality: "draft", Height: s.Output.Resolutions[0].Height}
+	full := testcheck.Must(s.rendition(req))(t)
+	at := 0
+	for _, screen := range s.Screens {
+		if screen.At != at || screen.Samples <= 0 || screen.SoundOffset != at%(10*rate+1) {
+			t.Fatalf("screen at %d: %+v", at, screen)
+		}
+		at += screen.Samples
+	}
+	if at != end+rate/2 {
+		t.Fatalf("screens stop at %d, want %d", at, end+rate/2)
+	}
+	frames := 0
+	for _, picture := range full.pictures {
+		frames += picture.frames
+	}
+	if frames != (end*fps+rate-1)/rate+fps {
+		t.Fatalf("got %d frames", frames)
+	}
+	// Each chapter borrows only its intersecting source pieces. A minute
+	// crosses at most seven file boundaries and five draw boundaries.
+	// Allow three more cuts for the holds, and room for slice growth.
+	const maxPictures = 1 + 7 + 5 + 3
+	at, req.Scope = 0, "chapter"
+	for i := range track.Chapters {
+		req.Chapter = i + 1
+		r := testcheck.Must(s.rendition(req))(t)
+		first, last := at/(10*rate+1), (r.To-1)/(10*rate+1)
+		if r.From != at || r.From != track.Chapters[i].At || len(r.sound) != last-first+1 || &r.sound[0] != &track.Mix[first] || cap(r.pictures) > 2*maxPictures {
+			t.Fatalf("chapter %d at %d, %d pieces and space for %d pictures", i+1, r.From, len(r.sound), cap(r.pictures))
+		}
+		frames = 0
+		for _, picture := range r.pictures {
+			frames += picture.frames
+		}
+		if frames != 1+((r.To-r.From)*fps-1)/rate {
+			t.Fatalf("chapter %d has %d frames for %d samples", i+1, frames, r.To-r.From)
+		}
+		at = r.To
+	}
+	if at != track.Samples {
+		t.Fatalf("chapters end at %d, want %d", at, track.Samples)
+	}
+	req.Scope, req.From, req.To = "selection", end+rate/2, track.Samples
+	r := testcheck.Must(s.rendition(req))(t)
+	last := s.Recorded[len(s.Recorded)-1]
+	want := 22 + (end*fps-1)/rate - (last.From*fps+rate-1)/rate
+	if len(r.pictures) != 1 || !r.pictures[0].base.hold || r.pictures[0].base.frame != want || r.pictures[0].base != full.pictures[len(full.pictures)-1].base {
+		t.Fatalf("hold after sample %d shows %+v, want frame %d", end, r.pictures, want)
+	}
+}
+
+func testChapterJoins(t *testing.T) {
+	m := newServed(t)
+	ctx, dir := t.Context(), t.TempDir()
+	const frames = 24
+	const samples = frames * mixRate / 24
+	p := part{titles: []string{"Clock"}}
+	p.runs = limitsNow().transition(0, frames, "", true)
+	for i, extra := range []int{64, 1024, 0} {
+		// Each take has a pulse at the midpoint and excess PCM at the end.
+		source := fmt.Sprintf("aevalsrc='eq(n,24000)+gte(n,48000)':s=48000,atrim=end_sample=%d", samples+extra)
+		testcheck.Must(ffmpeg(ctx, dir, "-f", "lavfi", "-i", "color=black:s=32x18:r=24:d=1",
+			"-f", "lavfi", "-i", source, "-c:v", "libx264", "-c:a", "pcm_s16le", "input.mov"))(t)
+		id := m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, "input.mov")))(t), media.MP4MediaType)
+		shot := &Shot{}
+		if i == 1 {
+			shot.Opens = ByDissolve
+		}
+		over := -limitsNow().transition(frames, frames, shot.Opens, false)
+		p.shots = append(p.shots, placed{shot: shot, clip: id, at: p.runs - over, runs: frames, over: over})
+		p.runs += frames - over
+	}
+	file := filepath.Join(dir, "output.mov")
+	testcheck.NoError(t, m.assemble(ctx, p, file))
+	testcheck.Must(ffmpeg(ctx, dir, "-i", file, "-map", "0:a", "-ac", "1", "-f", "f32le", "sound"))(t)
+	pcm := testcheck.Must(media.DecodeFloat32LE(testcheck.Must(os.ReadFile(filepath.Join(dir, "sound")))(t)))(t)
+	if len(pcm) != p.runs*2000 {
+		t.Errorf("joined %d samples, want %d", len(pcm), p.runs*2000)
+	}
+	var pulses, want []int
+	for i, x := range pcm {
+		if x != 0 {
+			pulses = append(pulses, i)
+		}
+	}
+	for _, s := range p.shots {
+		want = append(want, s.at*2000+samples/2)
+	}
+	if !slices.Equal(pulses, want) {
+		t.Errorf("%d pulses starting at %v, want %v", len(pulses), pulses[:min(len(pulses), 4)], want)
+	}
+	// The final muxer joins independently saved chapters using container
+	// durations. A millisecond-rounded duration moves the next chapter.
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "chapters"), []byte("file output.mov\nfile output.mov\n"), 0600))
+	data := testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Dir: dir, Path: "ffprobe", Args: []string{
+		"-v", "error", "-show_entries", "stream=time_base:frame=stream_index,pts,nb_samples", "-of", "json", "-f", "concat", "chapters",
+	}}))(t)
+	var probe struct {
+		Streams []struct {
+			TimeBase string `json:"time_base"`
+		}
+		Frames []struct {
+			Stream  int `json:"stream_index"`
+			PTS     int
+			Samples int `json:"nb_samples"`
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(data, &probe))
+	var ticks int
+	if len(probe.Streams) != 2 || probe.Streams[1].TimeBase != "1/48000" {
+		t.Fatalf("unexpected tracks %+v", probe.Streams)
+	}
+	_, err := fmt.Sscanf(probe.Streams[0].TimeBase, "1/%d", &ticks)
+	testcheck.NoError(t, err)
+	next, pictures := 0, 0
+	for _, f := range probe.Frames {
+		if f.Stream == 0 {
+			if f.PTS*24 != pictures*ticks {
+				t.Fatalf("picture %d at %d/%d", pictures, f.PTS, ticks)
+			}
+			pictures++
+			continue
+		}
+		if f.PTS != next {
+			t.Fatalf("audio timestamp %d after %d samples", f.PTS, next)
+		}
+		next += f.Samples
+	}
+	if next != 2*len(pcm) || pictures != 2*p.runs {
+		t.Fatalf("timestamps cover %d samples and %d frames, want %d and %d", next, pictures, 2*len(pcm), 2*p.runs)
+	}
+}
+
+// Each stereo sample identifies its original position, including the first
+// and last. The two repeated openings must be removed before AAC encoding.
+func testOriginalMix(t *testing.T) {
+	m := newServed(t)
+	ctx, dir := t.Context(), t.TempDir()
+	const rate = 44100
+	film := Film{Script: Script{Title: "Clock"}, Production: Production{Mode: followAudio}}
+	total := 0
+	for i, skip := range []int{0, 64, 1024} {
+		size := rate/4 + i
+		expr := fmt.Sprintf("(n+%d)/65536", total-skip)
+		source := fmt.Sprintf("aevalsrc='%s|-%s':s=44100,atrim=end_sample=%d", expr, expr, size+skip)
+		testcheck.Must(ffmpeg(ctx, dir, "-f", "lavfi", "-i", source, "-c:a", "pcm_f32le", "piece.wav"))(t)
+		file := m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, "piece.wav")))(t), media.WAVMediaType)
+		total += size
+		if i == 0 {
+			film.Production.Recording = file
+			continue
+		}
+		video := m.keep(clip(t, 7, i, 0), media.MP4MediaType)
+		film.Production.Rehearsals = append(film.Production.Rehearsals, Rehearsal{
+			ID: fmt.Sprint(i), Speaker: "reader", Mode: followAudio, Clip: video, Sound: file, Rate: rate, From: skip, To: size + skip,
+		})
+	}
+	id := m.create(film).ID
+	s := testcheck.Must(m.State(ctx, id))(t)
+	req := OutputRequest{Revision: s.Revision, Scope: "selection", From: 1, To: total, Quality: "draft", Height: s.Output.Resolutions[0].Height}
+	r := testcheck.Must(s.rendition(req))(t)
+	// Resume from the saved sample bounds after the first picture checkpoint.
+	work, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if err := m.render(work, s, r, func(string) { cancel() }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupt: %v", err)
+	}
+	s = testcheck.Must(m.State(ctx, id))(t)
+	if s.Pending == nil || *s.Pending != req {
+		t.Fatalf("lost pending selection: %+v", s.Pending)
+	}
+	s.Pending.Revision = s.Revision
+	resumed := testcheck.Must(s.rendition(*s.Pending))(t)
+	if !slices.Equal(resumed.pictures, r.pictures) {
+		t.Fatal("resuming changed picture ranges")
+	}
+	_, reused, err := m.picture(ctx, filepath.Join(m.Folder, id), resumed, resumed.pictures[0])
+	testcheck.NoError(t, err)
+	if !reused {
+		t.Fatal("lost checkpoint")
+	}
+	testcheck.NoError(t, m.soundtrackFile(ctx, dir, resumed))
+	pcm := testcheck.Must(media.DecodeFloat32LE(testcheck.Must(os.ReadFile(filepath.Join(dir, "mix.f32")))(t)))(t)
+	if len(pcm) != 2*(r.To-r.From) {
+		t.Fatalf("got %d samples per channel", len(pcm)/2)
+	}
+	for i := range len(pcm) / 2 {
+		want := float32(i+r.From) / 65536
+		if pcm[2*i] != want || pcm[2*i+1] != -want {
+			t.Fatalf("sample %d: got %v, want ±%g", i, pcm[2*i:2*i+2], want)
+		}
+	}
+}

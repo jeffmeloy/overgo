@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-audio",
-      "title": "Make any audio track a first-class input. Ship a complete portrait-to-recording workflow before music-specific features.",
-      "steps": [
-        {
-          "id": "long-clock",
-          "title": "Keep long recordings aligned through cuts, crossfades and recovery.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Drive the real planner with a multi-hour chapter index, several rates, nonintegral frame periods and a fractional last frame. Decode actual joins on short media, checking the first, middle and final samples. Verify no omitted or duplicated source ranges, bounded seeks and memory, continuous timestamps and exact PCM before lossy encoding. Include 64 and 1024 sample overlap regressions."
-        }
-      ]
-    },
-    {
       "id": "interface-drift",
       "title": "Share model capabilities and media ownership before adding more Studio callers.",
       "steps": [
@@ -269,10 +253,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Use existing film IDs, shot keys, source passages and review findings. Offer searchable, reusable cards for cast, wardrobe, locations, voices and looks. Open a saved multi-chapter project or start from script, plain text or audio. Virtualize the outline and waveform. Check bounded visible media, exact seeking, unchanged approvals and restored focus after reopening the last chapter.",
-          "depends_on": [
-            "studio-audio/long-clock"
-          ]
+          "rationale": "Use existing film IDs, shot keys, source passages and review findings. Offer searchable, reusable cards for cast, wardrobe, locations, voices and looks. Open a saved multi-chapter project or start from script, plain text or audio. Virtualize the outline and waveform. Check bounded visible media, exact seeking, unchanged approvals and restored focus after reopening the last chapter."
         },
         {
           "id": "timeline",
@@ -383,10 +364,7 @@
             "internal/latentvideo",
             "internal/bookstudio"
           ],
-          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing.",
-          "depends_on": [
-            "studio-audio/long-clock"
-          ]
+          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing."
         },
         {
           "id": "speakers",

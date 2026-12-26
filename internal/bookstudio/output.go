@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -113,17 +114,23 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 	}
 	if s.Production.Mode == followAudio {
 		r.sound = s.Soundtrack.pieces(r.From, r.To, false)
-		for _, line := range s.Production.Ranges {
-			caption(line.From, line.To, line.Text)
-		}
-		for _, shot := range s.Recorded {
-			if shot.From < r.To && shot.To > r.From && !shot.Approved {
-				return nil, fmt.Errorf("render and approve the take at sample %d first", shot.From)
+		if r.Captions {
+			lines := s.Production.Ranges
+			start := sort.Search(len(lines), func(i int) bool { return lines[i].To > r.From })
+			for _, line := range lines[start:] {
+				if line.From >= r.To {
+					break
+				}
+				caption(line.From, line.To, line.Text)
 			}
 		}
-		for _, screen := range s.Screens {
-			if screen.At < r.To && screen.At+screen.Samples > r.From && screen.Speaker != "" && !screen.Clip.Valid() {
-				return nil, fmt.Errorf("animate %s at sample %d first", screen.Speaker, screen.At)
+		start := sort.Search(len(s.Recorded), func(i int) bool { return s.Recorded[i].To > r.From })
+		for _, shot := range s.Recorded[start:] {
+			if shot.From >= r.To {
+				break
+			}
+			if !shot.Approved {
+				return nil, fmt.Errorf("render and approve the take at sample %d first", shot.From)
 			}
 		}
 	} else {
@@ -142,15 +149,17 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 			caption(from, to, cmp.Or(line.Text, line.Source))
 		}
 	}
-	for _, screen := range s.Screens {
+	for _, screen := range r.place(s.Screens) {
+		if s.Production.Mode == followAudio && screen.Speaker != "" && !screen.Clip.Valid() {
+			return nil, fmt.Errorf("animate %s at sample %d first", screen.Speaker, screen.At)
+		}
 		end := screen.At + screen.Samples
-		if strings.HasPrefix(screen.Shot, "rehearsal/") && screen.At < r.To && end > r.From {
+		if strings.HasPrefix(screen.Shot, "rehearsal/") {
 			r.sound = append(r.sound, AudioPiece{From: screen.At, To: end, File: screen.Sound, Offset: screen.SoundOffset})
 			caption(screen.At, end, screen.Caption)
 		}
 	}
 	r.words = subtitles(shown)
-	r.place(s.Screens)
 	return r, nil
 }
 

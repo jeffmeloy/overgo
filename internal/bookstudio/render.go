@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -29,10 +30,30 @@ type pictureRange struct {
 // Each boundary belongs to the first output frame at or after that sample.
 // Subtract two absolute frame numbers so fractional frames never accumulate.
 // The source frame is evaluated at that same instant, even inside an insert.
-func (r *rendition) place(screens []Screen) {
+func (r *rendition) place(screens []Screen) []Screen {
 	fps := limitsNow().FramesPerSecond.count()
 	frame := func(at int) int { return framesCovering(min(max(at, r.From), r.To)-r.From, r.rate, fps) }
+	last := func(s Screen) layer {
+		if !s.approved || !s.Clip.Valid() {
+			return layer{}
+		}
+		// The final frame can start between the last two sample boundaries.
+		// Keep the fractional phase of the take's start on the range clock.
+		end := s.takeStart + s.Offset - s.guideSkip + s.Samples
+		n := framesCovering(end, r.rate, fps) - framesCovering(s.takeStart, r.rate, fps)
+		return layer{s.Clip, n - 1 + framesCovering(s.guideSkip, r.rate, fps), true}
+	}
 	var held layer
+	// Reader screens are ordered and disjoint. Seek directly to the
+	// selection, retaining the last approved picture across silent holds.
+	first := sort.Search(len(screens), func(i int) bool { return screens[i].At+screens[i].Samples > r.From })
+	if first > 0 {
+		if i := first - 1 - screens[first-1].holdBack; i >= 0 {
+			held = last(screens[i])
+		}
+	}
+	end := sort.Search(len(screens), func(i int) bool { return screens[i].At >= r.To })
+	screens = screens[first:end]
 	put := func(from, to int, s Screen, cut *PictureCut) {
 		start, end := frame(from), frame(to)
 		if start >= end {
@@ -70,13 +91,12 @@ func (r *rendition) place(screens []Screen) {
 		}
 		put(at, s.At+s.Samples, s, nil)
 		at = s.At + s.Samples
-		if s.Clip.Valid() && s.approved {
-			held = layer{s.Clip, (s.Offset-s.guideSkip+s.Samples-1)*fps/r.rate + framesCovering(s.guideSkip, r.rate, fps), true}
-		} else if s.Clip.Valid() {
-			held = layer{}
+		if s.Clip.Valid() {
+			held = last(s)
 		}
 	}
 	put(at, r.To, Screen{}, nil)
+	return screens
 }
 
 func (p pictureRange) command(r *rendition) ([]artifact.ID, []string) {

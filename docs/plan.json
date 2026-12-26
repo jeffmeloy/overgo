@@ -63,7 +63,6 @@
           "id": "retrieval-wave1",
           "title": "Price cited lessons on the 41 spent repairs against the existing audited search.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestACitedLessonIsPricedOnWaveOne$'",
-          "card_work": true,
           "files": [
             "cmd/evaluate"
           ],
@@ -186,23 +185,6 @@
           ]
         },
         {
-          "id": "voice-turns",
-          "title": "Interrupt a synchronized reply in Chat and keep a rehearsal take in BookStudio.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",
-          "files": [
-            "internal/server",
-            "internal/speechactivity",
-            "internal/speechrecognition",
-            "internal/speechsynth",
-            "internal/mediacapability",
-            "internal/bookstudio"
-          ],
-          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available.",
-          "depends_on": [
-            "avatar-live/timed-stream"
-          ]
-        },
-        {
           "id": "overlap-and-precision",
           "title": "Overlap video decode with the next chunk only where this improves playback alongside chat and speech.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarSchedulingTradeoff$'",
@@ -218,6 +200,23 @@
           "rationale": "Profile Ada first. Try low-priority decode during the next denoise chunk with bounded buffers and CUDA events. For measured transfer stalls try hot device weights then double-buffer pinned uploads only for overflow. Test existing INT8 before W4A8 on SM89. Compare one change at a time with reference outputs, sync, identity and cancellation intact. Charge first chunk, transfers, peak memory and chat latency. Confirm winners in the shared conversation trial.",
           "depends_on": [
             "avatar-live/causal-video"
+          ]
+        },
+        {
+          "id": "voice-turns",
+          "title": "Interrupt a synchronized reply in Chat and keep a rehearsal take in BookStudio.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",
+          "files": [
+            "internal/server",
+            "internal/speechactivity",
+            "internal/speechrecognition",
+            "internal/speechsynth",
+            "internal/mediacapability",
+            "internal/bookstudio"
+          ],
+          "rationale": "Opt in from text or voice chat. Reuse local speech detection, ASR, chat and TTS. Start with complete lines then stable phrases. Interrupt by speech or Stop and start another turn. Keep text and voice usable without video. Rehearse from the presenter card by microphone or interactive reply. Show mic and recording state, record only on request. Stop, retake, trim and insert. Replay saved chunks to check no stale audio, discarded media or shifted timestamps. Keep offline editing available.",
+          "depends_on": [
+            "avatar-live/timed-stream"
           ]
         },
         {

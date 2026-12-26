@@ -14,7 +14,7 @@
         {
           "id": "negative-timeline-audio",
           "title": "Test pre-join sound context only for residual ambience or rhythm restarts.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3NegativeTimelineAudioContext$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestH3NegativeTimelineAudioContext$'",
           "files": [
             "internal/latentvideo",
             "internal/latentimage",
@@ -25,7 +25,7 @@
         {
           "id": "shared-continuation",
           "title": "Verify adopted continuation behavior through the video API, BookStudio and applicable live avatar paths.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestH3ContinuationConsumers$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestH3ContinuationConsumers$'",
           "files": [
             "internal/latentvideo",
             "internal/server",

@@ -244,6 +244,7 @@ func cited(reply repairReply, text string) repairReply {
 const scopedCardWall time.Duration = 4494122316566
 
 type lessonPrice struct {
+	Recovered                                      int `json:",omitzero"`
 	Search, SearchAudit                            artifact.ID
 	SearchRetained                                 int
 	SearchWall, SearchCardPerFix                   time.Duration
@@ -320,6 +321,9 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 			price.Tied++
 		case kept:
 			price.Gained++
+			if p.Protocol.Rule == recoveryRule && i >= len(p.Reused) && a.reachedRecovery() {
+				price.Recovered++
+			}
 		default:
 			price.Lost++
 		}
@@ -335,14 +339,14 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 	}
 	price.WithinBudget = price.ChargedWall <= scopedCardWall
 	// The strategy also owes the complete screen and its work budget.
-	price.Qualifies = p.Protocol.Rule != strategyRule && p.Stopped == "" && price.WithinBudget && price.Net >= 4
+	price.Qualifies = !editorRule(p.Protocol.Rule) && p.Stopped == "" && price.WithinBudget && price.Net >= 4
 	return price, nil
 }
 
 // The cited exports predate the editor screen. Preserve their original
 // receipts. Apply the additional work and control limits to new arms.
 func (s searchPlan) price(e presenceExport, run *searchBaseline) (*lessonPrice, error) {
-	if e.Reading.Protocol.Rule == strategyRule && s.screen == nil {
+	if editorRule(e.Reading.Protocol.Rule) && s.screen == nil {
 		return nil, errors.New("missing strategy screen")
 	}
 	price, err := e.price(run)
@@ -419,7 +423,7 @@ func (s searchPlan) checkReading(e presenceExport, protocol presenceProtocol) (*
 	if err != nil {
 		return nil, err
 	}
-	if protocol.Rule == strategyRule {
+	if editorRule(protocol.Rule) {
 		var withdrawn []int
 		for i, a := range e.Reading.Attempts {
 			if e.Audit.withdrawn(a.Base) {

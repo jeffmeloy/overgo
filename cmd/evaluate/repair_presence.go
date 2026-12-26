@@ -368,14 +368,14 @@ func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) erro
 	if err := p.checkControls(); err != nil {
 		return err
 	}
-	if protocol.Rule != strategyRule && len(p.Screened) != 0 {
+	if !editorRule(protocol.Rule) && len(p.Screened) != 0 {
 		return errors.New("unexpected strategy audits")
 	}
 	solved := 0
 	for i, a := range p.Attempts {
 		// Later strategy groups carry only their pinned positive controls
 		// until the preceding group qualifies.
-		if protocol.Rule == strategyRule && i >= done && a.PredictedFailure == "" &&
+		if editorRule(protocol.Rule) && i >= done && a.PredictedFailure == "" &&
 			a.Base == p.Cases[i].Base && a.Wall == 0 && a.CPU == 0 && len(a.Undo)+len(a.UndoStreams)+len(a.Turns) == 0 && a.Outcome == "" {
 			continue
 		}
@@ -721,7 +721,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		return err
 	}
 	if action == "qualify" {
-		candidate, err := qualifyStrategy(ctx, db, roots, root, protocol)
+		candidate, err := qualifyStrategy(ctx, db, roots, root, protocol, scoped)
 		if err != nil {
 			return err
 		}
@@ -830,7 +830,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		switch p.Verdict {
 		case "editing":
-			if !forfeit || protocol.Rule != strategyRule || p.Editor != nil || p.completed() != len(p.Reused) {
+			if !forfeit || !editorRule(protocol.Rule) || p.Editor != nil || p.completed() != len(p.Reused) {
 				return errors.New("editor still active or interrupted, append forfeit only once its run is dead")
 			}
 			p.Editor = &editorReply{Failure: interrupted, Wall: protocol.Wall}
@@ -986,7 +986,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		reply := func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
 			return nativeRepairTurn(ctx, runner, offered, q, protocol)
 		}
-		if protocol.Rule == strategyRule && p.Editor == nil {
+		if editorRule(protocol.Rule) && p.Editor == nil {
 			p.Verdict = "editing"
 			p.CardWall = priorWall + time.Since(heldSince) + protocol.Wall
 			previous, err = p.publish(ctx, roots.Store, alias, previous)
@@ -1040,10 +1040,14 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				if protocol.Rule == fixedRule {
 					text = fixedAdvice
 				}
-				if protocol.Rule == strategyRule {
+				if editorRule(protocol.Rule) {
 					text = p.Editor.instruction(protocol)
 				}
-				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, cited(reply, text))
+				respond := cited(reply, text)
+				if protocol.Rule == recoveryRule {
+					respond = recoveryReply(reply, text)
+				}
+				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, respond)
 			})
 			if runErr != nil && plan.screen != nil {
 				// Even a failure recording CPU after a judged patch must leave the
@@ -1080,7 +1084,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 	var auditDir, auditCache, auditModules string
 	for start < len(cases) && p.Stopped == "" {
 		end := len(cases)
-		if protocol.Rule == strategyRule {
+		if editorRule(protocol.Rule) {
 			if p.pendingAudit() {
 				if auditDir == "" {
 					auditDir, auditCache, auditModules, err = repairBench(ctx, root, "audit-")
@@ -1136,7 +1140,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				if err != nil {
 					return err
 				}
-				if resuming && (protocol.Rule != strategyRule || len(prior) != 0) && !slices.Equal(prior, a.Undo) {
+				if resuming && (!editorRule(protocol.Rule) || len(prior) != 0) && !slices.Equal(prior, a.Undo) {
 					return fmt.Errorf("changed undo assertion at %d", i)
 				}
 				return nil

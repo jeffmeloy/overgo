@@ -522,9 +522,10 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 				misused = true
 			}
 		}
-		if misused || action != "" && (forfeit || scoped != "cited" && scoped != "placebo" && scoped != "fixed" && scoped != "strategy") ||
-			action == "qualify" && (scoped != "strategy" || shows != showTests || original || fresh != 0 || search) {
-			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | scoped tests | named tests | cited tests [check] | placebo tests [check] | fixed tests [check] | strategy tests [check|qualify] (per task); forfeit charges a dead run's attempt as interrupted")
+		run, _ := scopedRunOf(scoped)
+		if misused || action != "" && (forfeit || scoped != "cited" && scoped != "placebo" && scoped != "fixed" && !editorRule(run.rule)) ||
+			action == "qualify" && (!editorRule(run.rule) || shows != showTests || original || fresh != 0 || search) {
+			return errors.New("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | scoped tests | named tests | cited tests [check] | placebo tests [check] | fixed tests [check] | strategy tests [check|qualify] | recovery tests [check|qualify] (per task); forfeit charges a dead run's attempt as interrupted")
 		}
 		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, action, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))

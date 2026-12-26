@@ -24,6 +24,7 @@ const (
 	editorCut    = 8
 	fixedRule    = scopedRule + "; keep the six attempts through rank 8, then give one fixed instruction in place of cited text, in rank order"
 	strategyRule = scopedRule + "; keep the six attempts through rank 8, freeze one greedy editor instruction from earlier failures only; require four audited rescues among fourteen target-edit misses, protect ten retained repairs, then finish eleven others, each group in rank order"
+	recoveryRule = scopedRule + "; same six history attempts and audited strategy order, four of fourteen rescues required, ten protected repairs, then eleven others; append one frozen editor instruction as a user message only after the first unchanged inspection; require six net gains on all 35"
 	fixedAdvice  = "Before patching, trace the first failing assertion back to its production branch, then read every caller affected by the change and submit the smallest complete edit."
 	// One short instruction fits well inside a single source excerpt.
 	editorBytes = 512
@@ -38,6 +39,7 @@ const (
 	protectedRepairs = 10
 	editorHistory    = 6
 	editorCases      = 35
+	firstRejection   = 6 // Two-sided exact sign test at 5% with no losses.
 )
 
 // Only the generated arm changes order. Carry each case's hidden judge
@@ -71,7 +73,40 @@ func (s *searchPlan) orderStrategy(audit *solveAudit) error {
 	return nil
 }
 
-func adviceRule(rule string) bool { return rule == fixedRule || rule == strategyRule }
+func editorRule(rule string) bool { return rule == strategyRule || rule == recoveryRule }
+
+func adviceRule(rule string) bool { return rule == fixedRule || editorRule(rule) }
+
+// Give the worker its ordinary search until it inspects unchanged code.
+// Append once beside the tool result, including when the cached transcript
+// supersedes the initial source pages. The closure belongs to one attempt.
+func recoveryReply(reply repairReply, instruction string) repairReply {
+	return func(ctx context.Context, tools []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+		if instruction != "" && slices.ContainsFunc(q.last, func(m modelapi.ChatMessage) bool {
+			return m.Role == modelapi.ChatRoleTool && (m.Name == "repair.file" || m.Name == "repair.symbol") && m.Content == repeatNotice
+		}) {
+			q.last = append(slices.Clone(q.last), modelapi.ChatMessage{Role: modelapi.ChatRoleUser, Content: instruction})
+			instruction = ""
+		}
+		return reply(ctx, tools, q)
+	}
+}
+
+// Reconstruct exposure from the tool calls in the receipt. A last-turn
+// repeat leaves no opportunity to use the instruction.
+func (a presenceAttempt) reachedRecovery() bool {
+	for i, turn := range a.Turns {
+		if i+1 == len(a.Turns) {
+			break
+		}
+		for j, call := range turn.Reply.ToolCalls {
+			if (call.Function.Name == "repair.file" || call.Function.Name == "repair.symbol") && turn.resultAt(j) == repeatNotice {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func (l repairLesson) diff(ctx context.Context, root string) ([]byte, error) {
 	patch, err := gitauthority.Query(ctx, root, append([]string{"diff", "--no-renames", l.Base, l.Commit, "--"}, l.Paths...)...)
@@ -200,7 +235,7 @@ func (s adviceScreen) score(name string, e presenceExport) adviceScore {
 	r.AuditWall = price.AuditWall
 	r.Work = r.Attempts + r.Editor + r.AuditWall
 	r.WithinBudget = price.WithinBudget && r.Work <= s.WorkLimit
-	if p.Protocol.Rule == strategyRule {
+	if editorRule(p.Protocol.Rule) {
 		// Check individual charges too. A sum of oversized durations
 		// can wrap back under either limit.
 		r.WithinBudget = r.WithinBudget && p.CardWall <= scopedCardWall &&
@@ -211,7 +246,8 @@ func (s adviceScreen) score(name string, e presenceExport) adviceScore {
 		r.Qualifies = r.WithinBudget && p.Stopped == "" && len(p.Reused) == editorHistory &&
 			r.Attempted == editorCases && r.Remaining == 0 && r.Interrupted == 0 &&
 			r.Gained+r.Lost+r.Tied == editorCases && r.Lost == 0 && r.Net >= minRescues &&
-			r.Retained == protectedRepairs+r.Net && price.Retained >= s.Target
+			r.Retained == protectedRepairs+r.Net && price.Retained >= s.Target &&
+			(p.Protocol.Rule != recoveryRule || price.Recovered >= firstRejection && r.Net >= firstRejection)
 	} else {
 		r.Qualifies = price.Qualifies && r.WithinBudget && price.Retained >= s.Target
 	}
@@ -248,7 +284,7 @@ func (r *adviceScore) count(attempts []presenceAttempt, audit *solveAudit) {
 // A strategy pause after a verified attempt owes its independent audit
 // before any further generation. The final attempt uses the usual end audit.
 func (p presenceReading) pendingAudit() bool {
-	if p.Protocol.Rule != strategyRule {
+	if !editorRule(p.Protocol.Rule) {
 		return false
 	}
 	done := p.completed()
@@ -287,7 +323,7 @@ func (s adviceScreen) stop(p presenceReading, done int) string {
 		return "invalid or interrupted editor"
 	}
 	card, attempts, editor := p.costs()
-	if p.Protocol.Rule == strategyRule {
+	if editorRule(p.Protocol.Rule) {
 		if reason := p.strategyStop(done); reason != "" {
 			return reason
 		}
@@ -299,14 +335,14 @@ func (s adviceScreen) stop(p presenceReading, done int) string {
 	if card >= scopedCardWall || attempts+editor >= s.WorkLimit {
 		return "budget exhausted"
 	}
-	if p.Protocol.Rule != strategyRule && p.Solved+len(p.Attempts)-done < s.Target {
+	if !editorRule(p.Protocol.Rule) && p.Solved+len(p.Attempts)-done < s.Target {
 		return "insufficient remaining wins"
 	}
 	return ""
 }
 
 func (s adviceScreen) validate(p presenceReading) error {
-	if p.Protocol.Rule == strategyRule {
+	if editorRule(p.Protocol.Rule) {
 		first, done := len(p.Reused), p.completed()
 		if done < first {
 			return errors.New("incomplete editor history")
@@ -463,6 +499,9 @@ func (s searchPlan) advice(ctx context.Context, root string, protocol presencePr
 			if err != nil {
 				return s, err
 			}
+			if rule == recoveryRule {
+				screen.Prompt = "Your instruction will appear only once, when the worker repeats an unchanged inspection. Tell it how to turn the source and failing assertion already in view into a new patch instead of another read. " + screen.Prompt
+			}
 			// The decision is relative to scoped search. The two other
 			// controls remain bound, including their original thresholds.
 			screen.Target = retained + minRescues
@@ -499,7 +538,6 @@ type strategyCandidate struct {
 // Estimate power if each control sees this win rate and no losses. They
 // share cases, so bound joint power without assuming independence.
 func (s adviceScore) transfer(instruction string) (strategyCandidate, error) {
-	const firstRejection = 6
 	if instruction == "" || !s.Qualifies || s.Lost != 0 || s.Net != s.Gained || s.Gained < firstRejection || s.Gained+s.Tied != editorCases {
 		return strategyCandidate{}, fmt.Errorf("strategy does not qualify for transfer: %+v", s)
 	}
@@ -515,13 +553,16 @@ func (s adviceScore) transfer(instruction string) (strategyCandidate, error) {
 
 // Reconstruct the spent screen from its controls before returning any
 // instruction for transfer. The caller supplies neither a score nor a winner.
-func qualifyStrategy(ctx context.Context, store artifact.Reader, roots dataroot.Roots, root string, protocol presenceProtocol) (strategyCandidate, error) {
-	run, _ := scopedRunOf(strategyRule)
+func qualifyStrategy(ctx context.Context, store artifact.Reader, roots dataroot.Roots, root string, protocol presenceProtocol, name string) (strategyCandidate, error) {
+	run, ok := scopedRunOf(name)
+	if !ok || !editorRule(run.rule) {
+		return strategyCandidate{}, errors.New("qualification requires a generated instruction")
+	}
 	plan, err := planScoped(ctx, store, roots, root, protocol, run)
 	if err != nil {
 		return strategyCandidate{}, err
 	}
-	protocol, err = plan.bind(protocol, strategyRule)
+	protocol, err = plan.bind(protocol, run.rule)
 	if err != nil {
 		return strategyCandidate{}, err
 	}

@@ -329,6 +329,20 @@ func TestEditorStrategyScreensAuditedMissesBeforeRetainedRepairs(t *testing.T) {
 		}
 		export := price(more)
 		testcheck.Must(s.checkReading(export, protocol))(t)
+		recovery := more
+		recovery.Protocol.Rule = recoveryRule
+		if price(recovery).Price.Qualifies {
+			t.Fatal("qualified a recovery strategy that never intervened")
+		}
+		recovery.Attempts = slices.Clone(more.Attempts)
+		repeat := repairTurn{Result: repeatNotice, Reply: modelapi.ChatMessage{ToolCalls: []modelapi.ChatToolCall{{Function: modelapi.ChatToolFunction{Name: "repair.file"}}}}}
+		for i := 20 - wins; i < 20; i++ {
+			a := &recovery.Attempts[i]
+			a.Turns = slices.Concat([]repairTurn{repeat}, a.Turns)
+		}
+		if priced := price(recovery); priced.Price.Qualifies != (wins >= 6) || priced.Price.Recovered != wins {
+			t.Fatalf("wrong recovery threshold at %d wins", wins)
+		}
 		candidate, err := s.screen.score("strategy", export).transfer("Read all callers first.")
 		if wins < 6 {
 			if err == nil || candidate != (strategyCandidate{}) {
@@ -516,7 +530,42 @@ func TestStrategyQualificationRequiresStoredReceipts(t *testing.T) {
 	if _, err := liveLesson(ctx, db, roots, protocol, "strategy"); err == nil {
 		t.Fatal("accepted an export backed only by aliases")
 	}
-	if candidate, err := qualifyStrategy(ctx, db, roots, t.TempDir(), run.Protocol); err == nil || candidate != (strategyCandidate{}) {
+	if candidate, err := qualifyStrategy(ctx, db, roots, t.TempDir(), run.Protocol, "strategy"); err == nil || candidate != (strategyCandidate{}) {
 		t.Fatal("nominated a fabricated winner without the pinned scoped reading")
+	}
+}
+
+// A repeated inspection in a batch still fires once. Long-lived cached
+// transcripts and a new snapshot must both show the same instruction.
+func TestEditorRecoveryOnFirstUnchangedRead(t *testing.T) {
+	t.Parallel()
+	const instruction = "Trace the failing assertion."
+	for _, cached := range []bool{true, false} {
+		var shown int
+		reply := recoveryReply(func(_ context.Context, _ []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
+			for _, m := range q.messages() {
+				if m.Role == modelapi.ChatRoleUser && m.Content == instruction {
+					shown++
+				}
+			}
+			return repairTurn{}, nil
+		}, instruction)
+		q := repairRequest{prompt: sourcePrompt}
+		if cached {
+			q.prior = []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "cached prompt"}}
+		}
+		for i, msg := range []modelapi.ChatMessage{
+			{Role: modelapi.ChatRoleTool, Name: "repair.file", Content: "new page"},
+			{Role: modelapi.ChatRoleTool, Name: "repair.check", Content: repeatNotice},
+			{Role: modelapi.ChatRoleTool, Name: "repair.symbol", Content: repeatNotice},
+			{Role: modelapi.ChatRoleTool, Name: "repair.file", Content: repeatNotice},
+		} {
+			q.last = []modelapi.ChatMessage{{Role: modelapi.ChatRoleAssistant}, msg, {Role: modelapi.ChatRoleTool, Name: "repair.file", Content: "other page"}}
+			_, err := reply(t.Context(), nil, q)
+			testcheck.NoError(t, err)
+			if i < 2 && shown != 0 || i >= 2 && shown != 1 {
+				t.Fatalf("cached=%t after %d: shown %d times", cached, i, shown)
+			}
+		}
 	}
 }

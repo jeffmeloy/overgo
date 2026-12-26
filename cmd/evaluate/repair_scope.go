@@ -93,6 +93,7 @@ var scopedRuns = []scopedRun{
 	{"cited", scopeHeld, scopeRule, citedRule, reachChecks},
 	{"fixed", scopeHeld, scopeRule, fixedRule, reachChecks},
 	{"strategy", scopeHeld, scopeRule, strategyRule, reachChecks},
+	{"recovery", scopeHeld, scopeRule, recoveryRule, reachChecks},
 	{"placebo", scopeHeld, scopeRule, placeboRule, reachChecks},
 }
 

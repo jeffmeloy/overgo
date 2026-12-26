@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "bookstudio-integration",
-      "title": "Bring what BookStudio's v14 films with to the port on trunk.",
-      "steps": [
-        {
-          "id": "check-first",
-          "title": "Check a shot before the next one goes on from it, where a fault has it drawn again.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestAShotGoesOnFromTheTakeBeforeIt$'",
-          "files": [
-            "internal/bookstudio/film_test.go",
-            "internal/bookstudio/steps.go"
-          ],
-          "rationale": "Found on landing port-continues. A film with retakes draws every shot first and checks them after, so a fault in the first shot of a take has all that go on from it drawn twice, and H3 needs 312 s for a clip of 12 seconds. Where retakes are allowed, a shot that another goes on from is checked, and drawn again, before the next is drawn. Without retakes nothing changes."
-        }
-      ]
-    },
-    {
       "id": "targeted-studies",
       "title": "Run independent studies when their stated inputs exist. Reuse controls and publish negative results. Keep unsupported experiments and cleanup without eligible callers lower in the queue.",
       "steps": [

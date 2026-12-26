@@ -1,6 +1,7 @@
 package bookstudio
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,6 +44,7 @@ type Step struct {
 	Name  string `json:"name"`           // for a person to read
 	Waits string `json:"waits,omitzero"` // why it cannot be made yet
 	key   string // other than that of every other step, also of the same one after a change of the script
+	among string // the stage it is made in the middle of, when that is not its own
 	// do makes it from a film that is its own to change, and gives how to record it in the film as it is by then.
 	do func(ctx context.Context, st *Studio, film *Film, say func(string)) (record func(*Film) error, err error)
 }
@@ -99,7 +101,8 @@ func (f *Film) Steps(only string) ([]Step, error) {
 			}
 		}
 	}
-	slices.SortStableFunc(steps, func(a, b Step) int { return slices.Index(stages, a.Stage) - slices.Index(stages, b.Stage) })
+	place := func(s Step) int { return slices.Index(stages, cmp.Or(s.among, s.Stage)) }
+	slices.SortStableFunc(steps, func(a, b Step) int { return place(a) - place(b) })
 	if only != "" {
 		return steps, nil
 	}
@@ -289,6 +292,11 @@ func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
 	seed := f.seed(shot.ID)
 	for _, take := range fitting {
 		missing := f.checking(shot, take)
+		if f.Retakes > 0 && scene.continues(n+1) {
+			for i := range missing {
+				missing[i].among = Filming // a fault has this shot drawn again, and then all that go on from it
+			}
+		}
 		steps = append(steps, missing...)
 		tried = tried || take.Seed == seed
 		faulty = faulty && len(missing) == 0 && len(take.Found) > 0

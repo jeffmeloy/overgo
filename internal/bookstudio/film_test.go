@@ -844,6 +844,20 @@ func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
 			before = take
 		}
 	}
+	// Where a fault has a shot drawn again, that is settled before the next goes on from it: none is drawn for nothing.
+	film.Models.Look, film.Retakes = "eyes", 1
+	answers := []string{`{"faults":[{"kind":"doubled","frame":2,"what":"two boys."}]}`}
+	m.looked = func(string) string {
+		answer := `{"faults":[]}`
+		if len(answers) > 0 {
+			answer, answers = answers[0], answers[1:]
+		}
+		return answer
+	}
+	again := m.create(film).ID
+	if testcheck.NoError(t, m.run(again, Checking)); len(m.filmed) != len(shots)+1 || len(m.film(again).Takes[shots[0].ID]) != 2 {
+		t.Errorf("with one fault in the first of %d shots, %d were drawn", len(shots), len(m.filmed))
+	}
 	// A clip that a person gave keeps no end: the shot that goes on from it says so.
 	own := m.keep(clip(t, 30, 5, 0), "video/mp4")
 	testcheck.Must(m.Change(t.Context(), id, func(f *Film) error {

@@ -268,10 +268,10 @@ func ownBytes(ctx context.Context, store *overgodb.Store, cell ModelValidation, 
 }
 
 // modelFiles adds to inputs, by its canonical path, every regular file path is: the file itself, or every one under a
-// directory, its checkout's administration left out (dataroot.WalkData), a file not already declared there expected to
-// be nothing in particular (no identity), so its own bytes key the credit and a README changing costs it, which is the
-// safe way round. A path absent, or a file under it that is no regular file, as a broken link or a link to a
-// directory, is an input not judged, by its name (errUnjudged). Walked as the model's files, its git administration
+// directory and the directories its links name (pathidentity.WalkFiles), its checkout's administration left out
+// (dataroot.IsAdmin), a file not already declared there expected to be nothing in particular (no identity), so its own
+// bytes key the credit and a README changing costs it, which is the safe way round. A path absent, or a file under it
+// that is no regular file, as a broken link, is an input not judged, by its name (errUnjudged). Walked as the model's files, its git administration
 // had named 127 paths and 15.65 GB in the run at efa59bd59, two of them a second copy of Gemma's weight shards
 // (SQA-518).
 func modelFiles(path string, inputs map[string]artifact.ID) error {
@@ -284,18 +284,11 @@ func modelFiles(path string, inputs map[string]artifact.ID) error {
 	if err != nil {
 		return fmt.Errorf("%w: %s: %w", errUnjudged, path, err)
 	}
-	return dataroot.WalkData(root, func(file string, entry fs.DirEntry, walkErr error) error {
-		switch {
-		case walkErr != nil:
+	return pathidentity.WalkFiles(root, dataroot.IsAdmin, func(file string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
 			return fmt.Errorf("%w: %w", errUnjudged, walkErr)
-		case entry.IsDir():
-			return nil
 		}
-		target, err := os.Stat(file)
-		if err != nil {
-			return fmt.Errorf("%w: %w", errUnjudged, err)
-		}
-		if !target.Mode().IsRegular() {
+		if !entry.Type().IsRegular() {
 			return fmt.Errorf("%w: %s is no regular file", errUnjudged, file)
 		}
 		canonical, err := pathidentity.Canonical(file)

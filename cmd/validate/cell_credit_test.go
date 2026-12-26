@@ -224,11 +224,8 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	target := t.TempDir()
 	testcheck.NoError(t, fsatomictest.LinkDirectory(target, link))
 	acquire(proof())
-	if resumed(proof()) {
-		t.Fatal("unresolved directory link retained credit")
-	}
-	if withheld := proof().Withheld; !strings.Contains(withheld, link) {
-		t.Fatalf("a directory link was withheld as %q, naming no %s", withheld, link)
+	if !resumed(proof()) {
+		t.Fatalf("a linked directory could not earn credit: %q", proof().Withheld)
 	}
 	write(filepath.Join(target, "new.bin"), "changed")
 	if resumed(proof()) {

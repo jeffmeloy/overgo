@@ -12,16 +12,6 @@
       "title": "Bring what BookStudio's v14 films with to the port on trunk.",
       "steps": [
         {
-          "id": "linked-folder",
-          "title": "Credit the measurement of a model whose files include a linked folder.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestCellCreditSurvivesAKilledRun$'",
-          "files": [
-            "cmd/validate/cell_credit.go",
-            "cmd/validate/cell_credit_test.go"
-          ],
-          "rationale": "H3's fileset links to two folders, its Plato's Key donor and a tokenizer. A cell's inputs refuse a link to a folder, so no H3 measurement can be credited: each cycle would measure it again and keep no coverage. The checkout's side of the same credit already follows such links and ends loops (pathidentity.WalkFiles, SQA-924). The model's side takes that walk in place of its own; a broken link still withholds."
-        },
-        {
           "id": "film-models",
           "title": "Activate the models BookStudio films with in the live store, so that a film can be made on this machine.",
           "verify": "go run ./cmd/validate -inventory references/bookstudio,models/Drama-3-GGUF",

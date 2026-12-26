@@ -6,7 +6,9 @@ import { alternateTakes } from "./alternate_takes.js";
 export function trackedSelection(overgo, controls) {
   const { part, card, grid, pick, button, edit } = controls;
   const { el, field, controlInput, api, contentURL } = overgo;
-  let project, current, open, revision;
+  let project, current, open, revision, preview;
+  const reset = () => preview?.clear();
+  overgo.whileActive(() => reset);
   const section = part((id, sources, saved = [], uses, alternates = []) => {
     if (project !== id) { project = id; current = ""; }
     const options = new Map();
@@ -17,6 +19,8 @@ export function trackedSelection(overgo, controls) {
     const editor = el("div"), status = el("p", { class: "note", role: "status", "aria-label": "Selection status" });
     const alternate = el("div");
     function choose(key) {
+      reset();
+      preview = null;
       for (const player of section.host.querySelectorAll("video")) player.pause();
       alternate.replaceChildren();
       alternate.hidden = false;
@@ -38,10 +42,13 @@ export function trackedSelection(overgo, controls) {
           return edit(["production", "selections"], next.length ? next : null, saved.length ? saved : null);
         };
         if (!source.isConnected) return;
-        if (s.keys) alternate.append(alternateTakes(overgo, controls, {
-          selection: s, duration: source.duration, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-          alternates, film: id, revision: () => revision
-        }));
+        if (s.keys) {
+          preview = alternateTakes(overgo, controls, {
+            selection: s, duration: source.duration, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
+            alternates, film: id, revision: () => revision
+          });
+          alternate.append(preview.host);
+        }
         maskEditor(s, source, display, editor, status, save, alternate);
       }, { once: true });
     }
@@ -65,7 +72,7 @@ export function trackedSelection(overgo, controls) {
     return [card("Timeline · Tracked selection", grid(field("Selection source", menu), field("Open a still or MP4", file)), editor, status), alternate];
   });
   return {
-    host: section.host, open: key => open(key),
+    host: section.host, open: key => open(key), reset,
     show(film) {
       revision = film.revision;
       const sources = [], uses = [];
@@ -149,7 +156,7 @@ export function trackedSelection(overgo, controls) {
       markers.replaceChildren(...keys.map(k => button(seconds(k.at) + " s" + (k.occluded ? " · Hidden" : ""), () => jump(k.at), "chip")));
     }
     function dirty() {
-      for (const player of alternate.querySelectorAll("video")) player.pause();
+      reset();
       alternate.hidden = true;
       status.textContent = "Unsaved selection";
     }

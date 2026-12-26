@@ -240,7 +240,8 @@
       const { mixedTimeline } = await import("/mixed_timeline.js");
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output });
       const { trackedSelection } = await import("/tracked_selection.js");
-      const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit });
+      const editors = { still: [], clip: [] };
+      const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors });
       const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
@@ -252,6 +253,7 @@
         trouble.replaceChildren();
         if (film && (film.id !== now?.id || film.production.mode !== now.production.mode)) {
           rehearsal.reset();
+          selection.reset();
           for (const player of view.querySelectorAll("video, audio")) player.pause();
         }
         film = now;
@@ -763,17 +765,33 @@
       const [served, media] = await Promise.all([listed, recipes]);
       for (const each of Array.isArray(media) ? media : []) {
         if (each.refusal || !each.recipe) continue;
-        const has = (...names) => names.every(name => each.controls?.some(c => c.name === name));
-        const offer = task => (models[task] = models[task] || []).push([each.recipe, each.name || overgo.fmt.shortID(each.recipe)]);
+        const controls = Object.fromEntries((each.controls || []).map(c => [c.name, c]));
+        const has = (...names) => names.every(name => controls[name]);
+        const slot = (name, kind) => controls[name]?.type === "artifact" && controls[name].media === kind;
+        const choice = [each.recipe, each.name || overgo.fmt.shortID(each.recipe)];
+        const offer = task => (models[task] = models[task] || []).push(choice);
+        // The alternate operation supplies these fields to the native generation routes.
+        const accepts = (...names) => has(...names) && each.controls.every(c => !c.required || names.includes(c.name));
         // A voice or style reference does not drive the timing of a performance.
         if (each.task === "video-gen") {
-          const slot = (name, kind) => each.controls?.some(c => c.name === name && c.type === "artifact" && c.media === kind);
           if (slot("reference_1", "image") && slot("driving_audio", "audio")) offer("avatar");
           if (has("reference_1", "reference_audio_1", "platos_key", "frames")) offer(each.task);
+          const shape = controls.source_artifact?.shape;
+          if (accepts("prompt", "source_artifact", "seed", "format") && slot("source_artifact", "video") &&
+              (!controls.format.choices?.length || controls.format.choices.includes("mp4")) &&
+              shape?.width > 0 && shape.height > 0 && shape.rate > 0 && shape.min_frames > 0 &&
+              shape.max_frames >= shape.min_frames && shape.step > 0) {
+            editors.clip.push({ choice, frames: shape.max_frames });
+          }
         } else if (each.task === "image-gen") {
           if (has("prompt", "width", "height", "seed")) {
             if (has("reference_1")) offer("redraw");
             if (!each.controls.some(c => c.required && c.type === "artifact")) offer(each.task);
+            const w = controls.width.bounds, h = controls.height.bounds;
+            if (accepts("prompt", "width", "height", "seed", "reference_1") && slot("reference_1", "image") &&
+                w?.default > 0 && h?.default > 0 && w.step > 0 && w.step === h.step) {
+              editors.still.push({ choice, replacement: slot("reference_2", "image") });
+            }
           }
         } else if (each.task !== "speech" || has("text", "seed")) offer(each.task);
       }

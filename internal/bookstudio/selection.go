@@ -137,13 +137,20 @@ func (s TrackedSelection) check() error {
 // a still). Opaque pixels take the edit. The range, hidden intervals and
 // stroke order match the viewer, with hard edges sampled at pixel centres.
 func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
+	mask, _ := s.raster(at, width, height)
+	return mask
+}
+
+// The tracked box stays whole when an erase stroke cuts out a foreground occluder.
+func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, image.Rectangle) {
+	var box image.Rectangle
 	mask := image.NewAlpha(image.Rect(0, 0, width, height))
 	if at < s.From || at >= s.To {
-		return mask
+		return mask, box
 	}
 	i := sort.Search(len(s.Keys), func(i int) bool { return s.Keys[i].At > at })
 	if i == 0 || s.Keys[i-1].Occluded {
-		return mask
+		return mask, box
 	}
 	a := s.Keys[i-1]
 	var dx, dy, f float64
@@ -169,7 +176,8 @@ func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 				q = MaskPoint{(r.X + (to.X-r.X)*f) * w, (r.Y + (to.Y-r.Y)*f) * h}
 			}
 			pixel := func(x float64) int { return int(math.Ceil(x - media.RasterSampleCenter)) }
-			draw.Draw(mask, image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y)), image.Opaque, image.Point{}, draw.Src)
+			box = image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y))
+			draw.Draw(mask, box, image.Opaque, image.Point{}, draw.Src)
 			continue
 		}
 		alpha := uint8(255)
@@ -183,7 +191,7 @@ func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 			p = q
 		}
 	}
-	return mask
+	return mask, box
 }
 
 // The nearest point on the segment includes its round caps. A click has

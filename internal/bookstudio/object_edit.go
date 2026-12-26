@@ -1,0 +1,330 @@
+package bookstudio
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/media"
+	"overgo/internal/recipe"
+)
+
+type objectEdit struct {
+	ColorOnly   bool        `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
+	Recipe      artifact.ID `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
+	Instruction string      `json:"instruction" says:"Describe the change, replacement or removal."`
+	Replacement artifact.ID `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box before video editing."`
+	Seed        int         `json:"seed,omitzero"`
+}
+
+// Use the same recipe ID for the shape lookup and the actual draw. A
+// text-only generator cannot silently take the place of a missing editor.
+func (st *Studio) editor(ctx context.Context, edit objectEdit, task recipe.Task) (map[string]media.Control, error) {
+	if edit.Recipe.Kind() != artifact.KindRecipe || strings.TrimSpace(edit.Instruction) == "" || edit.Seed < 0 {
+		return nil, errors.New("choose an editor, an instruction and a nonnegative seed")
+	}
+	raw, _, err := st.send(ctx, "/generation/capabilities", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	var list []struct {
+		Task     recipe.Task
+		Recipe   artifact.ID
+		Refusal  string
+		Controls []media.Control
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if c.Recipe == edit.Recipe && c.Task == task && c.Refusal == "" {
+			slots := make(map[string]media.Control, len(c.Controls))
+			for _, v := range c.Controls {
+				slots[v.Name] = v
+			}
+			return slots, nil
+		}
+	}
+	return nil, errors.New("the selected editor is unavailable for this source")
+}
+
+func editImage(data []byte) (image.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Height <= 0 || cfg.Width <= 0 || cfg.Width > artifact.MaxContentBytes/4/cfg.Height {
+		return nil, errors.Join(err, errors.New("choose an image that fits in one decoded file"))
+	}
+	pic, _, err := image.Decode(bytes.NewReader(data))
+	return pic, err
+}
+
+func pngPicture(pic image.Image) ([]byte, error) {
+	var b bytes.Buffer
+	err := png.Encode(&b, pic)
+	return b.Bytes(), err
+}
+
+func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image) (image.Image, error) {
+	slots, err := st.editor(ctx, e, recipe.TaskImageGen)
+	if err != nil {
+		return nil, err
+	}
+	w, h := slots["width"].Bounds, slots["height"].Bounds
+	if slots["reference_1"].Media != "image" || e.Replacement.Valid() && slots["reference_2"].Media != "image" || w == nil || h == nil || w.Step != h.Step {
+		return nil, errors.New("choose a picture editor with enough image reference slots and a declared canvas")
+	}
+	size := source.Bounds().Size()
+	// Fit the entire first reference to the editor's native pixel budget.
+	// The reference and the generated canvas must agree before sampling.
+	area := w.Default * h.Default
+	height, width, err := media.ResizeAligned(size.Y, size.X, w.Step, area, area)
+	if err != nil {
+		return nil, err
+	}
+	if width > artifact.MaxContentBytes/4/height {
+		return nil, errors.New("reference canvas is too large")
+	}
+	req := pictureRequest{Model: e.Recipe.String(), Prompt: e.Instruction, Width: width, Height: height, Seed: int64(e.Seed)}
+	add := func(pic image.Image, label string) error {
+		data, err := pngPicture(pic)
+		if err != nil {
+			return err
+		}
+		id, err := st.keepFile(ctx, data, media.PNGMediaType)
+		if err != nil {
+			return err
+		}
+		req.From = append(req.From, reference{Role: "identity_ref", Label: label, SHA256: id.DigestHex()})
+		return nil
+	}
+	if err := add(media.ResizeBicubic(source, width, height), "source"); err != nil {
+		return nil, err
+	}
+	if e.Replacement.Valid() {
+		data, _, err := st.file(ctx, e.Replacement)
+		if err != nil {
+			return nil, err
+		}
+		pic, err := editImage(data)
+		if err != nil {
+			return nil, err
+		}
+		if err := add(pic, "replacement"); err != nil {
+			return nil, err
+		}
+	}
+	made, err := st.generate(ctx, "/v1/images/generations", req)
+	if err != nil {
+		return nil, err
+	}
+	data, _, err := st.file(ctx, made.id)
+	if err != nil {
+		return nil, err
+	}
+	out, err := editImage(data)
+	if err != nil || out.Bounds().Size() != image.Pt(width, height) {
+		return nil, errors.Join(err, errors.New("editor changed the image canvas"))
+	}
+	return media.ResizeBicubic(out, size.X, size.Y), nil
+}
+
+func (s *TrackedSelection) visibleFrames(frames int) (int, int) {
+	frame := func(at float64) int {
+		return sort.Search(frames, func(i int) bool { return float64(i)/float64(frames) >= at })
+	}
+	start, end := frames, 0
+	for i, k := range s.Keys {
+		if k.Occluded {
+			continue
+		}
+		until := s.To
+		if i+1 < len(s.Keys) {
+			until = s.Keys[i+1].At
+		}
+		if a, b := frame(k.At), frame(until); a < b {
+			start = min(start, a)
+			end = max(end, b)
+		}
+	}
+	return start, end
+}
+
+// A still editor can give a clip one consistent hue without having to
+// regenerate motion or rediscover the subject after each occlusion.
+// Rotate the chroma of the original, keeping luma and local variation.
+// The ordinary final mask still protects hands and unselected frames.
+func (st *Studio) clipHue(ctx context.Context, e objectEdit, dir string, s *TrackedSelection, src media.MP4Shape) (string, error) {
+	start, end := s.visibleFrames(src.Frames)
+	if start >= end {
+		return "", errors.New("select a visible source frame to recolor")
+	}
+	filter := fmt.Sprintf("trim=start_frame=%d:end_frame=%d", start, start+1)
+	if _, err := ffmpeg(ctx, dir, "-i", "source.mp4", "-vf", filter, "-frames:v", "1", "reference.png"); err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "reference.png"))
+	if err != nil {
+		return "", err
+	}
+	before, err := editImage(raw)
+	if err != nil {
+		return "", err
+	}
+	after, err := st.editPicture(ctx, e, before)
+	if err != nil {
+		return "", err
+	}
+	mask := s.MaskAt(float64(start)/float64(src.Frames), src.Width, src.Height)
+	hue := func(pic image.Image) (float64, error) {
+		var u, v int64
+		for i, a := range mask.Pix {
+			if a == 0 {
+				continue
+			}
+			r, g, b, _ := pic.At(i%src.Width, i/src.Width).RGBA()
+			_, cb, cr := color.RGBToYCbCr(uint8(r>>8), uint8(g>>8), uint8(b>>8))
+			u += int64(cb) - 128
+			v += int64(cr) - 128
+		}
+		if u == 0 && v == 0 {
+			return 0, errors.New("choose a colored object and a colored result to transfer hue")
+		}
+		return math.Atan2(float64(v), float64(u)), nil
+	}
+	a, err := hue(before)
+	if err != nil {
+		return "", err
+	}
+	b, err := hue(after)
+	if err != nil {
+		return "", err
+	}
+	return "hue=H=" + strconv.FormatFloat(b-a, 'f', -1, 64) + ",", nil
+}
+
+// Feed exactly one model frame per selected source frame. Reclock by
+// index in both directions so an editor with a lower FPS never drops a
+// hand crossing. Only the last frame is repeated to complete a chunk.
+func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *TrackedSelection, src media.MP4Shape) ([]byte, string, error) {
+	slots, err := st.editor(ctx, e, recipe.TaskVideoGen)
+	if err != nil {
+		return nil, "", err
+	}
+	control := slots["source_artifact"]
+	fit := control.Shape
+	if control.Media != "video" || fit == nil || min(fit.Width, fit.Height, fit.Rate, fit.MinFrames, fit.Step) <= 0 {
+		return nil, "", errors.New("choose a source clip editor with a declared frame grid")
+	}
+	start, end := s.visibleFrames(src.Frames)
+	count := end - start
+	if count < 1 || count > fit.MaxFrames {
+		return nil, "", fmt.Errorf("select between one and %d source frames including intervening occlusions", fit.MaxFrames)
+	}
+	n := fit.MinFrames + (max(0, count-fit.MinFrames)+fit.Step-1)/fit.Step*fit.Step
+	if n > fit.MaxFrames {
+		return nil, "", errors.New("the selection does not fit a whole editor chunk")
+	}
+	// Letterbox to the trained aspect. Keep the offsets and edges on
+	// chroma boundaries so the exact inverse crop exists in 4:2:0.
+	w, h := fit.Width, fit.Height
+	if src.Width*h > src.Height*w {
+		h = src.Height * w / src.Width
+	} else {
+		w = src.Width * h / src.Height
+	}
+	w, h = w&^1, h&^1
+	if w == 0 || h == 0 {
+		return nil, "", errors.New("the source aspect does not fit the editor")
+	}
+	left, top := (fit.Width-w)/2&^1, (fit.Height-h)/2&^1
+	args := []string{"-i", "source.mp4"}
+	graph := fmt.Sprintf("[0:v]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS", start, end)
+	var guide io.Reader
+	if e.Replacement.Valid() {
+		for _, k := range s.Keys {
+			if !k.Occluded && k.Strokes[0].Tool != "box" {
+				return nil, "", errors.New("start each visible mask with a box to position the replacement")
+			}
+		}
+		data, _, err := st.file(ctx, e.Replacement)
+		if err != nil {
+			return nil, "", err
+		}
+		pic, err := editImage(data)
+		if err != nil {
+			return nil, "", err
+		}
+		guide = &maskStream{selection: s, shape: src, index: start, end: end, replacement: pic}
+		args = append(args, "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", fmt.Sprintf("%dx%d", src.Width, src.Height), "-framerate", strconv.Itoa(src.FPS), "-i", "pipe:0")
+		graph += "[base];[base][1:v]overlay=shortest=1"
+	}
+	graph += fmt.Sprintf(",scale=%d:%d%s,pad=%d:%d:%d:%d,setsar=1,tpad=stop_mode=clone:stop=%d,settb=1/%d,setpts=N[v]", w, h, media.ResizeSiting, fit.Width, fit.Height, left, top, n-count, fit.Rate)
+	args = append(args, "-filter_complex", graph, "-map", "[v]", "-r", strconv.Itoa(fit.Rate), "-c:v", "libx264", "-crf", "0", "input.mp4")
+	_, err = ffmpegInput(ctx, dir, guide, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	want := media.MP4Shape{Width: fit.Width, Height: fit.Height, FPS: fit.Rate, Frames: n}
+	check := func(data []byte) error {
+		grid, err := media.MP4FrameGrid(data)
+		if err != nil || grid != want {
+			return errors.Join(err, fmt.Errorf("editor grid %+v, expected %+v", grid, want))
+		}
+		return nil
+	}
+	input, err := os.ReadFile(filepath.Join(dir, "input.mp4"))
+	if err != nil {
+		return nil, "", err
+	}
+	if err := check(input); err != nil {
+		return nil, "", err
+	}
+	id, err := st.keepFile(ctx, input, media.MP4MediaType)
+	if err != nil {
+		return nil, "", err
+	}
+	made, err := st.generate(ctx, "/v1/videos/generations", map[string]any{"model": e.Recipe, "prompt": e.Instruction, "source_artifact": id, "seed": e.Seed, "format": "mp4"})
+	if err != nil {
+		return nil, "", err
+	}
+	data, kind, err := st.file(ctx, made.id)
+	if err != nil || kind != media.MP4MediaType {
+		return nil, "", errors.Join(err, errors.New("the editor must return an MP4"))
+	}
+	if err := check(data); err != nil {
+		return nil, "", err
+	}
+	align := fmt.Sprintf("trim=end_frame=%d,crop=%d:%d:%d:%d,scale=%d:%d%s,tpad=start=%d:stop=%d,settb=1/%d,setpts=N,", count, w, h, left, top, src.Width, src.Height, media.ResizeSiting, start, src.Frames-end, src.FPS)
+	return data, align, nil
+}
+
+// A clip editor sees a single source. Place the replacement in that
+// source under the moving mask, preserving alpha and holes in the mask.
+func (m *maskStream) guide(mask *image.Alpha, box image.Rectangle) []byte {
+	if m.frame == nil {
+		m.frame = image.NewNRGBA(mask.Rect)
+	} else {
+		clear(m.frame.Pix)
+	}
+	b := m.replacement.Bounds()
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			if mask.AlphaAt(x, y).A != 0 {
+				m.frame.Set(x, y, m.replacement.At(b.Min.X+(x-box.Min.X)*b.Dx()/box.Dx(), b.Min.Y+(y-box.Min.Y)*b.Dy()/box.Dy()))
+			}
+		}
+	}
+	return m.frame.Pix
+}

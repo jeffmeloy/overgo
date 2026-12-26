@@ -262,7 +262,7 @@ func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (s playba
 // model trial. Require a clean interruption and restart, then repeat one
 // RGB picture to prove counting callbacks alone cannot pass.
 func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
-	t.Parallel()
+	// Serial: other Chromium processes can delay Web Audio scheduling past a frame deadline.
 	requireWebUILane(t, "observes the live player's canvas and Web Audio clock")
 	h, id := videoOutputFixture(t, media.MP4MediaType, []byte("offline"))
 	c := &h.config.Workflows.(*nativeMediaWorkspace).capabilities[0]

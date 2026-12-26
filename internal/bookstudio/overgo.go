@@ -44,7 +44,11 @@ func (st *Studio) post(ctx context.Context, path string, body any) ([]byte, http
 }
 
 func (st *Studio) send(ctx context.Context, path, contentType string, body io.Reader) ([]byte, http.Header, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, st.Server+path, body)
+	method := http.MethodPost
+	if body == nil {
+		method = http.MethodGet
+	}
+	request, err := http.NewRequestWithContext(ctx, method, st.Server+path, body)
 	if err != nil {
 		return nil, nil, err
 	}

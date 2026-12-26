@@ -26,7 +26,8 @@ type askAlternate struct {
 	Film      string      `json:"film"`
 	Revision  int         `json:"revision"`
 	Source    artifact.ID `json:"source"`
-	Candidate artifact.ID `json:"candidate"`
+	Candidate artifact.ID `json:"candidate,omitzero" says:"An already aligned take. Omit when asking a model to edit the object."`
+	Object    *objectEdit `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
 }
 
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
@@ -38,8 +39,8 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		return artifact.ID{}, ErrChanged
 	}
 	s := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
-	if s == nil || !ask.Candidate.Valid() || ask.Candidate == s.Source {
-		return artifact.ID{}, errors.New("choose a saved selection and a different edited take")
+	if s == nil || ask.Candidate.Valid() == (ask.Object != nil) || ask.Candidate == s.Source {
+		return artifact.ID{}, errors.New("choose a saved selection and either a different edited take or an object edit")
 	}
 	if err := s.check(); err != nil {
 		return artifact.ID{}, err
@@ -48,23 +49,39 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	edited, kind, err := st.file(ctx, ask.Candidate)
-	if err != nil {
-		return artifact.ID{}, err
-	}
-	if s.Still {
-		orig, _, err := image.DecodeConfig(bytes.NewReader(original))
+	var edited []byte
+	var kind string
+	if ask.Object == nil {
+		edited, kind, err = st.file(ctx, ask.Candidate)
 		if err != nil {
 			return artifact.ID{}, err
 		}
-		if config, _, err := image.DecodeConfig(bytes.NewReader(edited)); err != nil || config.Width != orig.Width || config.Height != orig.Height {
-			return artifact.ID{}, errors.Join(err, errors.New("the edited picture must have the source dimensions"))
+	}
+	if s.Still {
+		if ask.Object != nil && ask.Object.ColorOnly {
+			return artifact.ID{}, errors.New("color transfer takes a tracked clip")
+		}
+		// An uploaded candidate keeps the existing full-resolution path.
+		// Check dimensions before allocating its decoded picture.
+		if ask.Object == nil {
+			orig, _, err := image.DecodeConfig(bytes.NewReader(original))
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			if config, _, err := image.DecodeConfig(bytes.NewReader(edited)); err != nil || config.Width != orig.Width || config.Height != orig.Height {
+				return artifact.ID{}, errors.Join(err, errors.New("the edited picture must have the source dimensions"))
+			}
 		}
 		before, _, err := image.Decode(bytes.NewReader(original))
 		if err != nil {
 			return artifact.ID{}, err
 		}
-		after, _, err := image.Decode(bytes.NewReader(edited))
+		var after image.Image
+		if ask.Object != nil {
+			after, err = st.editPicture(ctx, *ask.Object, before)
+		} else {
+			after, _, err = image.Decode(bytes.NewReader(edited))
+		}
 		if err != nil {
 			return artifact.ID{}, err
 		}
@@ -75,34 +92,49 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		out := image.NewNRGBA(box)
 		draw.Draw(out, box, before, box.Min, draw.Src)
 		draw.DrawMask(out, box, after, box.Min, s.MaskAt(0, box.Dx(), box.Dy()), image.Point{}, draw.Over)
-		var data bytes.Buffer
-		if err := png.Encode(&data, out); err != nil {
+		data, err := pngPicture(out)
+		if err != nil {
 			return artifact.ID{}, err
 		}
-		return st.keepFile(ctx, data.Bytes(), media.PNGMediaType)
+		return st.keepFile(ctx, data, media.PNGMediaType)
 	}
 	shape, err := media.MP4FrameGrid(original)
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	candidate, err := media.MP4FrameGrid(edited)
-	if err != nil || kind != media.MP4MediaType || candidate != shape {
-		return artifact.ID{}, errors.Join(err, errors.New("match the original MP4 size, frame rate and frame count"))
+	if ask.Object == nil {
+		candidate, err := media.MP4FrameGrid(edited)
+		if err != nil || kind != media.MP4MediaType || candidate != shape {
+			return artifact.ID{}, errors.Join(err, errors.New("match the original MP4 size, frame rate and frame count"))
+		}
 	}
 	if shape.Width > artifact.MaxContentBytes/shape.Height {
 		return artifact.ID{}, errors.New("one mask frame exceeds the artifact size limit")
 	}
 	var result artifact.ID
 	err = st.stored(ctx, nil, func(dir string) error {
-		for name, data := range map[string][]byte{"source.mp4": original, "edited.mp4": edited} {
-			if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "source.mp4"), original, 0600); err != nil {
+			return err
+		}
+		var align string
+		if ask.Object != nil {
+			if ask.Object.ColorOnly {
+				edited = original
+				align, err = st.clipHue(ctx, *ask.Object, dir, s, shape)
+			} else {
+				edited, align, err = st.editClip(ctx, *ask.Object, dir, s, shape)
+			}
+			if err != nil {
 				return err
 			}
 		}
+		if err := os.WriteFile(filepath.Join(dir, "edited.mp4"), edited, 0600); err != nil {
+			return err
+		}
 		// Keep the browser's YUV420 video and original audio packets.
 		// Change shared chroma only under a fully selected 2x2 block.
-		masks := &maskStream{selection: s, shape: shape}
-		graph := "[0:v]format=yuv420p[a];[1:v]format=yuv420p[b];[2:v]split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
+		masks := &maskStream{selection: s, shape: shape, end: shape.Frames}
+		graph := "[0:v]format=yuv420p[a];[1:v]" + align + "format=yuv420p[b];[2:v]split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
 		_, err := ffmpegInput(ctx, dir, masks, "-i", "source.mp4", "-i", "edited.mp4", "-f", "rawvideo", "-pix_fmt", "gray", "-video_size", fmt.Sprintf("%dx%d", shape.Width, shape.Height), "-framerate", strconv.Itoa(shape.FPS), "-i", "pipe:0", "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-c:v", "libx264", "-crf", "0", "alternate.mp4")
 		if err != nil {
 			return err
@@ -123,18 +155,24 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 
 // FFmpeg pulls one raster at a time, including empty masks during occlusions.
 type maskStream struct {
-	selection *TrackedSelection
-	shape     media.MP4Shape
-	index     int
-	pixels    []byte
+	selection   *TrackedSelection
+	shape       media.MP4Shape
+	index, end  int
+	pixels      []byte
+	replacement image.Image
+	frame       *image.NRGBA
 }
 
 func (m *maskStream) Read(p []byte) (int, error) {
 	if len(m.pixels) == 0 {
-		if m.index == m.shape.Frames {
+		if m.index == m.end {
 			return 0, io.EOF
 		}
-		m.pixels = m.selection.MaskAt(float64(m.index)/float64(m.shape.Frames), m.shape.Width, m.shape.Height).Pix
+		mask, box := m.selection.raster(float64(m.index)/float64(m.shape.Frames), m.shape.Width, m.shape.Height)
+		m.pixels = mask.Pix
+		if m.replacement != nil {
+			m.pixels = m.guide(mask, box)
+		}
 		m.index++
 	}
 	n := copy(p, m.pixels)

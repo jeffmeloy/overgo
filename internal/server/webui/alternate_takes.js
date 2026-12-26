@@ -1,6 +1,6 @@
-// The input is an already edited, aligned source. Only the composited
-// picture is offered for acceptance, and only an edit changes the film.
-export function alternateTakes(overgo, { card, grid, pick, button, edit },
+// Aligned takes and local object edits share one masked comparison. Only
+// accepting the result changes the film.
+export function alternateTakes(overgo, { card, grid, pick, button, edit, editors },
   { selection, duration, options, shots, alternates, film, revision }) {
   const { el, field, controlInput, api } = overgo;
   const { source, still, label, from, to } = selection;
@@ -9,9 +9,35 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit },
   const menu = (label, items, empty) => controlInput({ label, ...pick(items, empty) });
   const kind = menu("Alternate kind", [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]]);
   const name = controlInput({ label: "Alternate name", type: "string", placeholder: "Name this edit" });
-  const references = [...options.values()].filter(s => s.source !== source && !!s.still === !!still);
-  const take = menu("Edited take", references.map(s => [s.source, s.label]), "Upload an edited file");
-  const file = controlInput({ label: "Edited file", attrs: { type: "file", accept: still ? "image/png,image/jpeg" : "video/mp4" } });
+  const recipes = still ? editors.still : [...editors.clip, ...editors.still.map(r => ({
+    ...r, color: true, choice: [r.choice[0], "Transfer hue · " + r.choice[1]]
+  }))];
+  const editor = menu("Object editor", recipes.map(r => r.choice), "Aligned take (no model)");
+  const method = recipes.length ? field("Object editor", editor) : note("No compatible local editor for this source.");
+  const instruction = controlInput({ label: "Edit instruction", type: "prose", rows: 2, placeholder: "Describe what to change, replace or remove." });
+  const boxed = selection.keys.every(k => k.occluded || k.strokes[0].tool === "box");
+  const guidance = note("");
+  function inputs(picture, savedLabel, fileLabel, empty) {
+    const choices = [...options.values()].filter(s => s.source !== source && !!s.still === !!picture);
+    const saved = menu(savedLabel, choices.map(s => [s.source, s.label]), empty);
+    const file = controlInput({ label: fileLabel, attrs: { type: "file", accept: picture ? "image/png,image/jpeg" : "video/mp4" } });
+    saved.onchange = () => { file.value = ""; clear(); };
+    file.onchange = () => { saved.value = ""; clear(); };
+    return { saved, file, fields: grid(field(savedLabel, saved), field(fileLabel, file)) };
+  }
+  const take = inputs(still, "Edited take", "Edited file", "Upload an edited file");
+  const replacement = inputs(true, "Replacement picture", "Replacement file", "No saved picture");
+  const remove = button("Clear replacement", () => {
+    replacement.saved.value = replacement.file.value = "";
+    remove.hidden = true;
+    clear();
+  });
+  remove.hidden = true;
+  replacement.fields.append(remove);
+  replacement.fields.onchange = () => { remove.hidden = !replacement.saved.value && !replacement.file.files.length; };
+  const manual = el("div", {}, note("Import an already edited " + (still ? "picture with the same dimensions." :
+    "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
+  const local = el("div", {}, field("Instruction", instruction), guidance, replacement.fields);
   const target = menu("Use alternate in", [...shots.map(shot => [shot, "Shot " + shot]), ["", "Library only"]]);
   const all = controlInput({ label: "Apply to all matching shots", attrs: { type: "checkbox" } });
   const placement = note("");
@@ -27,13 +53,19 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit },
   describe();
 
   const comparison = el("div"), status = el("p", { role: "status", class: "note", "aria-label": "Alternate status" });
+  const cancel = button("Cancel preview", clear);
   let request;
+  function pending(controller) {
+    request = controller;
+    preview.disabled = !!request;
+    cancel.hidden = !request;
+  }
   function clear() {
     request?.abort();
+    pending(null);
     for (const v of comparison.querySelectorAll("video")) v.pause();
     comparison.replaceChildren();
     status.textContent = "";
-    preview.disabled = false;
   }
   function compare(picture, title, previous) {
     clear();
@@ -55,34 +87,52 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit },
   }
   const preview = button("Preview alternate", async () => {
     clear();
-    const picked = file.files[0];
-    if (!picked && !take.value) { status.textContent = "Choose a saved edit or upload one first."; return; }
-    request = new AbortController();
+    const recipe = editor.value, text = instruction.value.trim();
+    if (recipe && !text) { status.textContent = "Enter an edit instruction first."; instruction.focus(); return; }
+    const { saved, file, fields } = recipe ? replacement : take;
+    const picked = !fields.hidden && file.files[0];
+    let asset = fields.hidden ? "" : saved.value;
+    if (!recipe && !picked && !asset) { status.textContent = "Choose a saved edit or upload one first."; return; }
+    const ask = { film, revision: revision(), source };
+    pending(new AbortController());
     const { signal } = request;
-    preview.disabled = true;
-    status.textContent = "Applying the saved mask…";
+    status.textContent = recipe ? "Editing the selection locally…" : "Applying the saved mask…";
     try {
-      const candidate = take.value || (await api.upload("/artifacts/intake", picked, { signal })).id;
+      if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
-      const picture = await api.post("/bookstudio/alternate", { film, revision: revision(), source, candidate }, { signal });
-      if (preview.isConnected && !signal.aborted) compare(picture, picked?.name || take.selectedOptions[0].text);
+      if (recipe) ask.object = { recipe, color_only: recipes.find(r => r.choice[0] === recipe)?.color, instruction: text, replacement: asset || undefined };
+      else ask.candidate = asset;
+      const picture = await api.post("/bookstudio/alternate", ask, { signal });
+      if (preview.isConnected && !signal.aborted) compare(picture, recipe ? text : picked?.name || saved.selectedOptions[0].text);
     } catch (err) {
       if (!signal.aborted) status.textContent = overgo.friendlyError(err);
     } finally {
-      if (!signal.aborted) preview.disabled = false;
+      if (!signal.aborted) pending(null);
     }
   });
-  take.onchange = () => { file.value = ""; clear(); };
-  file.onchange = () => { take.value = ""; clear(); };
-  kind.onchange = clear;
+  instruction.oninput = instruction.onchange = clear;
+  function showMethod() {
+    clear();
+    method.hidden = kind.value !== "object";
+    if (method.hidden) editor.value = "";
+    const selected = recipes.find(r => r.choice[0] === editor.value);
+    manual.hidden = !!selected;
+    local.hidden = !selected;
+    if (!selected) return;
+    replacement.fields.hidden = still || selected.color ? !selected.replacement : !boxed;
+    guidance.textContent = selected.color ? "Describe the new color. Transfer the hue change from the first visible frame, keeping the original shading and motion." :
+      still ? (selected.replacement ? "Optionally add a second picture as a reference." : "This editor takes only the source picture.") :
+      "Up to " + selected.frames + " source frames, including hidden frames. Original audio stays in place. " +
+      (boxed ? "An optional picture follows the tracked boxes." : "For a replacement picture, start each visible keyframe with a box.");
+  }
+  kind.onchange = editor.onchange = showMethod;
+  showMethod();
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
-  return card("Timeline · Alternate takes",
-    note("Import an already edited " + (still ? "picture with the same dimensions." :
-      "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.") +
-      " Each preview combines the files locally without running a model."),
+  const host = card("Timeline · Alternate takes",
     note(label + " · " + range + " · Only the saved mask changes."),
-    grid(field("Edit", kind), field("Name", name), field("Saved edit", take), field("Edited file", file)),
+    grid(field("Edit", kind), field("Name", name), method), manual, local,
     grid(field("Use in", target), shots.length > 1 && field("Apply to all matching shots", all)),
-    placement, row(preview), status, comparison,
+    placement, row(preview, cancel), status, comparison,
     saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.shot || "Library"), () => compare(a.picture, a.name, a)))));
+  return { host, clear };
 }

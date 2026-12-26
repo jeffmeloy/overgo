@@ -12,20 +12,6 @@
       "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
       "steps": [
         {
-          "id": "object-edit",
-          "title": "Edit, replace or remove a selected object in a still or moving shot.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTrackedObjectEdit$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/latentimage",
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "Extend shared masked image and video editing with a source, time span, tracked mask, text instruction and optional replacement image. Use an ordinary prop crossing behind a hand. Require persistence across occlusion, correct reappearance or clean removal, intact foreground and stable unselected pixels. Preserve timing and audio. Expose only supported operations. Treat general object editing as an Overgo extension beyond character swap."
-        },
-        {
           "id": "character-edit",
           "title": "Replace a character in an existing take while retaining performance and background.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarCharacterReplacement$'",
@@ -37,10 +23,7 @@
             "internal/server",
             "cmd/evaluate"
           ],
-          "rationale": "Compare a masked person swap to rerendering. Accept user masks first and reuse the SAM 3.1 comparison if available. Test Loxi-Edit only for a remaining gap. Serve the winning recipe. Match the selected portrait and retain pose, performance, occlusions, bystanders, background, timing and sound. Pass through frames without the subject when safe. Charge detection and check re-entry. A benchmark alone cannot deliver the edit.",
-          "depends_on": [
-            "avatar-direction/object-edit"
-          ]
+          "rationale": "Compare a masked person swap to rerendering. Accept user masks first and reuse the SAM 3.1 comparison if available. Test Loxi-Edit only for a remaining gap. Serve the winning recipe. Match the selected portrait and retain pose, performance, occlusions, bystanders, background, timing and sound. Pass through frames without the subject when safe. Charge detection and check re-entry. A benchmark alone cannot deliver the edit."
         },
         {
           "id": "wardrobe",
@@ -54,10 +37,7 @@
             "internal/server",
             "cmd/evaluate"
           ],
-          "rationale": "Compare the existing edit route with upstream WearAct on a garment image and moving subject. Expose supported try-on recipes through the shared media route. Check fit through a turn, hands crossing clothing, face and background stability, soundtrack and render cost. Keep a specialist recipe only for a demonstrated gain.",
-          "depends_on": [
-            "avatar-direction/object-edit"
-          ]
+          "rationale": "Compare the existing edit route with upstream WearAct on a garment image and moving subject. Expose supported try-on recipes through the shared media route. Check fit through a turn, hands crossing clothing, face and background stability, soundtrack and render cost. Keep a specialist recipe only for a demonstrated gain."
         }
       ]
     },

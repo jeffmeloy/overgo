@@ -2,14 +2,20 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"image/color"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
 	"overgo/internal/media"
+	"overgo/internal/operation"
+	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 )
 
@@ -22,6 +28,43 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	clip := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 24, 24))
 	edited := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4Variant(t, 160, 96, 24, 24, true))
 	still := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 80, 60, color.RGBA{B: 255, A: 255}))
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	image, video := &ws.capabilities[0], &ws.capabilities[2]
+	image.Name, video.Name = "Still editor", "Clip editor"
+	image.Controls[1].Bounds = &media.Bounds{Default: 80, Step: 4}
+	image.Controls[2].Bounds = &media.Bounds{Default: 60, Step: 4}
+	image.Controls = append(image.Controls, media.Control{Name: "reference_1", Type: media.ControlArtifact, Media: "image"})
+	single := *image
+	single.Name, single.Recipe = "One reference", testutil.ArtifactID(t, artifact.KindRecipe, "single")
+	image.Controls = append(image.Controls, media.Control{Name: "reference_2", Type: media.ControlArtifact, Media: "image"})
+	video.Controls = []media.Control{
+		{Name: "prompt", Type: media.ControlText}, {Name: "seed", Type: media.ControlInteger}, {Name: "format", Type: media.ControlText},
+		{Name: "source_artifact", Type: media.ControlArtifact, Media: "video", Shape: &media.FrameShape{
+			Width: 160, Height: 96, Rate: 24, MinFrames: 12, MaxFrames: 24, Step: 12}},
+	}
+	refused := *video
+	refused.Recipe, refused.Refusal = testutil.ArtifactID(t, artifact.KindRecipe, "refused"), "Unavailable"
+	noGrid := *video
+	noGrid.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "no-grid")
+	noGrid.Controls = slices.Clone(video.Controls)
+	noGrid.Controls[3].Shape = nil
+	ws.capabilities = append(ws.capabilities, single, refused, noGrid)
+	// Echo the prepared clip or second picture through the native routes.
+	ws.answer = func(c WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
+		var request struct {
+			Prompt string
+			Clip   artifact.ID `json:"source_artifact"`
+			Still  artifact.ID `json:"reference_2"`
+		}
+		if err := json.Unmarshal(input, &request); err != nil || request.Prompt != "Replace the sign" {
+			t.Errorf("unexpected edit %s: %v", input, err)
+		}
+		out := request.Clip
+		if c.Task == recipe.TaskImageGen {
+			out = request.Still
+		}
+		return operation.Completion{Run: ws.completion[recipe.TaskImageGen].Run, Outputs: []artifact.ID{out}}, true
+	}
 	left := []bookstudio.MaskStroke{{Tool: "box", Points: []bookstudio.MaskPoint{{X: 0, Y: 0}, {X: .5, Y: 1}}}}
 	before := testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
 		f.Takes["a"] = []bookstudio.Take{{Clip: clip, Frames: 24}}
@@ -32,6 +75,8 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 		f.Production.Selections = []bookstudio.TrackedSelection{
 			{Source: clip, Label: "Crossing", From: .25, To: .75, Keys: []bookstudio.MaskKeyframe{{At: .25, Strokes: left}}},
 			{Source: still, Label: "Sign", Still: true, To: 1, Keys: []bookstudio.MaskKeyframe{{Strokes: left}}},
+			{Source: edited, Label: "Paint", To: 1, Keys: []bookstudio.MaskKeyframe{
+				{Strokes: left}, {At: .5, Strokes: []bookstudio.MaskStroke{{Tool: "paint", Width: .1, Points: []bookstudio.MaskPoint{{X: .5, Y: .5}}}}}}},
 		}
 		return nil
 	}))(t)
@@ -84,12 +129,16 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	check(`scrub(900)`)
 	settle(`ready() && Math.abs(get("B clip").currentTime-.9)<.001`)
 	check(`Math.abs(red(pair()[1],32)-red(pair()[0],32))<5`)
-	for _, viewport := range webuilane.ScreenViewports {
-		findings := testcheck.Must(webuilane.CaptureState(ctx, browser, "", viewport, "alternate"))(t)
-		if len(findings) != 0 {
-			t.Errorf("%s: %v", viewport.Name, findings)
+	layout := func(state string) {
+		t.Helper()
+		for _, viewport := range webuilane.ScreenViewports {
+			findings := testcheck.Must(webuilane.CaptureState(ctx, browser, "", viewport, state))(t)
+			if len(findings) != 0 {
+				t.Errorf("%s: %v", viewport.Name, findings)
+			}
 		}
 	}
+	layout("alternate")
 	check(`(press("Discard alternate"),!get("B clip") && !has("Accept alternate"))`)
 	film := func() *bookstudio.Film { return testcheck.Must(h.studio.Film(ctx, "crossing"))(t) }
 	if film().Revision != before.Revision {
@@ -143,10 +192,10 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	check(`(press("Restore original in a"),true)`)
 	settle(`!asset("Visitor") && !!asset("New sign")`)
 	check(`(press("Undo the last change"),true)`)
-	settle(`!!asset("Visitor") && !overgo.errors.length`)
+	settle(`!!asset("Visitor") && has("Compare Visitor · a") && !overgo.errors.length`)
 	f := film()
 	if len(f.Production.Alternates) != 2 || f.Keep["a"] != clip.String() || f.Keep["b"] != edited.String() ||
-		f.Production.Cuts[0].Picture != clip || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		f.Production.Cuts[0].Picture != clip || len(ws.executed) != 0 {
 		t.Fatal("accepting a library result disturbed the original film or started a model")
 	}
 	for _, a := range f.Production.Alternates {
@@ -154,4 +203,49 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 			t.Fatalf("unexpected library result: %+v", a)
 		}
 	}
+	check(`(set("Alternate kind","object"),laneShown(get("Object editor")) && get("Object editor").options.length===4 &&
+  Array.from(get("Object editor").options).filter(o => o.text.startsWith("Transfer hue")).length===2 &&
+  get("Object editor").options[1].value==="` + video.Recipe.String() + `")`)
+	check(`(set("Object editor","` + video.Recipe.String() + `"),press("Preview alternate"),
+  !laneShown(get("Edited file")) && get("Alternate status").textContent.includes("instruction"))`)
+	check(`(() => {
+  set("Edit instruction"," Replace the sign ");
+  set("Replacement picture","` + still.String() + `");
+  press("Clear replacement");
+  const post = overgo.api.post;
+  overgo.api.post = (path, body, opts) => new Promise(resolve => {
+    window.pending = {path, body, signal:opts.signal, resolve};
+  });
+  press("Preview alternate");
+  overgo.api.post = post;
+  if (!has("Cancel preview") || pending.path!=="/bookstudio/alternate" ||
+      pending.body.candidate || pending.body.object.replacement || pending.body.object.instruction!=="Replace the sign") return false;
+  press("Cancel preview");
+  pending.resolve("` + edited.String() + `");
+  return pending.signal.aborted && !has("Cancel preview");
+})()`)
+	check(`(!has("Accept alternate") && (set("Replacement picture","` + still.String() + `"),press("Preview alternate"),true))`)
+	settle(`ready() && has("Accept alternate")`)
+	layout("object-edit")
+	check(`red(pair()[1],32)<10 && red(pair()[0],32)>40 && (press("Discard alternate"),!get("B clip"))`)
+	check(`(set("Selection source","` + edited.String() + `"),true)`)
+	settle(`!!get("Alternate kind")`)
+	check(`(set("Alternate kind","object"),set("Object editor","` + video.Recipe.String() + `"),
+  !laneShown(get("Replacement file")) && panel.innerText.includes("each visible keyframe with a box") && laneShown(get("Edit instruction")))`)
+	check(`(set("Edit instruction","Replace the sign"),press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`(set("Edit instruction","Remove the sign"),!has("Accept alternate"))`)
+	check(`(set("Selection source","` + still.String() + `"),true)`)
+	settle(`!!get("Alternate kind")`)
+	check(`(set("Alternate kind","object"),set("Object editor","` + single.Recipe.String() + `"),
+  get("Object editor").options.length===3 && !laneShown(get("Replacement file")))`)
+	check(`(set("Object editor","` + image.Recipe.String() + `"),set("Edit instruction","Replace the sign"),
+  attachStudio(panel,"Replacement file","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),press("Preview alternate"),true)`)
+	settle(`panel.querySelector(".ab-b")?.naturalWidth===80 && has("Accept alternate")`)
+	check(`red(panel.querySelector(".ab-b"),10)>245 && red(panel.querySelector(".ab-b"),70)<10`)
+	if film().Revision != f.Revision || !slices.Equal(ws.executed, []recipe.Task{recipe.TaskVideoGen, recipe.TaskVideoGen, recipe.TaskImageGen}) {
+		t.Fatalf("preview changed the film or ran the wrong editors: %v", ws.executed)
+	}
+	check(`(press("Accept alternate"),true)`)
+	settle(`has("Compare Replace the sign · Library") && !asset("New sign") && !overgo.errors.length`)
 }

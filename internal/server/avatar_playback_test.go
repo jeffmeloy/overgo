@@ -38,6 +38,7 @@ const observeAvatarPlayback = `(async () => {
       if (item.event === "frame") {
         active.arrived = item.data.index + 1;
         active.received ??= now();
+        active.last = now();
         active.backlog = Math.max(active.backlog || 0, active.arrived-active.audio.length);
       }
       yield item;
@@ -106,7 +107,7 @@ const observeAvatarPlayback = `(async () => {
     } catch (e) { if (!signal.aborted || e.name !== "AbortError") throw e; }
     r.done = now();
     await Promise.all(r.hashes);
-    return {received:r.received, preload:r.preload, backlog:r.backlog, timeline:r.timeline, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
+    return {received:r.received, last:r.last, preload:r.preload, backlog:r.backlog, timeline:r.timeline, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
             outputEnd:r.outputEnd, cut:r.cut, silent:r.silent, held:r.held, stops:r.stops, hidden:canvas.hidden,
             closed:r.context.state === "closed", width:canvas.width, height:canvas.height};
   };
@@ -131,7 +132,7 @@ type playedAvatar struct {
 	Timeline                                                        avatarTimeline
 	Audio                                                           []playedAudio
 	Pictures                                                        []playedPicture
-	Received, First, Origin, Done, Cut, Silent                      int64
+	Received, Last, First, Origin, Done, Cut, Silent                int64
 	OutputEnd                                                       float64
 	Preload, Backlog, Width, Height, Live, Peak, Held, Stops, Stale int
 	Hidden, Closed                                                  bool
@@ -258,25 +259,36 @@ func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (s playba
 	return s, nil
 }
 
-// The host control uses the same browser, HTTP stream and clock as the
-// model trial. Require a clean interruption and restart, then repeat one
-// RGB picture to prove counting callbacks alone cannot pass.
-func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
-	// Serial: other Chromium processes can delay Web Audio scheduling past a frame deadline.
-	requireWebUILane(t, "observes the live player's canvas and Web Audio clock")
-	h, id := videoOutputFixture(t, media.MP4MediaType, []byte("offline"))
+func avatarPlaybackFixture(t *testing.T) (*Handler, *WorkflowCapability, artifact.ID) {
+	t.Helper()
+	h, _ := videoOutputFixture(t, media.MP4MediaType, []byte("offline"))
 	c := &h.config.Workflows.(*nativeMediaWorkspace).capabilities[0]
 	bindAvatarFixture(t, h, c)
 	portrait := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 32, 32, color.RGBA{R: 75, A: 255}))
+	return h, c, portrait
+}
+
+func avatarPlaybackLine(t *testing.T, h *Handler, frames int) (artifact.ID, media.DecodedAudio) {
+	t.Helper()
 	const rate = 24000
-	pcm := make([]float32, rate)
+	pcm := make([]float32, frames*rate/liveFPS)
 	for i := range pcm {
 		pcm[i] = float32(i%47) / 128
 	}
 	wave := testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t)
 	line, _, err := media.DecodeAudio(t.Context(), wave, uint64(len(wave)))
 	testcheck.NoError(t, err)
-	sound := shotAttachment(t, h, media.WAVMediaType, wave)
+	return shotAttachment(t, h, media.WAVMediaType, wave), line
+}
+
+// The host control uses the same browser, HTTP stream and clock as the
+// model trial. Require a clean interruption and restart, then repeat one
+// RGB picture to prove counting callbacks alone cannot pass.
+func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
+	// Serial: other Chromium processes can delay Web Audio scheduling past a frame deadline.
+	requireWebUILane(t, "observes the live player's canvas and Web Audio clock")
+	h, c, portrait := avatarPlaybackFixture(t)
+	sound, line := avatarPlaybackLine(t, h, liveFPS)
 	c.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
 		clock, err := c.avatar.Plan(r)
 		if err != nil {
@@ -308,7 +320,7 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 		}
 		return nil
 	}
-	play := openAvatarPlayback(t, h, id, portrait)
+	play := openAvatarPlayback(t, h, c.Recipe, portrait)
 	stop := play(sound, true)
 	stats, err := stop.measure(line, true)
 	t.Logf("interrupted after %d pictures, %d buffers scheduled, peak %d live: %+v", len(stop.Pictures), len(stop.Audio), stop.Peak, stats)
@@ -325,13 +337,68 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 	if err == nil || stats.Unique != liveFPS-1 {
 		t.Fatalf("one repeated frame: %+v, %v", stats, err)
 	}
-	wave = testcheck.Must(media.EncodeWAVPCM16(slices.Repeat(pcm, 3), rate))(t)
-	line, _, err = media.DecodeAudio(t.Context(), wave, uint64(len(wave)))
-	testcheck.NoError(t, err)
-	bursts := play(shotAttachment(t, h, media.WAVMediaType, wave), false)
+	sound, line = avatarPlaybackLine(t, h, 3*liveFPS)
+	bursts := play(sound, false)
 	stats = testcheck.Must(bursts.measure(line, false))(t)
 	if bursts.Preload <= liveFPS/2 || bursts.Preload >= bursts.Timeline.Frames || bursts.Backlog > 3*liveFPS {
 		t.Fatalf("burst playback %+v, started at %d of %d, peak queued %d", stats, bursts.Preload, bursts.Timeline.Frames, bursts.Backlog)
+	}
+}
+
+func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
+	// Serial: the output clock and display share the host with other browser tests.
+	requireWebUILane(t, "measures buffered playback of a slow native avatar stream")
+	h, c, portrait := avatarPlaybackFixture(t)
+	// Twelve decoder windows take 8.5 s to play. At ten frames/s the
+	// producer cannot finish in time from a three-second head start.
+	const window, producerFPS = 17, 10
+	const frames = 12 * window
+	sound, line := avatarPlaybackLine(t, h, frames)
+	c.avatar.Stream = func(ctx context.Context, _ string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
+		clock, err := c.avatar.Plan(r)
+		if err != nil {
+			return err
+		}
+		pixels := make([]float32, r.Width*r.Height*3)
+		slow := len(h.operations.List()) == 1
+		start := time.Now()
+		for i := range clock.VisibleFrames {
+			if slow && i > 0 && i%window == 0 {
+				select {
+				case <-time.After(time.Until(start.Add(time.Duration(i) * time.Second / producerFPS))):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			pixels[0] = media.U8ToSignedUnitF32(uint8(i))
+			if err := send(media.AvatarFrame{Index: i, SampleStart: clock.SampleAt(i), SampleEnd: clock.SampleAt(i + 1), RGB: pixels}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	play := openAvatarPlayback(t, h, c.Recipe, portrait)
+	p := play(sound, false)
+	stats, err := p.measure(line, false)
+	t.Logf("producer %d fps, first to last received %s, scheduled after %s, read ahead %d, peak backlog %d, buffered playback %+v",
+		producerFPS, time.Duration(p.Last-p.Received)*time.Microsecond, time.Duration(p.First-p.Received)*time.Microsecond, p.Preload, p.Backlog, stats)
+	testcheck.NoError(t, err)
+	visible := p.Pictures[0].Wall
+	t.Logf("first received to visible %s", time.Duration(visible-p.Received)*time.Microsecond)
+	// The deficit is 119 frames. Allow one burst of safety and one
+	// burst of rounding, but never wait for the entire performance.
+	const deficit = frames * (liveFPS - producerFPS) / liveFPS
+	if p.Preload < deficit || p.Backlog > deficit+2*window || visible >= p.Last {
+		t.Fatalf("expected playback during rendering, preload=%d backlog=%d visible=%d last=%d", p.Preload, p.Backlog, visible, p.Last)
+	}
+	// The same long line delivered at full speed must still apply
+	// backpressure after three seconds, even while audio starts up.
+	fast := play(sound, false)
+	stats = testcheck.Must(fast.measure(line, false))(t)
+	t.Logf("unpaced source, scheduled after %s, read ahead %d, peak backlog %d, playback %+v",
+		time.Duration(fast.First-fast.Received)*time.Microsecond, fast.Preload, fast.Backlog, stats)
+	if fast.Backlog > 3*liveFPS || fast.Pictures[0].Wall >= fast.Last {
+		t.Fatalf("excess read-ahead for a fast producer: %d of %d", fast.Backlog, frames)
 	}
 }
 

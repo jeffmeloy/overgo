@@ -1,10 +1,5 @@
 // A browser session owns one cancellable timed stream. The speech player
 // schedules each picture with its PCM, including the final short interval.
-function bytes(encoded) {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded);
-  return Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
-}
-
 function microphoneWAV(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -15,7 +10,7 @@ function microphoneWAV(blob) {
 }
 
 export function avatarMonitor(overgo) {
-  const { el, api } = overgo;
+  const { el, api, decodeBase64 } = overgo;
   const session = crypto.getRandomValues(new Uint32Array(4)).join("-");
   const canvas = el("canvas", { class: "live-avatar", "aria-label": "Live presenter", hidden: true });
   const brush = canvas.getContext("2d");
@@ -30,26 +25,41 @@ export function avatarMonitor(overgo) {
     // during the first word. Open it only when we have audio to play.
     let player;
     let clock, clip, next = 0, sample = 0;
-    // Video arrives in bursts. Read ahead while the player schedules only
-    // two audio buffers. Measure the producer before starting the clock,
-    // then cover the predicted shortfall and one more inter-burst gap.
-    // Cap unscheduled pictures at three seconds (31 MiB at 288x384).
-    let begin, failure, first, last, interval = 0, cost = 0;
+    // Queue only packed RGB and PCM, never slices of the SSE text.
+    // 128 MiB holds the deficit of a 20 s reply at 8 fps plus a decoder
+    // window, including stereo PCM at 96 kHz. Don't start a clock we
+    // already know we cannot feed if a larger deficit won't fit.
+    const budget = 128 * 1024 * 1024;
+    let begin, failure, first, last, interval = 0, cost = 0, capacity, limit;
     const waiting = [];
     let scheduled = new Promise(resolve => { begin = resolve; });
-    function buffer(frame, picture) {
-      const now = performance.now() / 1000, fps = clock.fps;
-      first ??= now;
-      if (last !== undefined && now - last > 1 / fps) {
-        interval = Math.max(interval, now - last);
-        cost = (now - first) / frame.index;
+    function buffer(frame, rgb) {
+      if (!limit) {
+        const now = performance.now() / 1000, fps = clock.fps;
+        first ??= now;
+        // Measure between burst starts, not across the rapid delivery of
+        // pictures within a burst. Cover the remaining production deficit
+        // plus the longest observed gap, with a second to sample cadence.
+        if (last !== undefined && now - last > 1 / fps) {
+          interval = Math.max(interval, now - last);
+          cost = (now - first) / frame.index;
+        }
+        last = now;
+        const deficit = (clock.frames - next) * Math.max(0, cost - 1 / fps);
+        if (next === clock.frames || next >= Math.max(fps, (interval + deficit) * fps)) {
+          // A fast producer gets the normal three seconds of read-ahead.
+          // For a slower one allow exactly the lead needed at startup.
+          limit = Math.min(capacity, Math.max(3 * fps, next));
+          begin();
+        } else if (next >= capacity) throw new Error("Avatar read-ahead exceeds the playback buffer.");
       }
-      last = now;
-      const deficit = (clock.frames-next) * Math.max(0, cost - 1/fps);
-      if (next === clock.frames || next >= Math.min(3*fps, Math.max(fps, (interval+deficit)*fps))) begin();
       scheduled = scheduled.then(async () => {
         if (failure) return;
         signal.throwIfAborted();
+        const picture = brush.createImageData(clock.width, clock.height);
+        for (let i = 0, j = 0; i < rgb.length;) {
+          picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = 255;
+        }
         player ??= overgo.speechPlayer(signal);
         await player.append(frame, () => {
           canvas.hidden = false;
@@ -57,7 +67,7 @@ export function avatarMonitor(overgo) {
         });
       }).catch(err => { failure = err; });
       waiting.push(scheduled);
-      return waiting.length >= 3*fps ? waiting.shift() : null;
+      return limit && waiting.length >= limit ? waiting.shift() : null;
     }
     try {
       const response = await api.stream("/v1/videos/generations", {
@@ -69,27 +79,27 @@ export function avatarMonitor(overgo) {
       for await (const { event, data } of overgo.sseEvents(response)) {
         signal.throwIfAborted();
         if (event === "created") {
-          if (!id || clock || data.turn_id !== id || data.fps !== 24 || data.width !== 288 || data.height !== 384 ||
+          if (!id || clock || data.turn_id !== id || data.fps !== 24 || data.width !== 288 || data.height !== 384 || ![1, 2].includes(data.channels) ||
               ![data.frames, data.fps, data.sample_rate, data.samples].every(n => Number.isSafeInteger(n) && n > 0) ||
               data.frames !== Math.ceil(data.samples * data.fps / data.sample_rate)) throw new Error("Invalid avatar clock.");
           clock = data;
+          const audioBytes = Math.ceil(clock.sample_rate / clock.fps) * clock.channels * Float32Array.BYTES_PER_ELEMENT;
+          capacity = Math.floor(budget / (clock.width * clock.height * 3 + audioBytes));
+          if (!capacity) throw new Error("Avatar frame exceeds the playback buffer.");
           canvas.width = clock.width; canvas.height = clock.height;
         } else if (event === "frame") {
           if (!clock || data.turn_id !== id || data.index !== next || next >= clock.frames ||
               data.sample_start !== sample || data.sample_end !== (next + 1 === clock.frames ? clock.samples :
                 Math.floor((next + 1) * clock.sample_rate / clock.fps))) throw new Error("Avatar frame out of sequence.");
-          const rgb = bytes(data.rgb24);
+          const rgb = decodeBase64(data.rgb24), pcm = decodeBase64(data.pcm_f32le);
           if (rgb.length !== clock.width * clock.height * 3) throw new Error("Incomplete avatar picture.");
-          const picture = brush.createImageData(clock.width, clock.height);
-          for (let i = 0, j = 0; i < rgb.length;) {
-            picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = rgb[i++]; picture.data[j++] = 255;
-          }
+          if (pcm.byteLength !== (data.sample_end - sample) * clock.channels * Float32Array.BYTES_PER_ELEMENT) throw new Error("Incomplete avatar audio.");
           next++; sample = data.sample_end;
           await buffer({ index: data.index, sample_start: data.sample_start, sample_end: data.sample_end,
-            pcm_f32le: data.pcm_f32le, channels: clock.channels, sample_rate: clock.sample_rate }, picture);
+            pcm_f32le: pcm, channels: clock.channels, sample_rate: clock.sample_rate }, rgb);
           if (failure) throw failure;
         } else if (event === "take" && record && data.turn_id === id && !clip) {
-          clip = new Blob([bytes(data.mp4)], { type: "video/mp4" });
+          clip = new Blob([decodeBase64(data.mp4)], { type: "video/mp4" });
         } else if (event === "completed" && clock && data.id === id && data.state === event &&
                    next === clock.frames && (!record || clip?.size)) {
           await scheduled;

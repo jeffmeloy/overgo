@@ -66,15 +66,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "long-turn",
-          "title": "Keep longer spoken replies synchronized when the renderer falls behind.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserLongAvatarPlayback$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "SQA-1040. Exercise a slow source past the 72-frame buffer. Bound memory, keep audio and video in sync, preserve interruption and report start delay. Buffering cannot establish live throughput."
-        },
-        {
           "id": "moving-prop",
           "title": "Verify replacement and removal of a moving object through occlusion.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
@@ -95,10 +86,7 @@
             "internal/latentimage",
             "internal/cuda"
           ],
-          "rationale": "SQA-1040. Profile at least 200 frames with speech, chat and voice resident. Measure unique frames at playback and at production, backlog, first picture from speech end, gaps, sync, memory and interruption. Improve the limiting native stage. Require sustained generation and playback at 24 fps, with first visible playback inside the three-second read-ahead limit on warm turns. Never count a preloaded clip as live.",
-          "depends_on": [
-            "avatar-quality/long-turn"
-          ]
+          "rationale": "SQA-1040. Profile at least 200 frames with speech, chat and voice resident. Measure unique frames at playback and at production, backlog, first picture from speech end, gaps, sync, memory and interruption. Improve the limiting native stage. Require sustained generation and playback at 24 fps, with first visible playback inside the three-second read-ahead limit on warm turns. Never count a preloaded clip as live."
         }
       ]
     },

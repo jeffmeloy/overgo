@@ -54,6 +54,12 @@
     return { run: completed.run, data: (completed.outputs || []).map((id) => ({ url: overgo.contentURL(id) })) };
   }
 
+  function decodeBase64(encoded) {
+    if (typeof encoded !== 'string') throw new Error('Expected base64 media data.');
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded);
+    return Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+  }
+
   // speechPlayer keeps only the playing chunk and its successor scheduled.
   // Completion drains both buffers; cancellation stops them before closing the context.
   function speechPlayer(signal) {
@@ -104,12 +110,12 @@
       get played() { return played; },
       async append(chunk, picture) {
         await ready; check();
-        if (![1, 2].includes(chunk.channels) || !Number.isInteger(chunk.sample_rate) || chunk.sample_rate <= 0 || typeof chunk.pcm_f32le !== 'string' || !chunk.pcm_f32le.length) throw new Error('Speech stream returned invalid provisional audio.');
+        const bytes = chunk.pcm_f32le, width = Float32Array.BYTES_PER_ELEMENT;
+        if (![1, 2].includes(chunk.channels) || !Number.isInteger(chunk.sample_rate) || chunk.sample_rate <= 0 || !bytes.length) throw new Error('Speech stream returned invalid provisional audio.');
         while (pending.size >= scheduledChunks) { await pending.values().next().value.ended; check(); }
-        const bytes = Uint8Array.from(atob(chunk.pcm_f32le), value => value.charCodeAt(0)), width = Float32Array.BYTES_PER_ELEMENT;
         const length = bytes.length / (width * chunk.channels);
         if (!Number.isInteger(length) || picture && length !== chunk.sample_end - chunk.sample_start) throw new Error('Speech stream returned a partial sample interval.');
-        const buffer = context.createBuffer(chunk.channels, length, chunk.sample_rate), view = new DataView(bytes.buffer);
+        const buffer = context.createBuffer(chunk.channels, length, chunk.sample_rate), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         for (let channel = 0; channel < chunk.channels; channel++) {
           const samples = buffer.getChannelData(channel);
           for (let i = 0; i < length; i++) {
@@ -174,7 +180,7 @@
         if (event === 'created' && data?.operation !== id) throw new Error('Speech operation identity changed.');
         if (event === 'audio') {
           if (data.sequence !== sequence++) throw new Error('Speech chunks arrived out of order.');
-          await player?.append(data);
+          await player?.append({ ...data, pcm_f32le: decodeBase64(data.pcm_f32le) });
           if (lifecycle?.audio) lifecycle.audio();
         } else if (['completed', 'failed', 'cancelled'].includes(event)) {
           if (data?.id !== id || data.state !== event) throw new Error('Speech completion identity changed.');
@@ -1382,6 +1388,7 @@
     return text.trim();
   };
   overgo.streams = { reply, media, responses, replay };
+  overgo.decodeBase64 = decodeBase64;
   overgo.speechPlayer = speechPlayer;
   overgo.synthesize = async (capability, text, signal, voice) => {
     const input = { [overgo.bodyControl(capability.controls)?.name || "input"]: spokenText(text), ...voice };

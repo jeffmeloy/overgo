@@ -8,63 +8,13 @@
   },
   "items": [
     {
-      "id": "avatar-dialogue",
-      "title": "Make the installed H3 shot follow an exact line. Use existing Go stage timings for loads, conditioning, sampling, upscale, decode and mux. Retain both passes’ latents, sound and inputs for speed checks. Share one renderer across movies and avatars.",
-      "steps": [
-        {
-          "id": "client-performance",
-          "title": "Replay BookStudio and Fantasi requests against the same served clip without loading a model.",
-          "verify": "go test -count=1 ./internal/server -run '^TestAvatarClientRoundTrip$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/mediacapability",
-            "internal/media"
-          ],
-          "rationale": "Use real client payloads with a saved portrait, WAV and accepted Drama 3 line. BookStudio drives on-screen speech from that line and mixes it once. Keep voice samples and offscreen narration separate. Fantasi animates a saved still and recovers the clip after reload. Check timestamps, media and source IDs from the served fixture. Share it with the editor tests."
-        }
-      ]
-    },
-    {
-      "id": "avatar-speed",
-      "title": "Optimize the costliest measured stage first. Compare one change at a time. Profile Go hot paths with pprof and -benchmem on saved inputs. Reuse bounded buffers and avoid frame copies and disk round trips. Keep only end-to-end wins. Expose preview and final presets. Never silently downgrade export.",
-      "steps": [
-        {
-          "id": "refpacks",
-          "title": "Reuse unchanged character cards, voice and loaded stages across two lines in a bounded session.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/latentimage",
-            "internal/graphruntime",
-            "internal/server"
-          ],
-          "rationale": "Ref2VA shares audio across passes already. Cache invariant Picture and Audio tensors as safetensors by source, model, encoder, adapter, policy and canvas. Keep prepared voice and hot stages only if headroom and reload cost warrant it. Isolate changed speech, text and history. Check identity changes, eviction, cancellation and close. Compare second-line time and output to uncached within existing bounds. Charge encode, writes, reads, reload, latency and retained VRAM. Keep only net savings."
-        },
-        {
-          "id": "decoder",
-          "title": "Compare first-pass preview, fast decoding and temporal upscale at equal delivered size.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAvatarDecoderTradeoff$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "cmd/evaluate",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "Replay saved first-pass and refined latents with full H3 and compatible Sol-H3 24L or FastH3 8L. For drafts test omitting refinement. If pixels dominate compare lower-resolution generation plus NanoVSR to native delivery. Charge transfers, decode, upscale, playback and peak memory. Check lips, eyes, teeth, seams, identity and shimmer. Confirm first playable frame and total cost once for the winner. Keep full export if detail suffers. Optional weights cannot block the first-pass preview."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-gui",
       "title": "Build the three modes in Overgo. Keep planning, sample offsets and invalidation in Go. Use the existing server browser lane with saved short media for UI behavior and a two-chapter host fixture for export. Never render a model to check an editor change.",
       "steps": [
         {
           "id": "book-dialogue",
           "title": "Carry each quotation into the film once with its speaker and join consecutive shots at the same place.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestEveryLineOfTheBookHasItsShot|TestATakeEndsWithTimeAndClothes)$'",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestEveryLineOfTheBookHasItsShot|TestATakeEndsWithTimeAndClothes|TestARoomOfManyShotsIsOneTake)$'",
           "files": [
             "internal/bookstudio"
           ],
@@ -141,13 +91,63 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets through overlap and trim. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
+          "rationale": "Use Review and Output for draft and final quality, captions, resolution and progress. Split long passages at speech boundaries within model limits. Keep absolute sample offsets through overlap and trim. Carry sound over the 22 repeated frames before trimming so the next opening word survives. Checkpoint approved takes and resume missing ranges. Reuse a short two-chapter fixture with an imported track and a scripted passage. Inspect the exported file for no doubled or lost words, sync within one frame at joins and end, and unchanged approved ranges.",
           "depends_on": [
             "bookstudio-gui/script-reader",
             "bookstudio-gui/audio-reader",
             "bookstudio-gui/mixed-timeline",
             "avatar-dialogue/client-performance"
           ]
+        }
+      ]
+    },
+    {
+      "id": "avatar-dialogue",
+      "title": "Make the installed H3 shot follow an exact line. Use existing Go stage timings for loads, conditioning, sampling, upscale, decode and mux. Retain both passes’ latents, sound and inputs for speed checks. Share one renderer across movies and avatars.",
+      "steps": [
+        {
+          "id": "client-performance",
+          "title": "Replay BookStudio and Fantasi requests against the same served clip without loading a model.",
+          "verify": "go test -count=1 ./internal/server -run '^TestAvatarClientRoundTrip$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/mediacapability",
+            "internal/media"
+          ],
+          "rationale": "Use real client payloads with a saved portrait, WAV and accepted Drama 3 line. BookStudio drives on-screen speech from that line and mixes it once. Keep voice samples and offscreen narration separate. Fantasi animates a saved still and recovers the clip after reload. Check timestamps, media and source IDs from the served fixture. Share it with the editor tests."
+        }
+      ]
+    },
+    {
+      "id": "avatar-speed",
+      "title": "Optimize the costliest measured stage first. Compare one change at a time. Profile Go hot paths with pprof and -benchmem on saved inputs. Reuse bounded buffers and avoid frame copies and disk round trips. Keep only end-to-end wins. Expose preview and final presets. Never silently downgrade export.",
+      "steps": [
+        {
+          "id": "refpacks",
+          "title": "Reuse unchanged character cards, voice and loaded stages across two lines in a bounded session.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestMiniMaxH3RefPacksParity$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/latentimage",
+            "internal/graphruntime",
+            "internal/server"
+          ],
+          "rationale": "Ref2VA shares audio across passes already. Cache invariant Picture and Audio tensors as safetensors by source, model, encoder, adapter, policy and canvas. Keep prepared voice and hot stages only if headroom and reload cost warrant it. Isolate changed speech, text and history. Check identity changes, eviction, cancellation and close. Compare second-line time and output to uncached within existing bounds. Charge encode, writes, reads, reload, latency and retained VRAM. Keep only net savings."
+        },
+        {
+          "id": "decoder",
+          "title": "Compare first-pass preview, fast decoding and temporal upscale at equal delivered size.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAvatarDecoderTradeoff$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "cmd/evaluate",
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "Replay saved first-pass and refined latents with full H3 and compatible Sol-H3 24L or FastH3 8L. For drafts test omitting refinement. If pixels dominate compare lower-resolution generation plus NanoVSR to native delivery. Charge transfers, decode, upscale, playback and peak memory. Check lips, eyes, teeth, seams, identity and shimmer. Confirm first playable frame and total cost once for the winner. Keep full export if detail suffers. Optional weights cannot block the first-pass preview."
         }
       ]
     },

@@ -266,7 +266,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 		if err != nil {
 			return nil, "", err
 		}
-		guide = &maskStream{selection: s, shape: src, index: start, end: end, replacement: pic}
+		guide = &maskStream{selection: s, shape: src, index: start, end: end, render: guideFrames(pic)}
 		args = append(args, "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", fmt.Sprintf("%dx%d", src.Width, src.Height), "-framerate", strconv.Itoa(src.FPS), "-i", "pipe:0")
 		graph += "[base];[base][1:v]overlay=shortest=1"
 	}
@@ -312,19 +312,22 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 
 // A clip editor sees a single source. Place the replacement in that
 // source under the moving mask, preserving alpha and holes in the mask.
-func (m *maskStream) guide(mask *image.Alpha, box image.Rectangle) []byte {
-	if m.frame == nil {
-		m.frame = image.NewNRGBA(mask.Rect)
-	} else {
-		clear(m.frame.Pix)
-	}
-	b := m.replacement.Bounds()
-	for y := box.Min.Y; y < box.Max.Y; y++ {
-		for x := box.Min.X; x < box.Max.X; x++ {
-			if mask.AlphaAt(x, y).A != 0 {
-				m.frame.Set(x, y, m.replacement.At(b.Min.X+(x-box.Min.X)*b.Dx()/box.Dx(), b.Min.Y+(y-box.Min.Y)*b.Dy()/box.Dy()))
+func guideFrames(replacement image.Image) func(*image.Alpha, image.Rectangle) ([]byte, error) {
+	var frame *image.NRGBA
+	b := replacement.Bounds()
+	return func(mask *image.Alpha, box image.Rectangle) ([]byte, error) {
+		if frame == nil {
+			frame = image.NewNRGBA(mask.Rect)
+		} else {
+			clear(frame.Pix)
+		}
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				if mask.AlphaAt(x, y).A != 0 {
+					frame.Set(x, y, replacement.At(b.Min.X+(x-box.Min.X)*b.Dx()/box.Dx(), b.Min.Y+(y-box.Min.Y)*b.Dy()/box.Dy()))
+				}
 			}
 		}
+		return frame.Pix, nil
 	}
-	return m.frame.Pix
 }

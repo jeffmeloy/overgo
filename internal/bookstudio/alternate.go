@@ -23,11 +23,12 @@ import (
 // garment or prop that guided it. Only pixels inside the saved mask enter
 // the alternate. The decision to use the result is a separate project edit.
 type askAlternate struct {
-	Film      string      `json:"film"`
-	Revision  int         `json:"revision"`
-	Source    artifact.ID `json:"source"`
-	Candidate artifact.ID `json:"candidate,omitzero" says:"An already aligned take. Omit when asking a model to edit the object."`
-	Object    *objectEdit `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
+	Film      string         `json:"film"`
+	Revision  int            `json:"revision"`
+	Source    artifact.ID    `json:"source"`
+	Candidate artifact.ID    `json:"candidate,omitzero" says:"An already aligned take."`
+	Object    *objectEdit    `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
+	Character *characterEdit `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
 }
 
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
@@ -39,8 +40,14 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		return artifact.ID{}, ErrChanged
 	}
 	s := find(f.Production.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
-	if s == nil || ask.Candidate.Valid() == (ask.Object != nil) || ask.Candidate == s.Source {
-		return artifact.ID{}, errors.New("choose a saved selection and either a different edited take or an object edit")
+	choices := 0
+	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil} {
+		if supplied {
+			choices++
+		}
+	}
+	if s == nil || choices != 1 || ask.Candidate == s.Source {
+		return artifact.ID{}, errors.New("choose a saved selection and one edited take, object edit or character replacement")
 	}
 	if err := s.check(); err != nil {
 		return artifact.ID{}, err
@@ -51,7 +58,10 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	}
 	var edited []byte
 	var kind string
-	if ask.Object == nil {
+	if ask.Character != nil && s.Still {
+		return artifact.ID{}, errors.New("choose a video performance for character replacement")
+	}
+	if ask.Candidate.Valid() {
 		edited, kind, err = st.file(ctx, ask.Candidate)
 		if err != nil {
 			return artifact.ID{}, err
@@ -102,7 +112,7 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	if ask.Object == nil {
+	if ask.Candidate.Valid() {
 		candidate, err := media.MP4FrameGrid(edited)
 		if err != nil || kind != media.MP4MediaType || candidate != shape {
 			return artifact.ID{}, errors.Join(err, errors.New("match the original MP4 size, frame rate and frame count"))
@@ -128,14 +138,27 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 				return err
 			}
 		}
-		if err := os.WriteFile(filepath.Join(dir, "edited.mp4"), edited, 0600); err != nil {
-			return err
-		}
 		// Keep the browser's YUV420 video and original audio packets.
 		// Change shared chroma only under a fully selected 2x2 block.
 		masks := &maskStream{selection: s, shape: shape, end: shape.Frames}
-		graph := "[0:v]format=yuv420p[a];[1:v]" + align + "format=yuv420p[b];[2:v]split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
-		_, err := ffmpegInput(ctx, dir, masks, "-i", "source.mp4", "-i", "edited.mp4", "-f", "rawvideo", "-pix_fmt", "gray", "-video_size", fmt.Sprintf("%dx%d", shape.Width, shape.Height), "-framerate", strconv.Itoa(shape.FPS), "-i", "pipe:0", "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-c:v", "libx264", "-crf", "0", "alternate.mp4")
+		args := []string{"-i", "source.mp4"}
+		format, inputs := "gray", "[1:v]"+align+"format=yuv420p[b];[2:v]"
+		if ask.Character != nil {
+			closeInput, err := st.characterFrames(ctx, f, dir, *ask.Character, masks)
+			if err != nil {
+				return err
+			}
+			defer closeInput()
+			format, inputs = "rgba", "[1:v]split[pic][alpha];[pic]format=yuv420p[b];[alpha]alphaextract,"
+		} else {
+			if err := os.WriteFile(filepath.Join(dir, "edited.mp4"), edited, 0600); err != nil {
+				return err
+			}
+			args = append(args, "-i", "edited.mp4")
+		}
+		graph := "[0:v]format=yuv420p[a];" + inputs + "split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
+		args = append(args, "-f", "rawvideo", "-pix_fmt", format, "-video_size", fmt.Sprintf("%dx%d", shape.Width, shape.Height), "-framerate", strconv.Itoa(shape.FPS), "-i", "pipe:0", "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-c:v", "libx264", "-crf", "0", "alternate.mp4")
+		_, err := ffmpegInput(ctx, dir, masks, args...)
 		if err != nil {
 			return err
 		}
@@ -155,12 +178,11 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 
 // FFmpeg pulls one raster at a time, including empty masks during occlusions.
 type maskStream struct {
-	selection   *TrackedSelection
-	shape       media.MP4Shape
-	index, end  int
-	pixels      []byte
-	replacement image.Image
-	frame       *image.NRGBA
+	selection  *TrackedSelection
+	shape      media.MP4Shape
+	index, end int
+	pixels     []byte
+	render     func(*image.Alpha, image.Rectangle) ([]byte, error)
 }
 
 func (m *maskStream) Read(p []byte) (int, error) {
@@ -170,8 +192,12 @@ func (m *maskStream) Read(p []byte) (int, error) {
 		}
 		mask, box := m.selection.raster(float64(m.index)/float64(m.shape.Frames), m.shape.Width, m.shape.Height)
 		m.pixels = mask.Pix
-		if m.replacement != nil {
-			m.pixels = m.guide(mask, box)
+		if m.render != nil {
+			var err error
+			m.pixels, err = m.render(mask, box)
+			if err != nil {
+				return 0, err
+			}
 		}
 		m.index++
 	}

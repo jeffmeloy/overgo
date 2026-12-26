@@ -27,6 +27,7 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
+	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/server"
@@ -148,24 +149,8 @@ func checkBallClip(t *testing.T, source, result []byte) int {
 	t.Helper()
 	grid := media.MP4Shape{Width: propW, Height: propH, FPS: 24, Frames: propFrames}
 	const plane = propW * propH
-	read := func(data []byte) ([]byte, []byte) {
-		if shape := testcheck.Must(media.MP4FrameGrid(data))(t); shape != grid {
-			t.Fatalf("source clock or size lost: %+v", shape)
-		}
-		dir := t.TempDir()
-		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "video.mp4"), data, 0600))
-		extract := func(args ...string) []byte {
-			return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Dir: dir, Args: append([]string{"-v", "error", "-i", "video.mp4"}, args...)}))(t)
-		}
-		frames := extract("-map", "0:v", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-")
-		audio := extract("-map", "0:a", "-c:a", "copy", "-f", "adts", "-")
-		if len(frames) != plane*3/2*propFrames || len(audio) == 0 {
-			t.Fatal("missing picture or sound")
-		}
-		return frames, audio
-	}
-	before, a := read(source)
-	after, b := read(result)
+	before, a := readEdit(t, source, grid)
+	after, b := readEdit(t, result, grid)
 	if !bytes.Equal(a, b) {
 		t.Fatal("changed AAC packets")
 	}
@@ -222,31 +207,11 @@ func TestTrackedObjectEdit(t *testing.T) {
 	roots, db := activated.Root(t)
 	video := activated.Capability(t, db, modeltest.Directory(t, "LiveEdit"), recipe.TaskVideoGen)
 	still := activated.Capability(t, db, live.References("flux2-klein-4b", "004c5cd45fc1b6f0"), recipe.TaskImageGen)
-	catalog := server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
-	policy, _, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
-	testcheck.NoError(t, err)
-	h := testcheck.Must(server.New(server.Config{RuntimePolicy: policy, Repository: db, OvergoDBPath: roots.Store, Workflows: server.NewStoreGenerationWorkspace(db, catalog, 16)}, server.GenerationRefused{Reason: "media only"}))(t)
-	defer h.Close()
-	post := func(name string, body, out any) {
-		t.Helper()
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/bookstudio/"+name, bytes.NewReader(testcheck.Must(json.Marshal(body))(t)))
-		req.Header.Set("Content-Type", "application/json")
-		answer := httptest.NewRecorder()
-		h.ServeHTTP(answer, req)
-		if answer.Code != http.StatusOK {
-			t.Fatalf("%s: %s", name, answer.Body.String())
-		}
-		testcheck.NoError(t, json.Unmarshal(answer.Body.Bytes(), out))
-	}
+	post, keep := editStudio(t, roots, db)
 	source := propClip(t)
 	track := ballSelection()
 	photo := ballFrame(2)
 	cover := bookstudio.TrackedSelection{Label: "ball", Still: true, To: 1, Keys: []bookstudio.MaskKeyframe{{Strokes: track.Keys[0].Strokes}}}
-	keep := func(data []byte, kind string) artifact.ID {
-		file := testcheck.Must((artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: "overgo/attachment/v1"}).ContentBytes(data))(t)
-		testcheck.Must(artifact.Publish(ctx, db, artifact.Batch{Key: "test/" + file.Descriptor.ID.String(), Contents: []artifact.Content{file}}))(t)
-		return file.Descriptor.ID
-	}
 	track.Source = keep(source, media.MP4MediaType)
 	cover.Source = keep(pngBytes(t, photo), media.PNGMediaType)
 	var f bookstudio.Saved
@@ -293,4 +258,50 @@ func TestTrackedObjectEdit(t *testing.T) {
 	if selected == 0 || 2*blue <= selected {
 		t.Fatalf("only %d/%d still ball pixels blue", blue, selected)
 	}
+}
+
+func readEdit(t *testing.T, data []byte, grid media.MP4Shape) ([]byte, []byte) {
+	t.Helper()
+	if shape := testcheck.Must(media.MP4FrameGrid(data))(t); shape != grid {
+		t.Fatalf("source clock or size lost: %+v", shape)
+	}
+	dir := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "video.mp4"), data, 0600))
+	extract := func(args ...string) []byte {
+		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Dir: dir, Args: append([]string{"-v", "error", "-i", "video.mp4"}, args...)}))(t)
+	}
+	frames := extract("-map", "0:v", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-")
+	audio := extract("-map", "0:a", "-c:a", "copy", "-f", "adts", "-")
+	if len(frames) != grid.Width*grid.Height*3/2*grid.Frames || len(audio) == 0 {
+		t.Fatal("missing picture or sound")
+	}
+	return frames, audio
+}
+
+func editStudio(t *testing.T, roots dataroot.Roots, db *overgodb.Store) (func(string, any, any), func([]byte, string) artifact.ID) {
+	t.Helper()
+	ctx := t.Context()
+	catalog := server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	policy, _, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
+	testcheck.NoError(t, err)
+	h := testcheck.Must(server.New(server.Config{RuntimePolicy: policy, Repository: db, OvergoDBPath: roots.Store, Workflows: server.NewStoreGenerationWorkspace(db, catalog, 16)}, server.GenerationRefused{Reason: "media only"}))(t)
+	t.Cleanup(func() { h.Close() })
+	post := func(name string, body, out any) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/bookstudio/"+name, bytes.NewReader(testcheck.Must(json.Marshal(body))(t)))
+		req.Header.Set("Content-Type", "application/json")
+		answer := httptest.NewRecorder()
+		h.ServeHTTP(answer, req)
+		if answer.Code != http.StatusOK {
+			t.Fatalf("%s: %s", name, answer.Body.String())
+		}
+		testcheck.NoError(t, json.Unmarshal(answer.Body.Bytes(), out))
+	}
+	keep := func(data []byte, kind string) artifact.ID {
+		file := testcheck.Must((artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: "overgo/attachment/v1"}).ContentBytes(data))(t)
+		testcheck.Must(artifact.Publish(ctx, db, artifact.Batch{Key: "test/" + file.Descriptor.ID.String(), Contents: []artifact.Content{file}}))(t)
+		return file.Descriptor.ID
+	}
+
+	return post, keep
 }

@@ -271,7 +271,7 @@ var Operations = sync.OnceValue(func() []Operation {
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
 			return saved(st.Create(ctx, film, asked.Book))
 		}),
-		operation("alternate", "Edits a selected object locally or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
+		operation("alternate", "Transfers a character performance, edits an object locally or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
 			return st.alternate(ctx, asked)
 		}),
 		operation("edit", "Changes one part of a film: a shot, a look, a model, the take that is kept, a picture, a recording or a clip of your own. It is refused when the part is no longer what it was. What depends on it is made again by the next run.", false, func(ctx context.Context, st *Studio, asked Edit) (any, error) {

@@ -12,20 +12,6 @@
       "title": "Direct a cast and edit shots through existing Go media routes. Preserve source audio. Try installed LiveEdit first. Share an occlusion sequence. Include detection, tracking, skipped frames and packaging. Try a lighter VAE or overlapping decode only for a measured bottleneck.",
       "steps": [
         {
-          "id": "character-edit",
-          "title": "Replace a character in an existing take while retaining performance and background.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarCharacterReplacement$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "Compare a masked person swap to rerendering. Accept user masks first and reuse the SAM 3.1 comparison if available. Test Loxi-Edit only for a remaining gap. Serve the winning recipe. Match the selected portrait and retain pose, performance, occlusions, bystanders, background, timing and sound. Pass through frames without the subject when safe. Charge detection and check re-entry. A benchmark alone cannot deliver the edit."
-        },
-        {
           "id": "wardrobe",
           "title": "Change a character's wardrobe without remaking the performance.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestAvatarWardrobeContinuity$'",

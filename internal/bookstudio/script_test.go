@@ -285,9 +285,12 @@ func TestAStoryWithoutPeopleCastsNobody(t *testing.T) {
 
 func TestAServersModelIsAskedForJSON(t *testing.T) {
 	t.Parallel()
-	replies := []string{`{"choices":[{"message":{"content":"{}"}}]}`, `{"choices":[{"finish_reason":"length","message":{"content":"{"}}]}`, `{"choices":[]}`}
+	replies := []string{`{"choices":[{"message":{"reasoning_content":"separate","content":"{}"}}]}`, `{"choices":[{"finish_reason":"length","message":{"content":"{"}}]}`, `{"choices":[]}`}
 	var got struct {
-		Model          string `json:"model"`
+		Model    string `json:"model"`
+		Template struct {
+			Thinking bool `json:"enable_thinking"`
+		} `json:"chat_template_kwargs"`
 		ResponseFormat struct {
 			JSONSchema struct {
 				Schema json.RawMessage `json:"schema"`
@@ -307,7 +310,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 	st := Studio{Client: server.Client(), Server: server.URL, Key: "key"}
 	ask := st.Chat("qwen")
 	schema := shapeOf(reflect.TypeFor[framingAnswer](), "", map[string][]string{"sizes": {"wide"}, "sides": {"front"}, "subjects": {"b", "a", "b"}}, nil)
-	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" {
+	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" || !got.Template.Thinking {
 		t.Errorf("answered %q as %+v", answer, got)
 	}
 	want := `{"additionalProperties":false,"properties":{"size":{"enum":["wide"],"type":"string"},"side":{"enum":["front"],"type":"string"},"subject":{"enum":["a","b"],"type":"string"}},"required":["size","side","subject"],"type":"object"}`

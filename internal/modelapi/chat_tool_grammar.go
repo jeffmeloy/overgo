@@ -15,20 +15,45 @@ import (
 // chatToolNameCharacters are what a tool's name may hold.
 const chatToolNameCharacters = textcheck.Alphanumeric + "_-"
 
-// parameterLessThan is the rule for a less-than sign within a value and what follows it, until the text parts from
+// beforeClosingTag is the rule for a less-than sign within a value and what follows it, until the text parts from
 // the closing tag: after each prefix of the tag, any byte but the tag's next one, or another less-than sign, which
 // starts the rule again. A value may hold any text but the tag (loop-proof/tool-value-markup): one whose rule admitted
 // no less-than sign at all left the local worker unable to write a Go comparison, a channel receive or <item>.
-func parameterLessThan() string {
-	const again = "tool-parameter-lt"
+func beforeClosingTag(again, closing string) string {
 	// The tag's last byte would close it, so after the rest of it only another byte follows.
-	last := len(parameterClosing) - 1
-	tail := fmt.Sprintf(`[^%c<\x00] | %s`, parameterClosing[last], again)
+	last := len(closing) - 1
+	tail := fmt.Sprintf(`[^%c<\x00] | %s`, closing[last], again)
 	for index := last - 1; index >= 1; index-- {
-		next := parameterClosing[index]
+		next := closing[index]
 		tail = fmt.Sprintf(`[^%c<\x00] | %s | %s ( %s )`, next, again, strconv.Quote(string(next)), tail)
 	}
 	return again + ` ::= "<" ( ` + tail + ` )`
+}
+
+// grammar puts the template's optional reasoning block before the constrained
+// answer. A prompt that already opened the block must close it first.
+func (m reasoningMarkers) grammar(source, answer string, opened bool) (string, string) {
+	const root = "answer-generation-root"
+	prefix := "answer-reasoning " + strconv.Quote(m.close) + " space"
+	if !opened {
+		prefix = "(" + strconv.Quote(m.open) + " " + prefix + ")?"
+	}
+	return strings.Join([]string{source,
+		root + " ::= " + prefix + " " + answer,
+		`answer-reasoning ::= ( [^<\x00] | answer-reasoning-lt )*`,
+		beforeClosingTag("answer-reasoning-lt", m.close),
+	}, "\n"), root
+}
+
+// ChatSchemaGrammar uses the same template and starting channel as the
+// reply parser. Hosts without a declared channel keep the JSON root.
+func ChatSchemaGrammar(output ChatOutputStream, source string) (string, string, bool) {
+	stream, ok := output.(*chatOutputStream)
+	if !ok || stream.channel == nil || !(stream.channel.thinking || stream.channel.atStart) {
+		return source, "root", false
+	}
+	source, root := stream.channel.markers.grammar(source, "root", stream.channel.thinking)
+	return source, root, true
 }
 
 // ChatToolGrammar is the lazy GBNF grammar of tools under the chat template: it activates when the model begins the
@@ -51,16 +76,8 @@ func ChatToolGrammar(template string, tools []ChatTool, required, enableThinking
 		return "", "", nil, err
 	}
 	if required && enableThinking {
-		if hermes {
-			source += "\n" +
-				`tool-generation-root ::= tool-reasoning "</think>" space tool-root` +
-				"\n" + `tool-reasoning ::= [^<\x00]*`
-		} else {
-			source += "\n" +
-				`tool-generation-root ::= ("<think>" tool-reasoning "</think>" space)? tool-root` +
-				"\n" + `tool-reasoning ::= [^<\x00]*`
-		}
-		return source, "tool-generation-root", nil, nil
+		source, root = reasoningMarkers{"<think>", "</think>"}.grammar(source, "tool-root", hermes)
+		return source, root, nil, nil
 	}
 	if required {
 		return source, "tool-root", nil, nil
@@ -194,7 +211,7 @@ func hermesToolGrammar(
 		rules,
 		`space ::= | " " | "\n"{1,2} [ \t]{0,20}`,
 		`tool-parameter-value ::= ( [^<\x00] | tool-parameter-lt )*`,
-		parameterLessThan(),
+		beforeClosingTag("tool-parameter-lt", parameterClosing),
 		`tool-call ::= "<tool_call>" space (`+
 			strings.Join(functionRules, " | ")+
 			`) space "</tool_call>"`,

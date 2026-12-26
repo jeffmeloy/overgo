@@ -453,6 +453,7 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 		writeInvalidRequest(response, err)
 		return
 	}
+	customGrammar := grammarOptionsConfigured(body.samplingParameters)
 	if err := prepareStructuredOutput(
 		&body.samplingParameters,
 		body.JSONSchema,
@@ -460,6 +461,16 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 	); err != nil {
 		writeInvalidRequest(response, err)
 		return
+	}
+	thinkingSchema := false
+	if !customGrammar && body.Grammar != "" && len(toolSelection.active) == 0 &&
+		body.TemplateKwargs[templateThinkingKwarg] == true && h.host.newPromptChatOutputStream != nil {
+		output, err := h.host.newPromptChatOutputStream(normalizedPrompt.Text, normalizedPrompt.TokenIDs, nil)
+		if err != nil {
+			writeInvalidRequest(response, err)
+			return
+		}
+		body.Grammar, body.GrammarRoot, thinkingSchema = modelapi.ChatSchemaGrammar(output, body.Grammar)
 	}
 	if len(toolSelection.active) != 0 {
 		// The tool grammar needs the thinking switch alone; the prompt's formatting carried the other keys, a depth among
@@ -488,7 +499,7 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 		return
 	}
 	defer plan.release()
-	plan.constrainedContent = len(toolSelection.active) == 0 &&
+	plan.constrainedContent = !thinkingSchema && len(toolSelection.active) == 0 &&
 		(len(body.GrammarChoices) != 0 || body.Grammar != "" && !body.GrammarLazy)
 	id := "chatcmpl-" + strconv.FormatUint(h.nextID.Add(1), identifierRadix)
 	if body.Stream {

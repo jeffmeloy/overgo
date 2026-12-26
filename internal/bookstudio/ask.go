@@ -36,10 +36,9 @@ func (st *Studio) Chat(model string) Ask {
 				"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": schema},
 			},
 			"max_tokens": limitsNow().ReplyTokens.count(),
-			// The settings Qwen publishes for answering without thinking first. The presence penalty keeps a small model
-			// from repeating a list's last entry until its tokens run out.
+			// Ask the writer to think separately. Only the answer goes into the script.
 			"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
-			"chat_template_kwargs": map[string]any{"enable_thinking": false},
+			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0},
 		})
 		if err != nil {
 			return "", err

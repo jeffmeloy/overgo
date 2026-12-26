@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/modelapi"
+	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -349,6 +350,55 @@ func TestChatStreamUsageCountsEachChoiceOnce(t *testing.T) {
 	} {
 		if got := request(fields); got.Code != http.StatusBadRequest {
 			t.Errorf("accepted %s: %d", fields, got.Code)
+		}
+	}
+}
+
+func TestChatSchemaAfterThinking(t *testing.T) {
+	t.Parallel()
+	const schema = `,"response_format":{"type":"json_schema","json_schema":{"name":"answer","schema":{"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false}}}`
+	const result = `{"ok":true}`
+	for _, row := range []struct {
+		name, prompt string
+		thought      bool
+		pieces       []string
+		budget       int
+		want, note   string
+	}{
+		{"prefilled", "assistant<think>\n", true, []string{"1 < 2", "</thi", "nk>\n", result}, 5, result, "1 < 2"},
+		{"generated", "assistant", true, []string{"<think>", "check", "</think>", result}, 5, result, "check"},
+		{"cut short", "assistant<think>\n", true, []string{"check", "</think>", result}, 1, "", "check"},
+		{"disabled", "assistant<think>\n</think>\n", false, []string{result}, 2, result, ""},
+	} {
+		for _, streaming := range []bool{false, true} {
+			g := &declaredReasoningGenerator{fakeGenerator: &fakeGenerator{pieces: row.pieces}, template: "<think></think>", prompt: row.prompt}
+			message, finish, _ := runDeclaredReasoningRequest(t, newTestHandler(t, g), streaming, row.budget, schema+fmt.Sprintf(`,"chat_template_kwargs":{"enable_thinking":%t}`, row.thought))
+			if message.Content != row.want || message.ReasoningContent != row.note || row.want == "" && finish != "length" {
+				t.Errorf("%s stream=%t: content %q, reasoning %q, finish %s", row.name, streaming, message.Content, message.ReasoningContent, finish)
+			}
+			// The fake generator emits the pieces it was given. Replay them
+			// through the grammar actually selected for this request.
+			if streaming || row.want == "" {
+				continue
+			}
+			var pieces [][]byte
+			for _, piece := range row.pieces {
+				pieces = append(pieces, []byte(piece))
+			}
+			answer := len(pieces) - 1
+			pieces = append(pieces, []byte(`{"ok":false}`), nil)
+			vocab := testcheck.Must(sampling.NewGBNFVocabulary(pieces, []int{answer + 2}, nil))(t)
+			grammar := testcheck.Must(vocab.Compile(g.gbnfSource, g.gbnfRoot, sampling.GBNFLazyOptions{}))(t)
+			sampler := testcheck.Must(sampling.New(sampling.Config{GBNF: grammar}))(t)
+			for token := range answer {
+				testcheck.NoError(t, sampler.AcceptToken(token))
+			}
+			if sampler.AcceptToken(answer+1) == nil {
+				t.Fatalf("%s accepted the wrong value after the reasoning", row.name)
+			}
+			testcheck.NoError(t, sampler.AcceptToken(answer))
+			testcheck.NoError(t, sampler.AcceptToken(answer+2))
+
 		}
 	}
 }

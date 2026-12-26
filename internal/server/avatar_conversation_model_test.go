@@ -36,6 +36,8 @@ type avatarDraw struct {
 	start, last, end time.Time
 	first, window    time.Duration
 	frames           int
+	uploaded         uint64
+	prefilled        bool
 }
 
 func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avatarDraw {
@@ -43,6 +45,7 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 	stream := renderer.Stream
 	renderer.Stream = func(ctx context.Context, root string, r media.AvatarRequest, send func(media.AvatarFrame) error) error {
 		ctx, stages := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+		before, _ := driver.ProcessTransferBytes()
 		d := avatarDraw{start: time.Now()}
 		err := stream(ctx, root, r, func(f media.AvatarFrame) error {
 			d.last = time.Now()
@@ -59,9 +62,16 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 			return nil
 		})
 		d.end = time.Now()
+		after, _ := driver.ProcessTransferBytes()
+		d.uploaded = after - before
 		parts, traceErr := stages.Parts()
 		if traceErr != nil {
 			t.Error(traceErr)
+		}
+		for _, part := range parts {
+			if part.Name == "Realita refiner compiled" {
+				d.prefilled = true
+			}
 		}
 		t.Logf("Realita frames=%d first=%s first window=%s whole=%s err=%v stages=%+v",
 			d.frames, d.first, d.window, d.end.Sub(d.start), err, parts)
@@ -137,6 +147,7 @@ func TestLocalAvatarConversation(t *testing.T) {
 		return audio
 	}
 	var drift time.Duration
+	var interruptedUpload uint64
 	for _, turn := range []struct {
 		name, question string
 		interrupt      bool
@@ -189,6 +200,9 @@ func TestLocalAvatarConversation(t *testing.T) {
 			reply.Content, time.Since(speechStart), len(voice.PCM), voice.SampleRate)
 		p := play(sound, turn.interrupt)
 		draw := <-draws
+		if turn.name == "cold" && !draw.prefilled {
+			t.Fatal("missing cold transformer prefill")
+		}
 		whole := time.Since(start)
 		line, _, err := media.DecodeAudio(ctx, wave.Data, uint64(len(wave.Data)))
 		testcheck.NoError(t, err)
@@ -212,6 +226,10 @@ func TestLocalAvatarConversation(t *testing.T) {
 			turn.name, time.UnixMicro(p.First).Sub(start), audio.Sub(start), visible.Sub(start), whole, stats,
 			driver.ProcessPeakBytes(), testcheck.Must(processmeasure.SelfPeakWorkingSet())(t))
 		if turn.interrupt {
+			if draw.prefilled {
+				t.Error("interrupt turn reloaded the video model")
+			}
+			interruptedUpload = draw.uploaded
 			cut := time.UnixMicro(p.Cut)
 			t.Logf("interrupt to sources disconnected and canvas cleared=%s player closed=%s renderer stopped=%s",
 				time.UnixMicro(p.Silent).Sub(cut), time.UnixMicro(p.Done).Sub(cut), draw.end.Sub(cut))
@@ -219,6 +237,13 @@ func TestLocalAvatarConversation(t *testing.T) {
 				t.Error("interruption did not stop the live render")
 			}
 			continue
+		}
+		if turn.name == "warm" {
+			t.Logf("uploads before interruption %d, after restart %d", interruptedUpload, draw.uploaded)
+			// Only a fresh transformer refines the two fixed prompts.
+			if draw.prefilled || draw.uploaded == 0 || interruptedUpload == 0 {
+				t.Error("an interrupted conversation reloaded the video model")
+			}
 		}
 		if draw.window == 0 || !audio.Before(draw.last) || !visible.Before(draw.last) || audio.Before(draw.start) || visible.Before(draw.start) {
 			t.Errorf("%s: first playback must be inside rendering", turn.name)

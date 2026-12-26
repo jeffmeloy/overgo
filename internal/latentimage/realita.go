@@ -234,7 +234,7 @@ func OpenRealita(ctx context.Context, path string, r H3AVRequest, motionHidden [
 }
 
 // ReleaseTurn drops every speech-dependent cache and the noise stream.
-// Call only between completed chunks or after the draw has ended.
+// Call only once sampling has returned and no device call is in flight.
 func (d *Realita) ReleaseTurn() error {
 	var err error
 	if d.noise != nil {

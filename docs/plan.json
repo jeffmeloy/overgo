@@ -12,17 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "browser-restart",
-          "title": "Keep the live portrait resident when browser interruption arrives during sampling.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",
-          "files": [
-            "internal/server",
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "SQA-1040. Cutting browser playback during sampling forced a 10.00 s reload to the next draw’s first frame. Verify real interruption with the chat, recognizer and voice present. Check that the next turn reuses its transformer, releases prior speech and plays the new reply in sync. Evict on device or cleanup failure. Keep the sustained test independent."
-        },
-        {
           "id": "sustained",
           "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",

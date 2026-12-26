@@ -193,7 +193,7 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 	idle.release, release = release, nil
 	var interrupted error
 	// Return cancellation even when cleanup fails. Only a clean stop
-	// at a delivery boundary can reuse an interrupted draw.
+	// between device operations can reuse an interrupted draw.
 	defer func() {
 		if interrupted != nil {
 			err = errors.Join(err, interrupted)
@@ -262,15 +262,19 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		idle.codec, decoder.release = decoder.codec, nil
 	}
 	defer func() { err = errors.Join(err, decoder.Close()) }()
+	stopTurn := func() error {
+		interrupted = context.Cause(ctx)
+		return idle.model.ReleaseTurn()
+	}
 	for i := range plan.Chunks {
-		if err := context.Cause(ctx); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return stopTurn()
 		}
 		end = processmeasure.Stage(ctx, "Realita audio wait")
 		chunk, ok := <-audio
 		end()
 		if !ok {
-			return context.Cause(ctx)
+			return stopTurn()
 		}
 		if chunk.err != nil {
 			return fmt.Errorf("realita audio chunk %d: %w", i, chunk.err)
@@ -278,6 +282,12 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		end = processmeasure.Stage(ctx, "Realita sample")
 		rows, err := idle.model.Sample(ctx, chunk.latent)
 		end()
+		// Worker.Do joins a submitted operation even on cancellation. A
+		// bare cancellation here stopped between submissions. A wrapped
+		// device or cleanup failure must still evict the whole session.
+		if ctx.Err() == context.Canceled && (err == nil || err == context.Canceled) {
+			return stopTurn()
+		}
 		if err != nil {
 			return fmt.Errorf("realita video chunk %d: %w", i, err)
 		}

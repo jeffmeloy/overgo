@@ -35,7 +35,7 @@ import (
 type avatarDraw struct {
 	start, last, end time.Time
 	first, window    time.Duration
-	frames           int
+	frames, unique   int
 	uploaded         uint64
 	prefilled        bool
 }
@@ -47,8 +47,14 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 		ctx, stages := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
 		before, _ := driver.ProcessTransferBytes()
 		d := avatarDraw{start: time.Now()}
+		seen := make(map[string]bool)
+		rgb := make([]byte, r.Width*r.Height*media.RGBChannels)
 		err := stream(ctx, root, r, func(f media.AvatarFrame) error {
 			d.last = time.Now()
+			if err := media.EncodePlanarRGB8Into(rgb, f.RGB, r.Height, r.Width, media.SignedUnitF32ToU8); err != nil {
+				return err
+			}
+			seen[artifact.SHA256Hex(rgb)] = true
 			if err := send(f); err != nil {
 				return err
 			}
@@ -62,6 +68,7 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 			return nil
 		})
 		d.end = time.Now()
+		d.unique = len(seen)
 		after, _ := driver.ProcessTransferBytes()
 		d.uploaded = after - before
 		parts, traceErr := stages.Parts()
@@ -88,7 +95,18 @@ func observeAvatarDraw(t *testing.T, renderer *media.AvatarRenderer) <-chan avat
 // Cold includes the first model loads, after fixture registration and page
 // setup. Headless playback measures Web Audio output and canvas presentation.
 func TestLocalAvatarConversation(t *testing.T) {
-	// Serial: the process peaks cover all four models. CUDA work uses card zero.
+	// Serial: process peaks cover all four models on card zero.
+	checkAvatarConversation(t, false)
+}
+
+// TestLocalAvatarPreview measures throughput with a completed waveform.
+// Speech-to-picture latency includes the entire synthesis and is reported separately.
+func TestLocalAvatarPreview(t *testing.T) {
+	// Serial: process peaks cover all four models on card zero.
+	checkAvatarConversation(t, true)
+}
+
+func checkAvatarConversation(t *testing.T, preview bool) {
 	ctx := t.Context()
 	lib := testcheck.Must(driver.Open())(t)
 	defer lib.Close()
@@ -123,7 +141,7 @@ func TestLocalAvatarConversation(t *testing.T) {
 	raw := read("early.wav", "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85")
 	input, _, err := media.DecodeAudio(ctx, raw, uint64(len(raw)))
 	testcheck.NoError(t, err)
-	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait)
+	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait, preview)
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
 		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
@@ -155,7 +173,14 @@ func TestLocalAvatarConversation(t *testing.T) {
 		{"cold", "", false},
 		{"interrupt", "What can you see from the tower?", true},
 		{"warm", "Tell me how you light the lamp.", false},
+		{"long", "Describe your whole night when a storm reaches the lighthouse.", false},
 	} {
+		if turn.name == "long" {
+			if !preview {
+				break
+			}
+			history[0].Content = "You are Ines, a fictional lighthouse keeper. Give a detailed account in three complete sentences of twelve to fifteen words each."
+		}
 		samples, rate := input.Samples, int(input.Format.SampleRate)
 		if turn.question != "" {
 			visitor := speak(turn.question, "marius")
@@ -247,6 +272,16 @@ func TestLocalAvatarConversation(t *testing.T) {
 		}
 		if draw.window == 0 || !audio.Before(draw.last) || !visible.Before(draw.last) || audio.Before(draw.start) || visible.Before(draw.start) {
 			t.Errorf("%s: first playback must be inside rendering", turn.name)
+		}
+		if turn.name == "long" {
+			// The first decoder window arrives as a burst. It cannot
+			// subsidize a slower steady rate during the rest of the reply.
+			span := draw.last.Sub(draw.start) - draw.window
+			rate := float64(draw.unique-17) / span.Seconds()
+			t.Logf("produced %d unique frames of %d, %.2f fps after the first window, displayed %.2f fps", draw.unique, draw.frames, rate, stats.FPS)
+			if span <= 0 || draw.unique < 200 || draw.unique != draw.frames || draw.frames != p.Timeline.Frames || rate < liveFPS {
+				t.Error("insufficient sustained live production")
+			}
 		}
 		elapsed := time.Duration(p.Pictures[len(p.Pictures)-1].Wall-p.Pictures[0].Wall) * time.Microsecond
 		drift += max(0, elapsed-time.Duration(len(p.Pictures)-1)*time.Second/liveFPS)

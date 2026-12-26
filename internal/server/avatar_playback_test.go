@@ -98,11 +98,11 @@ const observeAvatarPlayback = `(async () => {
       r.held = r.live;
     }
   };
-  window.playTurn = async (model, portrait, sound, interrupt) => {
+  window.playTurn = async (model, portrait, sound, interrupt, preview) => {
     const controller = new AbortController(), signal = controller.signal, note = {};
     const r = active = {controller, signal, interrupt, pictures:[], audio:[], hashes:[], live:0, peak:0, stops:0};
     try {
-      await monitor.play(model, portrait, sound, signal, false, note);
+      await monitor.play(model, portrait, sound, signal, false, note, preview);
       if (note.textContent) throw Error(note.textContent);
     } catch (e) { if (!signal.aborted || e.name !== "AbortError") throw e; }
     r.done = now();
@@ -129,6 +129,7 @@ type playedPicture struct {
 }
 
 type playedAvatar struct {
+	preview                                                         bool
 	Timeline                                                        avatarTimeline
 	Audio                                                           []playedAudio
 	Pictures                                                        []playedPicture
@@ -138,7 +139,7 @@ type playedAvatar struct {
 	Hidden, Closed                                                  bool
 }
 
-func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID) func(artifact.ID, bool) playedAvatar {
+func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, preview bool) func(artifact.ID, bool) playedAvatar {
 	t.Helper()
 	server := httptest.NewServer(h)
 	t.Cleanup(server.Close)
@@ -150,7 +151,8 @@ func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID) 
 	return func(sound artifact.ID, interrupt bool) playedAvatar {
 		t.Helper()
 		var p playedAvatar
-		testcheck.NoError(t, browser.Evaluate(ctx, fmt.Sprintf("playTurn(%q,%q,%q,%t)", recipe, portrait, sound, interrupt), &p))
+		testcheck.NoError(t, browser.Evaluate(ctx, fmt.Sprintf("playTurn(%q,%q,%q,%t,%t)", recipe, portrait, sound, interrupt, preview), &p))
+		p.preview = preview
 		state := testcheck.Must(h.operations.Wait(ctx, p.Timeline.Turn))(t)
 		if interrupt && (state.State != operation.StateCancelled || len(state.Outputs) != 0) || !interrupt && state.State != operation.StateCompleted {
 			t.Fatalf("interrupted=%t, operation %+v", interrupt, state)
@@ -187,8 +189,12 @@ func (p playedAvatar) audible(line media.DecodedAudio) time.Time {
 // clock. A short final buffer cannot buy an extra frame per second.
 func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (s playbackStats, err error) {
 	rate := int(line.Format.SampleRate)
+	w, h := 288, 384
+	if p.preview {
+		w, h = 192, 256
+	}
 	n := len(line.Samples)
-	if line.Format.Channels != 1 || rate < liveFPS || n < rate || p.Width != 288 || p.Height != 384 || len(p.Audio) == 0 ||
+	if line.Format.Channels != 1 || rate < liveFPS || n < rate || p.Width != w || p.Height != h || len(p.Audio) == 0 ||
 		p.Timeline.FPS != liveFPS || p.Timeline.SampleRate != rate || p.Timeline.Channels != 1 || p.Timeline.Samples != n ||
 		p.Live != 0 || !p.Closed || p.Stale != 0 || p.First <= 0 || p.Done <= p.First || p.Origin <= 0 {
 		return s, fmt.Errorf("invalid playback: %dx%d %d samples at %d Hz, live=%d closed=%t stale=%d", p.Width, p.Height, n, rate, p.Live, p.Closed, p.Stale)
@@ -320,7 +326,7 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 		}
 		return nil
 	}
-	play := openAvatarPlayback(t, h, c.Recipe, portrait)
+	play := openAvatarPlayback(t, h, c.Recipe, portrait, false)
 	stop := play(sound, true)
 	stats, err := stop.measure(line, true)
 	t.Logf("interrupted after %d pictures, %d buffers scheduled, peak %d live: %+v", len(stop.Pictures), len(stop.Audio), stop.Peak, stats)
@@ -377,7 +383,7 @@ func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
 		}
 		return nil
 	}
-	play := openAvatarPlayback(t, h, c.Recipe, portrait)
+	play := openAvatarPlayback(t, h, c.Recipe, portrait, false)
 	p := play(sound, false)
 	stats, err := p.measure(line, false)
 	t.Logf("producer %d fps, first to last received %s, scheduled after %s, read ahead %d, peak backlog %d, buffered playback %+v",

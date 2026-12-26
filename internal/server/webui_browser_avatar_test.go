@@ -174,7 +174,7 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	settle(`probe.requests.length === 3 && probe.mic === 1`)
 	check(`(() => { button('Voice turns').click(); return true; })()`)
 	settle(`probe.requests.length === 4 && !probe.live && button("Stop avatar").hidden`)
-	check(`probe.requests.every(r => !r.body.record) && probe.speech.map(s=>s.text).join('|') === 'Good morning.|Good morning.|Good morning.|Welcome!' &&
+	check(`probe.requests.every(r => !r.body.record && r.body.width === 288 && r.body.height === 384) && probe.speech.map(s=>s.text).join('|') === 'Good morning.|Good morning.|Good morning.|Welcome!' &&
     probe.starts.slice(-25).every((s,i)=>s.n === (i===24?1:Math.floor((i+1)*16000/24)-Math.floor(i*16000/24)) && s.first === (Math.floor(i*16000/24)%64)/128) &&
     probe.videoUploads === 0 && probe.pictures.includes(255) && !overgo.errors.length`)
 	if cancelled.Load() != 2 {
@@ -182,12 +182,13 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 	}
 	// A failed first picture falls back to exactly one speech buffer. Stop
 	// while it is playing, before the next phrase can take over.
-	check(`(window.beforeFallback = probe.starts.length, true)`)
+	check(`(window.beforeFallback = probe.starts.length, button("Fast preview · 192 × 256").click(), true)`)
 	say(t, ctx, browser, "Keep talking")
 	settle(`panel.textContent.includes("playing speech only") && probe.live === 1`)
 	check(`(() => {
     button('Stop avatar').click();
-    return probe.starts.length === beforeFallback+1 && !probe.live && get("Live presenter").hidden;
+    return probe.requests[4].body.width === 192 && probe.requests[4].body.height === 256 &&
+      probe.starts.length === beforeFallback+1 && !probe.live && get("Live presenter").hidden;
   })()`)
 	check(`(location.hash = "bookstudio",true)`)
 	settle(`!!document.querySelector("#panel-bookstudio [aria-label='Rehearsal status']")`)

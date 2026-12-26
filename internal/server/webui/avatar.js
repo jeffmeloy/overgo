@@ -18,7 +18,8 @@ export function avatarMonitor(overgo) {
     canvas.hidden = true;
     brush.clearRect(0, 0, canvas.width, canvas.height);
   }
-  async function play(model, portrait, sound, signal, record, note) {
+  async function play(model, portrait, sound, signal, record, note, preview = false) {
+    const [width, height] = preview ? [192, 256] : [288, 384];
     signal.throwIfAborted();
     const done = overgo.awaited();
     // A device left silent through model startup can change output latency
@@ -73,13 +74,13 @@ export function avatarMonitor(overgo) {
       const response = await api.stream("/v1/videos/generations", {
         session_id: session, model, reference_1: portrait, record,
         ...(sound instanceof Blob ? { microphone_wav: await microphoneWAV(sound) } : { driving_audio: sound }),
-        width: 288, height: 384, prompt: "A front-facing portrait.", motion: "The presenter speaks to the camera."
+        width, height, prompt: "A front-facing portrait.", motion: "The presenter speaks to the camera."
       }, { signal, events: true });
       const id = response.headers.get("X-Overgo-Operation");
       for await (const { event, data } of overgo.sseEvents(response)) {
         signal.throwIfAborted();
         if (event === "created") {
-          if (!id || clock || data.turn_id !== id || data.fps !== 24 || data.width !== 288 || data.height !== 384 || ![1, 2].includes(data.channels) ||
+          if (!id || clock || data.turn_id !== id || data.fps !== 24 || data.width !== width || data.height !== height || ![1, 2].includes(data.channels) ||
               ![data.frames, data.fps, data.sample_rate, data.samples].every(n => Number.isSafeInteger(n) && n > 0) ||
               data.frames !== Math.ceil(data.samples * data.fps / data.sample_rate)) throw new Error("Invalid avatar clock.");
           clock = data;
@@ -138,12 +139,15 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
   const enable = action("chip", { "aria-pressed": "false", text: "Live avatar", onclick: () => {
     if (enabled) end();
     enabled = !enabled;
-    change.hidden = !enabled || !portrait;
+    change.hidden = preview.hidden = !enabled || !portrait;
     enable.setAttribute("aria-pressed", String(enabled));
     if (enabled && !portrait) file.click();
   } });
   const change = action("quiet", { text: "Change portrait", hidden: true, onclick: () => file.click() });
-  const host = el("div", { class: "row" }, monitor.canvas, enable, change, file, stop, note);
+  const preview = action("chip", { text: "Fast preview · 192 × 256", hidden: true, "aria-pressed": "false", onclick: () => {
+    preview.setAttribute("aria-pressed", String(preview.getAttribute("aria-pressed") !== "true"));
+  } });
+  const host = el("div", { class: "row" }, monitor.canvas, enable, change, preview, file, stop, note);
   composer.element.prepend(host);
   let enabled = false, showing = false, portrait, active;
   function interrupt() {
@@ -161,7 +165,7 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
     if (!file.files[0]) return;
     interrupt(); monitor.clear();
     portrait = { file: file.files[0] };
-    change.hidden = false;
+    change.hidden = preview.hidden = false;
     note.textContent = "Ready · use a portrait you have permission to animate";
   };
   file.oncancel = () => { if (!portrait) enable.click(); };
@@ -176,6 +180,7 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
     if (!showing || !enabled || !portrait || host.hidden) return;
     monitor.clear();
     const selection = portrait, spoken = composer.takeVoiceTurn();
+    const fast = preview.getAttribute("aria-pressed") === "true";
     const controller = active = new AbortController(), { signal } = controller;
     let queue = Promise.resolve(), pending = "", listening = false;
     stop.hidden = false;
@@ -195,7 +200,7 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
         const sound = await overgo.synthesize(speech, text, signal);
         signal.throwIfAborted();
         note.textContent = "Live avatar · speaking";
-        await monitor.play(model, selection.id, sound, signal, false, note);
+        await monitor.play(model, selection.id, sound, signal, false, note, fast);
       }).catch(err => {
         if (signal.aborted) return;
         interrupt(); note.textContent = overgo.friendlyError(err);

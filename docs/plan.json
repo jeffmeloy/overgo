@@ -12,15 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "preview",
-          "title": "Offer an opt-in 192x256 portrait for sustained Chat playback and keep full-size defaults.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarPreview$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "Measure steady production after the first window separately from response latency. Require 200+ unique native pictures at 24 fps with bounded backlog, synchronized original sound, interruption and warm restart. Report speech end to first visible picture. The sustained row retains the three-second requirement."
-        },
-        {
           "id": "causal-speech",
           "title": "Start native portrait sampling as speech arrives and end on the last real sample.",
           "verify": "go test -count=1 ./internal/latentvideo -run '^TestRealita(GrowingSpeech|AudioHandoff|AudioWindow|RequestBoundary)$' \u0026\u0026 go test -count=1 ./internal/latentimage -run Realita",

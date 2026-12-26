@@ -51,6 +51,35 @@
       ]
     },
     {
+      "id": "interface-drift",
+      "title": "Share model capabilities and media ownership before adding more Studio callers.",
+      "steps": [
+        {
+          "id": "server-surface",
+          "title": "Consolidate optional server capabilities and request mapping without losing partial model support.",
+          "verify": "go test -count=1 ./internal/server -run '^TestOptionalModelCapabilities$'",
+          "files": [
+            "internal/server",
+            "internal/modelapi",
+            "internal/bookstudio",
+            "internal/mediacapability"
+          ],
+          "rationale": "Start with embedding, ranking, chat formatting, streams, grammar and hidden states. Reuse modelapi and media contracts. Remove redundant copies and cancellation detachment where safe. Check partial providers, absence, cancellation, stream equivalence and exact request mapping. Keep Studio on the existing BookStudio operations."
+        },
+        {
+          "id": "latent-media-runtime",
+          "title": "Share video and image session cleanup, codec ownership and conditioning inputs.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestMediaRuntimeOwnership$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/latentimage",
+            "internal/mediacapability"
+          ],
+          "rationale": "Consolidate duplicated CUDA ownership, codec and edit paths while retaining model-specific residency and tensor shapes. Check partial setup, cancellation, repeated release, request identity and bitwise output. Keep independent reference calculations. Use existing model checks for affected kernels."
+        }
+      ]
+    },
+    {
       "id": "studio-canvas",
       "title": "Create, edit and animate stills without leaving the project.",
       "steps": [
@@ -546,6 +575,46 @@
             "studio-production/export",
             "studio-edits/replace"
           ]
+        }
+      ]
+    },
+    {
+      "id": "interface-runtime",
+      "title": "Reduce repeated runtime and result mapping across evaluation, projection and inference.",
+      "steps": [
+        {
+          "id": "evaluate-runtime-and-reports",
+          "title": "Share evaluated-task execution and benchmark observation fields.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestEvaluationRuntimeReports$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "cmd/benchmark",
+            "internal/benchmarkrecord"
+          ],
+          "rationale": "Consolidate duplicated session setup, execution, cancellation and result construction. Preserve typed task differences, benchmark schema, metric units, exclusions and denominators. Compare reports and requests with existing fixtures."
+        },
+        {
+          "id": "projector-runner-table",
+          "title": "Use one projector dispatch table for shared specification and runner behavior.",
+          "verify": "go test -count=1 ./internal/projector -run '^TestProjectorRunnerContracts$'",
+          "files": [
+            "internal/projector"
+          ],
+          "rationale": "Consolidate shared spec, runner and plan construction under the existing descriptor catalog. Preserve distinct preprocessing and geometry. Test every registered route, refusal and shape against independent fixture calculations."
+        },
+        {
+          "id": "inference-model-and-without-cancel",
+          "title": "Share model options, metadata and release semantics across inference and validation.",
+          "verify": "go test -count=1 ./internal/inference -run '^TestInferenceSessionContracts$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "cmd/validate",
+            "cmd/evaluate"
+          ],
+          "rationale": "Remove redundant session wrappers and copies of properties, rotary and attention options. Audit cancellation detachment and cleanup signatures. Protect necessary release after cancellation. Test error and cancellation paths, allocation balance, metadata equality and numeric parity."
         }
       ]
     },

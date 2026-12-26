@@ -126,6 +126,15 @@ func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compar
 	key, change, err := r.SolverRepairVectors(t.Context(), prefix, want[i], row.answer[i])
 	testcheck.NoError(t, err)
 	m := testcheck.Must(solverModule(key, change, solverBound))(t)
+	withSolverModule(t, r, m, key, prefix, want[i], row.answer[i], compare)
+	restored := solverContinuation(t, r, row.task, "rollback", "", row.start, nil)
+	if !slices.Equal(restored.answer, row.answer) {
+		t.Fatal("rollback changed the original completion")
+	}
+	t.Log("exact rollback of projection, logits and completion")
+}
+
+func withSolverModule(t *testing.T, r *inference.Runner, m peft.Module, key []float32, prefix []tokenizer.TokenID, want, got tokenizer.TokenID, compare func()) {
 	modules := []peft.Module{m, randomSolverModule(m, 1), randomSolverModule(m, 2)}
 	pairs := make([]model.LoRAWeight, len(modules))
 	for id, mod := range modules {
@@ -149,11 +158,6 @@ func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compar
 		if len(r.LoRAAdapters()) != 0 || !solverBits(base, project()) || !solverBits(before, solverLogits(t, r, prefix, false)) {
 			t.Fatal("detaching the factors did not restore base")
 		}
-		restored := solverContinuation(t, r, row.task, "rollback", "", row.start, nil)
-		if !slices.Equal(restored.answer, row.answer) {
-			t.Fatal("rollback changed the original completion")
-		}
-		t.Log("exact rollback of projection, logits and completion")
 	}()
 	if !solverBits(base, project()) || !solverBits(before, solverLogits(t, r, prefix, true)) {
 		t.Fatal("scale zero changed base")
@@ -165,7 +169,7 @@ func withSolverEdit(t *testing.T, r *inference.Runner, row solverReading, compar
 		if solverBits(after, before) {
 			t.Fatalf("adapter %d had no effect on logits", id)
 		}
-		t.Logf("adapter %d direct projection verified, target minus emitted logit %g -> %g", id, before[want[i]]-before[row.answer[i]], after[want[i]]-after[row.answer[i]])
+		t.Logf("adapter %d direct projection verified, target minus emitted logit %g -> %g", id, before[want]-before[got], after[want]-after[got])
 	}
 	testcheck.NoError(t, r.SetLoRAScales(t.Context(), nil))
 	if !solverBits(before, solverLogits(t, r, prefix, true)) {

@@ -12,15 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "location-edit",
-          "title": "Measure a reversible 4B solver edit for locating repair sites in production source.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolverLocationEdit$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "On spent Go failures only, fit one rank-one Y/N direction from mean normalized hit-minus-miss activations of the first 12 repairs. Rank six base excerpts from tested packages using only failing names. Freeze disjoint later packages 3dc764fd before inference. Compare first-page hits against lexical, base, a focused prompt and two norm-matched edits. Protect base hits and four anchors. Stop at loss or futility. Use the existing norm cap, one token per page, ten minutes total. No transfer or L2 credit."
-        },
-        {
           "id": "qualified-candidate",
           "title": "Freeze one independently qualified candidate before sealed evaluation.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",

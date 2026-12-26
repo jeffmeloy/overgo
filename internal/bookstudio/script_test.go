@@ -207,6 +207,7 @@ func TestTheReviewFindsWhatWouldGoWrong(t *testing.T) {
 		{"spoken_and_narrated", false, func(s *Script, _, second *Shot) { second.Beats[0].Line = "Nine." }},
 		{"continues_nothing", true, func(s *Script, first, _ *Shot) { first.Opens = InTake }},
 		{"moves_in_before_a_continuation", false, func(s *Script, first, _ *Shot) { first.Camera = "The camera pushes in" }},
+		{"moves_in_before_a_continuation", false, func(s *Script, first, _ *Shot) { first.Camera = "It holds, then eases very slowly closer to her face" }},
 		{"moves_in_before_a_continuation", false, func(s *Script, first, _ *Shot) { first.Closing.Size, first.Opening.Size = "close", "medium" }},
 		{"someone_is_gone", false, func(s *Script, _, second *Shot) { second.Cast = second.Cast[1:] }},
 		{"clothes_change_in_a_take", true, func(s *Script, _, second *Shot) { second.Cast[1].Outfit = "night" }},

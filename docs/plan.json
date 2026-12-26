@@ -19,10 +19,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Reuse a cast card, upload a portrait or generate one. Choose a preset or consented voice sample only for synthesis. Keep appearance and voice independently editable. Offer headshot or bust framing, full screen or picture-in-picture, with a still or video background. Preview a selected passage or audio range before rendering. Persist presenter settings by ID and allow a scene override.",
-          "depends_on": [
-            "avatar-dialogue/client-performance"
-          ]
+          "rationale": "Reuse a cast card, upload a portrait or generate one. Choose a preset or consented voice sample only for synthesis. Keep appearance and voice independently editable. Offer headshot or bust framing, full screen or picture-in-picture, with a still or video background. Preview a selected passage or audio range before rendering. Persist presenter settings by ID and allow a scene override."
         },
         {
           "id": "script-reader",
@@ -72,27 +69,8 @@
           "depends_on": [
             "bookstudio-gui/script-reader",
             "bookstudio-gui/audio-reader",
-            "bookstudio-gui/mixed-timeline",
-            "avatar-dialogue/client-performance"
+            "bookstudio-gui/mixed-timeline"
           ]
-        }
-      ]
-    },
-    {
-      "id": "avatar-dialogue",
-      "title": "Make the installed H3 shot follow an exact line. Use existing Go stage timings for loads, conditioning, sampling, upscale, decode and mux. Retain both passes’ latents, sound and inputs for speed checks. Share one renderer across movies and avatars.",
-      "steps": [
-        {
-          "id": "client-performance",
-          "title": "Replay BookStudio and Fantasi requests against the same served clip without loading a model.",
-          "verify": "go test -count=1 ./internal/server -run '^TestAvatarClientRoundTrip$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/mediacapability",
-            "internal/media"
-          ],
-          "rationale": "Use real client payloads with a saved portrait, WAV and accepted Drama 3 line. BookStudio drives on-screen speech from that line and mixes it once. Keep voice samples and offscreen narration separate. Fantasi animates a saved still and recovers the clip after reload. Check timestamps, media and source IDs from the served fixture. Share it with the editor tests."
         }
       ]
     },
@@ -191,10 +169,7 @@
             "internal/mediacapability",
             "cmd/evaluate"
           ],
-          "rationale": "Use timed prompt segments and stable cast IDs. Start with one speaker, then alternate two with separate tracks. Check active mouth, silent listener, cue timing, identity after a cut and an unchanged line after an edit. Compose shots without simultaneous control. For returning locations reuse the joint reference study when applicable.",
-          "depends_on": [
-            "avatar-dialogue/client-performance"
-          ]
+          "rationale": "Use timed prompt segments and stable cast IDs. Start with one speaker, then alternate two with separate tracks. Check active mouth, silent listener, cue timing, identity after a cut and an unchanged line after an edit. Compose shots without simultaneous control. For returning locations reuse the joint reference study when applicable."
         },
         {
           "id": "character-edit",

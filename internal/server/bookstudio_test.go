@@ -223,3 +223,59 @@ func TestBookStudioIntegratedSlices(t *testing.T) {
 		t.Error("a request that failed outright was answered")
 	}
 }
+func shotAttachment(t *testing.T, h *Handler, kind string, data []byte) artifact.ID {
+	t.Helper()
+	content := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: attachmentSchema}.OwnedContentBytes(data))(t)
+	testcheck.NoError(t, h.publishAttachment(t.Context(), content))
+	return content.Descriptor.ID
+}
+
+// testBookStudioAvatarRoundTrip reopens a standalone take driven by the approved
+// line. As in a movie, only the sound in the clip is heard for an on-screen beat.
+func testBookStudioAvatarRoundTrip(t *testing.T, png, wav, clip []byte) {
+	t.Helper()
+	h, create := studioFixture(t)
+	portrait := shotAttachment(t, h, media.PNGMediaType, png)
+	line := shotAttachment(t, h, media.WAVMediaType, wav)
+	workspace := h.config.Workflows.(*nativeMediaWorkspace)
+	output := testutil.ArtifactBytesID(t, artifact.KindOutput, clip)
+	testcheck.Must(artifact.Publish(t.Context(), h.config.Repository, artifact.Batch{Key: "studio/avatar", Contents: []artifact.Content{
+		{Descriptor: artifact.Descriptor{ID: output, Size: uint64(len(clip)), MediaType: media.MP4MediaType}, Data: clip},
+	}}))(t)
+	workspace.answer = func(c WorkflowCapability, input json.RawMessage) (operation.Completion, bool) {
+		return operation.Completion{Run: testutil.ArtifactID(t, artifact.KindRun, "studio-run"), Outputs: []artifact.ID{output}}, true
+	}
+	post := func(path, body string) {
+		t.Helper()
+		requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/"+path, body), http.StatusOK)
+	}
+	create = strings.Replace(create, `"id":"a"`, `"id":"a","drive_speech":true`, 1)
+	create = strings.Replace(create, `,{"voice":"ines","line":"I was wrong."}`, "", 1)
+	post("create", create)
+	post("edit", fmt.Sprintf(`{"film":"crossing","at":["made"],"was":null,"to":{"picture/ines/coat":{"file":"%s"},"performance/a":{"file":"%s"}}}`, portrait, line))
+	for range 2 {
+		post("make", `{"film":"crossing","shot":"a","until":"shots"}`)
+		if left := studioRun(t, h); left != "" {
+			t.Fatal(left)
+		}
+		film := testcheck.Must(h.studio.State(t.Context(), "crossing"))(t)
+		if takes := film.Takes["a"]; len(takes) != 1 || takes[0].Frames != 55 || film.Shown["a"].Clip != output || len(takes[0].Says) != 1 {
+			t.Fatalf("reopened take: %+v", takes)
+		}
+	}
+	if len(workspace.inputs) != 1 || workspace.executed[0] != recipe.TaskVideoGen {
+		t.Fatalf("expected just the video request, got %v", workspace.executed)
+	}
+	var fields map[string]json.RawMessage
+	testcheck.NoError(t, json.Unmarshal(workspace.inputs[0], &fields))
+	for key, want := range map[string]artifact.ID{"reference_1": portrait, "driving_audio": line} {
+		var got artifact.ID
+		testcheck.NoError(t, json.Unmarshal(fields[key], &got))
+		if got != want {
+			t.Fatalf("%s = %v, want %v", key, got, want)
+		}
+	}
+	if fields["reference_audio_1"] != nil || fields["frames"] != nil {
+		t.Fatalf("voice or duration overrode the performance: %s", workspace.inputs[0])
+	}
+}

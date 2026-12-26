@@ -19,7 +19,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
-	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingtest/activated"
@@ -43,13 +42,6 @@ func servedShotHandler(t *testing.T) (*Handler, string, []workflowControl) {
 		t.Fatalf("the fileset lists as %+v, not as one video capability a page can run", listed)
 	}
 	return h, live.RoleRoot(dataroot.RoleExperiments), listed[0].Controls
-}
-
-func shotAttachment(t *testing.T, h *Handler, kind string, data []byte) artifact.ID {
-	t.Helper()
-	content := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: kind, Schema: attachmentSchema}.OwnedContentBytes(data))(t)
-	testcheck.NoError(t, h.publishAttachment(t.Context(), content))
-	return content.Descriptor.ID
 }
 
 func requireShotSources(t *testing.T, h *Handler, url string, sent ...artifact.ID) {
@@ -264,72 +256,4 @@ func TestServedAvatarClip(t *testing.T) {
 		t.Fatalf("expected one draw followed by a stored answer: %+v", attempts)
 	}
 	t.Logf("portrait %s, line %s, clip %s, run %s", portrait, line, url, attempts[0].Run)
-}
-
-func requireAvatarTracks(t *testing.T, clip []byte, samples []float32) {
-	t.Helper()
-	const rate, fps = 44100, 24
-	shape := testcheck.Must(media.DecodeMP4Shape(clip))(t)
-	if shape != (media.MP4Shape{Width: 480, Height: 576, Frames: 55, FPS: fps}) {
-		t.Fatalf("unexpected trimmed clip shape %+v", shape)
-	}
-	run := func(path string, args ...string) []byte {
-		t.Helper()
-		result, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: path, Args: args, Stdin: bytes.NewReader(clip)})
-		if err != nil {
-			t.Fatalf("%s: %v: %s", path, err, result)
-		}
-		return result
-	}
-	var probe struct {
-		Streams []struct {
-			Kind     string  `json:"codec_type"`
-			Start    float64 `json:"start_time,string"`
-			Duration float64 `json:"duration,string"`
-			Rate     string  `json:"sample_rate"`
-			Channels int
-		}
-	}
-	testcheck.NoError(t, json.Unmarshal(run("ffprobe", "-v", "error", "-show_entries",
-		"stream=codec_type,start_time,duration,sample_rate,channels", "-of", "json", "pipe:0"), &probe))
-	if len(probe.Streams) != 2 || probe.Streams[0].Kind != "video" || probe.Streams[1].Kind != "audio" ||
-		probe.Streams[1].Rate != strconv.Itoa(rate) || probe.Streams[1].Channels != 1 {
-		t.Fatalf("expected one video track and the source audio format: %+v", probe.Streams)
-	}
-	for _, track := range probe.Streams {
-		testcheck.RequireClose(t, track.Kind+" start", track.Start, 0, 1.0/float64(shape.FPS))
-		testcheck.RequireClose(t, track.Kind+" end", track.Start+track.Duration, float64(len(samples))/rate, 1.0/float64(shape.FPS))
-	}
-	// Check speech itself at the original sample positions. Bound the AAC error to less than half the distance
-	// to silence or to a doubled recording, so the decoded signal is closer to a single copy than either.
-	decoded := testcheck.Must(media.DecodeFloat32LE(run(testcheck.Must(media.FFmpeg())(t), "-v", "error",
-		"-i", "pipe:0", "-map", "0:a:0", "-f", "f32le", "pipe:1")))(t)
-	if len(decoded) < len(samples) {
-		t.Fatalf("audio cut short: %d of %d samples", len(decoded), len(samples))
-	}
-	var residual, signal float64
-	for i, v := range samples {
-		d := float64(decoded[i] - v)
-		residual += d * d
-		signal += float64(v) * float64(v)
-	}
-	if !(4*residual < signal) {
-		t.Fatalf("decoded speech residual %g, source energy %g", residual, signal)
-	}
-	// Compare onset and end above the measured RMS codec error.
-	noise := math.Sqrt(residual / float64(len(samples)))
-	span := func(pcm []float32) (first, last int) {
-		first = len(pcm)
-		for i, sample := range pcm {
-			if math.Abs(float64(sample)) > noise {
-				first, last = min(i, first), i
-			}
-		}
-		return first, last
-	}
-	start, end := span(samples)
-	gotStart, gotEnd := span(decoded)
-	if start >= end || math.Abs(float64(gotStart-start))*fps > rate || math.Abs(float64(gotEnd-end))*fps > rate {
-		t.Fatalf("source speech at samples %d–%d, served at %d–%d", start, end, gotStart, gotEnd)
-	}
 }

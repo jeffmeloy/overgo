@@ -275,6 +275,20 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 		}
 		request.Voices = append(request.Voices, reference{Role: "reference_audio", Label: voice.Name, SHA256: made.File.DigestHex()})
 	}
+	if line := brief.performance; line != nil {
+		made := f.Made[line.key]
+		if !made.given() {
+			made, err = f.line(*line)
+			if err != nil {
+				return request, err
+			}
+		}
+		if made.Seconds > now.room(false) {
+			return request, errors.New("split the spoken line at a pause before drawing this shot")
+		}
+		request.DrivingAudio = made.File
+		return request, nil
+	}
 	request.Frames, err = f.clipFrames(sc, n)
 	return request, err
 }

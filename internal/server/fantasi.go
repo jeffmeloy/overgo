@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type fantasiModel struct {
 	Unit       string `json:"unit"`
 	Edit       bool   `json:"edit"`
 	projection bool
+	driven     bool
 	mode       string
 	steps      int
 	adapter    string
@@ -53,6 +55,8 @@ type fantasiModel struct {
 }
 
 // fantasiRecipes lists only active recipes accepting the controls Fantasi always sends.
+// The MP4 extension is available by explicit recipe only. Fantasi d68ae03's
+// picker saves every video as WebM and cannot select a driving recording.
 // Omarchy accepts lowercase letters, digits, dots and hyphens in a recipe path.
 func (h *Handler) fantasiRecipes(w http.ResponseWriter, r *http.Request) ([]fantasiModel, bool) {
 	models := []fantasiModel{}
@@ -102,13 +106,23 @@ nextModel:
 		imageSlot := func(c workflowControl) bool { return c.Type == workflowControlArtifact && c.Media == "image" }
 		if video {
 			adapter, format, frames := controls["turbo_adapter"], controls["output_format"], controls["frames"]
-			if adapter.Type != workflowControlText || len(adapter.Choices) != 1 || !strings.HasSuffix(adapter.Choices[0], ".safetensors") ||
-				strings.ContainsAny(adapter.Choices[0], "/\\:\x00") || format.Type != workflowControlText || !slices.Contains(format.Choices, "webm") ||
-				frames.Type != workflowControlInteger || frames.Bounds == nil || frames.Bounds.Step != 17 || frames.Bounds.Default%17 != 5 || frames.Bounds.Rate != 24 ||
-				!imageSlot(controls["start_image"]) || !imageSlot(controls["end_image"]) {
+			audio := controls["driving_audio"]
+			if format.Type != workflowControlText || frames.Type != workflowControlInteger || frames.Bounds == nil || frames.Bounds.Rate <= 0 {
 				continue
 			}
-			model.Kind, model.mode, model.adapter, model.frames = "video", "vid_gen", adapter.Choices[0], *frames.Bounds
+			model.Kind, model.mode, model.frames = "video", "vid_gen", *frames.Bounds
+			switch {
+			case adapter.Type == workflowControlText && len(adapter.Choices) == 1 && strings.HasSuffix(adapter.Choices[0], ".safetensors") &&
+				!strings.ContainsAny(adapter.Choices[0], "/\\:\x00") && slices.Contains(format.Choices, "webm") &&
+				model.frames.Step == 17 && model.frames.Default%17 == 5 && model.frames.Rate == 24 &&
+				imageSlot(controls["start_image"]) && imageSlot(controls["end_image"]):
+				model.adapter = adapter.Choices[0]
+			case r.PathValue("recipe") == digest && imageSlot(controls["reference_1"]) && audio.Type == workflowControlArtifact && audio.Media == "audio" &&
+				slices.Contains(format.Choices, "mp4") && controls["refine_width"].Bounds != nil && controls["refine_height"].Bounds != nil:
+				model.driven = true
+			default:
+				continue
+			}
 		} else {
 			model.Edit = imageSlot(controls["reference_1"])
 			// Only the packed workflows offer references or the fixed-strength init pair without a schedule.
@@ -159,11 +173,17 @@ func (h *Handler) fantasiCapabilities(w http.ResponseWriter, r *http.Request) {
 	if model.adapter != "" {
 		loras = append(loras, map[string]string{"path": model.adapter})
 	}
+	features := map[string]bool{"preview": model.projection}
+	defaults := map[string]any{"sample_params": map[string]int{"sample_steps": model.steps}}
+	if model.driven {
+		features["driving_audio"] = true
+		defaults["output_format"] = "mp4"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"defaults_by_mode":    map[string]any{model.mode: map[string]any{"sample_params": map[string]int{"sample_steps": model.steps}}},
+		"defaults_by_mode":    map[string]any{model.mode: defaults},
 		"loras":               loras,
 		"preview_modes":       modes,
-		"generation_features": map[string]bool{"preview": model.projection},
+		"generation_features": features,
 	})
 }
 
@@ -199,9 +219,7 @@ type fantasiImageRequest struct {
 
 type fantasiVideoRequest struct {
 	fantasiRequest
-	End    string `json:"end_image"`
-	Frames int    `json:"video_frames"`
-	FPS    int    `json:"fps"`
+	FPS    int `json:"fps"`
 	Tiling *struct {
 		Enabled bool `json:"enabled"`
 	} `json:"vae_tiling_params"`
@@ -220,7 +238,15 @@ func (h *Handler) fantasiVideo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotImplemented, errorCodeUnsupportedOperation, "selected recipe does not generate video")
 		return
 	}
-	var body fantasiVideoRequest
+	if model.driven {
+		h.fantasiAvatar(w, r, model)
+		return
+	}
+	var body struct {
+		fantasiVideoRequest
+		End    string `json:"end_image"`
+		Frames int    `json:"video_frames"`
+	}
 	body.Seed = -1
 	if !h.decodeMultimodalJSON(w, r, &body) {
 		return
@@ -248,6 +274,55 @@ func (h *Handler) fantasiVideo(w http.ResponseWriter, r *http.Request) {
 		body.pictures = append(body.pictures, fantasiPicture{"end_image", body.End})
 	}
 	shape := media.MP4Shape{Frames: frames, FPS: body.FPS, Width: body.Width, Height: body.Height}
+	h.submitFantasi(w, r, model, body.fantasiRequest, shape)
+}
+
+// Keep makeVideo's init_image PNG or reuse its stored identity. The line
+// determines the duration, so this form takes neither video_frames nor an end image.
+func (h *Handler) fantasiAvatar(w http.ResponseWriter, r *http.Request, model fantasiModel) {
+	var body struct {
+		fantasiVideoRequest
+		Audio        artifact.ID `json:"driving_audio"`
+		RefineWidth  int         `json:"refine_width"`
+		RefineHeight int         `json:"refine_height"`
+		PlatosKey    bool        `json:"platos_key"`
+	}
+	body.Seed = -1
+	body.RefineWidth = nativeControl(model.capability.Controls, "refine_width").Bounds.Default
+	body.RefineHeight = nativeControl(model.capability.Controls, "refine_height").Bounds.Default
+	if !h.decodeMultimodalJSON(w, r, &body) {
+		return
+	}
+	if body.Format != "mp4" || body.FPS != model.frames.Rate || body.RefineWidth <= 0 || body.RefineHeight <= 0 || body.Init == "" || !body.Audio.Valid() ||
+		len(body.LoRA) != 0 || body.Tiling != nil && !body.Tiling.Enabled {
+		writeInvalidRequestMessage(w, "request a tiled MP4 with init_image, driving_audio and no LoRA")
+		return
+	}
+	refs := nativeReferences{h: h, ctx: r.Context()}
+	stored := map[string]json.RawMessage{}
+	if err := refs.store(stored, "driving_audio", body.Audio, "audio/"); err != nil {
+		writeInvalidRequest(w, err)
+		return
+	}
+	if strings.ContainsRune(body.Init, ':') {
+		id, err := artifact.ParseID(body.Init)
+		if err != nil {
+			writeInvalidRequest(w, err)
+			return
+		}
+		if err := refs.store(stored, "reference_1", id, "image/"); err != nil {
+			writeInvalidRequest(w, err)
+			return
+		}
+	} else {
+		body.pictures = []fantasiPicture{{"reference_1", body.Init}}
+	}
+	body.steps = model.steps
+	body.fields = map[string]any{"output_format": body.Format, "refine_width": body.RefineWidth, "refine_height": body.RefineHeight, "platos_key": body.PlatosKey}
+	for name, raw := range stored {
+		body.fields[name] = raw
+	}
+	shape := media.MP4Shape{FPS: body.FPS, Width: body.RefineWidth, Height: body.RefineHeight}
 	h.submitFantasi(w, r, model, body.fantasiRequest, shape)
 }
 
@@ -350,6 +425,7 @@ type fantasiSettings struct {
 	preview         atomic.Pointer[fantasiPreview]
 	cancelRequested atomic.Bool
 	mode            string
+	format          string
 	video           media.MP4Shape
 	parameters      string
 	created         int64
@@ -371,7 +447,7 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		}
 	}
 	ctx := context.WithoutCancel(r.Context())
-	settings := &fantasiSettings{mode: model.mode, created: time.Now().UnixMilli(), video: video}
+	settings := &fantasiSettings{mode: model.mode, format: body.Format, created: time.Now().UnixMilli(), video: video}
 	if body.embed {
 		settings.parameters = fmt.Sprintf("%s\nSteps: %d, Seed: %d, Size: %dx%d", body.Prompt, body.steps, body.Seed, body.Width, body.Height)
 	}
@@ -429,8 +505,7 @@ func (h *Handler) serveFantasiJob(w http.ResponseWriter, r *http.Request, cancel
 
 func (settings *fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http.Request, status operation.Status, cancel bool) {
 	id := status.ID
-	// 532d2c15 counts work within each stage. Only sampling has a step
-	// count, and the supported requests use a single pass.
+	// 532d2c15 counts work within each stage. Only sampling has a step count.
 	progress := map[string]any{"stage": "conditioning", "pass": 0, "unit": nil, "completed": nil, "total": nil}
 	if status.Progress.Total != nil {
 		progress["pass"] = 1
@@ -484,8 +559,11 @@ func (settings *fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *htt
 // Read the final output, skipping prompt sidecars and unfinished pictures.
 func (h *Handler) fantasiResult(ctx context.Context, outputs []artifact.ID, settings *fantasiSettings) (any, error) {
 	want := media.PNGMediaType
-	if settings.mode == "vid_gen" {
+	switch settings.format {
+	case "webm":
 		want = media.WebMMediaType
+	case "mp4":
+		want = media.MP4MediaType
 	}
 	for _, output := range slices.Backward(outputs) {
 		descriptor, found, err := h.repository.Artifact(ctx, output)
@@ -500,6 +578,14 @@ func (h *Handler) fantasiResult(ctx context.Context, outputs []artifact.ID, sett
 			return nil, errors.Join(err, fmt.Errorf("job has no stored %s", want))
 		}
 		data := content.Data
+		if want == media.MP4MediaType {
+			shape, err := media.DecodeMP4Shape(data)
+			if err != nil || shape.Width != settings.video.Width || shape.Height != settings.video.Height || shape.FPS != settings.video.FPS {
+				return nil, errors.Join(err, errors.New("MP4 track differs from requested video"))
+			}
+			return map[string]any{"output_format": "mp4", "mime_type": want, "frame_count": shape.Frames, "fps": shape.FPS,
+				"b64_json": data, "url": "/artifacts/content?id=" + url.QueryEscape(output.String())}, nil
+		}
 		if want == media.WebMMediaType {
 			shape, err := media.DecodeWebMShape(data)
 			if err != nil || shape != settings.video {

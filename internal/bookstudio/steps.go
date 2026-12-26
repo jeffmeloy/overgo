@@ -249,13 +249,17 @@ func (f *Film) recording(scene *Scene, n int) ([]Step, error) {
 	}
 	if kept := f.kept(scene.Shots[n].ID); kept != nil {
 		brief.Voices = nil
+	} else if line := brief.performance; line != nil && !f.Made[line.key].given() {
+		lines = append(lines, *line)
 	}
 	var voices []*Voice
 	for _, id := range brief.Voices {
 		voices = append(voices, f.Script.voice(id))
 	}
 	for _, line := range lines {
-		voices = append(voices, line.voice)
+		if brief.performance == nil || line.voice.Preset == "" {
+			voices = append(voices, line.voice)
+		}
 	}
 	var steps []Step
 	record := func(stage, key, name string, request speechRequest, waits error) error {

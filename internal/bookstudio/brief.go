@@ -17,9 +17,10 @@ type Picture struct {
 
 // Brief is what one shot is drawn from.
 type Brief struct {
-	Prompt   string
-	Pictures []Picture // in the order the prompt numbers them
-	Voices   []string  // whose recordings are sent, in the order the prompt numbers them
+	performance *narratedLine // recorded once and heard in the clip itself
+	Prompt      string
+	Pictures    []Picture // in the order the prompt numbers them
+	Voices      []string  // whose recordings are sent, in the order the prompt numbers them
 }
 
 // castOrder is a scene's characters by when they first appear. Every shot sends their pictures in this order, so that a
@@ -83,6 +84,16 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 			brief.Voices = append(brief.Voices, voice.ID)
 			told.References[len(told.References)-1].Voice = len(brief.Voices)
 		}
+	}
+	if shot.DriveSpeech {
+		if sc.continues(n) || sc.continues(n+1) || len(shot.Cast) != 1 || len(brief.Voices) != 1 || len(shot.Props) != 0 || len(shot.says()) != 1 || slices.ContainsFunc(shot.Beats, Beat.narrated) {
+			return fail("driven speech needs a separate cut with one speaker and one line, without props or narration")
+		}
+		beat := find(shot.Beats, func(b *Beat) bool { return b.spoken() })
+		brief.performance = &narratedLine{key: "performance/" + shot.ID, beat: beat, voice: s.voice(brief.Voices[0])}
+		brief.Voices = nil
+		brief.Prompt = cmp.Or(shot.Prompt, phrase(". ", told.Style, told.Action, shot.Camera, "The person in <Picture 1> speaks to camera, following the recording", beat.Does, beat.Feels))
+		return brief, nil
 	}
 	place := s.place(sc.Place)
 	if place == nil {

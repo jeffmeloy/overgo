@@ -12,17 +12,6 @@
       "title": "Direct short videos and extend them into longer sequences while preserving alternate endings.",
       "steps": [
         {
-          "id": "continue",
-          "title": "Extend a saved take or start a new shot from an imported clip.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioContinuation$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/latentvideo"
-          ],
-          "rationale": "Use a saved compatible tail, overlap and drift state for native continuation. Show the boundary and the additional usable duration. For imported video or incompatible state offer an explicitly labeled frame or reference restart. Test both paths, missing state and a draft that cannot save a tail. Preserve the original clip and never charge repeated overlap as new footage."
-        },
-        {
           "id": "impact",
           "title": "Preview which later shots, joins and refinements would change before selecting a take.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioTakeDependencyScope$'",
@@ -30,10 +19,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Derive the affected range from actual input dependencies and saved film steps. Show why each change is needed. Replace the middle of a native chain and check that dependencies stop at an independent cut unless a later shot explicitly reuses that result. Restore the old branch without recomputation. An export-only change must trigger zero model calls.",
-          "depends_on": [
-            "studio-video/continue"
-          ]
+          "rationale": "Derive the affected range from actual input dependencies and saved film steps. Show why each change is needed. Replace the middle of a native chain and check that dependencies stop at an independent cut unless a later shot explicitly reuses that result. Restore the old branch without recomputation. An export-only change must trigger zero model calls."
         },
         {
           "id": "join",

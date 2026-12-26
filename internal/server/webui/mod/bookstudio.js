@@ -176,6 +176,40 @@
           field("Is heard", ["script", "voices", voice.id, "heard"], pick(listing.choices.heard || [], "as it is")), recording("voice/" + voice.id)))));
 
       // ---- its shots, one of them open ----
+      function extend(project, revision, id, shown, take, index) {
+        const { fps, overlap, frames } = film.extension;
+        const recipes = models["video-gen"] || [];
+        const available = model => recipes.some(([key]) => !model || key === model);
+        const native = take && !shown.restart && available(take.inputs.model);
+        const why = shown.restart || (take && !native ? "The saved recipe is unavailable." : "");
+        const label = take ? "What happens next" : "New shot from footage";
+        const words = overgo.controlInput({ label, ...prose });
+        const seconds = n => (n / fps).toFixed(2) + " s";
+        const length = overgo.controlInput({ label: "Shot length", ...pick(frames.map(n => [String(n), seconds(n) + " · " + n + " frames"])) });
+        const quality = overgo.controlInput({ label: "Shot quality", ...pick([["final", "Final"], ["draft", "Draft"]]) });
+        const boundary = el("p", { class: "note" });
+        const method = native ? "native" : "reference";
+        const make = button(native ? "Continue natively" : "Reference restart", () => ask("/bookstudio/make", {
+          film: project, shot: id, extend: { revision, take: index + 1, method, prompt: words.value,
+            frames: Number(length.value), draft: quality.value === "draft" }
+        }));
+        make.disabled = !native && !available(film.models.film);
+        const describe = () => {
+          const usable = Number(length.value) - (native ? overlap : 0);
+          const end = take && (take.to || take.frames);
+          boundary.textContent = (take ? "Cut at frame " + end + " · " + seconds(end) + ". " : "Imported footage. ") +
+            (native ? "Saved tail and color drift · " + overlap + " repeated frames skipped. " :
+              (why ? why + " " : "") + "Use the clip as a video reference for a new shot. ") +
+            usable + " new frames · " + seconds(usable) + ". " +
+            (quality.value === "draft" ? "Draft cannot save a tail." : "Final saves a tail for the next shot.");
+        };
+        length.onchange = quality.onchange = describe;
+        describe();
+        return el("div", { role: "group", "aria-label": label + " settings" },
+          card(shown.next ? "Alternate ending for " + shown.next : take ? "Extend this take" : "Start a new shot",
+            overgo.field(label, words), grid(overgo.field("Shot length", length), !native && overgo.field("Shot quality", quality)),
+            boundary, make, make.disabled && overgo.refused("Choose an available video recipe in Project Settings.")));
+      }
       const stateOf = (id) => { const now = (film.shown || {})[id] || {}; return now.waits ? "waits" : now.clip ? "has a take" : "not drawn"; };
       const shots = part((scenes) => scenes.map((scene) => el("div", { class: "row my-s2", role: "group", "aria-label": scene.title || scene.id },
         el("span", { class: "note", text: scene.title || scene.place }),
@@ -215,6 +249,11 @@
         }
         single();
         if (take) {
+          if (take.inputs?.overlap_frames) {
+            const usable = (take.to || take.frames) - take.from;
+            controls.append(el("p", { class: "note", text: "The film uses this take from frame " + take.from + " · " +
+              usable + " usable frames · " + (usable / take.inputs.fps).toFixed(2) + " s" }));
+          }
           controls.append(row(taken.length > 1 && button("Compare takes", compare),
             button("Select in this take", () => selection.open(clip)), clip === kept ? button("Let BookStudio choose the take", () => edit(["keep", id], null, kept)) : button("Keep this take", () => edit(["keep", id], clip, kept ?? null)),
             ...ends(["takes", id, String(index)])));
@@ -229,6 +268,8 @@
               el("p", { class: "note", text: "Another seed uses the saved prompt. Rewrite prompt keeps the seed. Choose Keep this take to change the film." }),
               overgo.fold("Saved inputs", false, el("div", { class: "preview-text", text: JSON.stringify(take.inputs, null, 2) }))));
           } else controls.append(el("p", { class: "note", text: "This take has no saved generation inputs or recipe. Select an area to edit it." }));
+          controls.append(index + 1 === shown.take ? extend(project, revision, id, shown, take, index)
+            : el("p", { class: "note", text: "Keep this take to extend it." }));
         }
         return [
           monitor,
@@ -272,7 +313,7 @@
         // exact request selected even after a background result arrives.
         const index = (taken || []).findIndex(t => t.clip === watched?.clip && t.asked === watched.asked && t.seed === watched.seed);
         takes.show(shot, now, taken, film.keep?.[shot], (film.found || []).filter(f => f.shot === shot),
-          index >= 0 ? index : (taken || []).findIndex(t => t.clip === now.clip), film.revision, film.id);
+          index >= 0 ? index : (now.take || 0) - 1, film.revision, film.id);
         words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
       }
@@ -281,13 +322,14 @@
       const projectTitle = part(() => field("Title", ["script", "title"]));
       const settings = part(projectForm);
       const presenter = part(presenterForm);
-      const sources = part((production, id, track, shots) => {
+      const sources = part((production, id, track, shots, revision) => {
         const { mode, reading, recording, footage } = production;
         return [
           mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
           mode === "avatar-audio" && track && audioReader(id, production, track, shots),
           mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
-          footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }))];
+          footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) })),
+          footage && mode === "movie" && extend(id, revision, "", {}, null, -1)];
       });
       const { readerOutput } = await import("/reader_output.js");
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
@@ -329,7 +371,7 @@
         needed.show(film.needs || []);
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
-        sources.show(film.production, film.id, film.soundtrack, film.recorded);
+        sources.show(film.production, film.id, film.soundtrack, film.recorded, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length;
         selection.show(film);
         if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway);

@@ -11,6 +11,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/corepool"
 	"overgo/internal/graphruntime"
+	"overgo/internal/media"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -19,7 +20,7 @@ import (
 // MiniMaxH3VideoVAERunner at 532d2c15 expands seven tokens to 28 frames.
 // Keep [3,20) and [23,28), advancing five tokens and 17 frames per window.
 const (
-	fl2vaChannels    = 24
+	fl2vaChannels    = media.Ref2VAChannels
 	fl2vaStride      = 16
 	fl2vaPatchFrames = 4
 	fl2vaPatchValues = 3 * fl2vaPatchFrames * fl2vaStride * fl2vaStride

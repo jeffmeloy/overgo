@@ -3,6 +3,8 @@ package media
 import (
 	"errors"
 	"math"
+
+	"overgo/internal/checked"
 )
 
 // PairedShiftScaleGateFields resolves the field count for two modulation
@@ -91,4 +93,24 @@ func NormalizePlanarChannelsInto(output, input, mean, standardDeviation []float3
 		}
 	}
 	return nil
+}
+
+// Ref2VAChannels is the number of latent channels in each saved drift row.
+const Ref2VAChannels = 24
+
+// Ref2VADrift is hop 1's drift numbers as BookStudio's drift file holds them, [[24 means],[24 deviations]], each
+// rounded to float32 from the float64 it is read as, as torch takes them.
+func Ref2VADrift(stats [][]float64) (*[2][Ref2VAChannels]float32, error) {
+	var drift [2][Ref2VAChannels]float32
+	if len(stats) != len(drift) || len(stats[0]) != Ref2VAChannels || len(stats[1]) != Ref2VAChannels {
+		return nil, errors.New("Ref2VA: drift numbers are [[24 means],[24 deviations]]")
+	}
+	for i, row := range stats {
+		for c, x := range row {
+			if drift[i][c] = float32(x); !checked.Finite32(drift[i][c]) {
+				return nil, errors.New("Ref2VA: nonfinite drift numbers")
+			}
+		}
+	}
+	return &drift, nil
 }

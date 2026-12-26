@@ -106,12 +106,13 @@ const (
 
 // Shot is one clip.
 type Shot struct {
-	DriveSpeech bool     `json:"drive_speech,omitzero"` // follow the recorded line in a standalone portrait shot
-	ID          string   `json:"id"`
-	Opens       string   `json:"opens"`
-	Seconds     float64  `json:"seconds"` // of new picture, what a continued take repeats not counted; see runs
-	Cast        []Cast   `json:"cast"`
-	Props       []string `json:"props,omitzero"`
+	FromClip    *clipStart `json:"from_clip,omitzero"`
+	DriveSpeech bool       `json:"drive_speech,omitzero"` // follow the recorded line in a standalone portrait shot
+	ID          string     `json:"id"`
+	Opens       string     `json:"opens"`
+	Seconds     float64    `json:"seconds"` // of new picture, what a continued take repeats not counted; see runs
+	Cast        []Cast     `json:"cast"`
+	Props       []string   `json:"props,omitzero"`
 
 	Action string `json:"action"`
 	Light  string `json:"light"`

@@ -44,6 +44,9 @@ func (sc *Scene) castOrder(shot *Shot) []Cast {
 // Brief gathers what shot n of a scene is drawn from.
 func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 	shot := &sc.Shots[n]
+	if shot.FromClip != nil {
+		return Brief{Prompt: shot.Prompt}, nil
+	}
 	fail := func(format string, args ...any) (Brief, error) {
 		return Brief{}, fmt.Errorf("%s: "+format, append([]any{shot.ID}, args...)...)
 	}
@@ -52,7 +55,7 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		// H3 is told the light and the medium before the action as well as in the description.
 		Action: strings.TrimSpace(phrase(" ", light, s.Look.Medium) + " " + shot.Action),
 		Style:  s.Look.Style(), Light: light, Camera: shot.Camera, Layout: shot.Layout, Sound: shot.Sound,
-		Closing: shot.Closes, Leads: sc.continues(n + 1),
+		Closing: shot.Closes, Leads: sc.leads(n),
 	}
 	if told.Leads {
 		// The next take starts from this view. Any other shot that was told it went there in its last second: past a man at

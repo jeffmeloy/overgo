@@ -98,6 +98,7 @@ type (
 		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
 	}
 	askMake struct {
+		Extend  *extension     `json:"extend,omitzero" says:"Start a shot from imported footage or extend a saved take."`
 		Branch  *takeBranch    `json:"branch,omitzero" says:"Make a variation from one saved movie take without changing the chosen take."`
 		Output  *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
 		Film    string         `json:"film"`
@@ -148,8 +149,9 @@ type portraitChoice struct {
 
 // State is a film with what follows from it.
 type State struct {
-	Output  *OutputTimeline `json:"output,omitzero"`
-	Screens []Screen        `json:"screens,omitzero"`
+	Extension *extensionGrid  `json:"extension,omitzero"`
+	Output    *OutputTimeline `json:"output,omitzero"`
+	Screens   []Screen        `json:"screens,omitzero"`
 	Film
 	Recorded  []RecordedShot            `json:"recorded,omitzero"`
 	Preview   *PresenterPreview         `json:"preview,omitzero"`
@@ -163,6 +165,9 @@ type State struct {
 
 // Shown is what the film has of a shot.
 type Shown struct {
+	Take     int         `json:"take,omitzero"` // one-based, including when two requests returned the same clip
+	Restart  string      `json:"restart,omitzero"`
+	Next     string      `json:"next,omitzero"`
 	Clip     artifact.ID `json:"clip,omitzero"`     // of the take it shows
 	Waits    string      `json:"waits,omitzero"`    // why it has none, or not all that is heard with it
 	Prompt   string      `json:"prompt,omitzero"`   // what H3 is told
@@ -215,6 +220,8 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		return &now, err
 	}
 	now.Found = film.Review()
+	grid := shotLengths()
+	now.Extension = &grid
 	if film.Book.Valid() && len(film.Script.Scenes) > 0 && !slices.ContainsFunc(now.Needs, func(step Step) bool { return step.Stage == Writing }) {
 		source, err := artifact.RequireTypedContent(ctx, st.Store, film.Book)
 		if err != nil {
@@ -244,6 +251,19 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 				shown.Waits = waits.Error()
 			}
 			shown.Clip = placed.clip
+			if take := placed.take; take != nil {
+				takes := film.Takes[scene.Shots[n].ID]
+				for i := range takes {
+					if take == &takes[i] {
+						shown.Take = i + 1
+						break
+					}
+				}
+				shown.Restart = st.restartReason(ctx, film, take)
+				if scene.hasEnding(n+1, take.Clip) {
+					shown.Next = scene.Shots[n+1].ID
+				}
+			}
 			now.Found = append(now.Found, placed.review()...)
 			now.Shown[scene.Shots[n].ID] = shown
 			if placed.clip.Valid() && placed.runs > 0 {
@@ -322,7 +342,9 @@ var Operations = sync.OnceValue(func() []Operation {
 		}),
 		operation("make", "Starts to make what a film needs, in the background. Ask progress how it goes.", false, func(ctx context.Context, st *Studio, asked askMake) (any, error) {
 			var err error
-			if asked.Branch != nil {
+			if asked.Extend != nil {
+				err = st.startExtension(ctx, asked)
+			} else if asked.Branch != nil {
 				err = st.startBranch(ctx, asked)
 			} else if asked.Output != nil {
 				err = st.startOutput(ctx, asked)

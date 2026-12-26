@@ -272,9 +272,12 @@ func (f *Film) locationReference(sc *Scene) (artifact.ID, error) {
 // shotRequest is how shot n of a scene is drawn. One that goes on from the shot before it is drawn from the end of the take
 // that the film shows of that shot, so another take of that one has this one drawn again.
 func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
+	if sc.Shots[n].FromClip != nil {
+		return f.directRequest(sc, n)
+	}
 	s, now := &f.Script, limitsNow()
 	request := videoRequest(f.Models.Film)
-	request.SaveTail = sc.continues(n + 1)
+	request.SaveTail = sc.leads(n)
 	if sc.continues(n) {
 		before, err := f.shows(sc, n-1)
 		if err == nil && (!before.Tail.Valid() || before.Drift == nil) {
@@ -286,7 +289,7 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 		if err != nil {
 			return request, goesOn{sc.Shots[n-1].ID, err}
 		}
-		request.Mode, request.Tail, request.Overlap, request.Drift = "continue", before.Tail, now.HeldFrames.count(), before.Drift
+		request.continueFrom(before)
 	}
 	brief, err := s.Brief(sc, n)
 	if err != nil {

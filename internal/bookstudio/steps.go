@@ -364,7 +364,11 @@ func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
 			return nil, err
 		}
 		request.Seed = seed
-		take, err := st.film(ctx, request)
+		draw := st.film
+		if shot.FromClip != nil {
+			draw = st.drawTake
+		}
+		take, err := draw(ctx, request)
 		if err != nil {
 			return nil, err
 		}

@@ -96,6 +96,8 @@ type speechRequest struct {
 }
 
 type shotRequest struct {
+	Video        artifact.ID `json:"reference_video,omitzero"`
+	Preset       string      `json:"preset,omitzero"`
 	Model        string      `json:"model,omitzero"`
 	Engine       string      `json:"engine"`
 	Mode         string      `json:"mode"`

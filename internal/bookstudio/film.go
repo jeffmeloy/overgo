@@ -204,6 +204,9 @@ func (t *Take) within() bool {
 func (f *Film) cutWithin() error {
 	for _, shot := range slices.Sorted(maps.Keys(f.Takes)) {
 		for _, take := range f.Takes[shot] {
+			if take.Inputs != nil && take.From < take.Inputs.Overlap && take.Inputs.Overlap > 0 {
+				return fmt.Errorf("%s: the first %d frames repeat the previous take, start at frame %d or later", shot, take.Inputs.Overlap, take.Inputs.Overlap)
+			}
 			if from, frames := take.shown(); !take.within() {
 				return fmt.Errorf("%s: a take of %d frames cannot be shown from frame %d to frame %d", shot, take.Frames, from, from+frames)
 			}
@@ -304,6 +307,7 @@ func (f *Film) Review() []Finding {
 
 // Store keeps films, and everything made for them.
 type Store interface {
+	HasContent(context.Context, artifact.ID) (bool, error)
 	Refresh(ctx context.Context) error // reads what other processes wrote
 	artifact.Repository
 	VisitAliases(ctx context.Context, prefix string, visit func(overgodb.AliasView) error) error
@@ -647,12 +651,19 @@ func (f *Film) files() []artifact.ID {
 	for _, made := range f.Made {
 		files = append(files, made.File)
 	}
+	for _, scene := range f.Script.Scenes {
+		for _, shot := range scene.Shots {
+			if shot.FromClip != nil {
+				files = append(files, shot.FromClip.Reference)
+			}
+		}
+	}
 	for _, takes := range f.Takes {
 		for _, take := range takes {
 			files = append(files, take.Clip, take.Tail, take.Parent)
 			if r := take.Inputs; r != nil {
 				recipe, _ := artifact.ParseID(r.Model)
-				files = append(files, recipe, r.Portrait, r.DrivingAudio, r.LocationReference, r.Tail)
+				files = append(files, recipe, r.Portrait, r.DrivingAudio, r.Video, r.LocationReference, r.Tail)
 				for _, refs := range [][]reference{r.Pictures, r.Voices} {
 					for _, ref := range refs {
 						id, _ := artifact.ParseID("file:sha256:" + ref.SHA256)

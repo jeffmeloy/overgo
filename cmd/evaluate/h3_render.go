@@ -296,7 +296,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		if err := jsonfile.Decode(o.ref2vaDrift, &stats); err != nil {
 			return err
 		}
-		if draw.Drift, err = latentvideo.Ref2VADrift(stats); err != nil {
+		if draw.Drift, err = media.Ref2VADrift(stats); err != nil {
 			return err
 		}
 	}

@@ -13,6 +13,7 @@ import (
 
 // placed is a take where the film shows it. Its times are in frames.
 type placed struct {
+	take     *Take // the selected take, even if a narration line is still pending
 	pictures []PictureCut
 	shot     *Shot
 	clip     artifact.ID
@@ -146,7 +147,7 @@ func (f *Film) placed(scene *Scene, n int) (placed, error) {
 	if err != nil {
 		return next, err
 	}
-	next.clip, next.says = take.Clip, take.Says
+	next.take, next.clip, next.says = take, take.Clip, take.Says
 	if take.Asked == "" {
 		next.says = shot.says() // nobody knows what is said in a person's own clip
 	}

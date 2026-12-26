@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/checked"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
@@ -191,23 +190,6 @@ type Ref2VADraw struct {
 }
 
 var errDraftTail = errors.New("Ref2VA: continuing a shot or saving its tail requires the final preset")
-
-// Ref2VADrift is hop 1's drift numbers as BookStudio's drift file holds them, [[24 means],[24 deviations]], each
-// rounded to float32 from the float64 it is read as, as torch takes them.
-func Ref2VADrift(stats [][]float64) (*[2][fl2vaChannels]float32, error) {
-	var drift [2][fl2vaChannels]float32
-	if len(stats) != len(drift) || len(stats[0]) != fl2vaChannels || len(stats[1]) != fl2vaChannels {
-		return nil, errors.New("Ref2VA: drift numbers are [[24 means],[24 deviations]]")
-	}
-	for i, row := range stats {
-		for c, x := range row {
-			if drift[i][c] = float32(x); !checked.Finite32(drift[i][c]) {
-				return nil, errors.New("Ref2VA: nonfinite drift numbers")
-			}
-		}
-	}
-	return &drift, nil
-}
 
 // DecodeRef2VASound decodes one reference sound, a WAV or a FLAC, and refuses any not at the audio VAE's rate, which
 // ComfyUI would resample. What it decodes is bounded at four samples for each byte of the file, the projector's bound
@@ -458,7 +440,7 @@ func (shot Ref2VAShot) Validate() error {
 	if shot.DriftStats == nil {
 		return nil
 	}
-	_, err := Ref2VADrift(shot.DriftStats)
+	_, err := media.Ref2VADrift(shot.DriftStats)
 	return err
 }
 
@@ -634,7 +616,7 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 	if err != nil {
 		return draw, err
 	}
-	if draw.Drift, err = Ref2VADrift(shot.DriftStats); err != nil {
+	if draw.Drift, err = media.Ref2VADrift(shot.DriftStats); err != nil {
 		return draw, err
 	}
 	draw.Continuation = filepath.Join(r.dir, "continuation.h3latent")

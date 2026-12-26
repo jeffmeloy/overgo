@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -9,14 +8,7 @@ import (
 	"slices"
 
 	"overgo/internal/modelapi"
-	"overgo/internal/tokenizer"
 )
-
-// attentionCaptureAPI exposes exact host-replay attention boundaries.
-type attentionCaptureAPI interface {
-	AttentionCaptureLayers() []int32
-	ExtractAttention(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (modelapi.AttentionCapture, error)
-}
 
 type analyzeAttentionRequest struct {
 	Prompt       string `json:"prompt"`
@@ -54,7 +46,7 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 		return
 	}
 	defer h.releaseSession(session)
-	capture, ok := session.Model().model.(attentionCaptureAPI)
+	capture, ok := session.Model().model.(modelapi.AttentionCaptureProvider)
 	if !ok {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "attention capture is unavailable")
 		return

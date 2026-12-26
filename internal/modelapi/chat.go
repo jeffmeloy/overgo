@@ -385,6 +385,19 @@ func ValidateChatTool(tool ChatTool) error {
 	return nil
 }
 
+// ChatFormatter renders plain turns, including on relays without template options.
+type ChatFormatter interface {
+	FormatChat([]ChatMessage) (string, error)
+}
+
+type ChatOutputParser interface {
+	ParseChatOutput(string, []ChatTool) (ChatMessage, error)
+}
+
+type ChatToolGrammarProvider interface {
+	ChatToolGrammar(tools []ChatTool, required, enableThinking, parallelToolCalls bool) (source, root string, triggerPatterns []string, err error)
+}
+
 // ChatTemplate renders a conversation through a model's chat template: a loaded runner, or a reader of the template
 // its file carries.
 type ChatTemplate interface {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -71,38 +72,60 @@ func TestAnalyzeModelOmitsRatiosWithZeroDivisor(t *testing.T) {
 	}
 }
 
-// analysisCapableGenerator: a vocab-capable generator that also supports
-// hidden-state capture, for exercising the analysis-capability block.
-type analysisCapableGenerator struct {
-	vocabGenerator
+type templateModel struct {
+	modelapi.Generator
+	modelapi.ChatTemplate
+	modelPropertiesAPI
+	runtimePolicyProvider
+	tokenizationAPI
 }
 
-func (g *analysisCapableGenerator) SupportsHiddenStateCapture() bool { return true }
+type textEmbeddings struct{ templateModel }
 
-func TestAnalyzeModelReportsAnalysisCapabilities(t *testing.T) {
+func (textEmbeddings) EmbedAdvanced(ctx context.Context, text string, options modelapi.EmbeddingOptions) (modelapi.EmbeddingResult, error) {
+	return fakeAdvancedEmbedding(ctx, len(text), options)
+}
+
+type declinedStates struct{ *statesGenerator }
+
+func (declinedStates) SupportsHiddenStateCapture() bool { return false }
+
+func TestOptionalModelCapabilities(t *testing.T) {
 	t.Parallel()
-	// Bare fake: logits always available; no vocab inspection or capture support.
-	bare := serveTestRequest(newTestHandler(t, &fakeGenerator{}), http.MethodGet, "/analyze/model", "")
-	var bareResult analyzeModelResponse
-	testcheck.NoError(t, json.Unmarshal(bare.Body.Bytes(), &bareResult))
-	if !bareResult.Analysis.Logits || bareResult.Analysis.Vocabulary ||
-		bareResult.Analysis.HiddenStates || bareResult.Analysis.Attention {
-		t.Fatalf("bare analysis = %+v", bareResult.Analysis)
+	check := func(model modelapi.Generator, want analyzeCapabilities, capabilities ...string) *Handler {
+		t.Helper()
+		handler := newTestHandler(t, model)
+		response := serveTestRequest(handler, http.MethodGet, "/analyze/model", "")
+		requireStatus(t, response, http.StatusOK)
+		var result analyzeModelResponse
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+		want.Logits, want.Tensors = true, true
+		if result.Analysis != want || !slices.Equal(result.Capabilities, capabilities) {
+			t.Errorf("%T reports %+v %v, want %+v %v", model, result.Analysis, result.Capabilities, want, capabilities)
+		}
+		return handler
 	}
+	full := []string{"completion", "embedding", "rerank"}
+	check(newVocabGenerator(), analyzeCapabilities{Vocabulary: true}, full...)
+	check(&admittedGenerator{newParkingGenerator()}, analyzeCapabilities{HiddenStates: true, Attention: true}, full...)
+	disabled := check(declinedStates{threeTokenStates()}, analyzeCapabilities{}, full...)
+	requireStatus(t, serveTestRequest(disabled, http.MethodPost, "/analyze/states", `{"prompt":"hi"}`), http.StatusNotImplemented)
 
-	// Capable generator: vocabulary + hidden-state capture reported true.
-	capable := serveTestRequest(
-		newTestHandler(t, &analysisCapableGenerator{vocabGenerator: *newVocabGenerator()}),
-		http.MethodGet, "/analyze/model", "")
-	var capableResult analyzeModelResponse
-	testcheck.NoError(t, json.Unmarshal(capable.Body.Bytes(), &capableResult))
-	if !capableResult.Analysis.Vocabulary || !capableResult.Analysis.HiddenStates || !capableResult.Analysis.Logits {
-		t.Fatalf("capable analysis = %+v", capableResult.Analysis)
+	fake := &fakeGenerator{}
+	template := templateModel{fake, fake, fake, fake, fake}
+	plain := check(template, analyzeCapabilities{}, "completion")
+	list := serveTestRequest(plain, http.MethodGet, "/models", "")
+	if !strings.Contains(list.Body.String(), `"capabilities":["completion"]`) {
+		t.Errorf("template-only model = %s", list.Body)
 	}
-	// Attention stays false until Tier 3.
-	if capableResult.Analysis.Attention {
-		t.Fatal("attention should be false")
+	requireStatus(t, serveTestRequest(plain, http.MethodPost, "/apply-template", `{"messages":[{"role":"user","content":"hi"}]}`), http.StatusOK)
+	if !fake.chatOptions.AddGenerationPrompt || !fake.chatOptions.EnableThinking {
+		t.Errorf("template defaults = %+v", fake.chatOptions)
 	}
+	requireStatus(t, serveTestRequest(plain, http.MethodPost, "/v1/embeddings", `{"input":"hi"}`), http.StatusNotImplemented)
+	text := check(textEmbeddings{template}, analyzeCapabilities{}, "completion", "embedding")
+	requireStatus(t, serveTestRequest(text, http.MethodPost, "/embedding", `{"input":"hi","pooling":"none"}`), http.StatusOK)
+	requireStatus(t, serveTestRequest(text, http.MethodPost, "/v1/embeddings", `{"input":[1,2]}`), http.StatusNotImplemented)
 }
 
 // zeroDivisorGenerator: a model whose head/block/parameter counts are all zero,

@@ -90,75 +90,6 @@ type promptCacheProvider interface {
 	SupportsPromptCache() bool
 }
 
-type Embedder interface {
-	Embed(context.Context, string) ([]float32, int, error)
-}
-
-type tokenEmbedder interface {
-	EmbedTokens(context.Context, []tokenizer.TokenID) ([]float32, int, error)
-}
-
-type advancedEmbedder interface {
-	EmbedAdvanced(
-		context.Context,
-		string,
-		modelapi.EmbeddingOptions,
-	) (modelapi.EmbeddingResult, error)
-	EmbedTokensAdvanced(
-		context.Context,
-		[]tokenizer.TokenID,
-		modelapi.EmbeddingOptions,
-	) (modelapi.EmbeddingResult, error)
-}
-
-type Ranker interface {
-	RankPair(context.Context, string, string) (modelapi.RankResult, error)
-}
-
-type RankCapability interface {
-	SupportsRank() bool
-}
-
-type chatFormatter interface {
-	FormatChat([]modelapi.ChatMessage) (string, error)
-}
-
-type toolAwareChatFormatter interface {
-	FormatChatWithOptions(
-		[]modelapi.ChatMessage,
-		modelapi.ChatFormatOptions,
-	) (string, error)
-}
-
-type chatOutputParser interface {
-	ParseChatOutput(
-		string,
-		[]modelapi.ChatTool,
-	) (modelapi.ChatMessage, error)
-}
-
-type chatOutputStreamProvider interface {
-	NewChatOutputStream(
-		[]modelapi.ChatTool,
-	) (modelapi.ChatOutputStream, error)
-}
-
-// promptChatOutputStreamProvider separates output using the actual prepared
-// prompt, including projected token IDs. Providers without it retain their
-// existing content and tool parsing paths.
-type promptChatOutputStreamProvider interface {
-	NewChatOutputStreamForPrompt(string, []tokenizer.TokenID, []modelapi.ChatTool) (modelapi.ChatOutputStream, error)
-}
-
-type chatToolGrammarProvider interface {
-	ChatToolGrammar(
-		[]modelapi.ChatTool,
-		bool,
-		bool,
-		bool,
-	) (source, root string, triggerPatterns []string, err error)
-}
-
 type dryBreakerTokenizer interface {
 	TokenizeDryBreakers([]string) ([][]int, error)
 }
@@ -428,13 +359,10 @@ func (stats *slotRuntimeStats) appendGenerated(piece string) {
 func (stats *slotRuntimeStats) snapshot(includeText bool) (string, string, slotStatusParams) {
 	stats.textMu.RLock()
 	defer stats.textMu.RUnlock()
-	params := stats.params
-	params.Stop = slices.Clone(params.Stop)
-	params.Samplers = slices.Clone(params.Samplers)
 	if includeText {
-		return stats.prompt, stats.generated.String(), params
+		return stats.prompt, stats.generated.String(), stats.params
 	}
-	return "", "", params
+	return "", "", stats.params
 }
 
 // servingWorkspace is the serving-protocol dependency set: the served model's

@@ -385,15 +385,11 @@ type toolDeltaSink struct {
 }
 
 func (h *Handler) requireChatFormatter(response http.ResponseWriter) bool {
-	if h.host.formatChat == nil {
-		writeError(
-			response,
-			http.StatusNotImplemented,
-			errorCodeUnsupportedOperation,
-			"chat formatting is unavailable",
-		)
+	if h.host.canFormatChat() {
+		return true
 	}
-	return h.host.formatChat != nil
+	writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "chat formatting is unavailable")
+	return false
 }
 
 func (h *Handler) requireChatOutputParser(

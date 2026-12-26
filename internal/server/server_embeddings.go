@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/modelapi"
-	"overgo/internal/tokenizer"
 )
 
 type embeddingRequest struct {
@@ -71,12 +69,8 @@ func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer h.releaseSession(session)
-	ranker, ok := session.Model().model.(Ranker)
-	if !ok {
-		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "reranking is unavailable")
-		return
-	}
-	if h.host.declinesRank {
+	ranker, ok := session.Model().model.(modelapi.Ranker)
+	if !ok || !h.host.ranks {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "reranking is unavailable")
 		return
 	}
@@ -159,13 +153,7 @@ func (h *Handler) rerank(response http.ResponseWriter, request *http.Request) {
 }
 
 func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request) {
-	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return
-	}
-	defer h.releaseSession(session)
-	embedder, ok := session.Model().model.(Embedder)
-	if !ok {
+	if !h.host.embeds {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "embeddings are unavailable")
 		return
 	}
@@ -182,7 +170,7 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 		writeInvalidRequestMessage(response, "encoding_format must be float or base64")
 		return
 	}
-	inputs := h.embedInputs(response, request, embedder, body.Input, nil)
+	inputs := h.embedInputs(response, request, body.Input, nil)
 	if inputs == nil {
 		return
 	}
@@ -237,13 +225,7 @@ type nativeEmbeddingItem struct {
 }
 
 func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.Request) {
-	session, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return
-	}
-	defer h.releaseSession(session)
-	embedder, ok := session.Model().model.(Embedder)
-	if !ok {
+	if !h.host.embeds {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "embeddings are unavailable")
 		return
 	}
@@ -269,7 +251,7 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 	if body.EmbdNormalize != nil {
 		normalize = *body.EmbdNormalize
 	}
-	inputs := h.embedInputs(response, request, embedder, body.promptJSON(), &modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize})
+	inputs := h.embedInputs(response, request, body.promptJSON(), &modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize})
 	if inputs == nil {
 		return
 	}
@@ -280,16 +262,8 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 	writeJSON(response, http.StatusOK, result)
 }
 
-type projectedEmbedder interface {
-	EmbedTokensWithProjectedInputs(context.Context, []tokenizer.TokenID, *modelapi.ProjectedInputs, modelapi.EmbeddingOptions) (modelapi.EmbeddingResult, error)
-}
-
-type embeddingPrompter interface {
-	EmbeddingPrompt(string, []tokenizer.TokenID) (string, bool, error)
-}
-
 // embedInputs uses the generation projector for media and keeps the original text and exact-token APIs for plain inputs.
-func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Request, embedder Embedder, raw json.RawMessage, options *modelapi.EmbeddingOptions) []modelapi.EmbeddingResult {
+func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Request, raw json.RawMessage, options *modelapi.EmbeddingOptions) []modelapi.EmbeddingResult {
 	ctx := request.Context()
 	inputs, err := h.parseNativePrompts(ctx, raw)
 	if err != nil {
@@ -302,6 +276,18 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 		)
 		return nil
 	}
+	session, acquired := h.acquireRequestSession(ctx, response, -1)
+	if !acquired {
+		return nil
+	}
+	defer h.releaseSession(session)
+	model := session.Model().model
+	formatter, _ := model.(modelapi.EmbeddingPrompter)
+	projected, _ := model.(modelapi.ProjectedEmbedder)
+	text, _ := model.(modelapi.Embedder)
+	tokens, _ := model.(modelapi.TokenEmbedder)
+	advanced, _ := model.(modelapi.AdvancedEmbedder)
+	advancedTokens, _ := model.(modelapi.AdvancedTokenEmbedder)
 	result := make([]modelapi.EmbeddingResult, len(inputs))
 	for index, input := range inputs {
 		pooling := modelapi.EmbeddingOptions{Normalize: 2}
@@ -309,7 +295,7 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 			pooling = *options
 		}
 		rendered := false
-		if formatter, ok := embedder.(embeddingPrompter); ok {
+		if formatter != nil {
 			input.Text, rendered, err = formatter.EmbeddingPrompt(input.Text, input.TokenIDs)
 			if err != nil {
 				writeInvalidRequestMessage(response, err.Error())
@@ -335,8 +321,7 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 		}
 		switch {
 		case rendered || nativePromptHasMedia(input):
-			projected, ok := embedder.(projectedEmbedder)
-			if !ok {
+			if projected == nil {
 				writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "projected embeddings are unavailable")
 				return nil
 			}
@@ -346,11 +331,24 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 				return nil
 			}
 			result[index], err = projected.EmbedTokensWithProjectedInputs(ctx, prompt.TokenIDs, prompt.ProjectedInputs, pooling)
-		case options != nil:
-			result[index], err = h.embedPromptAdvanced(ctx, embedder, input, pooling)
+		case input.TokenIDs == nil && advanced != nil && (options != nil || text == nil):
+			result[index], err = advanced.EmbedAdvanced(ctx, input.Text, pooling)
+		case input.TokenIDs != nil && advancedTokens != nil && (options != nil || tokens == nil):
+			result[index], err = advancedTokens.EmbedTokensAdvanced(ctx, input.TokenIDs, pooling)
+		case pooling.Pooling != modelapi.EmbeddingPoolingMean || pooling.Normalize != 2:
+			writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "advanced embedding modes are unavailable")
+			return nil
 		default:
 			var vector []float32
-			vector, result[index].Tokens, err = h.embedPrompt(ctx, embedder, input)
+			switch {
+			case input.TokenIDs == nil && text != nil:
+				vector, result[index].Tokens, err = text.Embed(ctx, input.Text)
+			case input.TokenIDs != nil && tokens != nil:
+				vector, result[index].Tokens, err = tokens.EmbedTokens(ctx, input.TokenIDs)
+			default:
+				writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "embedding input type is unavailable")
+				return nil
+			}
 			result[index].Vectors = [][]float32{vector}
 		}
 		if err != nil {
@@ -361,45 +359,6 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 	return result
 }
 
-func (h *Handler) embedPromptAdvanced(
-	ctx context.Context,
-	embedder Embedder,
-	prompt nativePrompt,
-	options modelapi.EmbeddingOptions,
-) (modelapi.EmbeddingResult, error) {
-	if advanced, ok := embedder.(advancedEmbedder); ok {
-		if prompt.TokenIDs == nil {
-			return advanced.EmbedAdvanced(ctx, prompt.Text, options)
-		}
-		return advanced.EmbedTokensAdvanced(ctx, prompt.TokenIDs, options)
-	}
-	if options.Pooling != modelapi.EmbeddingPoolingMean || options.Normalize != 2 {
-		return modelapi.EmbeddingResult{}, errors.New(
-			"generator does not expose advanced embedding modes",
-		)
-	}
-	vector, tokens, err := h.embedPrompt(ctx, embedder, prompt)
-	if err != nil {
-		return modelapi.EmbeddingResult{}, err
-	}
-	return modelapi.EmbeddingResult{Vectors: [][]float32{vector}, Tokens: tokens}, nil
-}
-
 func encodeFloat32Base64(values []float32) string {
 	return base64.StdEncoding.EncodeToString(binaryschema.LittleEndian.Float32s(values))
-}
-
-func (h *Handler) embedPrompt(
-	ctx context.Context,
-	embedder Embedder,
-	prompt nativePrompt,
-) ([]float32, int, error) {
-	if prompt.TokenIDs == nil {
-		return embedder.Embed(ctx, prompt.Text)
-	}
-	tokenEmbedder, ok := embedder.(tokenEmbedder)
-	if !ok {
-		return nil, 0, errors.New("server: exact-token embeddings are unavailable")
-	}
-	return tokenEmbedder.EmbedTokens(ctx, prompt.TokenIDs)
 }

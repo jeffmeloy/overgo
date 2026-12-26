@@ -49,9 +49,8 @@ func (served servedModel) Close() error {
 // cache or adapter change or a park through it: those run on the servedModel a lease yields. Its device readings are
 // taken on the card under the session director (onCard), so none reads a model parked off it.
 type servedHost struct {
-	// refusesText, embeds, ranks and declinesRank are fixed at load: a runtime that serves no text
-	// (GenerationRefused), a model that embeds, and one that declares whether it ranks.
-	refusesText, embeds, ranks, declinesRank bool
+	// Model features are fixed at load, before the served model can be parked.
+	refusesText, embeds, ranks, hiddenStates, attention bool
 	// draftTokens and speculatesByDefault are the draft head the model declared at load (speculativeDraftAPI), which
 	// a park does not change; read live, a parked runner would declare none.
 	draftTokens         int
@@ -60,29 +59,27 @@ type servedHost struct {
 	// promptTokenizer is the tokenizer a projector builds a media prompt with, set with tokenization.
 	promptTokenizer modelapi.ImageTokenizer
 
-	modelProperties            func() modelapi.ModelProperties
-	tokenization               *tokenizationView
-	samplingVocabulary         *samplingVocabularyView
-	vocabulary                 *vocabularyView
-	tokenPiece                 func(tokenizer.TokenID) (string, error)
-	formatChat                 func([]modelapi.ChatMessage) (string, error)
-	formatChatWithOptions      func([]modelapi.ChatMessage, modelapi.ChatFormatOptions) (string, error)
-	parseChatOutput            chatOutputParse
-	newChatOutputStream        func([]modelapi.ChatTool) (modelapi.ChatOutputStream, error)
-	newPromptChatOutputStream  func(string, []tokenizer.TokenID, []modelapi.ChatTool) (modelapi.ChatOutputStream, error)
-	chatToolGrammar            func([]modelapi.ChatTool, bool, bool, bool) (string, string, []string, error)
-	formatInfillTokens         func([]tokenizer.TokenID, []tokenizer.TokenID, []tokenizer.TokenID, []modelapi.InfillExtra, modelapi.InfillFormatOptions) ([]tokenizer.TokenID, error)
-	tokenizeDryBreakers        func([]string) ([][]int, error)
-	tokenizeGrammarChoices     func([]string) (*sampling.TokenGrammar, error)
-	compileGBNF                func(string, string) (*sampling.GBNFGrammar, error)
-	compileLazyGBNF            func(string, string, []string, []tokenizer.TokenID) (*sampling.GBNFGrammar, error)
-	samplingInfillVocabulary   func() (*sampling.InfillVocabulary, error)
-	loraAdapters               func() []modelapi.LoRAAdapterInfo
-	recipeRuntimeDescription   func(recipe.Task) (modelrecipe.RuntimeDescription, error)
-	realizedResidency          func() recipe.RealizedResidency
-	runtimePolicy              func() modelrecipe.RuntimePolicy
-	supportsHiddenStateCapture func() bool
-	attentionCaptureLayers     func() []int32
+	modelProperties           func() modelapi.ModelProperties
+	tokenization              *tokenizationView
+	samplingVocabulary        *samplingVocabularyView
+	vocabulary                *vocabularyView
+	tokenPiece                func(tokenizer.TokenID) (string, error)
+	formatChat                func([]modelapi.ChatMessage) (string, error)
+	formatChatWithOptions     func([]modelapi.ChatMessage, modelapi.ChatFormatOptions) (string, error)
+	parseChatOutput           chatOutputParse
+	newChatOutputStream       func([]modelapi.ChatTool) (modelapi.ChatOutputStream, error)
+	newPromptChatOutputStream func(string, []tokenizer.TokenID, []modelapi.ChatTool) (modelapi.ChatOutputStream, error)
+	chatToolGrammar           func([]modelapi.ChatTool, bool, bool, bool) (string, string, []string, error)
+	formatInfillTokens        func([]tokenizer.TokenID, []tokenizer.TokenID, []tokenizer.TokenID, []modelapi.InfillExtra, modelapi.InfillFormatOptions) ([]tokenizer.TokenID, error)
+	tokenizeDryBreakers       func([]string) ([][]int, error)
+	tokenizeGrammarChoices    func([]string) (*sampling.TokenGrammar, error)
+	compileGBNF               func(string, string) (*sampling.GBNFGrammar, error)
+	compileLazyGBNF           func(string, string, []string, []tokenizer.TokenID) (*sampling.GBNFGrammar, error)
+	samplingInfillVocabulary  func() (*sampling.InfillVocabulary, error)
+	loraAdapters              func() []modelapi.LoRAAdapterInfo
+	recipeRuntimeDescription  func(recipe.Task) (modelrecipe.RuntimeDescription, error)
+	realizedResidency         func() recipe.RealizedResidency
+	runtimePolicy             func() modelrecipe.RuntimePolicy
 
 	deviceMemoryStats    memoryStatsReading
 	deviceMemory         func(context.Context) (devicestats.DeviceMemory, error)
@@ -90,7 +87,7 @@ type servedHost struct {
 	deviceExecutionStats func() (devicestats.ExecutionStats, error)
 }
 
-// chatOutputParse separates a generated turn's content, reasoning and tool calls (chatOutputParser).
+// chatOutputParse separates a generated turn's content, reasoning and tool calls (modelapi.ChatOutputParser).
 type chatOutputParse func(string, []modelapi.ChatTool) (modelapi.ChatMessage, error)
 
 // memoryStatsReading reads the served model's device allocations (deviceMemoryAPI).
@@ -182,10 +179,9 @@ func heldOnCard[T any](sessions residentReader, read func() (T, error)) func() (
 func newServedHost(model modelapi.Generator, sessions residentReader) servedHost {
 	var host servedHost
 	_, host.refusesText = model.(interface{ textGenerationRefused() })
-	_, host.embeds = model.(Embedder)
-	if capability, ok := model.(RankCapability); ok {
+	_, host.ranks = model.(modelapi.Ranker)
+	if capability, ok := model.(modelapi.RankCapability); ok && host.ranks {
 		host.ranks = capability.SupportsRank()
-		host.declinesRank = !host.ranks
 	}
 	if declared, ok := model.(speculativeDraftAPI); ok {
 		host.draftTokens, host.speculatesByDefault = declared.SpeculativeDraftTokens(), declared.SpeculatesByDefault()
@@ -200,6 +196,12 @@ func newServedHost(model modelapi.Generator, sessions residentReader) servedHost
 			host.promptTokenizer = runTokenizer{textTokenizer(api.TokenizeText), runs.TokenizeTextRuns, runs.TokenizeTextMarkers}
 		}
 	}
+	switch model.(type) {
+	case modelapi.Embedder, modelapi.AdvancedEmbedder:
+		host.embeds = true
+	case modelapi.TokenEmbedder, modelapi.AdvancedTokenEmbedder, modelapi.ProjectedEmbedder:
+		host.embeds = host.tokenization != nil
+	}
 	if api, ok := model.(samplingVocabulary); ok {
 		host.samplingVocabulary = &samplingVocabularyView{api.TokenizeSamplingText, api.SamplingEOGTokens, api.SamplingVocabularySize}
 	}
@@ -209,22 +211,22 @@ func newServedHost(model modelapi.Generator, sessions residentReader) servedHost
 	if api, ok := model.(tokenPieceAPI); ok {
 		host.tokenPiece = api.TokenPiece
 	}
-	if api, ok := model.(chatFormatter); ok {
+	if api, ok := model.(modelapi.ChatFormatter); ok {
 		host.formatChat = api.FormatChat
 	}
-	if api, ok := model.(toolAwareChatFormatter); ok {
+	if api, ok := model.(modelapi.ChatTemplate); ok {
 		host.formatChatWithOptions = api.FormatChatWithOptions
 	}
-	if api, ok := model.(chatOutputParser); ok {
+	if api, ok := model.(modelapi.ChatOutputParser); ok {
 		host.parseChatOutput = api.ParseChatOutput
 	}
-	if api, ok := model.(chatOutputStreamProvider); ok {
+	if api, ok := model.(modelapi.ChatOutputStreamProvider); ok {
 		host.newChatOutputStream = api.NewChatOutputStream
 	}
-	if api, ok := model.(promptChatOutputStreamProvider); ok {
+	if api, ok := model.(modelapi.PromptChatOutputStreamProvider); ok {
 		host.newPromptChatOutputStream = api.NewChatOutputStreamForPrompt
 	}
-	if api, ok := model.(chatToolGrammarProvider); ok {
+	if api, ok := model.(modelapi.ChatToolGrammarProvider); ok {
 		host.chatToolGrammar = api.ChatToolGrammar
 	}
 	if api, ok := model.(infillFormatter); ok {
@@ -259,11 +261,12 @@ func newServedHost(model modelapi.Generator, sessions residentReader) servedHost
 	if api, ok := model.(runtimePolicyProvider); ok {
 		host.runtimePolicy = api.RuntimePolicy
 	}
-	if api, ok := model.(hiddenStateCaptureSupportAPI); ok {
-		host.supportsHiddenStateCapture = api.SupportsHiddenStateCapture
+	_, host.hiddenStates = model.(modelapi.HiddenStateCapture)
+	if capability, ok := model.(modelapi.HiddenStateCapability); ok && host.hiddenStates {
+		host.hiddenStates = capability.SupportsHiddenStateCapture()
 	}
-	if api, ok := model.(attentionCaptureAPI); ok {
-		host.attentionCaptureLayers = api.AttentionCaptureLayers
+	if api, ok := model.(modelapi.AttentionCaptureProvider); ok {
+		host.attention = len(api.AttentionCaptureLayers()) > 0
 	}
 	if api, ok := model.(deviceMemoryAPI); ok {
 		host.deviceMemoryStats = heldOnCard(sessions, api.DeviceMemoryStats)
@@ -288,6 +291,10 @@ func (host servedHost) properties() modelapi.ModelProperties {
 	return host.modelProperties()
 }
 
+func (host servedHost) canFormatChat() bool {
+	return host.formatChat != nil || host.formatChatWithOptions != nil
+}
+
 // formatChatRequest renders a chat request through the model's template: plainly where it asks for nothing more, and
 // with its tools, generation prompt, thinking and template arguments otherwise.
 func (host servedHost) formatChatRequest(
@@ -304,7 +311,7 @@ func (host servedHost) formatChatRequest(
 	if err != nil {
 		return "", err
 	}
-	if len(tools) == 0 && addPrompt && enableThinking && len(extras) == 0 {
+	if host.formatChat != nil && len(tools) == 0 && addPrompt && enableThinking && len(extras) == 0 {
 		return host.formatChat(messages)
 	}
 	if host.formatChatWithOptions == nil {

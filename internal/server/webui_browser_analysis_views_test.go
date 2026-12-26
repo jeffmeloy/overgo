@@ -1,28 +1,11 @@
 package server
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-
-	"overgo/internal/modelapi"
-	"overgo/internal/tokenizer"
 )
-
-// analysisViewsGenerator declares hidden-state and attention capture, so the
-// workbench offers the analysis views; the leg's server answers their
-// captures, which need a real model, with fixed results in the handlers'
-// shape.
-type analysisViewsGenerator struct{ *fakeGenerator }
-
-func (analysisViewsGenerator) SupportsHiddenStateCapture() bool { return true }
-func (analysisViewsGenerator) AttentionCaptureLayers() []int32  { return []int32{0} }
-func (analysisViewsGenerator) ExtractAttention(context.Context, []tokenizer.TokenID, int32) (modelapi.AttentionCapture, error) {
-	return modelapi.AttentionCapture{}, errors.New("the analysis views leg answers attention itself")
-}
 
 const (
 	analysisStatesResult    = `{"tokens":[{"id":1,"text":"quick"},{"id":2,"text":"brown"},{"id":3,"text":"fox"}],"positions":3,"requested_positions":3,"max_positions":48,"truncated":false,"layer":0,"block_count":1,"width":4,"metric":"spearman","k":1,"stress":0.1,"layout_iterations":3,"distance":[[0,0.4,0.9],[0.4,0,0.5],[0.9,0.5,0]],"neighbors":[[1],[0],[1]],"layout":[[0,0],[1,0],[2,1]]}`
@@ -39,7 +22,7 @@ const (
 func TestWebUIBrowserAnalysisViews(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "the analysis views leg uses Chromium through cmd/webui-lane")
-	handler := newTestHandler(t, analysisViewsGenerator{&fakeGenerator{}})
+	handler := newTestHandler(t, &admittedGenerator{newParkingGenerator()})
 	var modelReads, healthReads, statesCaptures atomic.Int64
 	// held: the first capture's request, released when the leg ends;
 	// arrived: closed once that request reaches the server, so the leg

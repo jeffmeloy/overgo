@@ -27,6 +27,15 @@ type ChatOutputStream interface {
 	Finish() (ChatMessage, error)
 }
 
+type ChatOutputStreamProvider interface {
+	NewChatOutputStream([]ChatTool) (ChatOutputStream, error)
+}
+
+// PromptChatOutputStreamProvider uses the prepared prompt, including projected token IDs.
+type PromptChatOutputStreamProvider interface {
+	NewChatOutputStreamForPrompt(string, []tokenizer.TokenID, []ChatTool) (ChatOutputStream, error)
+}
+
 // ChatOutputTokenDecoder preserves declared protocol controls in native token
 // events. Text-only providers may retain their existing event rendering.
 type ChatOutputTokenDecoder interface {

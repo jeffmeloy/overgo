@@ -12,18 +12,6 @@
       "title": "Share model capabilities and media ownership before adding more Studio callers.",
       "steps": [
         {
-          "id": "server-surface",
-          "title": "Consolidate optional server capabilities and request mapping without losing partial model support.",
-          "verify": "go test -count=1 ./internal/server -run '^TestOptionalModelCapabilities$'",
-          "files": [
-            "internal/server",
-            "internal/modelapi",
-            "internal/bookstudio",
-            "internal/mediacapability"
-          ],
-          "rationale": "Start with embedding, ranking, chat formatting, streams, grammar and hidden states. Reuse modelapi and media contracts. Remove redundant copies and cancellation detachment where safe. Check partial providers, absence, cancellation, stream equivalence and exact request mapping. Keep Studio on the existing BookStudio operations."
-        },
-        {
           "id": "latent-media-runtime",
           "title": "Share video and image session cleanup, codec ownership and conditioning inputs.",
           "verify": "go test -count=1 ./internal/latentvideo -run '^TestMediaRuntimeOwnership$'",

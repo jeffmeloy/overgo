@@ -1087,10 +1087,6 @@ func (h *Handler) countedGeneration(err error) error {
 func (h *Handler) models(response http.ResponseWriter, request *http.Request) {
 	model := h.host.properties()
 	created := time.Now().Unix()
-	capabilities := []string{"completion", "embedding"}
-	if h.host.ranks {
-		capabilities = append(capabilities, "rerank")
-	}
 	writeJSON(response, http.StatusOK, map[string]any{
 		"models": []map[string]any{{
 			"name":         h.config.ModelID,
@@ -1101,7 +1097,7 @@ func (h *Handler) models(response http.ResponseWriter, request *http.Request) {
 			"type":         "model",
 			"description":  "",
 			"tags":         []string{},
-			"capabilities": capabilities,
+			"capabilities": h.modelCapabilities(),
 			"parameters":   "",
 			"details": map[string]any{
 				"parent_model":       "",

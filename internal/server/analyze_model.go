@@ -28,12 +28,6 @@ type analyzeCapabilities struct {
 	Tensors      bool `json:"tensors"`
 }
 
-// hiddenStateCaptureSupportAPI: reports whether per-layer hidden-state capture is
-// available for the loaded architecture.
-type hiddenStateCaptureSupportAPI interface {
-	SupportsHiddenStateCapture() bool
-}
-
 type analyzeModelFacts struct {
 	ID                string `json:"id"`
 	Name              string `json:"name"`
@@ -102,14 +96,11 @@ func (h *Handler) analyzeModel(response http.ResponseWriter, request *http.Reque
 
 // analysisCapabilities reports executable analysis surfaces.
 func (h *Handler) analysisCapabilities() analyzeCapabilities {
-	capabilities := analyzeCapabilities{
+	return analyzeCapabilities{
 		Logits: !h.host.refusesText, Tensors: h.host.modelProperties != nil, Vocabulary: h.host.vocabulary != nil,
+		HiddenStates: h.host.hiddenStates && h.host.tokenization != nil && h.config.Analysis != (AnalysisPolicy{}),
+		Attention:    h.host.tokenization != nil && h.host.attention,
 	}
-	if h.host.supportsHiddenStateCapture != nil {
-		capabilities.HiddenStates = h.host.supportsHiddenStateCapture()
-		capabilities.Attention = h.host.attentionCaptureLayers != nil && len(h.host.attentionCaptureLayers()) > 0
-	}
-	return capabilities
 }
 
 // deriveModelStatistics: integer/exact ratios only; a divisor of zero leaves
@@ -141,12 +132,12 @@ func deriveModelStatistics(model modelapi.ModelProperties) analyzeModelDerived {
 // modelCapabilities: the same capability probe the /models endpoint reports,
 // factored out so the analysis surface stays in lockstep with it.
 func (h *Handler) modelCapabilities() []string {
-	capabilities := []string{"completion", "embedding"}
-	if h.host.refusesText {
-		capabilities = nil
-		if h.host.embeds {
-			capabilities = append(capabilities, "embedding")
-		}
+	capabilities := []string{}
+	if !h.host.refusesText {
+		capabilities = append(capabilities, "completion")
+	}
+	if h.host.embeds {
+		capabilities = append(capabilities, "embedding")
 	}
 	if h.host.ranks {
 		capabilities = append(capabilities, "rerank")

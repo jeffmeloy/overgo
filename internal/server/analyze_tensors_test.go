@@ -171,16 +171,3 @@ func TestAnalyzeTensorsSurfacesEffectiveRank(t *testing.T) {
 		t.Errorf("effective rank: status=%q value=%.4f, want computed 0.25", m.SpectralStatus, m.EffectiveRank)
 	}
 }
-
-func TestAnalyzeModelAdvertisesTensorCapability(t *testing.T) {
-	t.Parallel()
-	handler := newTestHandler(t, &fakeGenerator{})
-	response := serveTestRequest(handler, http.MethodGet, "/analyze/model", "")
-	var result analyzeModelResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !result.Analysis.Tensors {
-		t.Error("analysis.tensors = false, want true when model properties are available")
-	}
-}

@@ -361,6 +361,7 @@ func (h *Handler) streamResponses(
 ) {
 	var output strings.Builder
 	var turnBuffer *inflightTurn
+	var storeContext context.Context
 	finished := false
 	completionStatus := "completed"
 	var writeEvent func(string, any)
@@ -392,7 +393,7 @@ func (h *Handler) streamResponses(
 					}
 				}
 			}
-			if publishErr := h.publishTurn(context.WithoutCancel(request.Context()), responseID, parent, append(turn, partial), outcome, "",
+			if publishErr := h.publishTurn(storeContext, responseID, parent, append(turn, partial), outcome, "",
 				session, plan.sampler, generated.ids, held, outcome == runrecord.OutcomeCancelled); publishErr != nil {
 				err = errors.Join(err, publishErr)
 				status = "failed"
@@ -407,8 +408,10 @@ func (h *Handler) streamResponses(
 		}
 	}
 	if store {
-		ctx, cancelCause := context.WithCancelCause(context.WithoutCancel(request.Context()))
-		cancel := func() { cancelCause(context.Canceled) }
+		// Stored turns survive a disconnect. Stop cancels generation, while the
+		// reservation and terminal record share the same durable context.
+		storeContext = context.WithoutCancel(request.Context())
+		ctx, cancel := context.WithCancel(storeContext)
 		defer cancel()
 		plan.request = request.WithContext(ctx)
 		turnBuffer = h.inflight.begin(responseID, h.config.MaxStoredResponses, cancel)
@@ -423,7 +426,7 @@ func (h *Handler) streamResponses(
 		turnBuffer.append(session.prefix)
 		// Reserve the response identity and prompt before the client can observe
 		// it. A restart leaves an inconclusive record, never a reused ID.
-		if err := h.publishResponseInteraction(context.WithoutCancel(request.Context()), responseID, parent, turn, runrecord.OutcomeInconclusive, "", turnRecord{continues: session.continues}); err != nil {
+		if err := h.publishResponseInteraction(storeContext, responseID, parent, turn, runrecord.OutcomeInconclusive, "", turnRecord{continues: session.continues}); err != nil {
 			turnBuffer.finish(responsesResponse{ID: responseID, Object: "response", Status: "failed"}, err.Error())
 			writeError(response, http.StatusInternalServerError, "response_not_durable", err.Error())
 			return
@@ -744,7 +747,7 @@ func (h *Handler) streamResponses(
 	if store {
 		stored := parsedMessage
 		stored.Content = session.prefix + parsedMessage.Content
-		if err := h.publishTurn(context.WithoutCancel(request.Context()), responseID, parent, append(turn, stored), runrecord.OutcomeSucceeded, reason,
+		if err := h.publishTurn(storeContext, responseID, parent, append(turn, stored), runrecord.OutcomeSucceeded, reason,
 			session, plan.sampler, result.ids, result.pump.held(), reason == runrecord.InteractionOutputLimit); err != nil {
 			fail(err)
 			return

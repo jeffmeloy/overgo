@@ -692,10 +692,6 @@ func (f *fakeGenerator) EmbedTokensAdvanced(
 	return fakeAdvancedEmbedding(ctx, len(tokens), options)
 }
 
-func (f *fakeGenerator) SupportsRank() bool {
-	return true
-}
-
 func (f *fakeGenerator) RankPair(
 	ctx context.Context,
 	query string,

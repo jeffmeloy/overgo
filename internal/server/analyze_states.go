@@ -1,22 +1,13 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
-	"overgo/internal/tokenizer"
 )
-
-// hiddenStateCaptureAPI: one cacheless forward that returns the residual-stream
-// vector entering each requested layer, per token, as host data laid out
-// token-major then layer-order then embedding. Implemented by the inference
-// Runner (ExtractLayerInputs); no KV cache is retained.
-type hiddenStateCaptureAPI interface {
-	ExtractLayerInputs(ctx context.Context, tokenIDs []tokenizer.TokenID, layerIDs []int32) (reference.Value, error)
-}
 
 type analyzeStatesRequest struct {
 	Prompt       string `json:"prompt"`
@@ -66,8 +57,8 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	defer h.releaseSession(session)
-	capture, ok := session.Model().model.(hiddenStateCaptureAPI)
-	if !ok {
+	capture, ok := session.Model().model.(modelapi.HiddenStateCapture)
+	if !ok || !h.host.hiddenStates {
 		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "hidden-state capture is unavailable")
 		return
 	}

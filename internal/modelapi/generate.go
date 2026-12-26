@@ -44,6 +44,32 @@ type EmbeddingResult struct {
 	Tokens  int
 }
 
+// Text, exact tokens and projected media can be embedded independently.
+// The basic methods return one mean-pooled, L2-normalized vector.
+type Embedder interface {
+	Embed(context.Context, string) ([]float32, int, error)
+}
+
+type TokenEmbedder interface {
+	EmbedTokens(context.Context, []tokenizer.TokenID) ([]float32, int, error)
+}
+
+type AdvancedEmbedder interface {
+	EmbedAdvanced(context.Context, string, EmbeddingOptions) (EmbeddingResult, error)
+}
+
+type AdvancedTokenEmbedder interface {
+	EmbedTokensAdvanced(context.Context, []tokenizer.TokenID, EmbeddingOptions) (EmbeddingResult, error)
+}
+
+type ProjectedEmbedder interface {
+	EmbedTokensWithProjectedInputs(context.Context, []tokenizer.TokenID, *ProjectedInputs, EmbeddingOptions) (EmbeddingResult, error)
+}
+
+type EmbeddingPrompter interface {
+	EmbeddingPrompt(string, []tokenizer.TokenID) (string, bool, error)
+}
+
 // InfillExtra is a file of context an infill prompt carries beside its prefix and suffix.
 type InfillExtra struct {
 	Filename string
@@ -299,6 +325,30 @@ const (
 	// RenderPrompt renders tokens as the prompt holds them, control spellings included.
 	RenderPrompt
 )
+
+// A runtime that implements an operation for only some models can decline it
+// for the loaded model through the corresponding capability.
+type Ranker interface {
+	RankPair(context.Context, string, string) (RankResult, error)
+}
+
+type RankCapability interface {
+	SupportsRank() bool
+}
+
+// HiddenStateCapture reads residual-stream inputs in token, layer, embedding order.
+type HiddenStateCapture interface {
+	ExtractLayerInputs(context.Context, []tokenizer.TokenID, []int32) (reference.Value, error)
+}
+
+type HiddenStateCapability interface {
+	SupportsHiddenStateCapture() bool
+}
+
+type AttentionCaptureProvider interface {
+	AttentionCaptureLayers() []int32
+	ExtractAttention(context.Context, []tokenizer.TokenID, int32) (AttentionCapture, error)
+}
 
 // Generator generates a prompt's continuation under the options: the generated tokens and their text. The served
 // runner, its continuous scheduler, a remote relay and a refusing stand-in each are one.

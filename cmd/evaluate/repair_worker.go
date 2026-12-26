@@ -47,6 +47,7 @@ type repairTurn struct {
 	Result                     string
 	Streams                    []string
 	Results                    []string `json:",omitempty"`
+	Advice                     string   `json:",omitempty"`
 }
 type presenceAttempt struct {
 	Base             string
@@ -538,7 +539,7 @@ func (a *presenceAttempt) solve(ctx context.Context, j repairJudge, files map[st
 			return nil
 		}
 		patchOnly = false
-		if stalled(a.Turns) {
+		if stalled(a.Turns) && !(protocol.Rule == interventionRule && a.allowAdvice(protocol.Turns)) {
 			if q.turn < q.turns && calls[0].Function.Name != "repair.patch" && !slices.ContainsFunc(a.Turns, func(t repairTurn) bool { return len(t.Streams) != 0 }) {
 				patchOnly = true
 				continue

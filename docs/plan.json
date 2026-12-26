@@ -12,17 +12,6 @@
       "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "stalled-patch",
-          "title": "Test a single patch-only turn after repeated inspection or rejected edits.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStalledPatchTrial$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Triggered on 23/25 scoped misses and 0/10 protected fixes. Offer only repair.patch once after an unchanged read repeated across turns since the last patch or two consecutive turns with refused or rolled-back edits. Freeze advice before scoring. Resume search immediately. Keep six history attempts, 180 s per task, card and work caps, four of fourteen rescues and no protected loss. Require six net post-intervention gains on all 35 to qualify. Keep 58 sealed."
-        },
-        {
           "id": "omission-edit",
           "title": "Test a reversible 4B edit for deciding when a function argument may be omitted.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSolverOmissionEdit$'",

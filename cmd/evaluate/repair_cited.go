@@ -321,7 +321,7 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 			price.Tied++
 		case kept:
 			price.Gained++
-			if p.Protocol.Rule == recoveryRule && i >= len(p.Reused) && a.reachedRecovery() {
+			if i >= len(p.Reused) && (p.Protocol.Rule == recoveryRule && a.reachedRecovery() || p.Protocol.Rule == interventionRule && a.advised()) {
 				price.Recovered++
 			}
 		default:

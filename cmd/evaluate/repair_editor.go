@@ -73,7 +73,9 @@ func (s *searchPlan) orderStrategy(audit *solveAudit) error {
 	return nil
 }
 
-func editorRule(rule string) bool { return rule == strategyRule || rule == recoveryRule }
+func editorRule(rule string) bool {
+	return rule == strategyRule || rule == recoveryRule || rule == interventionRule
+}
 
 func adviceRule(rule string) bool { return rule == fixedRule || editorRule(rule) }
 
@@ -195,6 +197,9 @@ type adviceScreen struct {
 }
 
 type adviceScore struct {
+	Interventions                                                             int     `json:",omitempty"`
+	Recovered                                                                 int     `json:",omitempty"`
+	ScreenP                                                                   float64 `json:",omitempty"`
 	Name                                                                      string
 	Reading, Audit                                                            artifact.ID
 	Attempted, Remaining, Retained, Withdrawn, Timeouts, Interrupted, Invalid int
@@ -246,8 +251,22 @@ func (s adviceScreen) score(name string, e presenceExport) adviceScore {
 		r.Qualifies = r.WithinBudget && p.Stopped == "" && len(p.Reused) == editorHistory &&
 			r.Attempted == editorCases && r.Remaining == 0 && r.Interrupted == 0 &&
 			r.Gained+r.Lost+r.Tied == editorCases && r.Lost == 0 && r.Net >= minRescues &&
-			r.Retained == protectedRepairs+r.Net && price.Retained >= s.Target &&
-			(p.Protocol.Rule != recoveryRule || price.Recovered >= firstRejection && r.Net >= firstRejection)
+			r.Retained == protectedRepairs+r.Net && price.Retained >= s.Target
+		if p.Protocol.Rule == recoveryRule || p.Protocol.Rule == interventionRule {
+			r.Qualifies = r.Qualifies && price.Recovered >= firstRejection && r.Net >= firstRejection
+		}
+		if p.Protocol.Rule == interventionRule {
+			r.Recovered = price.Recovered
+			for _, a := range p.Attempts[len(p.Reused):] {
+				if a.advised() {
+					r.Interventions++
+				}
+			}
+			// Descriptive two-sided paired sign test on observed pairs.
+			// The stopping rule and spent cases preclude confirmation.
+			pair := tensorstats.ExactPairedBinary(uint64(max(r.Gained, r.Lost)), uint64(min(r.Gained, r.Lost)), uint64(r.Tied))
+			r.ScreenP = min(1, 2*pair.Tail)
+		}
 	} else {
 		r.Qualifies = price.Qualifies && r.WithinBudget && price.Retained >= s.Target
 	}
@@ -298,8 +317,8 @@ func (p presenceReading) pendingAudit() bool {
 func (p presenceReading) strategyStop(done int) string {
 	first := len(p.Reused)
 	end := first + len(rescueRanks)
-	rescues := 0
-	for i := first; i < min(done, end+protectedRepairs); i++ {
+	rescues, recovered := 0, 0
+	for i := first; i < done; i++ {
 		a := p.Attempts[i]
 		kept := a.Outcome == "verified" && slices.ContainsFunc(p.Screened, func(solve auditedSolve) bool {
 			return solve.Base == a.Base && len(solve.Broke) == 0
@@ -311,9 +330,15 @@ func (p presenceReading) strategyStop(done int) string {
 			if rescues+end-i-1 < minRescues {
 				return "fewer than four possible rescues"
 			}
-		} else if !kept {
+		} else if i < end+protectedRepairs && !kept {
 			return "lost protected repair"
 		}
+		if p.Protocol.Rule == interventionRule && (i < end || i >= end+protectedRepairs) && kept && a.advised() {
+			recovered++
+		}
+	}
+	if p.Protocol.Rule == interventionRule && done >= end+protectedRepairs && recovered+len(p.Attempts)-done < firstRejection {
+		return "fewer than six possible gains after advice"
 	}
 	return ""
 }
@@ -386,6 +411,14 @@ func (s adviceScreen) validate(p presenceReading) error {
 		}
 		if p.Editor.Wall <= 0 || p.Editor.Wall > p.CardWall {
 			return errors.New("unpriced editor turn")
+		}
+		if p.Protocol.Rule == interventionRule {
+			instruction := p.Editor.instruction(p.Protocol)
+			for _, a := range p.Attempts[first:] {
+				if err := a.checkAdviceTurn(instruction); err != nil {
+					return err
+				}
+			}
 		}
 	} else if p.Editor != nil {
 		return errors.New("unexpected editor turn")
@@ -499,12 +532,16 @@ func (s searchPlan) advice(ctx context.Context, root string, protocol presencePr
 			if err != nil {
 				return s, err
 			}
-			if rule == recoveryRule {
-				screen.Prompt = "Your instruction will appear only once, when the worker repeats an unchanged inspection. Tell it how to turn the source and failing assertion already in view into a new patch instead of another read. " + screen.Prompt
-			}
 			// The decision is relative to scoped search. The two other
 			// controls remain bound, including their original thresholds.
 			screen.Target = retained + minRescues
+			switch rule {
+			case recoveryRule:
+				screen.Prompt = "Your instruction will appear only once, when the worker repeats an unchanged inspection. Tell it how to turn the source and failing assertion already in view into a new patch instead of another read. " + screen.Prompt
+			case interventionRule:
+				screen.Prompt = interventionPrompt + screen.Prompt
+				screen.Target = retained + firstRejection
+			}
 			for _, solve := range audit.Solves {
 				if slices.ContainsFunc(s.reused, func(a presenceAttempt) bool { return a.Base == solve.Base }) {
 					screen.historyAudit += solve.Wall
@@ -522,6 +559,13 @@ func (s searchPlan) advice(ctx context.Context, root string, protocol presencePr
 		if rule == fixedRule {
 			break
 		}
+	}
+	if rule == interventionRule {
+		id, err := artifact.JSONID(artifact.KindProfile, []string{s.shown, turnPolicy, interventionPolicy})
+		if err != nil {
+			return s, err
+		}
+		s.shown = id.DigestHex()
 	}
 	return s, nil
 }

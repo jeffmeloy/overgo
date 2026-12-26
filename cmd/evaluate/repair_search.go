@@ -95,6 +95,14 @@ func (s searchPlan) bind(p presenceProtocol, rule string) (presenceProtocol, err
 	}
 	controls, err := presenceReading{Attempts: s.attempts()}.controlID()
 	p.Selection, p.Rule, p.Controls, p.Shown = selection.String(), rule, controls.DigestHex(), s.shown
+	if err == nil && rule == interventionRule {
+		// Refuse a changed protocol before a new alias can authorize a
+		// second trial. This pin covers both the worker and the controls.
+		series, err := artifact.JSONID(artifact.KindProfile, p)
+		if err != nil || series.DigestHex() != "49b93cc037f934d553a79da1c6e588f8dcf3745be53a3822fc179065b946417d" {
+			return p, errors.Join(err, fmt.Errorf("changed preregistered advice series %s", series))
+		}
+	}
 	return p, err
 }
 

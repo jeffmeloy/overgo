@@ -111,7 +111,14 @@ func freezeSourcePresence(manuals []agenttool.Manual, wall time.Duration) (prese
 	p.Turns = 128
 	p.PositiveControls = true
 	p.Controls = "1050b7b2428c53d2905bbf430e83782c481e78d6a6e0409f16a1812b4479f53c"
-	p.Search, err = artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy, agenttool.RepairPolicy()})
+	// The added turn marker and stall exception apply only to the advice
+	// arm. Pin the extended worker independently before using the original
+	// search identity for its unchanged controls and historical receipts.
+	worker, err := artifact.JSONID(artifact.KindProfile, []string{sourcePolicy, turnPolicy, judgePolicy, agenttool.RepairPolicy()})
+	if err != nil || worker.DigestHex() != "6baa39ddc3265c8dd37e89ab0e08a678780cbf68622261a4d882ae836caf585a" {
+		return presenceProtocol{}, artifact.ID{}, errors.Join(err, fmt.Errorf("changed repair worker %s", worker))
+	}
+	p.Search, err = artifact.ParseID("profile:sha256:" + freshWorker)
 	if err != nil {
 		return presenceProtocol{}, artifact.ID{}, err
 	}
@@ -1036,18 +1043,7 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 			runErr := a.charge(func() error {
 				bounded, cancel := attempt()
 				defer cancel()
-				text := plan.window(i)
-				if protocol.Rule == fixedRule {
-					text = fixedAdvice
-				}
-				if editorRule(protocol.Rule) {
-					text = p.Editor.instruction(protocol)
-				}
-				respond := cited(reply, text)
-				if protocol.Rule == recoveryRule {
-					respond = recoveryReply(reply, text)
-				}
-				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, respond)
+				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, p.solverReply(i, plan.window(i), reply))
 			})
 			if runErr != nil && plan.screen != nil {
 				// Even a failure recording CPU after a judged patch must leave the

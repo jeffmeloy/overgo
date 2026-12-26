@@ -94,6 +94,7 @@ var scopedRuns = []scopedRun{
 	{"fixed", scopeHeld, scopeRule, fixedRule, reachChecks},
 	{"strategy", scopeHeld, scopeRule, strategyRule, reachChecks},
 	{"recovery", scopeHeld, scopeRule, recoveryRule, reachChecks},
+	{"advice", scopeHeld, scopeRule, interventionRule, reachChecks},
 	{"placebo", scopeHeld, scopeRule, placeboRule, reachChecks},
 }
 
@@ -112,6 +113,10 @@ func panelRun(rule string) bool {
 	return scoped || rule == searchRule
 }
 
+func (run scopedRun) usesLessons() bool {
+	return run.rule == citedRule || run.rule == placeboRule || adviceRule(run.rule)
+}
+
 // planScoped reads the repairs a run under a scope scores off its kept table and assigns each the files of that
 // scope, listed again at its base and held to the table's count.
 func planScoped(ctx context.Context, store artifact.Reader, roots dataroot.Roots, root string, protocol presenceProtocol, run scopedRun) (plan searchPlan, err error) {
@@ -126,7 +131,7 @@ func planScoped(ctx context.Context, store artifact.Reader, roots dataroot.Roots
 	if len(table.Repairs) == 0 || protocol.Wall != panel.Budget || protocol.Information != panel.Shows || protocol.Search.DigestHex() != freshWorker {
 		return searchPlan{}, fmt.Errorf("the %s run scores its kept table at the %s level and %v a task on worker %s", run.name, panel.Shows, panel.Budget, freshWorker[:12])
 	}
-	if run.rule == citedRule || run.rule == placeboRule || adviceRule(run.rule) {
+	if run.usesLessons() {
 		plan, err = planLessons(ctx, store, root, protocol, table, panel, run.rule == placeboRule)
 		if err != nil || !adviceRule(run.rule) {
 			return plan, err

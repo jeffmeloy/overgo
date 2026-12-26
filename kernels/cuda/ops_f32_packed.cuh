@@ -195,7 +195,7 @@ extern "C" __global__ void transpose_bias_f32(
 // the multiply and add roundings of the separate graph operations.
 extern "C" __global__ void partial_rotary_f32(
         const float * input, const float * cosine, const float * sine, float * output,
-        unsigned width, unsigned heads, unsigned pairs, unsigned count) {
+        unsigned width, unsigned heads, unsigned pairs, unsigned count, unsigned round_products) {
     const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
     const unsigned channel = i % width;
@@ -205,8 +205,12 @@ extern "C" __global__ void partial_rotary_f32(
     }
     const bool first = channel < pairs;
     const unsigned pos = (i / width / heads) * pairs + (first ? channel : channel - pairs);
-    const float a = __fmul_rn(input[i], cosine[pos]);
-    const float b = __fmul_rn(input[first ? i + pairs : i - pairs], sine[pos]);
+    float a = __fmul_rn(input[i], cosine[pos]);
+    float b = __fmul_rn(input[first ? i + pairs : i - pairs], sine[pos]);
+    if (round_products) {
+        a = bf16_rounded(a);
+        b = bf16_rounded(b);
+    }
     output[i] = first ? __fsub_rn(a, b) : __fadd_rn(b, a);
 }
 

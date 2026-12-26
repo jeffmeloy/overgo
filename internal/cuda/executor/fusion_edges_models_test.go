@@ -46,7 +46,7 @@ func modelFusionCases() []fusionEdgeCase {
 			conv := g.Conv2DWinogradF32(view, g.input("kernel", 0.1, 0, 3, 3, 32, 32), bias)
 			return fusionChain{outputs: []*tensor.Tensor{conv}, kept: []*tensor.Tensor{norm, act, view}}
 		}},
-		{"partial rotary", 1, folding(compiledFusionPartialRotary), func(g *chainGraph, edge bool) fusionChain {
+		{"partial rotary", 2, folding(compiledFusionPartialRotary), func(g *chainGraph, edge bool) fusionChain {
 			width, pairs := pick(edge, 128, 64), pick(edge, 48, 24)
 			const heads, tokens = 3, 5
 			x := g.input("heads", 0.37, 0.01, width, heads, tokens)
@@ -55,11 +55,23 @@ func modelFusionCases() []fusionEdgeCase {
 			part := func(offset, count uint64) *tensor.Tensor {
 				return g.Reshape(g.GroupSlice(x, offset, count, 1, count), count, heads, tokens)
 			}
-			a, b := part(0, pairs), part(pairs, pairs)
-			left := g.Add(g.Multiply(a, cos), g.Scale(g.Multiply(b, sin), -1))
-			right := g.Add(g.Multiply(a, sin), g.Multiply(b, cos))
-			rotated := g.Concat(g.Concat(left, right, 0), part(2*pairs, width-2*pairs), 0)
-			return fusionChain{outputs: []*tensor.Tensor{rotated}, kept: []*tensor.Tensor{a}}
+			var chain fusionChain
+			for _, rounded := range []bool{false, true} {
+				product := func(x, y *tensor.Tensor) *tensor.Tensor {
+					p := g.Multiply(x, y)
+					if rounded {
+						return g.BF16RoundNative(p)
+					}
+					return p
+				}
+				a, b := part(0, pairs), part(pairs, pairs)
+				left := g.Add(product(a, cos), g.Scale(product(b, sin), -1))
+				right := g.Add(product(a, sin), product(b, cos))
+				rotated := g.Concat(g.Concat(left, right, 0), part(2*pairs, width-2*pairs), 0)
+				chain.outputs = append(chain.outputs, rotated)
+				chain.kept = append(chain.kept, a)
+			}
+			return chain
 		}},
 		{"weighted RMS norm", 2, folding(compiledFusionWeightedRMS), func(g *chainGraph, edge bool) fusionChain {
 			// A last layer's output norm of its residual sum, which the norm alone reads (routedlm's decode graph), and its

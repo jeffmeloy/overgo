@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 85,
+  "abiVersion": 86,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
-          "sha256": "8c4d9a3642e693f37c73640feb1399e733b45990e92c4e6feb0a7e46220edebd"
+          "sha256": "457690bbc12a7cd77e5fd97d8b133887c22d7f1f251b120199aa3225d56a7300"
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
@@ -172,7 +172,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "30d86935615742c877454928518f82f139e5218c5694305917d4e49aaeebabf2",
+      "assetSha256": "9d65172e0f23926db98062a39139b31dd1aae247e49c0ba46c820a8e7d975698",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -2110,10 +2110,12 @@
             ".u32",
             ".u32",
             ".u32",
+            ".u32",
             ".u32"
           ],
           "functions": [
-            "partial_rotary_f32"
+            "partial_rotary_f32",
+            "vae_upsample2d_f32"
           ]
         },
         {
@@ -2815,22 +2817,6 @@
           ],
           "functions": [
             "vae_temporal_downsample_f32"
-          ]
-        },
-        {
-          "parameters": [
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u64",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32",
-            ".u32"
-          ],
-          "functions": [
-            "vae_upsample2d_f32"
           ]
         },
         {

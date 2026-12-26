@@ -1069,6 +1069,7 @@ type compiledFusion struct {
 	bf16Append                bf16AppendFusion
 	ropeAppend                ropeAppendFusion
 	bf16Gate                  bf16GateFusion
+	roundProducts             bool
 	// rounded is the elementwise product a BF16 rounding folds into (applyRoundedElementwiseRewrite).
 	rounded *tensor.Tensor
 	// situ is the bounds of a rounded SITU activation folded into one kernel (applyMOSSSituRewrite).
@@ -2481,8 +2482,9 @@ func launchCompiledFusion(
 		}
 		width, heads := uint32(node.Shape.Dims[0]), uint32(node.Shape.Dims[1])
 		pairs := uint32(node.Inputs[0].Shape.Dims[0] / tensor.PairedExtent)
+		rounded := kernelBool(fusion.roundProducts)
 		input, cos, sin, out := pointers.input(0), pointers.input(1), pointers.input(2), pointers.output()
-		return "partial_rotary", launch1DABI(state, functions[kernelPartialRotaryF32], count, &input, &cos, &sin, &out, &width, &heads, &pairs, &count)
+		return "partial_rotary", launch1DABI(state, functions[kernelPartialRotaryF32], count, &input, &cos, &sin, &out, &width, &heads, &pairs, &count, &rounded)
 	case compiledFusionMOSSRotary:
 		return "moss_rotate", launchMOSSRotary(state, functions, node, pointers)
 	case compiledFusionMOSSNormRotary:

@@ -12,18 +12,6 @@
       "title": "Bring interruptible speech and synchronized pictures to Chat and BookStudio. Measure unique frames delivered to playback. Adapt the live preset only at turn boundaries. External rates and decoder throughput cannot establish local live speed.",
       "steps": [
         {
-          "id": "partial-rotary",
-          "title": "Fuse the four BF16 products in Realita’s partial rotary attention without changing output.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestEachFusionMatchesItsChainWhereTheyCouldPart$/^partial_rotary$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda/ops_f32_packed.cuh",
-            "kernels/manifest.json"
-          ],
-          "rationale": "The warm 56-frame profile spent 264 ms in concatenation, 227 ms in rounded broadcast products and 198 ms in group slices. Keep the F32 path, intermediate readers and product rounding. Match the unfused GPU chain bit for bit and compare the same portrait, speech, chat and displayed sequence before measuring the conversation."
-        },
-        {
           "id": "single-gpu",
           "title": "Sustain an interruptible 24 fps local conversation on the 48 GiB RTX 4090 D.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",

@@ -37,7 +37,7 @@ import (
 // renderFlow exercises an unactivated image recipe. The optional second
 // request changes the seed and reuses the resident transformer.
 func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overrides) (err error) {
-	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-ref-audio WAV ...|-init-image PNG|-bookstudio-z|-text-encoder platos-key-4b] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail] [-driving-audio WAV]"
+	const usage = "evaluate (-condition-ref2va|-render-ref2va|-render-h3|-render-klein|-render-z-image|-render-flux-dev) <prompt> -model-path <fileset> -media-out <new directory> [-render-set width=1024,height=1024|width=960,height=544,frames=22,refine_width=1344,refine_height=768] [-flow-sage] [-from PNG ...|-ref-image PNG ...|-init-image PNG|-bookstudio-z] [-ref-video clip.mp4 [-ref-video-audio WAV] ...|-text-encoder platos-key-4b] [-ref-audio WAV ...] [-seed N] [-cases 1|2] [-continue-tail tail.h3latent -drift drift.json] [-save-tail] [-driving-audio WAV]"
 	turbo := given.Has("render-z-image")
 	flux := given.Has("render-flux-dev")
 	// A shot conditions as -condition-ref2va does, once for each of its two canvases.
@@ -49,6 +49,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		return errors.New("evaluate -render-realita <global prompt> -motion <action> -ref-image PNG -driving-audio WAV -model-path <fileset> -media-out <new directory> -seed N [-render-set width=320,height=384]")
 	}
 	if given.Has("driving-audio") && (!shot && !realita || o.drivingAudio == "" || o.ref2vaTail != "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
+		given.Has("ref-video") && (!condition || given.Has("text-encoder")) ||
 		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
 		given.Has("text-encoder") && (o.textEncoder != "platos-key-4b" || !condition) {
 		return errors.New(usage)
@@ -79,7 +80,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	for name := range given {
 		switch name {
 		case "render-realita", "motion":
-		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder", "driving-audio":
+		case "condition-ref2va", "render-ref2va", "from", "init-image", "flow-sage", "ref-image", "ref-audio", "ref-video", "ref-video-audio", "reference-render", "model-path", "media-out", "render-h3", "render-klein", "render-z-image", "render-flux-dev", "bookstudio-z", "render-set", "seed", "cases", "continue-tail", "drift", "save-tail", "text-encoder", "driving-audio":
 		default:
 			return errors.New(usage)
 		}
@@ -122,22 +123,6 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	w, h := 1024, 1024
 	var frames, wide, tall int
 	audio := len(o.refAudio)
-	var sounds []media.DecodedAudio
-	for _, path := range o.refAudio {
-		raw, err := artifact.ReadContentFile(path)
-		if err != nil {
-			return err
-		}
-		sound, err := latentvideo.DecodeRef2VASound(ctx, raw)
-		if err != nil {
-			return err
-		}
-		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
-		if err != nil {
-			return err
-		}
-		refs, sounds = append(refs, id), append(sounds, sound)
-	}
 	if realita {
 		w, h = 320, 384
 	} else if condition {
@@ -194,7 +179,7 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 			h = int(value)
 		case "audio":
 			// Labels alone tokenize a prompt whose waveforms are encoded elsewhere; given waveforms set the count.
-			if !condition || value < 0 || value > latentimage.H3Ref2VASounds || len(sounds) != 0 && int(value) != len(sounds) {
+			if !condition || value < 0 || value > latentimage.H3Ref2VASounds || len(o.refAudio) != 0 && int(value) != len(o.refAudio) {
 				return errors.New(usage)
 			}
 			audio = int(value)
@@ -255,6 +240,13 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if o.modelPath == "" || o.mediaOut == "" {
 		return errors.New(usage)
 	}
+	var request h3Request
+	if h3 && !realita {
+		request, err = o.h3Request(ctx, pictures, refs, audio, frames)
+		if err != nil {
+			return err
+		}
+	}
 	if err := os.Mkdir(o.mediaOut, 0755); err != nil {
 		return err
 	}
@@ -284,10 +276,10 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 		return err
 	}
 	if shot {
-		return o.renderRef2VA(ctx, [2]image.Point{{X: w, Y: h}, {X: wide, Y: tall}}, frames, pictures, refs, binaryID, audio, sounds)
+		return o.renderRef2VA(ctx, [2]image.Point{{X: w, Y: h}, {X: wide, Y: tall}}, frames, request, binaryID)
 	}
 	if h3 {
-		return o.renderH3(ctx, w, h, pictures, refs, binaryID, condition, audio, sounds)
+		return o.renderH3(ctx, w, h, request, binaryID, condition)
 	}
 	started := time.Now()
 	files, profile, err := latentimage.ResolvePackedFiles(o.modelPath)

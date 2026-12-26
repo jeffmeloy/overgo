@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,7 +26,109 @@ import (
 	"overgo/internal/worklease"
 )
 
-func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, condition bool, audio int, sounds []media.DecodedAudio) error {
+type referenceVideo struct{ path, audio string }
+
+type videoReferenceID struct {
+	Video artifact.ID `json:"video"`
+	Audio artifact.ID `json:"audio,omitzero"`
+}
+
+type h3Request struct {
+	latentvideo.Ref2VAPrompt
+	references []artifact.ID
+	videoIDs   []videoReferenceID
+}
+
+// Keep the original standalone sound and picture order. Each video has its
+// own slot so a silent clip cannot shift the next clip's soundtrack.
+func (r h3Request) bind(receipt map[string]any) {
+	receipt["references"] = r.references
+	if len(r.videoIDs) != 0 {
+		receipt["video_references"] = r.videoIDs
+	}
+	receipt["audio_labels"] = r.Labels
+}
+
+func (o *evaluationTools) h3Request(ctx context.Context, pictures []image.Image, ids []artifact.ID, labels, frames int) (h3Request, error) {
+	r := h3Request{Ref2VAPrompt: latentvideo.Ref2VAPrompt{
+		Prompt: o.h3Image, Pictures: pictures, Labels: labels, PlatosKey: o.textEncoder != "",
+	}}
+	sound := func(path string) (media.DecodedAudio, artifact.ID, error) {
+		raw, err := artifact.ReadContentFile(path)
+		if err != nil {
+			return media.DecodedAudio{}, artifact.ID{}, err
+		}
+		wave, err := latentvideo.DecodeRef2VASound(ctx, raw)
+		if err != nil {
+			return media.DecodedAudio{}, artifact.ID{}, err
+		}
+		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
+		return wave, id, err
+	}
+	for _, path := range o.refAudio {
+		wave, id, err := sound(path)
+		if err != nil {
+			return h3Request{}, err
+		}
+		r.Sounds = append(r.Sounds, wave)
+		r.references = append(r.references, id)
+	}
+	r.references = append(r.references, ids...)
+	if len(o.refVideos) == 0 {
+		return r, nil
+	}
+	profile := latentvideo.Ref2VA()
+	// Match the condition export's 15-second window and a shot's shorter target.
+	limit := 15 * profile.FPS
+	if frames != 0 {
+		if frames < profile.FrameOffset || (frames-profile.FrameOffset)%profile.FrameStep != 0 {
+			return h3Request{}, errors.New("Ref2VA: expected frames on the model's grid")
+		}
+		limit = min(limit, frames)
+	}
+	for _, video := range o.refVideos {
+		raw, err := artifact.ReadContentFile(video.path)
+		if err != nil {
+			return h3Request{}, err
+		}
+		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
+		if err != nil {
+			return h3Request{}, err
+		}
+		// DecodeEncodedVideo samples GIFs by index, ignoring the 24 fps clock.
+		if bytes.HasPrefix(raw, []byte("GIF8")) {
+			return h3Request{}, errors.New("Ref2VA: GIF references cannot be sampled at 24 fps")
+		}
+		if w, h, ok := media.MP4Dimensions(raw); ok && max(w, h) > profile.MaxSide {
+			return h3Request{}, fmt.Errorf("Ref2VA: %s exceeds %d pixels per side", video.path, profile.MaxSide)
+		}
+		decoded, err := media.DecodeEncodedVideo(ctx, raw, "", float64(profile.FPS), limit)
+		if err != nil {
+			return h3Request{}, fmt.Errorf("Ref2VA: decode %s: %w", video.path, err)
+		}
+		if len(decoded) < profile.FrameOffset {
+			return h3Request{}, fmt.Errorf("Ref2VA: expected at least %d reference video frames", profile.FrameOffset)
+		}
+		size := decoded[0].Bounds().Size()
+		if max(size.X, size.Y) > profile.MaxSide {
+			return h3Request{}, fmt.Errorf("Ref2VA: %s exceeds %d pixels per side", video.path, profile.MaxSide)
+		}
+		clip := latentvideo.Ref2VAReferenceClip{Frames: decoded}
+		binding := videoReferenceID{Video: id}
+		if video.audio != "" {
+			wave, audioID, err := sound(video.audio)
+			if err != nil {
+				return h3Request{}, err
+			}
+			clip.Sound, binding.Audio = &wave, audioID
+		}
+		r.Videos = append(r.Videos, clip)
+		r.videoIDs = append(r.videoIDs, binding)
+	}
+	return r, nil
+}
+
+func (o *evaluationTools) renderH3(ctx context.Context, w, h int, r h3Request, binaryID artifact.ID, condition bool) error {
 	root := o.modelPath
 	files := latentimage.PackedFiles{
 		Transformer: filepath.Join(root, "diffusion_models", "minimax_h3_image_pruned_int8_convrot.safetensors"),
@@ -33,8 +136,6 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		VAE:         filepath.Join(root, "vae", "minimax_h3_image_vae_fp16.safetensors"),
 		Tokenizer:   filepath.Join(root, "tokenizers", "qwen25_tokenizer"),
 	}
-	// The references a Ref2VA draw pins are encoded by the video model's two codecs, not the still's.
-	video, audible := filepath.Join(root, "vae", "minimax_h3_video_vae_fp16.safetensors"), filepath.Join(root, "vae", "minimax_h3_audio_vae_fp32.safetensors")
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
@@ -52,11 +153,11 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		if !condition {
 			paths = append(paths, files.Transformer, files.VAE)
 		}
-		if condition && len(pictures) != 0 {
-			paths = append(paths, video)
+		if condition && (len(r.Pictures) != 0 || len(r.Videos) != 0) {
+			paths = append(paths, latentvideo.FL2VAVideoPath(root))
 		}
-		if len(sounds) != 0 {
-			paths = append(paths, audible)
+		if len(r.Sounds) != 0 || slices.ContainsFunc(r.Videos, func(v latentvideo.Ref2VAReferenceClip) bool { return v.Sound != nil }) {
+			paths = append(paths, latentvideo.FL2VAAudioPath(root))
 		}
 		return identifyInputs(ctx, m, inputs, paths)
 	})
@@ -69,7 +170,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		begin := time.Now()
 		// The file is what -sample-ref2va reads: the states, each token's modality and the numbered reference latents.
 		out := filepath.Join(o.mediaOut, "condition.safetensors")
-		ids, tags, err := latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), latentvideo.Ref2VAPrompt{Prompt: req.Prompt, Pictures: pictures, Labels: audio, Sounds: sounds, PlatosKey: o.textEncoder != ""})
+		ids, tags, err := latentvideo.WriteRef2VACondition(ctx, root, out, image.Pt(w, h), r.Ref2VAPrompt)
 		if err != nil {
 			return err
 		}
@@ -78,14 +179,16 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 		if err != nil {
 			return err
 		}
-		return jsonfile.Write(filepath.Join(o.mediaOut, "condition.json"), map[string]any{
-			"request": req, "text_encoder": o.textEncoder, "inputs": inputs, "references": refs, "audio_labels": audio, "output": id,
+		receipt := map[string]any{
+			"request": req, "text_encoder": o.textEncoder, "inputs": inputs, "output": id,
 			"binary": binaryID, "base": runrecord.RunningCommit(), "encode_ns": elapsed, "tokens": ids, "minimax_token_tags": tags,
-		}, 0644)
+		}
+		r.bind(receipt)
+		return jsonfile.Write(filepath.Join(o.mediaOut, "condition.json"), receipt, 0644)
 	}
 	staged, stages := processmeasure.WithStages(ctx)
 	begin := time.Now()
-	draw, err := latentimage.DrawH3(staged, files, req, pictures)
+	draw, err := latentimage.DrawH3(staged, files, req, r.Pictures)
 	if err != nil {
 		return err
 	}
@@ -98,7 +201,7 @@ func (o *evaluationTools) renderH3(ctx context.Context, w, h int, pictures []ima
 	if err = atomicfile.Write(out, draw.PNG, 0644); err != nil {
 		return err
 	}
-	receipt := map[string]any{"request": req, "inputs": inputs, "references": refs, "output": artifact.SHA256Hex(draw.PNG), "binary": binaryID, "base": runrecord.RunningCommit(), "render_ns": elapsed, "stages": parts, "sigmas": draw.Sigmas}
+	receipt := map[string]any{"request": req, "inputs": inputs, "references": r.references, "output": artifact.SHA256Hex(draw.PNG), "binary": binaryID, "base": runrecord.RunningCommit(), "render_ns": elapsed, "stages": parts, "sigmas": draw.Sigmas}
 	if err = jsonfile.Write(filepath.Join(o.mediaOut, "render.json"), receipt, 0644); err != nil {
 		return err
 	}
@@ -145,7 +248,7 @@ func identifyInputs(ctx context.Context, m *discovery.Memo, inputs map[string]ar
 // video with the first pass's audio; a later hop continues from -continue-tail pulled toward -drift's numbers, and
 // -save-tail keeps tail.h3latent and, for a first hop, its drift numbers in drift.json. Each part of the shot is
 // timed, and the device memory it held read, on one ledger.
-func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Point, frames int, pictures []image.Image, refs []artifact.ID, binaryID artifact.ID, audio int, sounds []media.DecodedAudio) error {
+func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Point, frames int, r h3Request, binaryID artifact.ID) error {
 	packed, upscaler := latentvideo.Ref2VAFiles(o.modelPath)
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -172,7 +275,7 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	}
 	seed, out := int64(o.captionSeed), filepath.Join(o.mediaOut, "clip.mp4")
 	draw := latentvideo.Ref2VADraw{
-		Ref2VAPrompt: latentvideo.Ref2VAPrompt{Prompt: o.h3Image, Pictures: pictures, Labels: audio, Sounds: sounds, PlatosKey: o.textEncoder != ""},
+		Ref2VAPrompt: r.Ref2VAPrompt,
 		Seed:         seed, Canvases: canvases, Frames: frames, Continuation: o.ref2vaTail, SaveTail: o.saveTail,
 	}
 	if o.drivingAudio != "" {
@@ -251,7 +354,8 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 		files[name] = id
 	}
-	receipt := map[string]any{"prompt": o.h3Image, "text_encoder": o.textEncoder, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "references": refs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
+	receipt := map[string]any{"prompt": o.h3Image, "text_encoder": o.textEncoder, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
+	r.bind(receipt)
 	receipt["device_upload_bytes"], receipt["device_download_bytes"] = sent-up, received-down
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err

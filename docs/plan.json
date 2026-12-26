@@ -12,15 +12,6 @@
       "title": "Use the same native video reference path for subject replacement and returning locations.",
       "steps": [
         {
-          "id": "video-command",
-          "title": "Accept a motion reference and optional paired sound in the H3 evaluation command.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Send a real clip through the same validated joint reference path as the native sampler. Check timing, optional audio and incompatible requests before model load."
-        },
-        {
           "id": "device-encoder",
           "title": "Bound the cost of encoding a full motion reference on the GPU.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^(TestH3VideoDeviceEncoder|TestRef2VAJointReference)$'",

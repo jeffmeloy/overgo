@@ -100,7 +100,7 @@ func (o *evaluationOptions) run() error {
 	o.flags()
 	execute := o.evaluate
 	clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.benchmarkFlags, func(flags *flag.FlagSet) {
-		execute = o.toolFlags(flags)
+		execute = o.toolFlags(flags).evaluate
 	})
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		return err
@@ -152,6 +152,7 @@ type evaluationTools struct {
 	auditEffect      float64
 	refImages        []string
 	refAudio         []string
+	refVideos        []referenceVideo
 	textEncoder      string
 	initImage        string
 	flowSage         bool
@@ -196,8 +197,8 @@ type evaluationTools struct {
 	fitOut, panelPath string
 }
 
-// toolFlags binds the additional options and selects their dispatcher for mixed requests.
-func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context) error {
+// toolFlags binds the additional options for mixed requests.
+func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	tools := &evaluationTools{evaluationOptions: o}
 	flags.StringVar(&tools.importCache, "import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
 	flags.BoolVar(&tools.listSuites, "list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
@@ -226,7 +227,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 	flags.StringVar(&tools.transcriptionParquet, "build-transcription", "", "write the transcription resource manifest of this LibriSpeech parquet file's recordings to -suite-out, its suite beside it: the recordings of the -cases texts -build-speech-round-trip picks by the same -seed, counted as that suite is, for -transcription-resource-manifest to run with the recognizer -model-path names")
 	flags.StringVar(&tools.speechJudge, "judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	flags.StringVar(&tools.h3Image, "render-h3", "", "draw a MiniMax-H3-Image still at BookStudio settings, with up to six ordered -ref-image PNGs")
-	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine ordered -ref-image PNGs and up to three -ref-audio waveforms as the latents the transformer pins, or -render-set width=960,height=544,audio=0 (0-3 audio labels without waveforms)")
+	flags.StringVar(&tools.h3Image, "condition-ref2va", "", "export MiniMax H3 Ref2VA conditioning for -sample-ref2va: 32B prompt states with up to nine -ref-image PNGs, three -ref-video clips and three standalone -ref-audio waveforms, or -render-set width=960,height=544,audio=0 (0-3 standalone audio labels without waveforms)")
 	flags.StringVar(&tools.textEncoder, "text-encoder", "", "with -condition-ref2va or -render-ref2va, platos-key-4b encodes the prompt, its pictures and its audio labels through Qwen3.5-4B and the Plato's Key adapter under -model-path fileset (latentimage.H3PlatosKeyFileset) in place of the 32B")
 	flags.StringVar(&tools.h3Image, "render-ref2va", "", "draw BookStudio's two-pass MiniMax H3 Ref2VA shot for this prompt from -model-path fileset into -media-out new directory: -condition-ref2va's references, -seed N and -render-set width=960,height=544,frames=22,refine_width=1344,refine_height=768")
 	flags.StringVar(&tools.h3Image, "render-realita", "", "draw a causal RefA2V clip for this global prompt with -motion, -ref-image PNG, -driving-audio WAV, -model-path fileset, -seed N, -render-set width=320,height=384 and -media-out new directory")
@@ -248,7 +249,22 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 		return nil
 	}
 	flags.Func("ref-image", "supply a prepared reference PNG in order", addReference)
-	flags.Func("ref-audio", "with -condition-ref2va, supply a 32 kHz reference WAV or FLAC in order", func(path string) error {
+	flags.Func("ref-video", "with -condition-ref2va or -render-ref2va and native Qwen3-VL, supply up to three ordered clips (no GIF), sampled at 24 fps for up to 15 seconds or the shot length, at least five frames", func(path string) error {
+		if path == "" || len(tools.refVideos) >= 3 {
+			return errors.New("Ref2VA: supply up to three nonempty video paths")
+		}
+		tools.refVideos = append(tools.refVideos, referenceVideo{path: path})
+		return nil
+	})
+	flags.Func("ref-video-audio", "pair one 32 kHz WAV or FLAC with the preceding -ref-video", func(path string) error {
+		i := len(tools.refVideos) - 1
+		if path == "" || i < 0 || tools.refVideos[i].audio != "" {
+			return errors.New("Ref2VA: supply one soundtrack after its -ref-video")
+		}
+		tools.refVideos[i].audio = path
+		return nil
+	})
+	flags.Func("ref-audio", "with -condition-ref2va or -render-ref2va, supply a standalone 32 kHz reference WAV or FLAC in order", func(path string) error {
 		tools.refAudio = append(tools.refAudio, path)
 		return nil
 	})
@@ -313,7 +329,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) func(context.Context)
 
 	flags.StringVar(&tools.fitOut, "fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	flags.StringVar(&tools.panelPath, "build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
-	return tools.evaluate
+	return tools
 }
 
 // evaluate dispatches offline requests before resolving the local store.
@@ -434,7 +450,7 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 	if given.Has("heldout-tifa") {
 		return runHeldoutImages(ctx, given, o.tifaQuestions, o.heldoutTIFA, o.captionCases, o.captionSeed, o.modelPath, o.speechJudge, o.mediaOut, o.suiteOut, o.referenceRender, o.auditEffect)
 	}
-	if given.Has("render-realita") || given.Has("motion") || given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
+	if given.Has("render-realita") || given.Has("motion") || given.Has("driving-audio") || given.Has("condition-ref2va") || given.Has("render-ref2va") || given.Has("render-h3") || given.Has("render-klein") || given.Has("render-z-image") || given.Has("render-flux-dev") || given.Has("init-image") || given.Has("ref-image") || given.Has("ref-audio") || given.Has("ref-video") || given.Has("from") || given.Has("flow-sage") || given.Has("bookstudio-z") {
 		return o.renderFlow(ctx, given)
 	}
 	if o.workerPresence || o.repairs != "" || o.replayRepairs != "" {

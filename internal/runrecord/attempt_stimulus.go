@@ -67,7 +67,7 @@ func AttemptArgumentContent(arguments []byte) (artifact.Content, error) {
 
 // ResolveAttemptStimulus returns an admitted boundary by operation and ordinal.
 func ResolveAttemptStimulus(ctx context.Context, reader artifact.Reader, operation artifact.ID, attempt uint32) (AttemptStimulusBoundary, bool, error) {
-	return attemptStimulusCodec().Resolve(ctx, reader, attemptStimulusAlias(operation, attempt))
+	return attemptStimulusCodec().Resolve(ctx, reader, indexedAlias(attemptStimulusAliasRoot, operation, attempt))
 }
 
 // RequireAttemptStimulus returns one boundary by immutable identity.
@@ -100,7 +100,7 @@ func PublishAttemptStimulus(ctx context.Context, repository artifact.Repository,
 	batch, err := artifact.NewDocumentBatch(
 		"attempt/stimulus/"+identified.ID.String(), append(slices.Clone(contents), boundaryContent),
 		attemptStimulusLineage(identified),
-		[]artifact.AliasBinding{{Name: attemptStimulusAlias(identified.Operation, identified.Attempt), Target: identified.ID}},
+		[]artifact.AliasBinding{{Name: indexedAlias(attemptStimulusAliasRoot, identified.Operation, identified.Attempt), Target: identified.ID}},
 	)
 	if err != nil {
 		return AttemptStimulusBoundary{}, err
@@ -150,8 +150,4 @@ func canonicalizeAttemptStimulus(value *AttemptStimulusBoundary) error {
 		return errors.Join(errors.New("run record: invalid attempt stimulus selection"), err)
 	}
 	return nil
-}
-
-func attemptStimulusAlias(operation artifact.ID, attempt uint32) string {
-	return indexedAlias(attemptStimulusAliasRoot, operation, uint64(attempt))
 }

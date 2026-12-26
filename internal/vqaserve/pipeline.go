@@ -109,17 +109,6 @@ func BindVisionBlock(ctx context.Context, allocations *device.AllocationSet, inp
 	)
 }
 
-// BindDecodeLayer binds each text-branch weight of one layer to its input of the decode graph by BindFeed.
-//   - decode runs the text branch alone
-//   - the layer's cache inputs are the caller's to bind, because the caller owns the caches.
-func BindDecodeLayer(ctx context.Context, allocations *device.AllocationSet, inputs *executor.DeviceInputs, in routedlm.DeviceLayerInputs, w routedlm.LayerWeights) error {
-	return BindPrefillBranch(ctx, allocations, inputs, routedlm.DevicePrefillBranch{
-		InputNorm: in.InputNorm, Q: in.Q, K: in.K, V: in.V, O: in.O, QNorm: in.QNorm, KNorm: in.KNorm,
-		PostNorm: in.PostNorm, Gate: in.Gate, Up: in.Up, Down: in.Down,
-	}, w.InputNorm.Text, w.QKV.QText, w.QKV.KText, w.QKV.VText, w.QKV.OText,
-		w.QKV.QNorm[0], w.QKV.KNorm[0], w.Output.PostText, w.Output.GateText, w.Output.UpText, w.Output.DownText)
-}
-
 // ArgmaxF32 returns the index of the largest value, -1 for an empty slice.
 func ArgmaxF32(v []float32) int {
 	best, bestI := float32(math.Inf(-1)), -1
@@ -235,7 +224,13 @@ func RunPipeline(
 	defer func() { _ = decodeAllocations.Close() }()
 	deviceInputs := dCompiled.NewDeviceInputs()
 	for layer := range cfg.NumHiddenLayers {
-		if err := BindDecodeLayer(ctx, &decodeAllocations, deviceInputs, dgraph.Inputs[layer], weights[layer]); err != nil {
+		// Decode uses only the text branch. Its caches are bound separately.
+		in, w := dgraph.Inputs[layer], weights[layer]
+		if err := BindPrefillBranch(ctx, &decodeAllocations, deviceInputs, routedlm.DevicePrefillBranch{
+			InputNorm: in.InputNorm, Q: in.Q, K: in.K, V: in.V, O: in.O, QNorm: in.QNorm, KNorm: in.KNorm,
+			PostNorm: in.PostNorm, Gate: in.Gate, Up: in.Up, Down: in.Down,
+		}, w.InputNorm.Text, w.QKV.QText, w.QKV.KText, w.QKV.VText, w.QKV.OText,
+			w.QKV.QNorm[0], w.QKV.KNorm[0], w.Output.PostText, w.Output.GateText, w.Output.UpText, w.Output.DownText); err != nil {
 			return res, fmt.Errorf("device full decode weight upload layer %d: %w", layer, err)
 		}
 	}

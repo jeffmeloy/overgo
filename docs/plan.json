@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "fold-repeats",
-      "title": "Fold repeated production bodies and local forwarders when the shared implementation is smaller and preserves contracts. Keep all independent reference tests, numerical results and the existing module. Compare Go nodes, all five shape counts and commit costs at close.",
-      "steps": [
-        {
-          "id": "local-forwarders",
-          "title": "Inline local forwarders into their callers and hold what remains under a ceiling.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRepeatedProductionBodiesStayUnderTheirCeiling$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Baseline local_forwarders 953 counts excess nodes. Inspect the real callers. Inline single-use forwarding where evaluation order, lifetime, error behavior, interfaces and total nodes permit. Keep named contracts and document necessary exceptions. Enforce the measured reduced ceiling alongside the existing added-line check. Report both Go node counts, shape counts, browser time per attempt, longest test package and refusals by cause."
-        }
-      ]
-    },
-    {
       "id": "commit-check-time",
       "title": "Reduce measured commit time using existing Go test and browser selection rules. Keep every assertion and independent check. Apply ideas from the GoInfer proposal 11b20d88 only to measured problems in Overgo. Copy no code.",
       "steps": [

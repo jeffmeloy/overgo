@@ -344,6 +344,10 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 		}
 		found, total = localForwarders(load, linked, func(directory string) bool { return inside[directory] })
 		t.Logf("%slocal_forwarders=%d", testevidence.ShapeCountPrefix, total)
+		const forwarderNodeLimit = 717
+		if total > forwarderNodeLimit {
+			t.Errorf("local forwarders total %d nodes, limit %d", total, forwarderNodeLimit)
+		}
 		for _, forwarder := range found {
 			if added.hasAny(forwarder.file, forwarder.startLine, forwarder.endLine) {
 				t.Errorf("added production code declares local forwarder %s; inline the call", forwarder.summary)

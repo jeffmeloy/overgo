@@ -207,7 +207,8 @@ func nonMetricMDS(distance [][]float64, maxIterations int, tolerance float64) ([
 	disparities := make([]float64, len(pairs))
 	for iteration := range maxIterations {
 		for index, p := range pairs {
-			current[index] = euclid2(coords[p.i], coords[p.j])
+			a, b := coords[p.i], coords[p.j]
+			current[index] = math.Hypot(a[0]-b[0], a[1]-b[1])
 		}
 		// Isotonic regression: monotone-nondecreasing disparities fit to the
 		// embedding distances taken in dissimilarity-rank order (PAVA).
@@ -232,10 +233,6 @@ func newSquare(n int) [][]float64 {
 		m[i] = make([]float64, n)
 	}
 	return m
-}
-
-func euclid2(a, b [2]float64) float64 {
-	return math.Hypot(a[0]-b[0], a[1]-b[1])
 }
 
 // fractionalRanks: ascending ranks of a vector's coordinates, ties assigned their

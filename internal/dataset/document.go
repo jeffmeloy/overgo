@@ -98,6 +98,7 @@ type Document struct {
 	ID         artifact.ID    `json:"-"`
 }
 
+// NewVersion binds the assets of one immutable dataset version to its document identity.
 func NewVersion(assets []Asset) (Document, error) {
 	return newDocument(Document{Version: artifact.InitialDocumentVersion, Type: TypeVersion, Assets: assets})
 }

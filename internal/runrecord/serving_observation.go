@@ -239,7 +239,7 @@ func (value ServingObservation) Lineage() []artifact.Lineage {
 // another record (a gate's proof), not serving activity.
 func (value ServingObservation) AttemptAlias() string {
 	if value.Operation.Valid() {
-		return servingAttemptAlias(value.Operation, value.Attempt)
+		return indexedAlias(ServingAttemptAliasRoot, value.Operation, value.Attempt)
 	}
 	return ServingAttemptAliasRoot + value.ID.String()
 }
@@ -293,7 +293,7 @@ func validateServingAttempt(ctx context.Context, reader artifact.Reader, value S
 	}
 	previousAttempt := value.Attempt
 	previousAttempt--
-	previousID, found, err := artifact.ResolveAlias(ctx, reader, servingAttemptAlias(value.Operation, previousAttempt))
+	previousID, found, err := artifact.ResolveAlias(ctx, reader, indexedAlias(ServingAttemptAliasRoot, value.Operation, previousAttempt))
 	if err != nil || !found || previousID != value.Previous {
 		return errors.Join(errors.New("run record: previous serving attempt differs"), err)
 	}
@@ -305,10 +305,6 @@ func validateServingAttempt(ctx context.Context, reader artifact.Reader, value S
 		return errors.New("run record: serving attempt chain differs")
 	}
 	return nil
-}
-
-func servingAttemptAlias(operation artifact.ID, attempt uint32) string {
-	return indexedAlias(ServingAttemptAliasRoot, operation, uint64(attempt))
 }
 
 func canonicalizeServingObservation(value *ServingObservation) error {

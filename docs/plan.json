@@ -20,7 +20,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "SQA-1038. Strategy 1e408b9e6 stopped after two audited gains in 13 attempts. The a61245339 qualification command rejected receipt 8583f439. Test a distinct instruction or adapter. Bind its receipt and audit all 35 non-history cases within budget. Require six net gains over search, no protected loss and reported uncertainty and power. Reject partial or tied screens. Do not open any of the 58 in this check."
+          "rationale": "SQA-1038. Strategy 1e408b9e6 and recovery 135a09063 stopped with the same two gains in 13 attempts. Only one gain followed recovery advice. Qualification rejected receipts 8583f439 and e5e862f6 (recovery audit d792a562). Test a distinct mechanism. Bind its receipt and audit all 35 non-history cases within budget. Require six net gains over search, no protected loss and reported uncertainty and power. Reject partial or tied screens. Keep the 58 sealed."
         },
         {
           "id": "confirm",

@@ -156,6 +156,11 @@ func (s TrackedSelection) interval(at float64) (int, float64) {
 	return i - 1, (at - s.Keys[i-1].At) / (s.Keys[i].At - s.Keys[i-1].At)
 }
 
+func rasterBox(p, q MaskPoint) image.Rectangle {
+	pixel := func(x float64) int { return int(math.Ceil(x - media.RasterSampleCenter)) }
+	return image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y))
+}
+
 // The tracked box stays whole when an erase stroke cuts out a foreground occluder.
 func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, image.Rectangle) {
 	var box image.Rectangle
@@ -185,8 +190,7 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 				to := next.Points[1]
 				q = MaskPoint{(r.X + (to.X-r.X)*f) * w, (r.Y + (to.Y-r.Y)*f) * h}
 			}
-			pixel := func(x float64) int { return int(math.Ceil(x - media.RasterSampleCenter)) }
-			box = image.Rect(pixel(p.X), pixel(p.Y), pixel(q.X), pixel(q.Y))
+			box = rasterBox(p, q)
 			draw.Draw(mask, box, image.Opaque, image.Point{}, draw.Src)
 			continue
 		}

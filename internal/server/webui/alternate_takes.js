@@ -17,7 +17,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   }))];
   const editor = menu("Object editor", recipes.map(r => r.choice), "Aligned take (no model)");
   const method = recipes.length ? field("Object editor", editor) : note("No compatible local editor for this source.");
-  const instruction = controlInput({ label: "Edit instruction", type: "prose", rows: 2, placeholder: "Describe what to change, replace or remove." });
+  const instruction = controlInput({ label: "Edit instruction", type: "prose", rows: 2, placeholder: "Describe how the edited selection should look." });
   const boxed = selection.keys.every(k => k.occluded || k.strokes[0].tool === "box");
   const guidance = note("");
   function inputs(picture, savedLabel, fileLabel, empty) {
@@ -40,7 +40,9 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   replacement.fields.onchange = () => { remove.hidden = !replacement.saved.value && !replacement.file.files.length; };
   const manual = el("div", {}, note("Import an already edited " + (still ? "picture with the same dimensions." :
     "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
-  const local = el("div", {}, field("Instruction", instruction), guidance, replacement.fields);
+  const erase = controlInput({ label: "Guide removal", attrs: { type: "checkbox" } });
+  const removal = field("Guide removal", erase);
+  const local = el("div", {}, field("Instruction", instruction), removal, guidance, replacement.fields);
   const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
     { selection, picture, boxed, portraits, paintMask });
   const target = menu("Use alternate in", [...shots.map(shot => [shot, "Shot " + shot]), ["", "Library only"]]);
@@ -110,7 +112,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     try {
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
-      if (recipe) ask.object = { recipe, color_only: recipes.find(r => r.choice[0] === recipe)?.color, instruction: text, replacement: asset || undefined };
+      if (recipe) ask.object = { recipe, color_only: recipes.find(r => r.choice[0] === recipe)?.color,
+        remove: !removal.hidden && erase.checked || undefined, instruction: text, replacement: asset || undefined };
       else if (ask.wardrobe) ask.wardrobe.garment = asset;
       else if (!ask.character) ask.candidate = asset;
       const title = recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
@@ -132,13 +135,15 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     manual.hidden = !!selected || !!native;
     local.hidden = !selected;
     if (!selected) return;
-    replacement.fields.hidden = still || selected.color ? !selected.replacement : !boxed;
+    removal.hidden = still || !!selected.color;
+    replacement.fields.hidden = removal.hidden ? !selected.replacement : !boxed || erase.checked;
     guidance.textContent = selected.color ? "Describe the new color. Transfer the hue change from the first visible frame, keeping the original shading and motion." :
       still ? (selected.replacement ? "Optionally add a second picture as a reference." : "This editor takes only the source picture.") :
       "Up to " + selected.frames + " source frames, including hidden frames. Original audio stays in place. " +
-      (boxed ? "An optional picture follows the tracked boxes." : "For a replacement picture, start each visible keyframe with a box.");
+      (erase.checked ? "The editor sees the selection cleared to the surrounding color. Describe the cleared surface, such as a blank white panel. Leave nearby details out of the instruction." :
+        boxed ? "An optional picture follows the tracked boxes. The editor sees it in place. Describe how it should look and move." : "For a replacement picture, start each visible keyframe with a box.");
   }
-  kind.onchange = editor.onchange = showMethod;
+  kind.onchange = editor.onchange = erase.onchange = showMethod;
   showMethod();
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card("Timeline · Alternate takes",

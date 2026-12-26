@@ -63,6 +63,9 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	if (ask.Character != nil || ask.Wardrobe != nil) && s.Still {
 		return artifact.ID{}, errors.New("choose a video performance for character or wardrobe replacement")
 	}
+	if e := ask.Object; e != nil && e.Remove && (s.Still || e.ColorOnly || e.Replacement.Valid()) {
+		return artifact.ID{}, errors.New("guided removal takes a clip editor without a replacement picture")
+	}
 	if ask.Candidate.Valid() {
 		edited, kind, err = st.file(ctx, ask.Candidate)
 		if err != nil {
@@ -217,6 +220,10 @@ func (m *maskStream) Read(p []byte) (int, error) {
 }
 
 func (stream *maskStream) decodePerformance(ctx context.Context, dir string, sink io.Writer, filter string, count int) error {
+	return decodeSource(ctx, dir, sink, filter, count, "gray", stream.shape.Width*stream.shape.Height)
+}
+
+func decodeSource(ctx context.Context, dir string, sink io.Writer, filter string, count int, format string, frameBytes int) error {
 	path, err := media.FFmpeg()
 	if err != nil {
 		return err
@@ -224,36 +231,46 @@ func (stream *maskStream) decodePerformance(ctx context.Context, dir string, sin
 
 	var log processcontrol.TailWriter
 	r, err := processcontrol.Run(ctx, processcontrol.Command{Path: path, Dir: dir, Stdout: sink, Stderr: &log,
-		Args: []string{"-v", "error", "-i", "source.mp4", "-vf", filter, "-frames:v", strconv.Itoa(count), "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"}})
-	if err != nil || r.ExitCode != 0 || r.StdoutBytes != int64(count)*int64(stream.shape.Width*stream.shape.Height) {
-		return errors.Join(err, fmt.Errorf("failed to read %d performance frames: %s", count, log.Tail()))
+		Args: []string{"-v", "error", "-i", "source.mp4", "-vf", filter, "-frames:v", strconv.Itoa(count), "-fps_mode", "passthrough", "-pix_fmt", format, "-f", "rawvideo", "pipe:1"}})
+	if err != nil || r.ExitCode != 0 || r.StdoutBytes != int64(count)*int64(frameBytes) {
+		return errors.Join(err, fmt.Errorf("failed to read %d source frames: %s", count, log.Tail()))
 	}
 	return nil
+}
+
+// Read one source frame per mask, including empty masks during occlusions.
+func (stream *maskStream) withSource(ctx context.Context, dir, format string, pixels []byte) func() {
+	filter := fmt.Sprintf("trim=start_frame=%d:end_frame=%d", stream.index, stream.end)
+	count := stream.end - stream.index
+	read, write := io.Pipe()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = write.CloseWithError(decodeSource(ctx, dir, write, filter, count, format, len(pixels)))
+	}()
+	render := stream.render
+	stream.render = func(mask *image.Alpha, box image.Rectangle) ([]byte, error) {
+		if _, err := io.ReadFull(read, pixels); err != nil {
+			return nil, errors.Join(err, errors.New("incomplete source frame"))
+		}
+		// An exit failure after the last complete plane is still a failure.
+		if stream.index+1 == stream.end {
+			if _, err := io.Copy(io.Discard, read); err != nil {
+				return nil, err
+			}
+		}
+		return render(mask, box)
+	}
+	return func() { cancel(); _ = read.Close(); <-done }
 }
 
 func (stream *maskStream) performance(ctx context.Context, dir string, paint func(*image.NRGBA, *image.Gray, *image.Alpha, image.Rectangle) error) func() {
 	grid := stream.shape
 	out := image.NewNRGBA(image.Rect(0, 0, grid.Width, grid.Height))
 	current := image.NewGray(out.Rect)
-	// Stream one plane per frame and avoid buffering an uncompressed movie.
-	read, write := io.Pipe()
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = write.CloseWithError(stream.decodePerformance(ctx, dir, write, "null", grid.Frames))
-	}()
 	painted := false
 	stream.render = func(mask *image.Alpha, box image.Rectangle) ([]byte, error) {
-		if _, err := io.ReadFull(read, current.Pix); err != nil {
-			return nil, errors.Join(err, errors.New("incomplete performance frame"))
-		}
-		// An exit failure after the last complete plane is still a failure.
-		if stream.index+1 == grid.Frames {
-			if _, err := io.Copy(io.Discard, read); err != nil {
-				return nil, err
-			}
-		}
 		clear(out.Pix)
 		if bytes.IndexByte(mask.Pix, 255) >= 0 {
 			if err := paint(out, current, mask, box); err != nil {
@@ -265,7 +282,7 @@ func (stream *maskStream) performance(ctx context.Context, dir string, paint fun
 		}
 		return out.Pix, nil
 	}
-	return func() { cancel(); _ = read.Close(); <-done }
+	return stream.withSource(ctx, dir, "gray", current.Pix)
 }
 
 // Alternate applies only to one use of one source. A retake or another

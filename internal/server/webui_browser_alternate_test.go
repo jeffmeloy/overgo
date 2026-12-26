@@ -217,15 +217,22 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
     window.pending = {path, body, signal:opts.signal, resolve};
   });
   try {
-    for (const [recipe,color] of [["` + single.Recipe.String() + `",true],["` + video.Recipe.String() + `",false]]) {
+    for (const [recipe,color,erase] of [["` + single.Recipe.String() + `",true,false],["` + video.Recipe.String() + `",false,false],["` + video.Recipe.String() + `",false,true]]) {
       set("Object editor",recipe);
+      if (laneShown(get("Guide removal"))===color) return false;
+      if (erase) {
+        set("Replacement picture","` + still.String() + `");
+        get("Guide removal").click();
+        if (laneShown(get("Replacement picture"))) return false;
+      }
       press("Preview alternate");
       const {candidate,object,wardrobe,character} = pending.body;
       if (!has("Cancel preview") || pending.path!=="/bookstudio/alternate" || candidate || wardrobe || character ||
-          object.recipe!==recipe || !!object.color_only!==color || object.replacement || object.instruction!=="Replace the sign") return false;
+          object.recipe!==recipe || !!object.color_only!==color || !!object.remove!==erase || object.replacement || object.instruction!=="Replace the sign") return false;
       press("Cancel preview");
       pending.resolve("` + edited.String() + `");
       if (!pending.signal.aborted || has("Cancel preview")) return false;
+      if (erase) get("Guide removal").click();
     }
     return true;
   } finally { overgo.api.post = post; }

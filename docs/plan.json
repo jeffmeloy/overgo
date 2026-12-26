@@ -12,18 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "moving-prop",
-          "title": "Verify replacement and removal of a moving object through occlusion.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMovingObjectReplacementAndRemoval$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "SQA-1041. The first LiveEdit draw missed the center cross probe in eight frames. Removal retained old colors on eleven. Keep real generated pixels, all 12 visible frames, partial and full occlusion, exact background and AAC. Fix the guidance and verify both edits without loosening the probes."
-        },
-        {
           "id": "browser-restart",
           "title": "Keep the live portrait resident when browser interruption arrives during sampling.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatarConversation$'",

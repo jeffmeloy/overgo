@@ -23,6 +23,7 @@ import (
 )
 
 type objectEdit struct {
+	Remove      bool        `json:"remove,omitzero" says:"Guide a clip editor by clearing the selection to the surrounding surface color before generation."`
 	ColorOnly   bool        `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
 	Recipe      artifact.ID `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
 	Instruction string      `json:"instruction" says:"Describe the change, replacement or removal."`
@@ -214,6 +215,39 @@ func (st *Studio) clipHue(ctx context.Context, e objectEdit, dir string, s *Trac
 	return "hue=H=" + strconv.FormatFloat(b-a, 'f', -1, 64) + ",", nil
 }
 
+// Spend the editor's resolution on the moving guide. One fixed crop keeps
+// the source motion, even when part or all of the box is hidden. The union
+// of key boxes contains their interpolations. A brush can paint beyond the
+// box, so keep the full view for those tracks.
+func (s *TrackedSelection) guideView(src media.MP4Shape) image.Rectangle {
+	full := image.Rect(0, 0, src.Width, src.Height)
+	pixel := func(p MaskPoint) MaskPoint {
+		return MaskPoint{p.X * float64(src.Width), p.Y * float64(src.Height)}
+	}
+	var track image.Rectangle
+	for _, k := range s.Keys {
+		for _, stroke := range k.Strokes {
+			switch stroke.Tool {
+			case "paint":
+				return full
+			case "box":
+				track = track.Union(rasterBox(pixel(stroke.Points[0]), pixel(stroke.Points[1])))
+			}
+		}
+	}
+	// Choose the largest whole zoom with room for a neighbouring 2x2
+	// chroma sample on each side. Both crop and inverse sit on that grid.
+	bounds := track.Inset(-2)
+	zoom := min(src.Width/bounds.Dx(), src.Height/bounds.Dy())
+	if zoom < 2 {
+		return full
+	}
+	w, h := src.Width/zoom&^1, src.Height/zoom&^1
+	x := min(src.Width-w, max(0, (track.Min.X+track.Max.X-w)/2)) &^ 1
+	y := min(src.Height-h, max(0, (track.Min.Y+track.Max.Y-h)/2)) &^ 1
+	return image.Rect(x, y, x+w, y+h)
+}
+
 // Feed exactly one model frame per selected source frame. Reclock by
 // index in both directions so an editor with a lower FPS never drops a
 // hand crossing. Only the last frame is repeated to complete a chunk.
@@ -236,13 +270,21 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 	if n > fit.MaxFrames {
 		return nil, "", errors.New("the selection does not fit a whole editor chunk")
 	}
+	full := image.Rect(0, 0, src.Width, src.Height)
+	view := full
+	guided := e.Replacement.Valid() || e.Remove
+	// A small replacement needs detail. For removal preserve scene context
+	// so the model sees which surface should continue under the mask.
+	if e.Replacement.Valid() {
+		view = s.guideView(src)
+	}
 	// Letterbox to the trained aspect. Keep the offsets and edges on
 	// chroma boundaries so the exact inverse crop exists in 4:2:0.
 	w, h := fit.Width, fit.Height
-	if src.Width*h > src.Height*w {
-		h = src.Height * w / src.Width
+	if view.Dx()*h > view.Dy()*w {
+		h = view.Dy() * w / view.Dx()
 	} else {
-		w = src.Width * h / src.Height
+		w = view.Dx() * h / view.Dy()
 	}
 	w, h = w&^1, h&^1
 	if w == 0 || h == 0 {
@@ -252,23 +294,40 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 	args := []string{"-i", "source.mp4"}
 	graph := fmt.Sprintf("[0:v]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS", start, end)
 	var guide io.Reader
-	if e.Replacement.Valid() {
-		for _, k := range s.Keys {
-			if !k.Occluded && k.Strokes[0].Tool != "box" {
-				return nil, "", errors.New("start each visible mask with a box to position the replacement")
+	if guided {
+		if src.Width > artifact.MaxContentBytes/4/src.Height {
+			return nil, "", errors.New("choose an RGBA canvas that fits one file")
+		}
+		stream := &maskStream{selection: s, shape: src, index: start, end: end}
+		if e.Remove {
+			frame := image.NewNRGBA(image.Rect(0, 0, src.Width, src.Height))
+			stream.render = func(mask *image.Alpha, _ image.Rectangle) ([]byte, error) {
+				return removalGuide(frame, mask)
 			}
+			closeInput := stream.withSource(ctx, dir, "rgba", frame.Pix)
+			defer closeInput()
+		} else {
+			for _, k := range s.Keys {
+				if !k.Occluded && k.Strokes[0].Tool != "box" {
+					return nil, "", errors.New("start each visible mask with a box to position the replacement")
+				}
+			}
+			data, _, err := st.file(ctx, e.Replacement)
+			if err != nil {
+				return nil, "", err
+			}
+			pic, err := editImage(data)
+			if err != nil {
+				return nil, "", err
+			}
+			stream.render = guideFrames(pic)
 		}
-		data, _, err := st.file(ctx, e.Replacement)
-		if err != nil {
-			return nil, "", err
-		}
-		pic, err := editImage(data)
-		if err != nil {
-			return nil, "", err
-		}
-		guide = &maskStream{selection: s, shape: src, index: start, end: end, render: guideFrames(pic)}
+		guide = stream
 		args = append(args, "-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", fmt.Sprintf("%dx%d", src.Width, src.Height), "-framerate", strconv.Itoa(src.FPS), "-i", "pipe:0")
 		graph += "[base];[base][1:v]overlay=shortest=1"
+		if view != full {
+			graph += fmt.Sprintf(",crop=%d:%d:%d:%d", view.Dx(), view.Dy(), view.Min.X, view.Min.Y)
+		}
 	}
 	graph += fmt.Sprintf(",scale=%d:%d%s,pad=%d:%d:%d:%d,setsar=1,tpad=stop_mode=clone:stop=%d,settb=1/%d,setpts=N[v]", w, h, media.ResizeSiting, fit.Width, fit.Height, left, top, n-count, fit.Rate)
 	args = append(args, "-filter_complex", graph, "-map", "[v]", "-r", strconv.Itoa(fit.Rate), "-c:v", "libx264", "-crf", "0", "input.mp4")
@@ -306,8 +365,59 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 	if err := check(data); err != nil {
 		return nil, "", err
 	}
-	align := fmt.Sprintf("trim=end_frame=%d,crop=%d:%d:%d:%d,scale=%d:%d%s,tpad=start=%d:stop=%d,settb=1/%d,setpts=N,", count, w, h, left, top, src.Width, src.Height, media.ResizeSiting, start, src.Frames-end, src.FPS)
+	align := fmt.Sprintf("trim=end_frame=%d,crop=%d:%d:%d:%d,scale=%d:%d%s,", count, w, h, left, top, view.Dx(), view.Dy(), media.ResizeSiting)
+	if view != full {
+		align += fmt.Sprintf("pad=%d:%d:%d:%d,", src.Width, src.Height, view.Min.X, view.Min.Y)
+	}
+	align += fmt.Sprintf("tpad=start=%d:stop=%d,settb=1/%d,setpts=N,", start, src.Frames-end, src.FPS)
 	return data, align, nil
+}
+
+// A source-only editor otherwise sees the object intact, with no indication
+// of which instance to remove. Use the median just outside the mask so a
+// narrow foreground crossing doesn't tint the entire guide. The editor
+// still supplies every delivered pixel inside the selection.
+func removalGuide(frame *image.NRGBA, mask *image.Alpha) ([]byte, error) {
+	var histogram [3][256]int
+	width := mask.Stride
+	samples, selected := 0, 0
+	for i, a := range mask.Pix {
+		if a != 0 {
+			selected++
+			continue
+		}
+		frame.Pix[4*i+3] = 0
+		if i >= width && mask.Pix[i-width] != 0 || i+width < len(mask.Pix) && mask.Pix[i+width] != 0 ||
+			i%width > 0 && mask.Pix[i-1] != 0 || i%width < width-1 && mask.Pix[i+1] != 0 {
+			for j := range histogram {
+				histogram[j][frame.Pix[4*i+j]]++
+			}
+			samples++
+		}
+	}
+	if selected == 0 {
+		return frame.Pix, nil
+	}
+	if samples == 0 {
+		return nil, errors.New("leave some surrounding background visible for guided removal")
+	}
+	var fill [3]byte
+	for j := range histogram {
+		count := 0
+		for v, n := range histogram[j] {
+			count += n
+			if count > samples/2 {
+				fill[j] = byte(v)
+				break
+			}
+		}
+	}
+	for i, a := range mask.Pix {
+		if a != 0 {
+			copy(frame.Pix[4*i:], fill[:])
+		}
+	}
+	return frame.Pix, nil
 }
 
 // A clip editor sees a single source. Place the replacement in that

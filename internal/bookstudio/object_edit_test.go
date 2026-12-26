@@ -43,6 +43,7 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 	videoID := testutil.ArtifactID(t, artifact.KindRecipe, "edit-video")
 	imageID := testutil.ArtifactID(t, artifact.KindRecipe, "edit-image")
 	clipID := make(chan artifact.ID, 1)
+	redraw := make(chan artifact.ID, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/generation/capabilities" && r.Method == http.MethodGet {
 			fmt.Fprintf(w, `[
@@ -71,6 +72,10 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 				t.Errorf("wrong clip request %+v", q)
 			}
 			clipID <- q.Source
+			select {
+			case id = <-redraw:
+			default:
+			}
 		case "/v1/images/generations":
 			if q.Model != imageID || len(q.From) != 2 || q.From[1].SHA256 != prop.DigestHex() {
 				t.Errorf("wrong reference request %+v", q)
@@ -112,7 +117,8 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 	if len(clipID) != 1 {
 		t.Fatal("missing editor input")
 	}
-	prepared, _, err := m.file(ctx, <-clipID)
+	white := <-clipID
+	prepared, _, err := m.file(ctx, white)
 	testcheck.NoError(t, err)
 	if got := testcheck.Must(media.MP4FrameGrid(prepared))(t); got != (media.MP4Shape{Width: 128, Height: 128, FPS: 16, Frames: 21}) {
 		t.Fatalf("model got %+v", got)
@@ -141,5 +147,71 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 	still := testcheck.Must(png.Decode(bytes.NewReader(preview(card, imageID))))(t)
 	if still.Bounds() != image.Rect(0, 0, 17, 9) || color.GrayModel.Convert(still.At(2, 4)) != (color.Gray{Y: 255}) || color.GrayModel.Convert(still.At(5, 4)) != (color.Gray{}) {
 		t.Fatal("wrong still mask or grid")
+	}
+
+	// Remove the white prop again. The editor must see the surrounding
+	// grey on both sides of the occlusion. Deliberately have it draw the
+	// white prop back in to detect delivering the guide instead of its draw.
+	remove := mov
+	remove.Source = m.keep(output, media.MP4MediaType)
+	film = testcheck.Must(m.Change(ctx, film.ID, func(f *Film) error {
+		f.Production.Selections = append(f.Production.Selections, remove)
+		return nil
+	}))(t)
+	ask := askAlternate{Film: film.ID, Revision: film.Revision, Source: remove.Source,
+		Object: &objectEdit{Recipe: videoID, Remove: true, Instruction: "polish the prop", Seed: 7, Replacement: prop}}
+	if _, err := m.alternate(ctx, ask); err == nil {
+		t.Fatal("accepted removal and replacement together")
+	}
+	ask.Object.Replacement = artifact.ID{}
+	redraw <- white
+	id := testcheck.Must(m.alternate(ctx, ask))(t)
+	if len(clipID) != 1 || id != remove.Source {
+		t.Fatal("removal did not deliver the editor's draw")
+	}
+	guide, _, err := m.file(ctx, <-clipID)
+	testcheck.NoError(t, err)
+	input := testcheck.Must(media.DecodeEncodedVideo(ctx, guide, "", 16, 21))(t)
+	for n, x := range map[int]int{0: 12, 14: 116} {
+		// The source is 50% grey over black with 12 levels of noise.
+		// Compare to the untouched centre, allowing noise on both samples.
+		luma := func(x int) uint8 { return color.GrayModel.Convert(input[n].At(x, 64)).(color.Gray).Y }
+		y, background := luma(x), luma(64)
+		if max(y, background)-min(y, background) > 2*12 {
+			t.Fatalf("frame %d removal guide has luma %d, background %d", n, y, background)
+		}
+	}
+
+	// The smaller prop travels from x=112..140 to 168..196. Both poses
+	// fit one 112x64 view at (98,16). In the 128x128 editor its centre
+	// travels from x=32 to x=96. A full shot or a recentered crop loses
+	// that motion. Check the returned clip on the original grid too.
+	box = selectionBox(.25, .125, .5)
+	mov.Keys = []MaskKeyframe{
+		{At: .25, Strokes: box(.5)}, {At: .5, Occluded: true}, {At: .75, Strokes: box(.75)},
+	}
+	film = testcheck.Must(m.Change(ctx, film.ID, func(f *Film) error {
+		f.Production.Selections[0] = mov
+		return nil
+	}))(t)
+	after = decode(preview(mov, videoID))
+	if len(clipID) != 1 {
+		t.Fatal("missing guided clip")
+	}
+	guide, _, err = m.file(ctx, <-clipID)
+	testcheck.NoError(t, err)
+	input = testcheck.Must(media.DecodeEncodedVideo(ctx, guide, "", 16, 21))(t)
+	for n := range frames {
+		for i, x := range []int{126, 182} {
+			selected := i == 0 && n >= 6 && n < 12 || i == 1 && n >= 18 && n < 21
+			white := func(c color.Color) bool { return color.GrayModel.Convert(c).(color.Gray).Y > 220 }
+			if n >= 6 && n < 21 && white(input[n-6].At(32+64*i, 64)) != selected {
+				t.Fatalf("wrong guide position at frame %d for x=%d", n, x)
+			}
+			got := after[n].At(x, 48)
+			if white(got) != selected || !selected && got != before[n].At(x, 48) {
+				t.Fatalf("wrong inverse crop at frame %d for x=%d", n, x)
+			}
+		}
 	}
 }

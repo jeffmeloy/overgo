@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path"
@@ -371,27 +372,55 @@ type loggedResult struct {
 	failed bool
 }
 
-// loggedResults reads the runners' log at records (processlock.LanesLog): each test's results in the order logged, from
-// each run's line naming the commit the cycle's lanes run at, and a test's own pass or fail line or, where it logged none,
-// its run line and the package's pass or fail line that follows it at once; a result logged again at the same commit with the same outcome, as a run's summary repeats it, is
-// read once.
-func loggedResults(t *testing.T, records string) map[string][]loggedResult {
+type laneLog struct {
+	results map[string][]loggedResult
+	// Count raw failure lines too. Some commits have only package diagnostics.
+	failures                     map[string]int
+	last                         string
+	lines, runs, named, packages int
+}
+
+func readLaneLog(t *testing.T, records string, through map[string]string) laneLog {
 	t.Helper()
-	file := testcheck.Must(os.Open(processlock.LanesLog.Path(testcheck.Must(processlock.TrunkOf(t.Context(), records))(t))))(t)
+	file := testcheck.Must(os.Open(processlock.LanesLog.Path(trunkAt(t, records))))(t)
 	defer func() { _ = file.Close() }()
-	logged := map[string][]loggedResult{}
+	return scanLaneLog(t, file, through)
+}
+
+// scanLaneLog reads each test's results in the order logged, from
+// each run's line naming the commit the cycle's lanes run at, and a test's own pass or fail line or, where it logged none,
+// its run line and the package's pass or fail line that follows it at once. A result repeated in a summary is read
+// once. With a first-parent history, stop at the first run outside it.
+func scanLaneLog(t *testing.T, input io.Reader, through map[string]string) laneLog {
+	t.Helper()
+	logged := laneLog{results: map[string][]loggedResult{}, failures: map[string]int{}}
 	var commit, running, runningPackage string
-	lines := bufio.NewScanner(file)
+	lines := bufio.NewScanner(input)
 	lines.Buffer(make([]byte, 1<<20), 1<<24)
 	for lines.Scan() {
 		line := lines.Text()
 		if _, after, found := strings.Cut(line, " the cycle's lanes run at "); found && strings.HasPrefix(line, "loop: ") {
 			commit, _, _ = strings.Cut(after, " ")
 			commit = strings.TrimSuffix(commit, ",")
+			if through != nil && through[commit] == "" {
+				break
+			}
+			logged.last = commit
+			logged.runs++
+			logged.lines++
 			running = ""
 			continue
 		}
+		logged.lines++
 		fields := strings.Split(line, "\t")
+		if len(fields) >= 2 && fields[0] == "fail" && commit != "" {
+			logged.failures[commit]++
+			if len(fields) >= 3 && strings.HasPrefix(fields[2], "Test") {
+				logged.named++
+			} else {
+				logged.packages++
+			}
+		}
 		switch {
 		case len(fields) >= 3 && fields[0] == "run" && strings.HasPrefix(fields[2], "Test"):
 			running, runningPackage = fields[2], fields[1]
@@ -403,8 +432,8 @@ func loggedResults(t *testing.T, records string) map[string][]loggedResult {
 				key = plan.PassedTest(fields[1], fields[2])
 			}
 			result := loggedResult{commit: commit, failed: fields[0] == "fail"}
-			if held := logged[key]; len(held) == 0 || held[len(held)-1] != result {
-				logged[key] = append(logged[key], result)
+			if held := logged.results[key]; len(held) == 0 || held[len(held)-1] != result {
+				logged.results[key] = append(held, result)
 			}
 		}
 		if len(fields) >= 2 && (fields[0] == "pass" || fields[0] == "fail" || fields[0] == "run") {
@@ -423,7 +452,7 @@ func loggedResults(t *testing.T, records string) map[string][]loggedResult {
 func replayChangedResults(t *testing.T, repo, records string, readers census, tests []replayedTest, selects func(replayedTest, codeChanges) (byPackage, executed bool)) {
 	t.Helper()
 	ctx := t.Context()
-	logged := loggedResults(t, records)
+	logged := readLaneLog(t, records, nil).results
 	byKey := map[string]replayedTest{}
 	for _, test := range tests {
 		byKey[test.key] = test

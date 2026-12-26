@@ -19,7 +19,7 @@
             "cmd/evaluate",
             "internal/agentloop"
           ],
-          "rationale": "SQA-1038. A completed screen can be negative. Bind a winner to its receipt and audit all 35 non-history cases, zero protected losses, budget and at least six net gains. Report uncertainty and power before exposure. Refuse partial or tied results. Never open any of the 58 cases in this check."
+          "rationale": "SQA-1038. Strategy 1e408b9e6 stopped after two audited gains in 13 attempts. The a61245339 qualification command rejected receipt 8583f439. Test a distinct instruction or adapter. Bind its receipt and audit all 35 non-history cases within budget. Require six net gains over search, no protected loss and reported uncertainty and power. Reject partial or tied screens. Do not open any of the 58 in this check."
         },
         {
           "id": "confirm",
@@ -42,7 +42,7 @@
             "cmd/evaluate",
             "internal/inference"
           ],
-          "rationale": "SQA-1038. The 8013cdf52 edit tied the prompt at 6 of 12. Keep it stopped. Require a new reversible winner on disjoint failures and protected anchors that beats the best prompt and decoding control under the same budget. Do not run L2 on a tied edit."
+          "rationale": "SQA-1038. Keep both edits stopped. The 8013cdf52 edit tied the prompt at 6/12. In 7a3b90ca8, signature plus edit tied simple fence removal at 12/22 and lost a protected space before a backslash. Require a new reversible winner on disjoint failures and protected anchors that beats the best prompt and decoding control under the same budget. Only a verified win unlocks L2."
         },
         {
           "id": "improver-test",

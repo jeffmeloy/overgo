@@ -30,6 +30,7 @@ func pageSource(answer string) string {
 // browser tests by -count=1 at every landing that reached them and kept no pass of any.
 func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 	t.Parallel()
+	t.Run("assembly callers", browserAssemblyCallers)
 	ctx := withLanes(t.Context(), []lane{pageLane})
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": pageSource("base"), "internal/p/page_test.go": pageTest}, shippedCheck)
 	land := func(answer string) string {
@@ -57,5 +58,70 @@ func TestTheWebUILaneKeepsItsBrowserTestsPasses(t *testing.T) {
 	resolved, skipped, err := next.resolveLanes(ctx)
 	if err != nil || len(resolved) != 0 || !slices.Contains(skipped, "webui") {
 		t.Errorf("a change to what the browser test did not run resolved the lanes %+v, skipping %v (%v); want the webui lane skipped", resolved, skipped, err)
+	}
+}
+
+// A browser pass through the old macro user survives an independent leaf.
+// A pass through a guard of the new leaf is owed even if the guard returned early.
+func browserAssemblyCallers(t *testing.T) {
+	const file = "internal/p/leaf.s"
+	const source = "internal/p/p.go"
+	const stubs = `package p
+func old()
+func extra()
+func guarded()
+func page() { old() }
+func optional(enabled bool) { if enabled { guarded() } }
+`
+	const prefix = `#include "textflag.h"
+#define STEP(R) \
+ ADDQ $1, R; \
+ ADDQ $2, R
+TEXT ·old(SB), NOSPLIT, $0-0
+ STEP(AX)
+ RET
+`
+	const leaf = "TEXT ·guarded(SB), NOSPLIT, $0-0\n"
+	const added = leaf + " RET\n"
+	for _, row := range []struct {
+		name, before, after, other string
+		narrow                     bool
+	}{
+		{"independent leaves", prefix, prefix + "\n// new leaves\nTEXT ·extra(SB),0,$0-0\n RET\n" + added, "", true},
+		{"macro changed", prefix, strings.Replace(prefix, "$1", "$3", 1) + added, "", false},
+		{"old user changed", prefix, strings.Replace(prefix, "STEP(AX)", "STEP(BX)", 1) + added, "", false},
+		{"conditional", "#ifdef FAST\n" + prefix + "#endif\n", "#ifdef FAST\n" + prefix + "#endif\n" + added, "", false},
+		{"shared macro", prefix, prefix + leaf + " STEP(AX)\n RET\n", "", false},
+		{"new directive", prefix, prefix + "#define VALUE 1\n" + added, "", false},
+		{"unknown symbol", prefix, prefix + strings.Replace(added, "guarded", "unknown", 1), "", false},
+		{"indirect call", prefix, prefix + leaf + " CALL AX\n RET\n", "", false},
+		{"symbol reference", prefix, prefix + leaf + " MOVQ ·old(SB), AX\n RET\n", "", false},
+		{"shared data", prefix, prefix + added + "GLOBL ·word(SB), $8\n", "", false},
+		{"existing leaf called from assembly", added, leaf + " NOP\n RET\n", "TEXT ·other(SB),0,$0-0\n CALL ·guarded(SB)\n RET\n", false},
+		{"assembly caller", prefix, prefix + added, "TEXT ·other(SB),0,$0-0\n CALL ·guarded(SB)\n RET\n", false},
+		{"extends old body", prefix, prefix + " NOP\n" + added, "", false},
+		{"unfinished body", prefix, prefix + leaf, "", false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newRepoFixture(t, map[string]string{source: stubs, file: row.before, "internal/p/other.s": row.other})
+			f.write(file, row.after)
+			changes := testcheck.Must(changesSince(newTreeAt(t.Context(), f.repo, ""), "HEAD"))(t)
+			if !row.narrow {
+				if !slices.Contains(changes.packageLevel, file) {
+					t.Errorf("uncertain assembly lost package reach: %+v", changes)
+				}
+				return
+			}
+			home := trunkAt(t, f.repo)
+			testcheck.NoError(t, plan.RecordTestReaches(home, map[string]plan.ExecutedReach{
+				"page":  {Functions: []string{source + " page"}},
+				"guard": {Functions: []string{source + " optional"}},
+			}))
+			kept := testcheck.Must(plan.ReadTestReach(home))(t)
+			page, built := holdsAcross(kept["page"], "internal/p", changes)
+			if !kept["page"].Ran(source+" page") || !page || len(built) != 0 || reachStillHolds(kept["guard"], "internal/p", changes) {
+				t.Errorf("want only the guarded caller reached, got %+v", changes)
+			}
+		})
 	}
 }

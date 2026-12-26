@@ -365,13 +365,12 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 			if err != nil {
 				return fileChanges{}, err
 			}
-			old, priorErr := baseTree.localAssembly(directory, before, packages)
-			now, currentErr := tree.localAssembly(directory, after, packages)
-			if err := errors.Join(priorErr, currentErr); err != nil {
+			names, err := tree.assemblyChanges(baseTree, path, before, after, packages)
+			if err != nil {
 				return fileChanges{}, err
 			}
-			if (before == nil || len(old) != 0) && (after == nil || len(now) != 0) {
-				named[directory] = append(named[directory], slices.Concat(old, now)...)
+			if len(names) != 0 {
+				named[directory] = append(named[directory], names...)
 			} else {
 				data = append(data, path)
 			}
@@ -442,37 +441,129 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 	return fileChanges{code: changes, base: baseTree, data: data, named: named, packages: packages, methods: methods}, nil
 }
 
-// localAssembly follows plain leaf functions through their Go callers.
-// Assembly stubs have no coverage counters. Unknown symbols, shared data,
-// macros and calls keep the whole-package fallback.
-func (tree treeAt) localAssembly(directory string, source []byte, packages map[string]string) ([]string, error) {
-	if source == nil {
-		return nil, nil
-	}
-	var names []string
-	for line := range strings.Lines(string(source)) {
-		code, _, _ := strings.Cut(line, "//")
-		code = strings.TrimSpace(code)
-		if code == "" || code == "#include \"textflag.h\"" {
-			continue
-		}
-		if strings.ContainsAny(code, "#;") || strings.Contains(code, "/*") {
+// Assembly stubs have no coverage counters. Follow both versions through their
+// Go callers, or just the appended leaves if the old file is unchanged and
+// no other assembly or header names them.
+func (tree treeAt) assemblyChanges(base treeAt, file string, before, after []byte, packages map[string]string) ([]string, error) {
+	var appended string
+	if tail, ok := bytes.CutPrefix(after, before); ok && bytes.HasSuffix(before, []byte("\n")) {
+		if bytes.IndexByte(tail, '#') >= 0 {
 			return nil, nil
 		}
-		fields := strings.Fields(code)
-		if fields[0] == "TEXT" && len(fields) > 1 {
-			symbol, _, ok := strings.Cut(fields[1], "(SB)")
-			name, private := strings.CutPrefix(symbol, "·")
-			if !ok || !private || !token.IsIdentifier(name) {
+		appended, after = string(tail), tail
+	}
+	dir := path.Dir(file)
+	old, err := base.localAssembly(dir, before, appended, packages)
+	if err != nil || before != nil && len(old) == 0 {
+		return nil, err
+	}
+	now, err := tree.localAssembly(dir, after, "", packages)
+	if err != nil || after != nil && len(now) == 0 {
+		return nil, err
+	}
+	if appended == "" {
+		// A leaf may itself be called by assembly, which has no Go coverage.
+		// Check both trees so a removed or renamed caller cannot hide it.
+		if refs, err := base.assemblyReferences(file, old); err != nil || refs {
+			return nil, err
+		}
+		now = slices.Concat(old, now)
+	} else {
+		for _, name := range now {
+			if slices.Contains(old, name) {
 				return nil, nil
 			}
-			names = append(names, name)
-		} else if len(names) == 0 || strings.Contains(code, "SB") || fields[0] == "DATA" || fields[0] == "GLOBL" {
-			return nil, nil
 		}
 	}
+	if refs, err := tree.assemblyReferences(file, now); err != nil || refs {
+		return nil, err
+	}
+	return now, nil
+}
+
+func (tree treeAt) assemblyReferences(file string, names []string) (bool, error) {
+	if len(names) == 0 {
+		return false, nil
+	}
+	args := []string{"grep", "-l", "-F"}
+	if tree.at == "" {
+		args = append(args, "--untracked")
+	}
+	for _, name := range names {
+		args = append(args, "-e", name)
+	}
+	if tree.at != "" {
+		args = append(args, tree.at)
+	}
+	refs, err := gitauthority.Matches(tree.ctx, tree.root, append(args, "--", "*.s", "*.h", ":(exclude,literal)"+file)...)
+	return len(refs) != 0, err
+}
+
+// assemblyLeaves accepts macros only in the byte-identical prefix of an
+// append, before its first TEXT, with no use in the appended source.
+func assemblyLeaves(source, appended string) []string {
+	var names []string
+	var continuation, returned bool
+	for line := range strings.Lines(source) {
+		code, _, _ := strings.Cut(line, "//")
+		code = strings.TrimSpace(code)
+		if strings.Contains(code, "/*") || strings.Contains(code, "CALL") || strings.Contains(code, "JMP") || strings.Contains(code, "(PC)") {
+			return nil
+		}
+		if definition, ok := strings.CutPrefix(code, "#define "); ok || continuation {
+			if appended == "" || len(names) != 0 || code == "" || strings.ContainsAny(definition, "#·") || strings.Contains(definition, "SB") {
+				return nil
+			}
+			if ok {
+				name, _, _ := strings.Cut(strings.Fields(definition)[0], "(")
+				if continuation || !token.IsIdentifier(name) || strings.Contains(appended, name) {
+					return nil
+				}
+			}
+			continuation = strings.HasSuffix(code, "\\")
+			continue
+		}
+		if code == "" || code == "#include \"textflag.h\"" && len(names) == 0 {
+			continue
+		}
+		if strings.ContainsAny(code, "#;\\") {
+			return nil
+		}
+		fields := strings.Fields(code)
+		switch fields[0] {
+		case "TEXT":
+			if len(fields) < 2 || len(names) != 0 && !returned || strings.Count(code, "SB") != 1 {
+				return nil
+			}
+			symbol, _, ok := strings.Cut(fields[1], "(SB),")
+			name, private := strings.CutPrefix(symbol, "·")
+			if !ok || !private || !token.IsIdentifier(name) || slices.Contains(names, name) {
+				return nil
+			}
+			names = append(names, name)
+		case "DATA", "GLOBL", "BL", "BLR", "JAL", "JALR":
+			return nil
+		default:
+			if len(names) == 0 || strings.Contains(code, "SB") || strings.Contains(code, "·") {
+				return nil
+			}
+		}
+		returned = code == "RET"
+	}
+	if !returned {
+		return nil
+	}
+	return names
+}
+
+// Only package functions declared by a Go stub have callers nameUsers can trace.
+func (tree treeAt) localAssembly(directory string, source []byte, appended string, packages map[string]string) ([]string, error) {
+	names := assemblyLeaves(string(source), appended)
+	if len(names) == 0 {
+		return nil, nil
+	}
 	files, err := tree.goFiles(directory)
-	if err != nil || len(names) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	if err := tree.prefetch(files); err != nil {

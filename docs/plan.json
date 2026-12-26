@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "commit-check-time",
-      "title": "Reduce measured commit time using existing Go test and browser selection rules. Keep every assertion and independent check. Apply ideas from the GoInfer proposal 11b20d88 only to measured problems in Overgo. Copy no code.",
-      "steps": [
-        {
-          "id": "browser-executed-reach",
-          "title": "Narrow avoidable full browser reruns using retained execution evidence.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheWebUILaneKeepsItsBrowserTestsPasses$'",
-          "files": [
-            "internal/landing",
-            "internal/plan"
-          ],
-          "rationale": "Since Dec 25 15:18 through 8e58f7e2a, 60 of 162 commit attempts ran browsers for 4205.678 s, 25.96 s per attempt. 49 refused by stage (16 rules, 15 test, 8 verify, 6 lanes, 3 gate, 1 invariants). All 195 passes have evidence. Of 26 broad runs, 20 changed shared UI and four changed declarations. Replay 3383598df and ddd8de761 (324.903 s) for plain assembly added alongside macros. Preserve callers, guards and fallback for uncertainty, changed inputs, initializers and builds. Compare matched costs."
-        }
-      ]
-    },
-    {
       "id": "avatar-replay",
       "title": "Preserve the historical avatar export and verify the corrected audio endpoint against its saved control.",
       "steps": [

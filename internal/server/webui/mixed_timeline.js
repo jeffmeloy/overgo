@@ -3,7 +3,7 @@
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
   let current = "", project = "";
-  return part((id, screens, saved, lines) => {
+  return part((id, screens, saved, lines, cutaway) => {
     if (id !== project) { project = id; current = ""; }
     const menu = controlInput({ label: "Timeline shot", ...pick(screens.map(s => [s.shot,
       [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")])) });
@@ -112,9 +112,12 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const width = label("input", "Presenter width (%)", { class: "text", type: "number", min: 0, max: 100, value: 0 });
       const source = label("input", "Cutaway file", { class: "text", type: "file", accept: "image/png,image/jpeg,video/mp4" });
       const choices = screens.filter(row => row.clip).map(row => [row.original_clip || row.clip, row.caption || row.shot]);
+      if (cutaway) choices.unshift([cutaway, "Studio selection · " + overgo.fmt.shortID(cutaway)]);
+      if (saved.still) choices.unshift([saved.still, "Project image"]);
       if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
       for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
       const take = controlInput({ label: "Cutaway source", ...pick([...new Map(choices)], "Upload an image or movie") });
+      if (cutaway) take.value = cutaway;
       function change(remove) {
         return act(async signal => {
           const selected = scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];

@@ -205,6 +205,12 @@
       } catch (_) { /* a browser that refuses a page's notification keeps the title mark */ }
     },
   };
+  window.overgo.openDraft = async function (recipe, values) {
+    await window.overgo.shell.activate("generation");
+    const panel = document.querySelector("#panel-generation.active");
+    if (panel) panel.dispatchEvent(new CustomEvent("overgo-draft", { detail: { recipe, values } }));
+  };
+
   window.overgo.workflowWorkspace = function (definition) {
     window.overgo.registerTab({
       id: definition.id,

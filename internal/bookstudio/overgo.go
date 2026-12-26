@@ -106,6 +106,7 @@ type shotRequest struct {
 	RefineHeight int         `json:"refine_height"`
 	Frames       int         `json:"frames,omitzero"`
 	DrivingAudio artifact.ID `json:"driving_audio,omitzero"`
+	Portrait     artifact.ID `json:"reference_1,omitzero"`
 	FPS          int         `json:"fps"`
 	Seed         int64       `json:"seed"`
 	Format       string      `json:"format"`

@@ -270,7 +270,8 @@
         sources.show(film.production, film.id, film.soundtrack, film.recorded);
         timeline.host.hidden = !film.screens?.length;
         selection.show(film);
-        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines);
+        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway);
+        if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
@@ -771,43 +772,35 @@
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
       panel.append(incoming, chosen.host, trouble, view, said);
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
+      const { studioLibrary, studioSource } = await import("/studio_source.js");
+      let cutaway = "";
       const preview = overgo.read(incoming, async signal => {
         const requested = asset;
         if (!requested) return null;
-        try {
-          const result = await api.get("/artifacts?id=" + encodeURIComponent(requested), { signal });
-          const item = result.artifacts?.find(entry => entry.descriptor.id === requested);
-          if (!item?.payload || !overgo.studioMedia(item.descriptor.media_type)) throw new Error("Choose a stored picture, MP4 or audio track.");
-          return item;
-        } catch (err) { throw new Error("Cannot open " + requested + ". " + overgo.friendlyError(err)); }
-      }, item => {
+        try { return await studioLibrary(overgo, requested, signal); }
+        catch (err) { throw new Error("Cannot open " + requested + ". " + overgo.friendlyError(err)); }
+      }, page => {
         incoming.replaceChildren();
-        if (!item) return;
-        const { id, media_type } = item.descriptor;
-        const kind = overgo.mediaKind(media_type);
-        const tag = kind === "image" ? "img" : kind;
-        const label = { image: "Picture", video: "Clip", audio: "Recording" }[kind];
-        const title = label + " " + overgo.fmt.shortID(id);
-        const start = button("Start editing", async () => {
-          start.disabled = true;
-          const production = kind === "audio" ? { mode: "avatar-audio", recording: id } :
-            { mode: "movie", [kind === "image" ? "still" : "footage"]: id };
-          const created = await ask("/bookstudio/create", { title, production });
-          if (created && start.isConnected && asset === id) selectFilm(created.film);
-          start.disabled = false;
-        }, "primary");
-        incoming.append(card(title,
-          el(tag, { src: contentURL(id), controls: tag !== "img", alt: title, class: "workbench-output" }),
-          el("div", { class: "row" }, start, overgo.artifactLink(id, "Original", true),
-            ...(item.producers || []).map(run => overgo.runLink(run, id)))));
+        if (!page) return;
+        incoming.append(studioSource(overgo, page, {
+          button, pick, models, media, films: listing.films,
+          async create(start, title, production) {
+            start.disabled = true;
+            const created = await ask("/bookstudio/create", { title, production });
+            if (created && start.isConnected && asset === page.item.descriptor.id) selectFilm(created.film);
+            start.disabled = false;
+          },
+          insert: (id, picture) => selectFilm(id, "", picture)
+        }));
       }, { loading: null });
-      function selectFilm(id, source = "") {
+      function selectFilm(id, source = "", picture = "") {
         for (const player of incoming.querySelectorAll("audio,video")) player.pause();
         incoming.replaceChildren();
         asset = source;
+        cutaway = picture;
         open = id;
         shot = watched = "";
-        if (id) overgo.showView("bookstudio", "bookstudio?" + new URLSearchParams({ film: id }));
+        if (id) overgo.showView("bookstudio", "bookstudio?" + new URLSearchParams({ film: id, ...(picture ? { picture } : {}) }));
         chosen.show(listing.films, open);
         view.hidden = true;
         preview();
@@ -817,7 +810,7 @@
         if (!location.hash.startsWith("#bookstudio?")) return;
         const query = new URLSearchParams(location.hash.split("?")[1]);
         const source = query.get("asset") || "";
-        selectFilm(source ? "" : query.get("film") || "", source);
+        selectFilm(source ? "" : query.get("film") || "", source, query.get("picture") || "");
       }
       const listed = overgo.quiet(api.get("/v1/models", { signal: overgo.signal }), "the form offers no model that writes");
       const recipes = overgo.quiet(api.get("/generation/capabilities", { signal: overgo.signal }), "the form offers no model that draws or speaks");

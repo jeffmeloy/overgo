@@ -350,6 +350,8 @@
     return slots;
   }
 
+  window.overgo.mediaSlots = mediaSlots;
+
   function videoTarget(workbench, name, companion) {
     const candidates = workbench.slots[name === "source_clip" ? "video" : "image"]
       .filter(slot => slot.capability.task === "video-gen" && slot.control.name === name);

@@ -864,3 +864,23 @@ table.grid th::first-letter { text-transform:uppercase; }
 #panel-bookstudio input:is([type=range], [type=number], [type=file]) { min-height: 32px; }
 
 .live-avatar { display:block; width:auto; max-width:100%; height:min(240px, 28dvh); border-radius:var(--radius-m); }
+
+/* The preview owns the available width. The two rails fold below it on narrow screens. */
+.studio-source {
+  display:grid; grid-template-columns:minmax(8rem,1fr) minmax(0,3fr) minmax(12rem,1.45fr);
+  gap:var(--s3); align-items:start; margin-block:var(--s3);
+}
+.studio-source > details { grid-column:1/-1; }
+.studio-stage { display:grid; place-items:center; min-height:14rem; background:var(--bg0); border-radius:var(--radius-m); }
+.studio-stage > * { width:100%; max-height:60dvh; object-fit:contain; min-width:0; }
+.studio-tools,.studio-library { display:grid; gap:var(--s2); min-width:0; overflow-wrap:anywhere; }
+.studio-tools :is(select,label) { max-width:100%; min-width:0; }
+.studio-library { max-height:60dvh; overflow:auto; font-size:var(--t-sm); }
+.studio-item { display:flex; align-items:center; gap:var(--s2); border-radius:var(--radius-s); padding:var(--s2); }
+.studio-item img { width:2.5rem; height:2.5rem; object-fit:cover; }
+.studio-item[aria-current] { background:var(--bg2); color:var(--ink); box-shadow:inset 3px 0 var(--ink); }
+@media (max-width: 1050px) {
+  .studio-source { grid-template-columns:minmax(0,1fr); }
+  .studio-library { display:flex; align-items:center; max-width:100%; }
+  .studio-library > * { flex:none; }
+}

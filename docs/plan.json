@@ -12,16 +12,6 @@
       "title": "Open a useful project from an existing result without requiring a book or a model choice.",
       "steps": [
         {
-          "id": "actions",
-          "title": "Offer actions that fit the selection and the installed recipes.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioActions$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Use a media library on the left, a large monitor, a contextual inspector and a collapsible strip below. Lead with Generate, Edit, Animate, Continue, Perform and Add to scene. Keep model, seed and advanced controls one level down. Test a portrait plus recording, an imported MP4 without motion state and a missing model. Never substitute another recipe silently."
-        },
-        {
           "id": "takes",
           "title": "Compare two versions, branch from either and restore the earlier choice.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCompareTakes$'",
@@ -58,8 +48,7 @@
           ],
           "rationale": "Reuse Avatar Follows Audio, presenters, range selection and the waveform. Offer full duration or an exact interval, one face, a separate optional voice guide and a signed guide offset. Scrub, zoom, loop and preview without rendering the whole project. Test with plain speech and a mixed recording. The offset moves the guide only. Preserve the selection after reload.",
           "depends_on": [
-            "studio-audio/import",
-            "studio-workspace/actions"
+            "studio-audio/import"
           ]
         },
         {
@@ -119,7 +108,6 @@
           ],
           "rationale": "Reuse Generation controls, seed history, aspect presets and depth previews. Show a contact sheet as results arrive. Pin identity, composition or style references separately when supported. Put a selected variation into a shot or use it as a presenter by ID. Replaying a request restores all controls and drops unrelated settings from the previous model.",
           "depends_on": [
-            "studio-workspace/actions",
             "studio-workspace/takes"
           ]
         },
@@ -182,7 +170,6 @@
           ],
           "rationale": "Reuse the video workbench. Label reference roles for person, setting, motion, sound and endpoints. Show supported combinations, duration and framing before generation. Test switching between recipes and opening a held still. Confirm the actual request contains exactly the selected roles. A reference image cannot stand in for a required end-frame constraint.",
           "depends_on": [
-            "studio-workspace/actions",
             "studio-workspace/takes"
           ]
         },
@@ -599,7 +586,6 @@
           ],
           "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time.",
           "depends_on": [
-            "studio-workspace/actions",
             "studio-audio/perform"
           ]
         },

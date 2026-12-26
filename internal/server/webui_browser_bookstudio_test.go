@@ -496,3 +496,70 @@ func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
 	check(`(location.hash = "bookstudio?film=crossing", true)`)
 	settle(field + `.value === "crossing" && ` + field + `.options.length === 2`)
 }
+
+func TestWebUIBrowserStudioActions(t *testing.T) {
+	// Serial: studioFixture sets the data root for FFmpeg.
+	requireWebUILane(t, "Studio selects a compatible performance in Chromium")
+	png, wav, clip := avatarClipFixture(t)
+	h, _, video := avatarStudioFixture(t, png, wav, clip)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	picture, audio := ws.completion[recipe.TaskImageGen].Outputs[0], ws.completion[recipe.TaskSpeech].Outputs[0]
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?asset="+picture.String())
+	defer browser.Close()
+	setup := `(() => {
+  window.source = document.querySelector('[aria-label="Studio source"]');
+  window.option = name => source?.querySelector('[aria-label="'+name+'"]');
+  window.command = name => [...source.querySelectorAll('button')].find(b=>b.textContent===name);
+  return !!option('Performance recipe');
+})()`
+	settle(setup)
+	check(`(() => {
+  if (!command('Perform').disabled || !command('Animate') || !option('Media library')) return false;
+  const track = option("Recording");
+  track.value = "` + audio.String() + `"; track.dispatchEvent(new Event('change'));
+  if (!command('Perform').disabled) return false;
+  option('Permission to use this portrait').click();
+  if (command('Perform').disabled) return false;
+  command('Perform').click();
+  return true;
+})()`)
+	settle(`location.hash.startsWith('#bookstudio?film=') && !!document.querySelector('[aria-label="Recording waveform"]')`)
+	var id string
+	testcheck.NoError(t, browser.Evaluate(ctx, `new URLSearchParams(location.hash.split("?")[1]).get("film")`, &id))
+	var p bookstudio.Production
+	testcheck.NoError(t, json.Unmarshal(serveTestRequest(h, http.MethodGet, "/bookstudio/film?film="+id+"&at=production", "").Body.Bytes(), &p))
+	if p.Recording != audio || len(p.Presenters) != 1 || p.Presenters[0].Portrait != picture || p.Avatar != ws.capabilities[len(ws.capabilities)-1].Recipe.String() {
+		t.Fatalf("performance changed its sources or recipe: %+v", p)
+	}
+	check(`(() => { window.press = label => [...document.querySelectorAll("#panel-bookstudio button")].find(b=>b.textContent===label).click(); press("Audition range"); return true; })()`)
+	settle(`document.querySelector('[aria-label="Preview audio"]')?.readyState > 0`)
+	check(`(press("Accept audio and preview"),true)`)
+	settle(`document.querySelector('[aria-label="Preview take"]')?.readyState > 0`)
+	var shot struct {
+		Portrait artifact.ID `json:"reference_1"`
+	}
+	if len(ws.inputs) != 1 {
+		t.Fatalf("expected one performance request, got %d", len(ws.inputs))
+	}
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[0], &shot))
+	if shot.Portrait != picture {
+		t.Fatalf("preview used %s instead of %s", shot.Portrait, picture)
+	}
+	check(`(location.hash="bookstudio?asset=` + video.String() + `",true)`)
+	settle(`command("Continue")?.disabled && source.textContent.includes("motion state")`)
+
+	// With the avatar recipe absent, a plain video recipe cannot drive a portrait.
+	other, _, _ := avatarStudioFixture(t, png, wav, clip)
+	available := other.config.Workflows.(*nativeMediaWorkspace)
+	available.capabilities = available.capabilities[:len(available.capabilities)-1]
+	limited := httptest.NewServer(other)
+	defer limited.Close()
+	_, second, _, ready := openBrowserLeg(t, limited.URL+"/#bookstudio?asset="+picture.String())
+	defer second.Close()
+	ready(`(() => {
+        const panel = document.querySelector('[aria-label="Studio source"]');
+        return panel?.textContent.includes("No active model") && [...panel.querySelectorAll("button")].some(b => b.disabled && b.textContent === "Perform");
+    })()`)
+}

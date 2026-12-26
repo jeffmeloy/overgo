@@ -76,11 +76,7 @@
       const draft = Array.isArray(request) && capability?.task === "forecast" ? { series: request } : request;
       const editable = draft && !Array.isArray(draft) && Object.keys(draft).length;
       const reuse = editable && capability && !capability.refusal ? overgo.action("secondary", {
-        text: "Edit settings", onclick: async () => {
-          await overgo.shell.activate("generation");
-          const panel = document.querySelector("#panel-generation.active");
-          if (panel) panel.dispatchEvent(new CustomEvent("overgo-draft", { detail: { recipe: run.recipe, values: draft } }));
-        },
+        text: "Edit settings", onclick: () => overgo.openDraft(run.recipe, draft),
       }) : null;
       const choose = (run.outputs || []).length > 1 ? overgo.controlInput({ type: "pick", label: labels[index] + " output", attrs: { class: "text" } },
         el("option", { text: "Select output", value: "", disabled: true, selected: !output }),

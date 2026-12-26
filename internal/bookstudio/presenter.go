@@ -89,7 +89,7 @@ func (st *Studio) checkPresenters(ctx context.Context, p, before Production) err
 			if !file.id.Valid() {
 				continue
 			}
-			if file.id.Kind() != artifact.KindFile {
+			if file.id.Kind() != artifact.KindFile && !(file.name == "portrait" && file.id.Kind() == artifact.KindOutput) {
 				return fmt.Errorf("choose a stored %s file", file.name)
 			}
 			info, found, err := st.Store.Artifact(ctx, file.id)
@@ -264,7 +264,12 @@ func (f *Film) presenterRequest(p *Presenter, portrait, audio artifact.ID) shotR
 	request := videoRequest(f.Production.Avatar)
 	request.DrivingAudio = audio
 	request.Seed = f.seed(previewShot)
-	request.Pictures = []reference{{Role: "character", Label: p.ID, SHA256: portrait.DigestHex()}}
+	// Digest-only references resolve to uploaded files. Keep a generated portrait in its original output slot.
+	if portrait.Kind() == artifact.KindOutput {
+		request.Portrait = portrait
+	} else {
+		request.Pictures = []reference{{Role: "character", Label: p.ID, SHA256: portrait.DigestHex()}}
+	}
 	return request
 }
 

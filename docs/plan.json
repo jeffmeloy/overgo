@@ -12,6 +12,35 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
+          "id": "speech-disconnect",
+          "title": "Join the speech writer before a disconnected client can race its last audio event.",
+          "verify": "go test -race -count=1 ./internal/server -run '^TestSpeechOutputStream$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "The race detector caught the request goroutine emitting a terminal event while the operation still sent provisional samples. Keep owner cleanup and independent replay cancellation."
+        },
+        {
+          "id": "speech-projections",
+          "title": "Keep the audio encoder ahead of the portrait by batching its double-precision projections.",
+          "verify": "go test -count=1 ./internal/hostmath -run '^TestProjectionRowOrder$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
+          "files": [
+            "internal/hostmath",
+            "internal/latentvideo"
+          ],
+          "rationale": "In the first live trial, the sampler waited 3.00 s for the encoder and missed eight audio deadlines. Linear layers and strided convolutions took 52.5% of host samples. Compare every projected row with the serial order and compare encoded windows with the same utterance on the old path."
+        },
+        {
+          "id": "speech-route",
+          "title": "Drive Chat previews from the selected speech workflow while it is generating the reply.",
+          "verify": "go test -race -count=1 ./internal/server -run '^Test(AvatarSpeech|AvatarStreamTimeline)$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarTurns$'",
+          "files": [
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "Use the normal workflow and WAV replay. Check the streamed samples against the published recording, reject incomplete audio and preserve single fallback and cancellation. Verify response time and cadence in the sustained row."
+        },
+        {
           "id": "sustained",
           "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatar(Conversation|LiveSpeech)$'",

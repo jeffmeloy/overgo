@@ -25,6 +25,7 @@ func (d *Realita) Restart(ctx context.Context, frames, ticks int) error {
 // Reserve the entire video as one draw but read only the current time range.
 // RefA2V still consumes every audio draw in the shared CUDA generator.
 func (d *Realita) initNoise(ctx context.Context, pictures []H3AVReference, refs []float32) error {
+	d.noiseFrames = d.frames
 	d.noise = torchrng.NewStream(d.seed)
 	return d.session.Do(ctx, func(state *device.State) error {
 		for i, count := range d.pictureDraws {
@@ -54,6 +55,16 @@ func (d *Realita) initNoise(ctx context.Context, pictures []H3AVReference, refs 
 		_, err = d.noise.Reserve(state, h3AudioStreams*h3AudioChannels*d.ticks)
 		return err
 	})
+}
+
+// EndSpeech fixes a provisional live draw to the completed recording. Prior
+// chunks keep their time ranges and the reserved planar noise keeps its stride.
+func (d *Realita) EndSpeech(frames, ticks int) error {
+	if !realitaDuration(frames, ticks) || frames > d.frames || d.current > frames/h3RunLatents || d.noise == nil {
+		return errors.New("realita: speech ended outside the reserved turn")
+	}
+	d.frames, d.ticks = frames, ticks
+	return nil
 }
 
 // scheduler.py RenoiseScheduler, configs/inference.yaml. A shift of five
@@ -87,7 +98,7 @@ func (d *Realita) Sample(ctx context.Context, audio []float32) ([]float32, error
 	noise := make([]float32, h3Channels*size)
 	if err := d.session.Do(ctx, func(state *device.State) error {
 		for c := range len(noise) / size {
-			if err := d.initial.ReadHost(state, noise[c*size:(c+1)*size], (c*d.frames+start)*area); err != nil {
+			if err := d.initial.ReadHost(state, noise[c*size:(c+1)*size], (c*d.noiseFrames+start)*area); err != nil {
 				return err
 			}
 		}

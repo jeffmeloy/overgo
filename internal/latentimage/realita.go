@@ -152,6 +152,7 @@ type Realita struct {
 	noisy, clean   h3AVProgram
 	noise          *torchrng.Stream
 	initial        torchrng.Draw
+	noiseFrames    int
 	seed           int64
 	pictureDraws   []int
 }

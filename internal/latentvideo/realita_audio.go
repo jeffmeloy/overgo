@@ -2,8 +2,10 @@ package latentvideo
 
 import (
 	"context"
+	"errors"
 	"math"
 
+	"overgo/internal/checked"
 	"overgo/internal/media"
 )
 
@@ -14,22 +16,63 @@ const realitaAudioWindow = 15 * audioRate / audioHop
 
 type realitaAudioChunk struct {
 	latent []float32
+	speech []float32
+	final  bool
+	plan   RealitaPlan
 	err    error
+}
+
+// Pull enough input for the whole sinc support at the right boundary.
+// Only the final, successful end of speech permits zero padding.
+func (r *RealitaRequest) speechWindow(ctx context.Context, p RealitaPlan, i int) (RealitaPlan, error) {
+	chunk, err := p.Chunk(i)
+	if err != nil {
+		return p, err
+	}
+	line := &r.DrivingAudio
+	channels := int(line.Format.Channels)
+	need := (chunk.AudioEnd*audioHop-1)*p.SampleRate/audioRate + 1
+	if p.SampleRate != audioRate {
+		need += realitaSincWidth(p.SampleRate)
+	}
+	for len(line.Samples)/channels < need || i == p.Chunks-1 {
+		block, err := r.NextSpeech(ctx)
+		if err != nil {
+			return p, err
+		}
+		if block == nil {
+			r.NextSpeech = nil
+			return NewRealitaSpeechPlan(len(line.Samples)/channels, p.SampleRate)
+		}
+		if len(block) == 0 || len(block)%channels != 0 || len(block) > p.Samples*channels-len(line.Samples) || !checked.AllFinite32(block) {
+			return p, errors.New("realita: invalid speech block or live reply too long")
+		}
+		line.Samples = append(line.Samples, block...)
+	}
+	return p, nil
 }
 
 // The unbuffered handoff keeps the host at most one chunk ahead of the
 // device. The first chunk runs during prefill, later ones during sampling.
-func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, out chan<- realitaAudioChunk) {
+func (d *audioDecoder) prepareAudio(plan RealitaPlan, request RealitaRequest, out chan<- realitaAudioChunk) {
 	defer close(out)
 	var previous []float32
-	for i := range plan.Chunks {
+	live := request.NextSpeech != nil
+	for i := 0; i < plan.Chunks; i++ {
 		if d.ctx.Err() != nil {
 			return
 		}
-		chunk, err := plan.Chunk(i)
+		var err error
+		if request.NextSpeech != nil {
+			plan, err = request.speechWindow(d.ctx, plan, i)
+		}
+		var chunk RealitaChunk
+		if err == nil {
+			chunk, err = plan.Chunk(i)
+		}
 		var z []float32
 		if err == nil {
-			previous, err = d.audioFeatures(line, previous, chunk, realitaAudioWindow)
+			previous, err = d.audioFeatures(request.DrivingAudio, previous, chunk, realitaAudioWindow)
 			if err == nil {
 				z, err = d.encode(previous, chunk.AudioEnd-chunk.AudioStart)
 			}
@@ -41,10 +84,15 @@ func (d *audioDecoder) prepareAudio(plan RealitaPlan, line media.DecodedAudio, o
 			}
 			return
 		}
+		next := realitaAudioChunk{latent: z, plan: plan}
+		if live {
+			next.speech = request.DrivingAudio.Samples
+			next.final = request.NextSpeech == nil
+		}
 		select {
 		case <-d.ctx.Done():
 			return
-		case out <- realitaAudioChunk{latent: z}:
+		case out <- next:
 		}
 	}
 }
@@ -117,6 +165,12 @@ func (d *audioDecoder) audioFeatures(source media.DecodedAudio, previous []float
 	return features, nil
 }
 
+const realitaZeros = 6
+
+func realitaSincWidth(rate int) int {
+	return int(math.Ceil(realitaZeros * float64(rate) / (float64(min(rate, audioRate)) * 0.99)))
+}
+
 // data.py _load_audio uses torchaudio 2.11.0 functional.resample, default
 // Hann sinc with six zero crossings and 0.99 rolloff. Evaluate only the
 // requested samples, with phase relative to the recording, then zero-pad.
@@ -130,9 +184,8 @@ func realitaWave(ctx context.Context, wave []float32, source media.DecodedAudio,
 		gcd, b = b, gcd%b
 	}
 	from, to := rate/gcd, audioRate/gcd
-	const zeros = 6
 	base := float64(min(from, to)) * 0.99
-	width := int(math.Ceil(zeros * float64(from) / base))
+	width := realitaSincWidth(rate)
 	for i := start; i < limit; i++ {
 		if err := context.Cause(ctx); err != nil {
 			return err
@@ -147,11 +200,11 @@ func realitaWave(ctx context.Context, wave []float32, source media.DecodedAudio,
 		center := i * from / to
 		for j := max(0, center-width); j < min(count, center+width+1); j++ {
 			t := (float32(j-origin)/float32(from) - phase) * float32(base)
-			if t <= -zeros || t >= zeros {
+			if t <= -realitaZeros || t >= realitaZeros {
 				continue
 			}
 			t *= math.Pi
-			window := float32(math.Cos(float64(t / zeros / 2)))
+			window := float32(math.Cos(float64(t / realitaZeros / 2)))
 			sinc := float32(1)
 			if t != 0 {
 				sinc = float32(math.Sin(float64(t))) / t

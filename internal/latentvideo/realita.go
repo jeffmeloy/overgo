@@ -46,7 +46,14 @@ func (r RealitaRequest) plan() (RealitaPlan, error) {
 	if _, _, err := performanceGrid(r.DrivingAudio); err != nil {
 		return RealitaPlan{}, err
 	}
-	p, err := NewRealitaSpeechPlan(len(r.DrivingAudio.Samples)/int(r.DrivingAudio.Format.Channels), int(r.DrivingAudio.Format.SampleRate))
+	samples, rate := len(r.DrivingAudio.Samples)/int(r.DrivingAudio.Format.Channels), int(r.DrivingAudio.Format.SampleRate)
+	if r.NextSpeech != nil {
+		if samples > media.AvatarSpeechSeconds*rate {
+			return RealitaPlan{}, errors.New("realita: first block exceeds live speech limit")
+		}
+		samples = media.AvatarSpeechSeconds * rate
+	}
+	p, err := NewRealitaSpeechPlan(samples, rate)
 	if err != nil {
 		return RealitaPlan{}, err
 	}
@@ -240,7 +247,7 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 	audioCtx, cancel := context.WithCancel(ctx)
 	encoder := audioDecoder{ctx: audioCtx, source: source, streams: int(r.DrivingAudio.Format.Channels)}
 	audio := make(chan realitaAudioChunk)
-	go encoder.prepareAudio(plan, r.DrivingAudio, audio)
+	go encoder.prepareAudio(plan, r, audio)
 	defer func() {
 		cancel()
 		// Join before closing the weights or returning the borrowed samples.
@@ -257,8 +264,10 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 	if err != nil {
 		return fmt.Errorf("realita prefill: %w", err)
 	}
+	var speech []float32
+	var final bool
 	deliver := func(i int, rgb []float32, h, w int) error {
-		err := sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb})
+		err := sink(RealitaFrame{Index: i, SampleStart: plan.SampleAt(i), SampleEnd: plan.SampleAt(i + 1), RGB: rgb, Speech: speech, Final: final})
 		if err == nil || err == context.Canceled && ctx.Err() == context.Canceled {
 			interrupted = context.Cause(ctx)
 			return interrupted
@@ -283,7 +292,7 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		interrupted = context.Cause(ctx)
 		return idle.model.ReleaseTurn()
 	}
-	for i := range plan.Chunks {
+	for i := 0; i < plan.Chunks; i++ {
 		if ctx.Err() != nil {
 			return stopTurn()
 		}
@@ -299,6 +308,14 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 		if chunk.err != nil {
 			return fmt.Errorf("realita audio chunk %d: %w", i, chunk.err)
 		}
+		if chunk.final && !final {
+			plan = chunk.plan
+			if err := idle.model.EndSpeech(plan.VideoLatents, plan.AudioLatents); err != nil {
+				return err
+			}
+			decoder.plan = plan
+		}
+		speech, final = chunk.speech, chunk.final
 		end = processmeasure.Stage(ctx, "Realita sample")
 		rows, err := idle.model.Sample(ctx, chunk.latent)
 		end()
@@ -329,6 +346,9 @@ func (p *realitaConditioning) stream(ctx context.Context, root string, r Realita
 
 // RenderRealita feeds the same frame stream and original audio to the MP4 muxer.
 func RenderRealita(ctx context.Context, root string, r RealitaRequest) (EncodedVideo, error) {
+	if r.NextSpeech != nil {
+		return EncodedVideo{}, errors.New("realita: recording requires completed audio")
+	}
 	if _, err := r.plan(); err != nil {
 		return EncodedVideo{}, err
 	}

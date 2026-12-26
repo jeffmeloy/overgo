@@ -12,17 +12,6 @@
       "title": "Check long conversations and moving edits beyond the initial short, frontal and color controls.",
       "steps": [
         {
-          "id": "causal-speech",
-          "title": "Start native portrait sampling as speech arrives and end on the last real sample.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestRealita(GrowingSpeech|AudioHandoff|AudioWindow|RequestBoundary)$' \u0026\u0026 go test -count=1 ./internal/latentimage -run Realita",
-          "files": [
-            "internal/latentvideo",
-            "internal/latentimage",
-            "internal/media"
-          ],
-          "rationale": "Bound live noise by one minute. Pull only the next window and its sinc support. Fix the final clock once the producer completes. Verify identical audio features at partial boundaries, malformed input, interruption and the one-sample tail. Keep completed recordings on their existing noise grid."
-        },
-        {
           "id": "sustained",
           "title": "Deliver sustained 24 fps during a long native conversation on the shared device.",
           "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestLocalAvatar(Conversation|LiveSpeech)$'",

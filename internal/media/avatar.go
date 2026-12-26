@@ -5,10 +5,17 @@ import (
 	"image"
 )
 
+// AvatarSpeechSeconds limits the initial noise reservation for a live reply.
+// A finished recording always uses its own duration.
+const AvatarSpeechSeconds = 60
+
 // AvatarRequest borrows one portrait and the original interleaved recording.
 type AvatarRequest struct {
-	Portrait       image.Image
-	DrivingAudio   DecodedAudio
+	Portrait     image.Image
+	DrivingAudio DecodedAudio
+	// NextSpeech extends the first block of DrivingAudio for live playback.
+	// A nil block confirms completion. The producer must honor cancellation.
+	NextSpeech     func(context.Context) ([]float32, error)
 	Prompt, Motion string
 	Width, Height  int
 	Seed           int64
@@ -20,6 +27,9 @@ type AvatarRequest struct {
 type AvatarFrame struct {
 	Index, SampleStart, SampleEnd int
 	RGB                           []float32
+	// For live speech only, the immutable prefix and whether its length is final.
+	Speech []float32
+	Final  bool
 }
 
 type AvatarClock struct {

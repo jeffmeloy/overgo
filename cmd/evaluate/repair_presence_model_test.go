@@ -182,3 +182,21 @@ func TestRSIStage1SearchBaseline(t *testing.T) {
 		t.Fatalf("changed fresh search report %+v", report)
 	}
 }
+
+// Replay the decision about the sealed panel from the actual spent repairs.
+// Only an audited gain on this panel could justify opening the next one.
+func TestRSIStage1Retrieval(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	var e presenceExport
+	testcheck.NoError(t, jsonfile.DecodeStrict(lessonPath(roots, "cited"), &e))
+	id := testcheck.Must(artifact.JSONID(artifact.KindEvidence, e.Reading))(t)
+	if id != e.Receipt || id.DigestHex() != "1b4798d8ac89485dd14826a28da863f515c3b75b4b6470fb15b2ad66ef8a25b3" || e.AuditReceipt.DigestHex() != "cc5ef4eeaed979f78b3647319ac6f780c7b46dea7394fb175820eb820d78a2b1" {
+		t.Fatal("changed cited reading or independent audit")
+	}
+	table := testcheck.Must(scopeTable(scopeHeld, scopeRule))(t)
+	price := testcheck.Must(e.price(table.Run))(t)
+	if e.Price == nil || *e.Price != *price || price.Gained != 1 || price.Lost != 4 || price.Tied != 36 || price.Qualifies {
+		t.Fatalf("changed eligibility for the sealed repairs: %+v", price)
+	}
+	t.Logf("search retained %d, cited retained %d, net %+d. Keep the next panel sealed.", price.SearchRetained, price.Retained, price.Net)
+}

@@ -1080,7 +1080,7 @@ I put on my green coat and took the lantern.
 // A scene that was asked for five shots and told that its fifth held 3.0 times its share came back with nine or ten, and
 // was then told that the ninth held 2.6 times its share: with more shots every share was smaller. The plan of its ten
 // shots was cut off at the most tokens a reply has, and an answer that is cut off cannot be used.
-func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
+func TestMoreShotsThanAQuestionAsksForGoOnInTheScene(t *testing.T) {
 	t.Parallel()
 	const nine = `{"title":"The bell","shots":[{"first":2,"events":["Ines wakes"],"cast":["ines","tomas"],"continues":false},{"first":3,"events":["Tomas looks out of the window"],"cast":["tomas"],"continues":false},
 		{"first":4,"events":["Ines shakes her head"],"cast":["ines","tomas"],"continues":false},{"first":5,"events":["Tomas points at the rope"],"cast":["ines","tomas"],"continues":false},
@@ -1090,7 +1090,7 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 	// Five were asked for and ten came, the tenth with the last two paragraphs: 3.8 times a tenth of the scene, and 1.9
 	// times a fifth.
 	ten := strings.Replace(nine, `{"first":11,`, `{"first":10,"events":["Tomas shouts"],"cast":["ines","tomas"],"continues":false},{"first":10,`, 1)
-	// It is taken as two scenes of five, and six shots are three and three: about as many each, and not five and one. A
+	// It is taken as two pieces of five, and six shots are three and three: about as many each, and not five and one. A
 	// last shot that holds too much is told what it can do with the shots asked for, also when it is the sixth of five:
 	// told to let the shots after it start earlier, of which there are none, a model added shots. An answer with fewer
 	// shots than were asked for is told both numbers. An answer that stays as it is is taken as it is.
@@ -1106,7 +1106,7 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 	for n, row := range []struct {
 		answers []string
 		again   []string // what has to change in each answer but the one that is taken
-		shots   []int    // of each scene
+		shots   []int    // of each piece
 	}{
 		{slices.Repeat([]string{ten}, tries), nil, []int{5, 5}},
 		{slices.Repeat([]string{at(2, 4, 6, 7, 8, 10)}, tries), nil, []int{3, 3}},
@@ -1121,10 +1121,10 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 			shots = append(shots, len(made.scene.Shots))
 		}
 		if told := changes(again.asked); !slices.Equal(told, row.again) || !slices.Equal(shots, row.shots) {
-			t.Errorf("row %d: scenes of %v shots after it was asked again: %q", n, shots, told)
+			t.Errorf("row %d: pieces of %v shots after it was asked again: %q", n, shots, told)
 		}
 	}
-	// Nine are two scenes, of five and of four, and each has a plan of its own. Tomas, who runs out in the last shot of the
+	// Nine are two pieces of one scene, of five and of four, and each has a plan of its own. Tomas, who runs out in the last shot of the
 	// first, is not in the first of the second, though its event names him and its plan gives him a place: the answer is
 	// asked about that once, and stays as it is. Ines, to whom the plan of the first gives a place in a shot without her,
 	// has there what she wears in that scene, and not the coat she puts on in the next.
@@ -1152,10 +1152,10 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 		"ch1-sc1-sh03 cut [{ines night} {tomas }] []",
 		"ch1-sc1-sh04 cut [{ines night} {tomas }] []",
 		"ch1-sc1-sh05 cut [{ines night} {tomas }] []",
-		"ch1-sc2-sh01 cut [{ines night}] []",
-		"ch1-sc2-sh02 cut [{ines night} {tomas }] [point-2]",
-		"ch1-sc2-sh03 cut [{ines coat} {tomas }] []",
-		"ch1-sc2-sh04 cut [{ines coat} {tomas }] []",
+		"ch1-sc1-sh06 cut [{ines night}] []",
+		"ch1-sc1-sh07 cut [{ines night} {tomas }] [point-2]",
+		"ch1-sc1-sh08 cut [{ines coat} {tomas }] []",
+		"ch1-sc1-sh09 cut [{ines coat} {tomas }] []",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -1169,9 +1169,9 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 	if next := "PEOPLE SO FAR: ines: beside the post; tomas: has left. Then: Tomas runs out\n\nSHOT 1. cast: ines. also in this scene: nobody."; !slices.Equal(rows, []int{5, 4}) || !strings.Contains(m.asked[len(m.asked)-1], next) {
 		t.Errorf("the plans have %v rows, and the last is asked: %s", rows, m.asked[len(m.asked)-1])
 	}
-	// Who runs out in the first scene of a division and does not come back is gone for the stretch after its second.
+	// Who runs out in the first piece of a division and does not come back is gone for the stretch after its second.
 	// Twenty paragraphs in one room are two stretches of ten: the first is answered with nine shots, and Tomas runs out in
-	// its first.
+	// its first. All are one scene of fourteen, and the tenth goes on in the take though another question asked for it.
 	long := ferryModel(t)
 	long.book = "THE BELL\nby nobody\n\nChapter 1\n" + strings.Repeat("\n\"The bell rang by itself again,\" said Tomas, and sat.\n", 20)
 	long.answers[opening(peopleRules)] = long.answers[opening(peopleRules)][:1]
@@ -1181,7 +1181,7 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 	long.answers[opening(shotRules)] = []string{strings.Replace(at(2, 3, 4, 5, 6, 7, 8, 9, 10), `["Ines waits"],"cast":["ines"]`, `["Tomas runs out"],"cast":["ines","tomas"],"leaves":["tomas"]`, 1), at(12, 14, 16, 18, 20)}
 	alone := stageRow("ines")
 	long.answers[opening(stageRules)] = []string{stageOf(both, alone, alone, alone, alone), stageOf(alone, alone, alone, alone), stageOf(alone, alone, alone, alone, alone)}
-	parts := outlined(t, long).Scenes
+	whole := outlined(t, long).Scenes
 	var gone []string
 	for _, q := range long.asked {
 		if _, after, found := strings.Cut(q, "\nGONE: "); found {
@@ -1189,8 +1189,13 @@ func TestMoreShotsThanASceneHoldsAreTheNextScene(t *testing.T) {
 			gone = append(gone, who)
 		}
 	}
-	if len(parts) != 3 || !slices.Equal(gone, []string{"nobody", "tomas"}) {
-		t.Errorf("%d scenes, whose questions say who is gone: %q", len(parts), gone)
+	if len(whole) != 1 || len(whole[0].Shots) != 14 || !slices.Equal(gone, []string{"nobody", "tomas"}) {
+		t.Fatalf("%d scenes, whose questions say who is gone: %q", len(whole), gone)
+	}
+	next, asks := whole[0].Shots[9], long.asked[len(long.asked)-1]
+	if next.ID != "ch1-sc1-sh10" || next.Opens != InTake || next.Opening.known() || whole[0].Shots[5].Opens != ByCut ||
+		!strings.Contains(asks, "Then: Ines waits. The camera ended on "+(&Script{Characters: []Character{{ID: "ines", Name: "Ines"}}}).framing(whole[0].Shots[8].Closing, "")+", and shot 1 goes on from there\n") || !strings.Contains(asks, "SHOT 1. cast: ines. also in this scene: nobody. continues: true.") {
+		t.Errorf("the shot after the second question is %+v, and its plan is asked: %s", next, asks)
 	}
 }
 

@@ -18,7 +18,6 @@ type Wishes struct {
 	Look  Look
 	Notes string // what the director wants, above every rule
 	Shots int    // about how many, zero for as many as the book needs
-	Cuts  bool   // whether every shot opens with a cut, for an engine that cannot go on from the end of a take
 }
 
 // stretch is the paragraphs that play in one place.
@@ -57,7 +56,6 @@ type change struct {
 type outliner struct {
 	ask     Ask
 	say     func(string)
-	cuts    bool
 	script  *Script
 	changes map[string][]change // by character, in the order of the book
 	carried []carry             // whom somebody holds or has with them at the end of the scene before
@@ -67,7 +65,7 @@ type outliner struct {
 // Outline casts a book, chooses its places, lists what the film has to tell, and divides it into planned shots. Write
 // writes them.
 func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(string)) (*Script, error) {
-	o := outliner{ask: ask, say: say, cuts: wishes.Cuts, changes: map[string][]change{}, anew: map[string]bool{}, script: &Script{Title: wishes.Title, Look: wishes.Look, Notes: wishes.Notes}}
+	o := outliner{ask: ask, say: say, changes: map[string][]change{}, anew: map[string]bool{}, script: &Script{Title: wishes.Title, Look: wishes.Look, Notes: wishes.Notes}}
 	var stretches []stretch
 	points := map[int][]string{}
 	for i, chapter := range book.Chapters {
@@ -115,11 +113,34 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 				if err := o.stage(ctx, &o.script.Scenes[len(o.script.Scenes)-1], made.stretch); err != nil {
 					return nil, err
 				}
+				if made.goesOn {
+					o.script.rejoin()
+				}
 			}
 		}
 	}
 	return o.script, nil
 }
+
+// rejoin puts the last scene back into the one before it, which it goes on from: a place is planned in pieces to keep each
+// question short, and a take goes on over them. Its first shot may have lost somebody to its plan, who ends the take.
+func (s *Script) rejoin() {
+	n := len(s.Scenes) - 1
+	whole, piece := &s.Scenes[n-1], s.Scenes[n].Shots
+	if first := &piece[0]; first.Opens == InTake {
+		if first.Opens = first.opens(&whole.Shots[len(whole.Shots)-1], true, false); first.Opens == InTake {
+			first.Opening = Framing{}
+		}
+	}
+	for _, shot := range piece {
+		shot.ID = whole.shotID()
+		whole.Shots = append(whole.Shots, shot)
+	}
+	s.Scenes = s.Scenes[:n]
+}
+
+// shotID names the next shot of a scene.
+func (sc *Scene) shotID() string { return fmt.Sprintf("%s-sh%02d", sc.ID, len(sc.Shots)+1) }
 
 func put[T any](ctx context.Context, o *outliner, q question[T]) (T, error) {
 	q.about, q.say = o.script.notes()+q.about, o.say
@@ -831,7 +852,7 @@ type division struct {
 // divide makes the scenes of a stretch of the book: their shots, with who is in them and what happens. It is one scene
 // unless the answer has more shots than a scene holds. A scene that was asked for five shots came back with ten, and the
 // plan of the ten was cut off at the most tokens a reply has: such an answer is several scenes with about as many shots
-// each, which go on from one another by a cut as those of a long stretch do. The script has none of them yet.
+// each, which go on from one another as those of a long stretch do (rejoin). The script has none of them yet.
 func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]string) ([]division, error) {
 	s := o.script
 	place := s.place(each.place)
@@ -884,7 +905,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 			if len(a.Shots) == 0 {
 				return errors.New("there are no shots")
 			}
-			a.Shots[0].First = first
+			a.Shots[0].First, a.Shots[0].Continues = first, each.goesOn
 			// Before anything is read by these numbers: a next shot at paragraph 5000 was the end of a slice of the scene's
 			// seven, and the panic ended the server with every request it held.
 			for i, shot := range a.Shots {
@@ -966,7 +987,11 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	most := limitsNow().ShotsPerScene.count()
 	scenes := make([]division, (len(answer.Shots)+most-1)/most)
 	still, read := maps.Clone(away), with(&answer)
-	from := 0 // where the scene begins that the shot is in
+	from := 0       // where the scene begins that the shot is in
+	var ended *Shot // the shot before, where the next goes on from it
+	if each.goesOn {
+		ended = s.lastShot()
+	}
 	for i, planned := range answer.Shots {
 		to := last + 1
 		if i+1 < len(answer.Shots) {
@@ -983,7 +1008,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		}
 		in.paragraphs = each.paragraphs[from : to-first]
 		paragraphs := each.paragraphs[planned.First-first : to-first]
-		shot := Shot{ID: fmt.Sprintf("%s-sh%02d", in.scene.ID, at+1), Events: planned.Events, Leaves: planned.Leaves}
+		shot := Shot{ID: in.scene.shotID(), Events: planned.Events, Leaves: planned.Leaves}
 		var source []string
 		for _, p := range paragraphs {
 			source = append(source, p.Text)
@@ -995,31 +1020,30 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		for n := range shot.Cast {
 			shot.Cast[n].Outfit = o.wears(shot.Cast[n].Who, max(each.ahead, to-1))
 		}
-		in.scene.Shots = append(in.scene.Shots, shot)
-		in.scene.Shots[at].Opens = in.scene.opens(at, planned.Continues && !o.cuts, number == 1, in.goesOn)
+		shot.Opens = shot.opens(ended, planned.Continues, number == 1)
+		in.scene.Shots, ended = append(in.scene.Shots, shot), &shot
 	}
 	return scenes, nil
 }
 
-// opens decides how a new shot follows the one before it. A take ends when someone in it changes clothes or is gone, and
-// has no limit of shots.
-func (sc *Scene) opens(n int, continues, chapter, goesOn bool) string {
+// opens decides how a new shot follows the one it goes on from, which one in a new place has none of. A take ends when
+// someone in it changes clothes or is gone, and has no limit of shots.
+func (shot *Shot) opens(before *Shot, continues, chapter bool) string {
 	switch {
-	case n == 0 && goesOn:
-		return ByCut
-	case n == 0 && chapter:
+	case before == nil && chapter:
 		return ByFade
-	case n == 0:
+	case before == nil:
 		return ByDissolve
-	case !continues:
+	case !continues || slices.ContainsFunc(before.Cast, func(member Cast) bool { return !slices.Contains(shot.Cast, member) }):
 		return ByCut
-	}
-	for _, member := range sc.Shots[n-1].Cast {
-		if !slices.Contains(sc.Shots[n].Cast, member) {
-			return ByCut
-		}
 	}
 	return InTake
+}
+
+// lastShot is the last shot of a script that has one.
+func (s *Script) lastShot() *Shot {
+	scene := &s.Scenes[len(s.Scenes)-1]
+	return &scene.Shots[len(scene.Shots)-1]
 }
 
 type framingAnswer struct {
@@ -1075,7 +1099,11 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 	was, away := o.gone(s.Scenes[:len(s.Scenes)-1], each)
 	if was != nil {
 		before := s.Scenes[len(s.Scenes)-2]
-		were = cmp.Or(strings.Join(slices.Sorted(maps.Values(was)), "; "), "nobody") + ". Then: " + strings.Join(before.Shots[len(before.Shots)-1].Events, "; ")
+		ended := before.Shots[len(before.Shots)-1]
+		were = cmp.Or(strings.Join(slices.Sorted(maps.Values(was)), "; "), "nobody") + ". Then: " + strings.Join(ended.Events, "; ")
+		if view := s.framing(ended.Closing, before.Place); scene.Shots[0].Opens == InTake && view != "" {
+			were += ". The camera ended on " + view + ", and shot 1 goes on from there"
+		}
 	}
 	// A cat that was carried out of a room was given no row in the street, and was in none of its shots. One that went out
 	// with two people who are both here is told to come with the first of them, and its place is asked for when either has
@@ -1108,7 +1136,7 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 			}
 		}
 		cast, subjects = append(cast, seen...), append(subjects, seen...)
-		fmt.Fprintf(&rows, "SHOT %d. cast: %s. also in this scene: %s. continues: %t. events: %s\n%s\n\n", i+1, strings.Join(seen, ", "), cmp.Or(strings.Join(also, ", "), "nobody"), scene.continues(i), strings.Join(shot.Events, "; "), shot.Source)
+		fmt.Fprintf(&rows, "SHOT %d. cast: %s. also in this scene: %s. continues: %t. events: %s\n%s\n\n", i+1, strings.Join(seen, ", "), cmp.Or(strings.Join(also, ", "), "nobody"), shot.Opens == InTake, strings.Join(shot.Events, "; "), shot.Source)
 		absent = append(absent, maps.Clone(away))
 		shot.passes(away)
 	}

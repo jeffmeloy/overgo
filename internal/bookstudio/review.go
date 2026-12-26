@@ -118,6 +118,9 @@ func (s *Script) wording(text string) []Finding {
 func (s *Script) reviewShot(sc *Scene, n int) []Finding {
 	shot, now := &sc.Shots[n], limitsNow()
 	found := append(s.reviewPlan(sc, n), s.reviewWriting(sc, n)...)
+	if shot.Opens == InTake && n == 0 {
+		shot.reporter(&found)("continues_nothing", true, "Open it with a cut or a dissolve.", "It continues a take and is the first shot of its scene")
+	}
 	if runs := shot.runs(); float64(len(shot.Events))*now.SecondsPerEvent.Value > runs {
 		found = append(found, Finding{Shot: shot.ID, Code: "too_much_happens", Fix: "Divide it: a shot has one main action.",
 			Detail: fmt.Sprintf("%d things happen in %.1f seconds, and each needs about %.0f", len(shot.Events), runs, now.SecondsPerEvent.Value)})
@@ -322,9 +325,6 @@ func (s *Script) saidBefore(shot *Shot, line string) string {
 // reviewTake checks a shot against the shot before it that it continues, and the one that continues it.
 func (s *Script) reviewTake(sc *Scene, n int, report reporter) {
 	shot := &sc.Shots[n]
-	if shot.Opens == InTake && n == 0 {
-		report("continues_nothing", true, "Open it with a cut or a dissolve.", "It continues a take and is the first shot of its scene")
-	}
 	opening := sc.opening(n)
 	if sc.continues(n+1) && (closer.MatchString(shot.Camera) || opening.known() && nearness[shot.Closing.Size] > nearness[opening.Size]) {
 		report("moves_in_before_a_continuation", false, "Hold the camera or follow someone at one distance, and go closer with a cut.", "The camera moves in, which ends closer than planned, and the next shot continues from there")

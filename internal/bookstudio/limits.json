@@ -20,7 +20,7 @@
   "seconds_after_lines": {"value": 0.65, "why": "The quiet after a shot's last line, decided for the first film."},
   "words_per_shot": {"value": 165, "why": "How much of a book one shot tells, decided for the first film."},
   "words_per_quote": {"value": 65, "why": "What a quotation counts for when shots are divided between places, decided for the first film: it takes screen time that its few words do not show."},
-  "shots_per_scene": {"value": 5, "why": "The most shots one scene is divided into, decided for the first film. A place that needs more is more than one scene."},
+  "shots_per_scene": {"value": 5, "why": "The most shots one question divides a place into, decided for the first film. A place that needs more is asked about in several, and is one scene."},
   "share_of_a_shot": {"value": 2.5, "why": "How many times its share of a scene one shot may hold before a model is asked to divide the scene again. Decided: in the first script a real model planned, one shot held 14 times what a shot tells, and what it left out was the plot."},
   "points_at_once": {"value": 16, "why": "The most points one answer holds. A list that long was cut off: a model that gave every paragraph a point stopped 33 paragraphs before the end of its chapter."},
   "words_read_at_once": {"value": 9000, "why": "About 12,000 tokens, which fit a context of 32,768 beside the question and the reply."},

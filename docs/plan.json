@@ -12,15 +12,6 @@
       "title": "Reuse existing records while the GPU is occupied. Use table-driven Go cases over saved inputs, one focused uncached check per change and the normal gate. Reuse matching lane results.",
       "steps": [
         {
-          "id": "baseline",
-          "title": "Replay the scoped repair results and locate losses after the worker reaches the right code.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditorBaseline$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Read repair_scope.json, repair_search.go and audit receipts in Go without inference. Of 41 scoped Qwen4-35B-A3B reproductions, 38 read and 29 edited the target line. Of 13 verified, ranks 26 and 41 lost credit. Reconcile 11 retained fixes by case. Separate revisions, build errors, assertion misses and budget exits. Test that 50 gains and 57 losses lose. Set a worthwhile gain and cost per audited fix before tuning. Reserve disjoint later families by time before selection."
-        },
-        {
           "id": "timing-spread",
           "title": "Keep changes in performance from being counted as timing noise.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestAnImprovementDoesNotWidenTheLossAllowance$'",
@@ -463,10 +454,7 @@
           "files": [
             "cmd/evaluate"
           ],
-          "rationale": "Use the scoped worker, file reach, budget and cited window. Reuse matching search attempts. Exclude each target and future fixes from its lessons. Count audited gains minus losses including withdrawals. Run a length-matched unrelated placebo only at four or more net credits over search. Otherwise record the null and keep all 58 fresh cases sealed. Reuse each matching attempt and check the export on the host. Draft in overgo_plans/parked/retrieval-wave1-arms.patch.",
-          "depends_on": [
-            "host-evidence/baseline"
-          ]
+          "rationale": "Use the scoped worker, file reach, budget and cited window. Reuse matching search attempts. Exclude each target and future fixes from its lessons. Count audited gains minus losses including withdrawals. Run a length-matched unrelated placebo only at four or more net credits over search. Otherwise record the null and keep all 58 fresh cases sealed. Reuse each matching attempt and check the export on the host. Draft in overgo_plans/parked/retrieval-wave1-arms.patch."
         },
         {
           "id": "retrieval",
@@ -489,10 +477,7 @@
             "cmd/evaluate",
             "internal/trainingworkflow"
           ],
-          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol.",
-          "depends_on": [
-            "host-evidence/baseline"
-          ]
+          "rationale": "Require paired failed and solved panel 1 traces with independent checks. Compare native, OPSD solution, SDPO feedback or sibling and irrelevant matched format at first divergent tokens by log-probability margin. Reject ties to formatting. Decide training value. Compare a versioned student to supervision, best fixed recipe and forward repair at equal cost with frozen teacher and judge. Key scorer, traces and protocol."
         },
         {
           "id": "single-arm-screens",

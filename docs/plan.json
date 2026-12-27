@@ -12,6 +12,16 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "guide-silence",
+          "title": "Reject stereo guides that retain only floating-point noise after subtraction.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSoundtrackSources$'",
+          "files": [
+            "internal/bookstudio/recording.go",
+            "internal/bookstudio/recording_test.go"
+          ],
+          "rationale": "The two-voice control with matching stereo position was accepted with a voice gain of -1.58e-9. A proportional single microphone at a non-binary gain also passed. Reject a whole derived guide that is silent at the editor’s PCM16 precision. Keep quiet pieces, a one-unit final sample and the full float data and digest. Check the matched, unequal, shifted and moving speech controls."
+        },
+        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",

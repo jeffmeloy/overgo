@@ -1,5 +1,5 @@
 {
-  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Keep all unfinished work in priority order. Move blocked work lower and continue independent Go work while the GPU is busy. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Overgo Studio in Overgo, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. The first usable release ends with studio-audio/round-trip. Keep independent host work moving when a model is unavailable. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Use saved projects until then. Keep independent work ahead of conditional studies.",
+  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Keep all unfinished work in priority order. Move blocked work lower and continue independent Go work while the GPU is busy. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Media Studio in Overgo with BookStudio as one of its workspaces, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. The first usable release ends with studio-audio/round-trip. Keep independent host work moving when a model is unavailable. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Use saved projects until then. Keep independent work ahead of conditional studies.",
   "baseline": {
     "commit": "c6cc70b98",
     "production": 2801053,
@@ -14,18 +14,19 @@
         {
           "id": "do",
           "title": "Put Media Studio in Create and keep BookStudio alongside Image, Video and Lip sync.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowser(StudioOpenAsset|StudioSongArrangement|BookStudioMakesAFilm|StudioCrossMediaProject|StudioImageMask)$'",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowser(StudioOpenAsset|StudioSongArrangement|BookStudioProductionModes|AvatarTurns|StudioLiveInsert|BookStudioMakesAFilm|StudioCrossMediaProject|StudioImageMask)$'",
           "files": [
             "internal/server/workspace_manifest.json",
             "internal/server/webui/boot.js",
             "internal/server/webui/mod/bookstudio.js",
             "internal/server/webui_browser_bookstudio_test.go",
             "internal/server/webui_browser_song_test.go",
+            "internal/server/webui_browser_avatar_test.go",
             "internal/server/webui_browser_studio_journey_test.go",
             "internal/server/webui_browser_studio_mask_test.go",
             "README.md"
           ],
-          "rationale": "Use one label for navigation, the heading, gallery links and shared screen reader feedback. Keep saved project and asset addresses working and check the hierarchy in Chromium."
+          "rationale": "Use one label for navigation, the heading, gallery links and shared screen reader feedback. Keep saved project and asset addresses working and check the hierarchy in Chromium. Preserve book and script drafts across Lip sync visits. Leave gallery previews uncommitted to a workspace. Wait for Chat to finish mounting its avatar before checking the rehearsal handoff."
         }
       ]
     },
@@ -124,7 +125,7 @@
         },
         {
           "id": "chapter",
-          "title": "Prove a short chapter from plain text through export on Overgo’s own BookStudio page.",
+          "title": "Prove a short chapter from plain text through export in the BookStudio workspace of Media Studio.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
           "files": [
             "internal/bookstudio",
@@ -221,7 +222,7 @@
     },
     {
       "id": "acestep-serving-and-fantasi",
-      "title": "Serve one registered music capability to Studio, BookStudio and Fantasi.",
+      "title": "Serve one registered music capability to Media Studio, including BookStudio, and Fantasi.",
       "steps": [
         {
           "id": "mediacapability-and-http",
@@ -255,11 +256,11 @@
     },
     {
       "id": "acestep-studio-and-scorecard",
-      "title": "Verify original soundtracks and use the same artifact in Studio and BookStudio.",
+      "title": "Verify original soundtracks and use the same artifact across Media Studio workspaces including BookStudio.",
       "steps": [
         {
           "id": "studio-and-bookstudio-music",
-          "title": "Allow Overgo Studio and BookStudio to generate and attach ACE-Step tracks directly as project soundtracks and scene underscores.",
+          "title": "Allow Media Studio users, including those working in BookStudio, to generate and attach ACE-Step tracks directly as project soundtracks and scene underscores.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGenerateSong$'",
           "files": [
             "internal/server",
@@ -361,7 +362,7 @@
     },
     {
       "id": "control-vectors",
-      "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
+      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
       "steps": [
         {
           "id": "capability-preservation-check",
@@ -382,7 +383,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Share one optional control in Chat and Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged.",
+          "rationale": "Share one optional control in Chat and Media Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged.",
           "depends_on": [
             "control-vectors/capability-preservation-check"
           ]

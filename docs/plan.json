@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "camera-chunks",
-      "title": "Show camera recording progress while the capture is still running.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Request a keyframe per recorder slice for progress and byte checks.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserVideoCapture$'",
-          "files": [
-            "internal/server/webui/media_capture.js",
-            "internal/server/webui_browser_video_capture_test.go"
-          ],
-          "rationale": "Chromium held the first MP4 update for over ten seconds at ten frames per second despite a one-second slice. Match the keyframe request to the existing slice and observe the native recorder. Keep the real preview, retake, attachment, oversize refusal and device cleanup. Enforce the actual byte bound even if a browser ignores the hint."
-        }
-      ]
-    },
-    {
       "id": "studio-render",
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [

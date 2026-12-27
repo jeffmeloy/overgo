@@ -3,7 +3,8 @@
 (() => {
   'use strict';
   const el = overgo.el;
-  // clipSliceMS: the recorder hands over a chunk this often, so the byte bound is checked while recording.
+  // MP4 may hold chunks until a keyframe. Request one per slice so the
+  // byte check and progress display can run while the camera is recording.
   const clipSliceMS = 1000;
   // wavOf: chunks of mono samples, signed 16-bit, as one RIFF/WAVE file at sampleRate.
   function wavOf(chunks, samples, sampleRate) {
@@ -162,7 +163,7 @@
       if (!s || state !== 'preview' || !type) return;
       if (!(limit > 0)) { failure(new Error('No usable clip byte limit is declared by the server.'), s); return; }
       try {
-        s.recorder = new MediaRecorder(s.stream, { mimeType: type });
+        s.recorder = new MediaRecorder(s.stream, { mimeType: type, videoKeyFrameIntervalDuration: clipSliceMS });
       } catch (error) { failure(error, s); return; }
       s.bytes = 0; s.chunks = []; s.started = Date.now();
       s.recorder.ondataavailable = event => {

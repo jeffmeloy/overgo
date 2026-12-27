@@ -48,6 +48,12 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	// and microphone (an oscillator) drive the real recorder; prior intervals and audio contexts close on every switch.
 	check(`(() => {
   window.captureTracks=[];window.captureRequests=[];window.captureCleanup=[];
+  // Observe the native recorder's requested cadence without imposing a
+  // wall deadline on a browser sharing the test machine.
+  window.MediaRecorder=class extends MediaRecorder {
+    constructor(stream, options) { super(stream, options); this.interval=options.videoKeyFrameIntervalDuration; }
+    start(slice) { window.captureCadence=this.interval>0 && this.interval<=slice; super.start(slice); }
+  };
   window.captureReleaseAll=()=>{for(const fn of window.captureCleanup.splice(0)){try{fn();}catch{}}};
   navigator.mediaDevices.getUserMedia=async constraints=>{
     captureRequests.push(structuredClone(constraints));
@@ -116,6 +122,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	}
 	capture("preview")
 	activate("Record clip")
+	check(`window.captureCadence === true`)
 	settle(`captureDialog().dataset.state==='recording' && captureDialog().querySelector('p').textContent.includes(' · ')`)
 	capture("recording")
 	activate("Stop recording")

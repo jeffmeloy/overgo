@@ -47,6 +47,7 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 		Folder:      dataroot.Roots{Store: h.config.OvergoDBPath}.Films(),
 		Resources:   h.renderResources,
 		FinishStill: h.config.FinishStill,
+		FinishClip:  h.config.FinishClip,
 		Changed:     func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
 	}
 }

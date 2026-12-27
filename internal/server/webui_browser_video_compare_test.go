@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -39,6 +40,63 @@ func syntheticPlayableMP4Variant(t *testing.T, width, height, frames, fps int, i
 	}
 	encoded := testcheck.Must(encoder.Finish())(t)
 	return encoded.Data
+}
+
+func TestWebUIBrowserFinishSavedClip(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "Compare an interval from a saved Gallery clip and export the full take")
+	h, _ := studioFixture(t)
+	source := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 16, 16))
+	preview := syntheticPlayableMP4Variant(t, 160, 96, 8, 16, true)
+	full := syntheticPlayableMP4Variant(t, 160, 96, 16, 16, true)
+	h.studio.FinishClip = func(_ context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+		enc := media.Encoding{Tool: source, Finish: &media.Finish{Scale: 1, Runtime: []artifact.ID{source}}}
+		return enc, func([]byte) ([]byte, media.Encoding, error) {
+			if fps != 16 || e.Source != source || e.Denoise != 2 || e.Upscale != 0 || e.UpscaleLevel != "" {
+				t.Errorf("unexpected request %+v at %d fps", e, fps)
+			}
+			if e.From == 4 && e.To == 12 {
+				return preview, enc, nil
+			}
+			if e.From != 0 || e.To != 0 {
+				t.Errorf("unexpected interval %+v", e)
+			}
+			return full, enc, nil
+		}, nil
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#artifacts")
+	defer browser.Close()
+	settle(webuilane.TabBuilt("artifacts") + ` && !!document.querySelector(".artifact-gallery video")`)
+	check(`(() => {
+  window.fx = document.querySelector(".artifact-gallery video").parentElement.querySelector("details");
+  fx.open = true;
+  window.buttonFor = text => [...fx.querySelectorAll("button")].find(b => b.textContent === text);
+  window.setEffect = (name, value) => {
+    const field = fx.querySelector('[aria-label="' + name + '"]');
+    field.value = value;
+    field.dispatchEvent(new Event("change", {bubbles:true}));
+  };
+  return true;
+})()`)
+	settle(`!!buttonFor("Preview range")?.disabled`)
+	check(`(setEffect("Clip noise reduction",2),setEffect("Preview start frame",4),setEffect("Preview frames",8),buttonFor("Preview range").click(),true)`)
+	settle(`fx.querySelector(".ab-scrub")?.disabled === false`)
+	check(`(() => {
+  const bar = fx.querySelector(".ab-scrub");
+  if (!bar) throw Error(fx.textContent);
+  bar.value = 500;
+  bar.dispatchEvent(new Event("input"));
+  return true;
+})()`)
+	settle(`(() => {
+  const [a,b] = fx.querySelectorAll("video");
+  return !a.seeking && !b.seeking && a.currentTime - b.currentTime === 0.25;
+})()`)
+	check(`(buttonFor("Export full MP4").click(),true)`)
+	settle(`!!fx.querySelector('a[download="finished.mp4"]')`)
+	check(`(setEffect("Clip noise reduction",1),!fx.querySelector("video,a[download]"))`)
 }
 
 func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, runrecord.Run) {

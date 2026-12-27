@@ -253,6 +253,59 @@ func river() Film {
 	return Film{Script: *s, Models: Models{Draw: "krea", Speak: "drama", Film: "h3"}}
 }
 
+func TestClipExportReuse(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx := t.Context()
+	data := clip(t, 6, 1, 0)
+	source := m.keep(data, media.MP4MediaType)
+	ask := media.ClipEnhancement{Source: source, From: 1, To: 4, Denoise: 1}
+	if _, err := m.finishClip(ctx, ask); err == nil {
+		t.Fatal("accepted a finish without a runtime")
+	}
+	var renders int
+	runtime := source
+	changed := false
+	m.FinishClip = func(_ context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+		enc := media.Encoding{Tool: source, Finish: &media.Finish{Scale: 1, Runtime: []artifact.ID{runtime}}}
+		return enc, func(input []byte) ([]byte, media.Encoding, error) {
+			if fps != 24 || !bytes.Equal(input, data) {
+				t.Fatal("wrong take or frame rate")
+			}
+			renders++
+			out := enc
+			if changed {
+				out.Tool = runtime
+			}
+			return clip(t, e.To-e.From, renders+1, 0), out, nil
+		}, nil
+	}
+	first := testcheck.Must(m.finishClip(ctx, ask))(t)
+	again := testcheck.Must(m.finishClip(ctx, ask))(t)
+	if !reflect.DeepEqual(again, first) || first.Frames != 3 || first.Clip == source || renders != 1 {
+		t.Fatalf("first %+v again %+v after %d renders", first, again, renders)
+	}
+	ask.From++
+	testcheck.Must(m.finishClip(ctx, ask))(t)
+	ask.Denoise++
+	testcheck.Must(m.finishClip(ctx, ask))(t)
+	runtime = first.Clip
+	testcheck.Must(m.finishClip(ctx, ask))(t)
+	if renders != 4 {
+		t.Fatal("reused a different range, effect or runtime")
+	}
+	changed = true
+	ask.To++
+	if _, err := m.finishClip(ctx, ask); err == nil {
+		t.Fatal("published a different encoder")
+	}
+	changed = false
+	testcheck.Must(m.finishClip(ctx, ask))(t)
+	if renders != 6 {
+		t.Fatal("reused a refused export")
+	}
+}
+
 func (m *served) create(film Film) *Film {
 	return testcheck.Must(m.Create(context.Background(), film, ""))(m.t)
 }

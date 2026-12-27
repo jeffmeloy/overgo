@@ -12,18 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "saved-clip",
-          "title": "Preview and finish saved or imported clips without another generation.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFinishStoredClipKeepsTimingAndSound$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server"
-          ],
-          "rationale": "Run the same controls and RTX effects on decoded frames from Gallery and Studio including H3 and lip sync clips. Bind new artifacts to immutable source, range, settings, runtime and encoder. Offer synchronized before/after preview on a short selection before full export. Preserve timestamps, audio samples, captions, color and continuation state. Verify bounded streaming, cancellation, no-op identity, unsupported size and runtime refusal, reuse and one actual processed clip with audio."
-        },
-        {
           "id": "vsr",
           "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",
@@ -34,10 +22,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Run kandinsky-vsr Q8_0 with its BF16 KVAE, required latent upscaler paths and exactly two π-Flow steps. Verify 2×, 9/4× and 4× geometry independently. Begin at 24 fps on 1+4k frames. Test temporal masks, overlap, tail padding and trim, cuts, lip timing and exact soundtrack against the pinned reference. Refuse unsupported clocks explicitly. Avoid unrelated weights and carry no temporal state across shots. Expose only measured routes.",
-          "depends_on": [
-            "studio-enhancement/saved-clip"
-          ]
+          "rationale": "Run kandinsky-vsr Q8_0 with its BF16 KVAE, required latent upscaler paths and exactly two π-Flow steps. Verify 2×, 9/4× and 4× geometry independently. Begin at 24 fps on 1+4k frames. Test temporal masks, overlap, tail padding and trim, cuts, lip timing and exact soundtrack against the pinned reference. Refuse unsupported clocks explicitly. Avoid unrelated weights and carry no temporal state across shots. Expose only measured routes."
         },
         {
           "id": "image-workflow",
@@ -59,10 +44,7 @@
             "internal/server",
             "internal/media"
           ],
-          "rationale": "Apply a project finish with shot overrides to approved takes only. Review dimensions, disk estimate and synchronized preview. Avoid double enhancement, preserve cuts, locked dialogue, audio and subtitles, resume interruptions and reuse other shots when one finish changes. Verify no regeneration.",
-          "depends_on": [
-            "studio-enhancement/saved-clip"
-          ]
+          "rationale": "Apply a project finish with shot overrides to approved takes only. Review dimensions, disk estimate and synchronized preview. Avoid double enhancement, preserve cuts, locked dialogue, audio and subtitles, resume interruptions and reuse other shots when one finish changes. Verify no regeneration."
         },
         {
           "id": "delivery",
@@ -74,10 +56,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Retain the 24-clip calibration and inconclusive Wan result. Compare qualified Kandinsky, RTX, Lanczos, redraw and native H3 at matched sizes, seeds, duration and codec. Freeze held cases, margins and blind review first. Measure full cold and warm cost, peak VRAM, failures, texture, lettering, color, alpha, identity, flicker and sync. Automate only for demonstrated gains within budget and quality limits. Keep manual selection and report losses.",
-          "depends_on": [
-            "studio-enhancement/saved-clip"
-          ]
+          "rationale": "Retain the 24-clip calibration and inconclusive Wan result. Compare qualified Kandinsky, RTX, Lanczos, redraw and native H3 at matched sizes, seeds, duration and codec. Freeze held cases, margins and blind review first. Measure full cold and warm cost, peak VRAM, failures, texture, lettering, color, alpha, identity, flicker and sync. Automate only for demonstrated gains within budget and quality limits. Keep manual selection and report losses."
         }
       ]
     },

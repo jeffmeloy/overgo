@@ -68,7 +68,7 @@
 
   // abCompare: two pictures (B over A to a divide a slider moves) or two clips (side by side, in step, under one scrub
   // bar and play/pause control), sharing one component across pictures and clips (video-page/compare).
-  function abCompare(overgo, a, b, kind, fixed, alignedFrom) {
+  function abCompare(overgo, a, b, kind, fixed, alignedFrom, interval) {
     const { el, contentURL } = overgo;
     const mediaKind = kind || "image";
     const items = fixed ? [] : heldByKind(mediaKind);
@@ -101,7 +101,7 @@
     const aligned = alignedFrom != null;
     const origins = new Map();
     const origin = video => origins.get(video) || 0;
-    const duration = video => aligned ? videos[1].duration : video.duration;
+    const duration = video => interval ? interval.seconds : aligned ? videos[1].duration : video.duration;
     const elapsed = video => video.currentTime - origin(video);
     const syncButton = () => {
       const playing = videos.some((video) => !video.paused);
@@ -119,7 +119,8 @@
         for (const video of videos) video.pause();
         if (aligned) videos[1].currentTime = origin(videos[1]) + elapsed(videos[0]);
       } else {
-        const anchor = videos[0] ? elapsed(videos[0]) : 0;
+        let anchor = videos[0] ? elapsed(videos[0]) : 0;
+        if (interval && (anchor >= interval.seconds || videos[1].ended)) anchor = 0;
         await Promise.all(videos.map(async video => {
           const length = duration(video);
           if (Number.isFinite(length) && length > 0) video.currentTime = origin(video) + Math.min(anchor, length);
@@ -137,12 +138,16 @@
         return el("div", { class: "ab-clip-pane" }, el("img", { src: contentURL(id), alt: slot + " clip", class: "ab-clip-image" }));
       }
       const video = el("video", { src: contentURL(id), class: "ab-clip-video", "aria-label": slot + " clip", "data-output": id, muted: "", loop: "", playsinline: "" });
-      video.muted = true; video.loop = true; video.playsInline = true;
+      video.muted = true; video.loop = !interval; video.playsInline = true;
+      if (interval) video.addEventListener("ended", () => {
+        for (const v of videos) v.pause();
+        seekAll(0);
+      });
       const done = overgo.awaited();
       video.addEventListener("loadeddata", () => {
         done();
         if (!aligned) return;
-        origins.set(video, video.currentTime);
+        origins.set(video, video.currentTime + (interval && slot === "A" ? interval.start : 0));
         if (origins.size === videos.length) {
           toggle.disabled = scrub.disabled = false;
           scrub.value = String(Math.round(alignedFrom * 1000));
@@ -180,6 +185,74 @@
 
   // Saved comparisons have exactly two slots. A live preview cannot replace either run.
   window.overgo.compareResults = (left, right, kind, alignedFrom) => abCompare(window.overgo, left, right, kind, true, alignedFrom);
+
+  window.overgo.rtxQualities = ["clean-high", "clean-ultra", "clean-medium", "clean-low",
+    "high", "ultra", "medium", "low", "bicubic"].map(q => [q, q === "bicubic" ? "Bicubic" :
+      q.startsWith("clean-") ? "Clean · " + q.slice(6) : "Compressed · " + q]);
+
+  // A gallery can hold many clips. Create the controls on first open and
+  // bind every action to this exact take, independent of the current draft.
+  window.overgo.finishClip = function (source, frames) {
+    const overgo = this;
+    const panel = overgo.fold("Finish clip · NVIDIA RTX", false);
+    panel.addEventListener("toggle", () => {
+      if (!panel.open || panel.childElementCount > 1) return;
+      const { el, field, controlInput, action } = overgo;
+      const pick = (label, options) => controlInput({ type: "pick", label, options });
+      const strength = label => pick(label, [["", "Off"], ...[1, 2, 3, 4].map(n => [String(n), String(n)])]);
+      const noise = strength("Clip noise reduction"), blur = strength("Clip deblur");
+      const scale = pick("Clip scale", [["", "Original"], ["2", "2×"], ["3", "3×"], ["4", "4×"]]);
+      const level = pick("Clip upscale quality", overgo.rtxQualities);
+      const frame = (label, min, value) => controlInput({ label, attrs: { type: "number", class: "text", min, value, required: true } });
+      const first = frame("Preview start frame", 0, 0), count = frame("Preview frames", 1, Math.min(frames || 12, 12));
+      const settings = el("div", { class: "control-grid" }, field("Noise reduction", noise), field("Deblur", blur),
+        field("Scale", scale), field("Upscale quality", level), field("Start frame · from 0", first), field("Preview frames", count));
+      const button = text => action("secondary", { type: "button", text });
+      const preview = button("Preview range"), save = button("Export full MP4"), cancel = button("Cancel");
+      cancel.hidden = true;
+      const status = el("p", { class: "note", role: "status" }), result = el("div");
+      const controls = [scale, level, noise, blur, first, count];
+      const update = () => {
+        level.disabled = !scale.value;
+        preview.disabled = save.disabled = !(scale.value || noise.value || blur.value);
+        status.textContent = save.disabled ? "Choose an effect. The original stays available for continuation." :
+          "Preview is silent. Full export keeps audio and subtitles.";
+        result.replaceChildren();
+      };
+      settings.addEventListener("input", update);
+      settings.addEventListener("change", update);
+      update();
+      const run = overgo.runner(preview, cancel, {
+        onCancel: () => { status.textContent = "Cancelled."; },
+        onError: err => { status.textContent = overgo.friendlyError(err); }
+      });
+      const finish = partial => run(async signal => {
+        if (partial && (!first.reportValidity() || !count.reportValidity())) return;
+        const ask = { source, upscale: +scale.value || undefined, upscale_level: scale.value ? level.value : undefined,
+          denoise: +noise.value || undefined, deblur: +blur.value || undefined };
+        if (partial) { ask.from = +first.value; ask.to = ask.from + +count.value; }
+        for (const input of controls) input.disabled = true;
+        save.disabled = true;
+        result.replaceChildren();
+        status.textContent = partial ? "Preparing preview…" : "Finishing the full clip…";
+        try {
+          const { clip, fps, frames } = await overgo.api.post("/bookstudio/finish-clip", ask, { signal });
+          signal.throwIfAborted();
+          status.textContent = "A · Original   B · Finished   ·   " + frames + " frames at " + fps + " fps";
+          result.append(abCompare(overgo, source, clip, "video", true, 0, { start: (ask.from || 0) / fps, seconds: frames / fps }));
+          if (!partial) result.append(el("a", { href: overgo.contentURL(clip), download: "finished.mp4", text: "Download finished MP4" }));
+        } finally {
+          for (const input of controls) input.disabled = false;
+          level.disabled = !scale.value;
+          save.disabled = false;
+        }
+      });
+      preview.onclick = () => finish(true);
+      save.onclick = () => finish(false);
+      panel.append(settings, status, el("div", { class: "row" }, preview, save, cancel), result);
+    });
+    return panel;
+  };
 
   // promptsUsed: what a run's output was made from, each value offered back to the form: for a picture, the prompt and
   // negative prompt its run published beside it (moss-prompts-used, moss-prompt-mode); for a clip, its recorded
@@ -821,6 +894,7 @@
           }
           const frameBar = kind === "video" ? clipFrameActions(overgo, mediaEl, workbench) : null;
           parts.push(el("div", { class: "workbench-outputs" }, mediaEl), figureNote, ...(frameBar ? [frameBar] : []));
+          if (mime === "video/mp4") parts.push(overgo.finishClip(id, shape?.frames));
         } else if (mime.startsWith("text/")) {
           parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
         }

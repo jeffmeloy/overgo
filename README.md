@@ -661,6 +661,16 @@ or **Compressed** to suppress compression artifacts. **Auto** uses the
 machine's measured upscale level when available. This step runs during clip
 generation and is separate from H3 refinement.
 
+For an existing MP4, open **Finish clip · NVIDIA RTX** in Gallery, on a
+generated result or beside a Media Studio take or imported video. Choose an
+effect and **Preview range** to compare the selected frames side by side
+without sound. Frame numbering starts at zero. **Export full MP4** saves a
+separate copy with the original audio and subtitles. The original take
+remains available for continuation. Repeating the same export reuses it.
+Use unrotated, square-pixel SDR footage with a constant whole-number frame
+rate. The saved file limit is 64 MiB. Previews use H.264. Full exports use
+HEVC where NVENC is available and H.264 otherwise.
+
 ### Making a film
 
 BookStudio can use a chat model to write a script, image models to draw the

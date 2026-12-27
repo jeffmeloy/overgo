@@ -28,6 +28,7 @@ type Studio struct {
 	Changed     func()
 	Resources   func(context.Context, RenderWork) RenderResources
 	FinishStill media.StillFinisher
+	FinishClip  media.ClipFinisher
 
 	changing sync.Mutex // held while a film's record is read, changed and kept
 	running  sync.Mutex // held while a run is read or told of

@@ -73,6 +73,15 @@ func TestWebUIBrowserStudioLongProject(t *testing.T) {
 			return !!get("Shot outline") && bounded();`)
 	open()
 	check(`(() => {
+		window.remaining = [...panel.querySelectorAll("details")].find(d => d.firstElementChild.textContent === "What still has to be made");
+		if (remaining.querySelector("table")) return false;
+		remaining.open = true;
+		return true;
+	})()`)
+	settle(`!!remaining.querySelector("table") && remaining.textContent.includes("Waits for")`)
+	check(`(remaining.open = false, true)`)
+	settle(`!remaining.querySelector("table") && bounded()`)
+	check(`(() => {
 		const chapter = get("Chapter");
 		choose(chapter, chapter.options[chapter.length-1].value);
 		if (chapter.value !== "1" || ![...chapter.options].some(o => o.value === "40")) return false;

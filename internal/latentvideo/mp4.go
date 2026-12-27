@@ -91,11 +91,13 @@ type mp4Encoder struct {
 	yuv  bool
 	webm bool
 	// muxDir holds the second input and a seekable MP4 for AAC edit lists.
-	muxDir     string
-	preview    image.Point
-	audio      media.DecodedAudio
-	audioReady sync.WaitGroup
-	audioErr   error
+	muxDir       string
+	storedSource bool
+	copyTracks   bool
+	preview      image.Point
+	audio        media.DecodedAudio
+	audioReady   sync.WaitGroup
+	audioErr     error
 }
 
 // muxClip feeds the same raw frame pipe for silent and paired clips. The
@@ -228,7 +230,10 @@ func (s *mp4Encoder) start(height, width int) error {
 	}
 	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...)
 	args = append(args, "-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0")
-	if s.muxDir != "" {
+	if s.copyTracks {
+		// The original edit lists carry AAC priming and subtitle timing.
+		args = append(args, "-protocol_whitelist", "file", "-f", "mov", "-i", "source.mp4", "-map", "0:v:0", "-map", "1:a?", "-map", "1:s?", "-c:a", "copy", "-c:s", "copy", "-map_chapters", "1")
+	} else if s.muxDir != "" && !s.storedSource {
 		s.audioReady.Wait()
 		if s.audioErr != nil {
 			return s.audioErr
@@ -384,7 +389,17 @@ func (s *mp4Encoder) Finish() (EncodedVideo, error) {
 	if s.webm {
 		mediaType = media.WebMMediaType
 	} else if s.muxDir != "" {
-		data, err = os.ReadFile(filepath.Join(s.muxDir, "clip.mp4"))
+		path := filepath.Join(s.muxDir, "clip.mp4")
+		if s.storedSource {
+			info, err := os.Stat(path)
+			if err != nil {
+				return EncodedVideo{}, err
+			}
+			if info.Size() > artifact.MaxContentBytes {
+				return EncodedVideo{}, errors.New("finished clip exceeds the saved file size limit")
+			}
+		}
+		data, err = os.ReadFile(path)
 		if err != nil {
 			return EncodedVideo{}, err
 		}

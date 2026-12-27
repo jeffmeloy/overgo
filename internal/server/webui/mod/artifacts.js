@@ -43,7 +43,10 @@
           } }, el("img", { src: url, alt: what(item), class: "artifact-thumb" }));
         }
         if (type.startsWith("audio/")) return el("audio", { src: url, controls: true });
-        if (type.startsWith("video/")) return el("video", { src: url, controls: true });
+        if (type.startsWith("video/")) {
+          const video = el("video", { src: url, controls: true });
+          return type === "video/mp4" ? el("div", {}, video, overgo.finishClip(item.descriptor.id, item.clip?.frames)) : video;
+        }
         return el("a", { href: url, text: "Download" });
       }
       // The newest load owns the gallery: a slower earlier answer does not replace it.

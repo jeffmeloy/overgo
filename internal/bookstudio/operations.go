@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/media"
 	"overgo/internal/strictjson"
 )
 
@@ -381,6 +382,9 @@ var Operations = sync.OnceValue(func() []Operation {
 			film.Script.Notes = cmp.Or(asked.Notes, film.Script.Notes)
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
 			return saved(st.Create(ctx, film, asked.Book))
+		}),
+		operation("finish-clip", "Preview a silent frame range or export a separate RTX-enhanced MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
+			return st.finishClip(ctx, asked)
 		}),
 		operation("alternate", "Fits a garment, transfers a character performance, edits an object or background, or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
 			return st.alternate(ctx, asked)

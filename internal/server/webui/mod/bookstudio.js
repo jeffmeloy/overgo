@@ -182,6 +182,9 @@ export const studio = (function () {
       });
       const needed = part(needs => studioPages(overgo, button, needs, 20, page =>
         overgo.table(["What", "Of", "Waits for"], page.map(need => [need.stage, need.name, need.waits || ""]), "", "Nothing.")));
+      const remaining = overgo.fold("What still has to be made", false, needed.host);
+      const showRemaining = () => remaining.open && film ? needed.show(film.needs || []) : needed.clear();
+      remaining.addEventListener("toggle", showRemaining);
       const finished = part((cut) => {
         if (!cut) return el("p", { class: "note", text: "The film is put together once every shot has a take." });
         const file = (of) => "/bookstudio/file?film=" + encodeURIComponent(film.id) + "&part=" + of + "&cut=" + cut.asked;
@@ -293,6 +296,7 @@ export const studio = (function () {
           const video = el("video", { class: "workbench-output", controls: true, src: contentURL(clip), "aria-label": "shot " + id });
           monitor.replaceChildren(video);
           if (take?.frames) monitor.append(sourceFrame(overgo, video, position, id, take, take.inputs?.fps || film.extension.fps));
+          monitor.append(overgo.finishClip(clip, take?.frames));
         }
         single();
         if (take) {
@@ -404,7 +408,7 @@ export const studio = (function () {
         return [
           mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
           mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
-          footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) })),
+          footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) }), overgo.finishClip(footage)),
           footage && mode === "movie" && extend(id, revision, "", {}, null, -1)];
       });
       const chain = clipChain(overgo, { button, card, grid, part, pick, ask, review: id => {
@@ -426,7 +430,7 @@ export const studio = (function () {
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, overgo.fold("What still has to be made", false, needed.host));
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, remaining);
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Shots"), shotless, chain.status.host, shots, shotView, overgo.heading("section", "Who and what is in it"), cast.host);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -456,7 +460,7 @@ export const studio = (function () {
         const script = film.script;
         head.show(film.run, film.needs || [], (film.found || []).filter((finding) => !finding.shot), !film.before && !film.changed, film.production.mode, !!film.after, film.id, film.revision, film.render?.warning);
         renderQueue(film);
-        needed.show(film.needs || []);
+        if (remaining.open) showRemaining();
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
         const recorded = film.production.mode === "avatar-audio" && film.soundtrack;

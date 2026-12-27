@@ -28,6 +28,22 @@ type StillEnhancement struct {
 // StillFinisher returns the finished PNG without a video codec round trip.
 type StillFinisher func(context.Context, image.Image, StillEnhancement) ([]byte, error)
 
+// ClipEnhancement identifies an immutable source and an optional preview
+// interval. A full export has both frame numbers zero.
+type ClipEnhancement struct {
+	Source       artifact.ID `json:"source" says:"The saved MP4 to finish. The original stays available for continuation."`
+	From         int         `json:"from,omitzero" says:"First frame of a preview, starting at zero."`
+	To           int         `json:"to,omitzero" says:"Exclusive preview end frame. Omit both frame numbers to export with original sound and captions."`
+	Upscale      int         `json:"upscale,omitzero" says:"Enlarge 2, 3 or 4 times. Omit to retain the original size."`
+	UpscaleLevel string      `json:"upscale_level,omitzero" says:"RTX quality such as high or clean-high."`
+	Denoise      int         `json:"denoise,omitzero" says:"Noise reduction from 1 to 4."`
+	Deblur       int         `json:"deblur,omitzero" says:"Deblur from 1 to 4."`
+}
+
+// ClipFinisher resolves an encoding before work starts, so Studio can
+// reuse an existing result without starting a device worker.
+type ClipFinisher func(context.Context, ClipEnhancement, int) (Encoding, func([]byte) ([]byte, Encoding, error), error)
+
 // ImageSRLevel distinguishes an explicit zero from the calibrated default.
 func (e StillEnhancement) ImageSRLevel() (int, error) {
 	level := 4

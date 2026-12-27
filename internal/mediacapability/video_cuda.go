@@ -25,6 +25,19 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
+// FinishClip prepares the same finish used by generated clips.
+func FinishClip(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+	finish := latentvideo.ClipFinish{Upscale: e.Upscale, UpscaleLevel: latentvideo.UpscaleLevel(e.UpscaleLevel), Denoise: e.Denoise, Deblur: e.Deblur}
+	identity, err := finish.StoredEncoding(ctx, fps, e.To != 0)
+	if err != nil {
+		return media.Encoding{}, nil, err
+	}
+	return identity, func(data []byte) ([]byte, media.Encoding, error) {
+		video, err := finish.FinishStoredClip(ctx, data, e.From, e.To)
+		return video.Data, video.Encoding, err
+	}, nil
+}
+
 // FinishStill dispatches a project image to the selected device effect.
 func FinishStill(ctx context.Context, source image.Image, e media.StillEnhancement) ([]byte, error) {
 	if e.Method == "imagesr" {

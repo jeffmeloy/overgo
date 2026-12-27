@@ -717,18 +717,27 @@ func (f *Film) files() []artifact.ID {
 
 // keepFile keeps a file a person gave, or one that a request has to name.
 func (st *Studio) keepFile(ctx context.Context, data []byte, mediaType string) (artifact.ID, error) {
-	content, err := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: mediaType, Schema: "overgo/attachment/v1"}.ContentBytes(data)
+	content, err := st.attachment(ctx, data, mediaType)
 	if err != nil {
 		return artifact.ID{}, err
 	}
 	id := content.Descriptor.ID
+	_, err = artifact.Publish(ctx, st.Store, artifact.Batch{Key: "artifact-intake/" + id.String(), Contents: []artifact.Content{content}})
+	return id, err
+}
+
+func (st *Studio) attachment(ctx context.Context, data []byte, mediaType string) (artifact.Content, error) {
+	content, err := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: mediaType, Schema: "overgo/attachment/v1"}.ContentBytes(data)
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	id := content.Descriptor.ID
 	if known, found, err := st.Store.Artifact(ctx, id); err != nil {
-		return id, err
+		return artifact.Content{}, err
 	} else if found {
 		content.Descriptor = known
 	}
-	_, err = artifact.Publish(ctx, st.Store, artifact.Batch{Key: "artifact-intake/" + id.String(), Contents: []artifact.Content{content}})
-	return id, err
+	return content, nil
 }
 
 // file reads a file that a film names.

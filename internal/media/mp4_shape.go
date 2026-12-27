@@ -96,7 +96,7 @@ func MP4FrameGrid(data []byte) (MP4Shape, error) {
 	var walk mp4Walk
 	shape, err := walk.shape(data)
 	if err == nil && (walk.variable || uint64(shape.FPS)*walk.delta != uint64(walk.timescale)) {
-		return MP4Shape{}, errors.New("mask compositing requires a constant whole-number frame rate")
+		return MP4Shape{}, errors.New("this operation requires a constant whole-number frame rate")
 	}
 	return shape, err
 }

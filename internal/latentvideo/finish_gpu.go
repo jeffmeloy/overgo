@@ -399,17 +399,21 @@ func (f *finishingEncoder) Finish() (EncodedVideo, error) {
 	if err != nil {
 		return video, errors.Join(err, f.release())
 	}
+	video.Encoding.Finish, err = f.finish.record(f.encodedBy)
+	return video, errors.Join(err, f.release())
+}
+
+func (finish ClipFinish) record(codec string) (*media.Finish, error) {
 	identity, err := runtimeIdentity()
 	if err != nil {
-		return video, errors.Join(err, f.release())
+		return nil, err
 	}
-	record := &media.Finish{Scale: 1, Runtime: identity, Encoder: f.encodedBy}
-	for _, stage := range f.finish.levels() {
+	record := &media.Finish{Scale: 1, Runtime: identity, Encoder: codec}
+	for _, stage := range finish.levels() {
 		record.Levels = append(record.Levels, stage.level)
 		record.Scale *= stage.scale
 	}
-	video.Encoding.Finish = record
-	return video, f.release()
+	return record, nil
 }
 
 // Close closes the encoder after it and frees the finish's device memory.

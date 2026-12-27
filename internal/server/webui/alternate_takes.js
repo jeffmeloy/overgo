@@ -49,9 +49,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const kind = menu("Alternate kind", kinds);
   const scale = canvas && menu("Image scale", [2, 3, 4, 1].map(n =>
     [String(n), (n === 1 ? "Original" : n + "×") + " · " + n * picture.naturalWidth + " × " + n * picture.naturalHeight]));
-  const quality = canvas && menu("Image upscale quality", ["clean-high", "clean-ultra", "clean-medium", "clean-low",
-    "high", "ultra", "medium", "low", "bicubic"].map(q => [q, q === "bicubic" ? "Bicubic" :
-      q.startsWith("clean-") ? "Clean · " + q.slice(6) : "Compressed · " + q]));
+  const quality = canvas && menu("Image upscale quality", overgo.rtxQualities);
   const strength = label => canvas && menu(label, [1, 2, 3, 4].map(n => [String(n), String(n)]), "Off");
   const noise = strength("Image noise reduction"), blur = strength("Image deblur");
   const sharp = canvas && controlInput({ label: "Sharpen image", attrs: { type: "checkbox" } });

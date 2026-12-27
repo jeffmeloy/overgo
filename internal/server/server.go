@@ -258,6 +258,7 @@ type Config struct {
 	// server itself.
 	FilmModels  http.Handler
 	FinishStill media.StillFinisher
+	FinishClip  media.ClipFinisher
 	// HubEndpoint and HubToken configure Hugging Face intake; an empty
 	// endpoint means the public hub. Downloads write into Repository's
 	// managed role folders (models or datasets).

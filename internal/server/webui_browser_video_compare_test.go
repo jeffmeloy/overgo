@@ -100,17 +100,11 @@ func scrubClipMidpoint(panel string) string {
   const bar = compare.querySelector(".ab-scrub");
   const clips = [...compare.querySelectorAll(".ab-clip-video")];
   if (clips.length !== 2 || clips.some(v => !v.paused)) throw new Error("expected a paused pair");
-  const sought = clips.map(v => new Promise(resolve => {
-    function settled() {
-      if (v.seeking) return;
-      v.removeEventListener("seeked", settled);
-      resolve();
-    }
-    v.addEventListener("seeked", settled);
-  }));
   bar.value = "500";
   bar.dispatchEvent(new Event("input", { bubbles: true }));
-  await Promise.all(sought);
+  // Chromium clears seeking before it dispatches seeked. Read the active
+  // state on refresh, independent of queued events from playback.
+  while (clips.some(v => v.seeking)) await new Promise(requestAnimationFrame);
   const expected = 8 / 16;
   const frames = await Promise.all(clips.map(async v => {
     if (!v.paused || v.seeking || v.currentTime < expected || v.currentTime >= expected + 1 / 16)
@@ -125,7 +119,15 @@ func scrubClipMidpoint(panel string) string {
     } catch (err) {
       if (err.name !== "InvalidStateError") throw err;
     }
-    return new Promise(resolve => v.requestVideoFrameCallback((_, meta) => resolve(meta.mediaTime * 1000000)));
+    const presented = overgo.awaited();
+    return new Promise((resolve, reject) => {
+      const fail = () => reject(new Error("midpoint frame unavailable"));
+      v.addEventListener("error", fail, { once: true });
+      v.requestVideoFrameCallback((_, meta) => {
+        v.removeEventListener("error", fail);
+        resolve(meta.mediaTime * 1000000);
+      });
+    }).finally(presented);
   }));
   if (frames.some(stamp => stamp !== expected * 1000000)) throw new Error(JSON.stringify(frames));
   return true;

@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "webui-mount",
-      "title": "Keep pending editor loads and clip presentation visible to the browser checks.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Wait for the active tab mount and the decoded midpoint in both clip comparisons.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/webuilane -run '^TestWebUIBrowserAQueuedHashIsThePagesWork$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowser(ResultHistory|VideoComparesTwoClips)$'",
-          "files": [
-            "internal/webuilane/idle.go",
-            "internal/webuilane/hash_queued_test.go",
-            "internal/server/webui_browser_video_compare_test.go"
-          ],
-          "rationale": "The Studio tracking journey stopped at an idle page while the editor loaded. Dynamic imports bypass the fetch hook and add no script element. Hold a real import open, check the shell's active busy panel and require the page to settle again after the response. Keep idle failures and deadlines intact. A second idle failure came during a paused scrub. Read the active seek on refresh and count an outstanding presentation callback. Keep exact midpoint timestamps on both clips."
-        }
-      ]
-    },
-    {
       "id": "camera-chunks",
       "title": "Show camera recording progress while the capture is still running.",
       "steps": [

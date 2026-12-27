@@ -22,9 +22,21 @@ func TestWebUIBrowserAQueuedHashIsThePagesWork(t *testing.T) {
 	}
 	ctx := t.Context()
 	// A page a server serves: a data URL's page sets no hash.
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	requested, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/editor.js" {
+			close(requested)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = w.Write([]byte("export const title = 'Studio';"))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(`<body><div id="panels">tabs</div></body>`))
+		_, _ = w.Write([]byte(`<body><div id="panels"><div class="panel active">tabs</div></div></body>`))
 	}))
 	defer server.Close()
 	browser := testcheck.Must(Open(ctx, testcheck.Must(chromium.Find(os.Getenv("OVERGO_BROWSER")))(t), server.URL+"/"))(t)
@@ -40,4 +52,24 @@ func TestWebUIBrowserAQueuedHashIsThePagesWork(t *testing.T) {
 	if replaced {
 		t.Fatal("a hash the history methods set, which fires no hashchange, kept the page busy")
 	}
+	// A dynamic import started by a tab mount is invisible to the fetch hook.
+	// Hold it across the idle check, then let the tab finish mounting.
+	testcheck.NoError(t, browser.Evaluate(ctx, `(() => {
+	  const panel = document.querySelector(".panel");
+	  panel.setAttribute("aria-busy", "true");
+	  import("/editor.js").then(m => { panel.textContent = m.title; panel.removeAttribute("aria-busy"); });
+	  return true;
+	})()`, &queued))
+	select {
+	case <-requested:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var mounting bool
+	testcheck.NoError(t, browser.Evaluate(ctx, `window.__laneIdle.busy()`, &mounting))
+	close(release)
+	if !mounting {
+		t.Fatal("a tab waiting for its editor module read as an idle page")
+	}
+	testcheck.NoError(t, browser.Eventually(ctx, `!window.__laneIdle.busy() && document.querySelector(".panel").textContent === "Studio"`))
 }

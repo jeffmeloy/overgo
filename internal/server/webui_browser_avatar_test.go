@@ -131,7 +131,7 @@ func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
 	t.Cleanup(server.Close)
 	_, browser, check, settle := openBrowserLeg(t, server.URL)
 	t.Cleanup(func() { browser.Close() })
-	settle(`!!document.querySelector('#panel-chat .composer textarea') && overgo.api.inFlight() === 0`)
+	settle(webuilane.TabBuilt("chat") + ` && !!document.querySelector('#panel-chat .composer textarea')`)
 	check(`(() => {
   window.panel = document.querySelector('#panel-chat');
 ` + projectControls + `

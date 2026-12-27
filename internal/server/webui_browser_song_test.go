@@ -84,7 +84,10 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
 	check(`(() => {
-  const nav=get("Studio workspaces"), stage=get("Lip sync preview");
+  const nav=get("Media Studio workspaces"), stage=get("Lip sync preview");
+  const entries=[...document.querySelectorAll("#sections .tab")].map(t=>t.textContent.trim());
+  if (entries.filter(label=>label==="Media Studio").length!==1 || entries.includes("BookStudio") ||
+      document.getElementById("tab-title").textContent!=="Media Studio") return false;
   if (!nav || !stage || !laneShown(stage)) return false;
   const tabs=[...nav.querySelectorAll("button")];
   if (tabs.map(t=>t.textContent).join("/")!=="Image/Video/Lip sync/BookStudio" ||
@@ -115,7 +118,7 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
   get("Lip sync preview").textContent.includes("Ember + Slate")`)
 	for _, viewport := range webuilane.ScreenViewports {
 		testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, viewport))
-		check(`[get("Studio workspaces"),get("Lip sync preview")].every(n=>n.scrollWidth<=n.clientWidth) &&
+		check(`[get("Media Studio workspaces"),get("Lip sync preview")].every(n=>n.scrollWidth<=n.clientWidth) &&
   cards.every(b=>b.getBoundingClientRect().height>=44) && laneShown(get("Recording waveform"))`)
 	}
 	check(`(set("Recording section","3"),get("Beat offsets").value==="0, 10, 20" && !!btn("Unlock sound") &&

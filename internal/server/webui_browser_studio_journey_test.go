@@ -204,7 +204,7 @@ func TestWebUIBrowserStudioCrossMediaProject(t *testing.T) {
 	check(`project().value==="crossing" && hit("shot-1 · has a take") && !!btn("Let BookStudio choose the take")`)
 	const extend = `(set("What happens next","The shore"),choose(inputOf(get("What happens next settings"),"Shot length"),124),hit("Continue natively"))`
 	check(extend)
-	settle(`get("BookStudio's answer").textContent.includes("someone changed it meanwhile") && project().selectedOptions[0].text.includes("Ferry") && get("What happens next").value===""`)
+	settle(`get("Media Studio status").textContent.includes("someone changed it meanwhile") && project().selectedOptions[0].text.includes("Ferry") && get("What happens next").value===""`)
 	if now := state(); now.Revision != before.Revision+1 || !reflect.DeepEqual(now.Takes, before.Takes) || len(ws.inputs) != 4 {
 		t.Fatal("stale continuation changed the movie")
 	}
@@ -222,7 +222,7 @@ func TestWebUIBrowserStudioCrossMediaProject(t *testing.T) {
 	check(`hit("Lock sound")`)
 	settle(`!!btn("Unlock sound") && btn("Trim shot").disabled && !!mask()`)
 	check(`hit("Let BookStudio choose the take")`)
-	settle(`get("BookStudio's answer").textContent.includes("unlock the linked tracks")`)
+	settle(`get("Media Studio status").textContent.includes("unlock the linked tracks")`)
 	check(`stroke("Box",0,0,112,128) && hit("Save selection")`)
 	settle(`get("Selection source").selectedOptions[0].text.startsWith("Saved ·") && !!mask()`)
 	green := syntheticSolidPNG(t, 224, 128, color.RGBA{G: 255, A: 255})

@@ -113,7 +113,7 @@ func TestWebUIBrowserStudioImageMask(t *testing.T) {
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/edit",
 		`{"film":"mask","at":["production","still"],"was":"`+source.String()+`","to":"`+crop.String()+`"}`), http.StatusOK)
 	check(`(press("Save selection"),true)`)
-	settle(`get("BookStudio's answer").textContent.includes("someone changed it meanwhile")`)
+	settle(`get("Media Studio status").textContent.includes("someone changed it meanwhile")`)
 	check(`(document.activeElement.blur(),true)`)
 	settle(`get("Selection source").value==="` + crop.String() + `" && mask()?.width===96 && !alpha(64,32) && !overgo.errors.length`)
 	// On plain HTTP the original remains editable in stored orientation.

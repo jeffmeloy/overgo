@@ -18,7 +18,7 @@ import (
 	"overgo/internal/webuilane"
 )
 
-// TestWebUIBrowserBookStudioMakesAFilm drives the BookStudio tab in a real browser. A film that another caller starts
+// TestWebUIBrowserBookStudioMakesAFilm drives the BookStudio workspace in Media Studio in a real browser. A film that another caller starts
 // shows there by itself; the person has it made, looks at its shots, keeps a take, changes what happens in a shot, and
 // plays the film. When somebody else changed the words that the person is writing over, the person's change is refused
 // in words, and the other's stays. A take comes to show frames past the ones it showed by writing its two fields in
@@ -68,8 +68,8 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	requireStatus(t, serveTestRequest(handler, http.MethodPost, "/bookstudio/edit", theirs), http.StatusOK)
 	settle(`studioField('Current shot prompt').textContent.includes('Tomas laughs') && studioField('What happens').value === 'Tomas listens.'`)
 	check(`(() => { studioWrite('What happens', 'Tomas weeps.'); return true; })()`)
-	settle(`laneShown(studioField("BookStudio's answer")) && studioField("BookStudio's answer").textContent.includes('someone changed it meanwhile') &&
-  studioField("BookStudio's answer").getBoundingClientRect().bottom <= innerHeight`)
+	settle(`laneShown(studioField("Media Studio status")) && studioField("Media Studio status").textContent.includes('someone changed it meanwhile') &&
+  studioField("Media Studio status").getBoundingClientRect().bottom <= innerHeight`)
 	check(`(() => { studioField('What happens').blur(); return true; })()`)
 	settle(`studioField('What happens').value === 'Tomas laughs.'`)
 
@@ -99,9 +99,9 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 	} {
 		check(`(() => { studioWrite('` + written.field + `', '` + written.value + `'); return true; })()`)
 		if written.refused == "" {
-			settle(`!laneShown(studioField("BookStudio's answer"))`)
+			settle(`!laneShown(studioField("Media Studio status"))`)
 		} else {
-			settle(`studioField("BookStudio's answer").textContent.includes('cannot be shown ` + written.refused + `')`)
+			settle(`studioField("Media Studio status").textContent.includes('cannot be shown ` + written.refused + `')`)
 		}
 		var held bookstudio.Take
 		testcheck.NoError(t, json.Unmarshal(serveTestRequest(handler, http.MethodGet, "/bookstudio/film?film=crossing&at=takes&at=b&at=0", "").Body.Bytes(), &held))
@@ -161,6 +161,21 @@ func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
   return [settings, starting].every(form => laneShown(modeOf(form)) && modeOf(form).value === 'movie' &&
     [...modeOf(form).options].map(o => o.text).join('/') === 'Movie/Avatar Reads Script/Avatar Follows Audio') &&
     laneShown(inputOf(starting, 'Text of the book')) && inputOf(starting, 'Draws shots').options.length === 2;
+})()`)
+
+	// A visit to Lip sync offers a recording without replacing the BookStudio draft.
+	check(`(() => {
+  const nav = inputOf(document, 'Media Studio workspaces');
+  for (const [mode, label] of [['movie', 'Text of the book'], ['avatar-script', 'Reading script']]) {
+    choose(modeOf(starting), mode);
+    inputOf(starting, label).value = 'The harbour was quiet.';
+    pressStudio(nav, 'Lip sync');
+    if (modeOf(starting).value !== 'avatar-audio' || modeOf(settings).value !== 'movie') return false;
+    pressStudio(nav, 'BookStudio');
+    const draft = inputOf(starting, label);
+    if (modeOf(starting).value !== mode || !laneShown(draft) || draft.value !== 'The harbour was quiet.') return false;
+  }
+  return true;
 })()`)
 
 	check(`(() => {
@@ -563,14 +578,15 @@ func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
 	settle(webuilane.TabBuilt("artifacts"))
 	check(`(() => { window.overgo.openArtifact("` + image.String() + `"); return true; })()`)
 	link := `document.querySelector('#panel-artifacts a[href^="#bookstudio?asset="]')`
-	settle(link + `?.textContent === "Open in Studio"`)
+	settle(link + `?.textContent === "Open in Media Studio"`)
 	check(`(() => { ` + link + `.click(); return true; })()`)
 	picture := `document.querySelector('#panel-bookstudio [aria-label="Studio source"] .studio-stage img')?.naturalWidth > 0`
 	settle(picture)
 	testcheck.NoError(t, browser.Reload(ctx))
 	settle(picture)
 	field := `document.querySelector('#panel-bookstudio [aria-label="Film"]')`
-	check(field + `.options.length === 1 && !` + field + `.value`)
+	check(field + `.options.length === 1 && !` + field + `.value &&
+  !document.querySelector('[aria-label="Media Studio workspaces"] [aria-pressed="true"]')`)
 	check(`(() => { document.querySelector('#panel-bookstudio [aria-label="Studio source"] button').click(); return true; })()`)
 	saved := `location.hash.startsWith("#bookstudio?film=") && document.querySelector('#panel-bookstudio [aria-label="Selection source"]')?.value === "` + image.String() + `"`
 	settle(saved)

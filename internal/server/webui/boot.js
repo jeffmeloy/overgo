@@ -346,8 +346,10 @@
     return ["image/png", "image/jpeg", "video/mp4", "audio/wav", "audio/mpeg", "audio/flac", "audio/mp4"].includes(type);
   }
   function studioLink({ id, media_type }) {
-    if (!studioMedia(media_type) || !tabs.some(t => t.id === "bookstudio" && tabSupported(t))) return null;
-    return el("a", { class: "btn alt", href: "#bookstudio?" + new URLSearchParams({ asset: id }), text: "Open in Studio" });
+    if (!studioMedia(media_type)) return null;
+    const studio = tabs.find(t => t.id === "bookstudio" && tabSupported(t));
+    if (!studio) return null;
+    return el("a", { class: "btn alt", href: "#" + studio.id + "?" + new URLSearchParams({ asset: id }), text: "Open in " + studio.label });
   }
   // runLink keeps the run and its selected output together across a reload.
   function runLink(run, output, label) {

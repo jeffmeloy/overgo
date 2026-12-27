@@ -1,4 +1,4 @@
-/* BookStudio: movies and avatar projects. The server does everything that is done with films
+/* Media Studio shares one project across Image, Video, Lip sync and BookStudio. The server handles film operations
    (bookstudio.Operations). The tab shows one film, and sends each change together with what was there before it, so that
    nobody takes back what another person, or an agent, changed meanwhile. */
 export const studio = (function () {
@@ -12,7 +12,7 @@ export const studio = (function () {
     async mount(panel, overgo) {
       const { el, api, action, contentURL } = overgo;
       // What went wrong with a person's last change stands over the tab, whatever part of the film they are in.
-      const said = el("div", { class: "tab-answer", role: "status", "aria-label": "BookStudio's answer", hidden: true });
+      const said = el("div", { class: "tab-answer", role: "status", "aria-label": overgo.title + " status", hidden: true });
       const trouble = el("div");
       let film = null, asset = "", open = "", shot = "", watched = "", listing = { films: [], looks: [], choices: {} }, models = {};
 
@@ -1189,6 +1189,16 @@ export const studio = (function () {
           speechGuide.hidden = mode.value !== "avatar-audio";
           footage.host.hidden = !isMovie || (!id && from.value !== "footage");
         };
+        // Lip sync temporarily offers a recording. Only a choice in the form
+        // changes which draft to show when the person returns to BookStudio.
+        if (!id) {
+          let draft = mode.value;
+          mode.addEventListener("change", () => { draft = mode.value; });
+          showDraft = recording => {
+            mode.value = recording ? "avatar-audio" : draft;
+            show();
+          };
+        }
         mode.addEventListener("change", show);
         from.addEventListener("change", show);
         show();
@@ -1248,10 +1258,10 @@ export const studio = (function () {
       });
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
       const modes = ["Image", "Video", "Lip sync", "BookStudio"];
-      const navigation = el("nav", { class: "studio-workspaces", "aria-label": "Studio workspaces" },
+      const navigation = el("nav", { class: "studio-workspaces", "aria-label": overgo.title + " workspaces" },
         ...modes.map(name => button(name, () => workspace(name), "quiet")));
       const videos = el("div", { hidden: true, role: "region", "aria-label": "Video generation" });
-      let createProject;
+      let createProject, showDraft;
       function workspace(name) {
         for (const tab of navigation.children) tab.setAttribute("aria-pressed", String(tab.textContent === name));
         if (name !== "Lip sync") {
@@ -1272,11 +1282,10 @@ export const studio = (function () {
           if (!canvas.host.firstChild) canvas.show("");
           canvas.host.firstChild.open = true;
         } else if (canvas.host.firstChild) canvas.host.firstChild.open = false;
-        if (name === "Lip sync" && !performance.host.firstChild && createProject) {
-          createProject.open = true;
-          const mode = createProject.querySelector('[aria-label="Production mode"]');
-          mode.value = "avatar-audio";
-          mode.dispatchEvent(new Event("change"));
+        if (createProject) {
+          const recording = name === "Lip sync" && !performance.host.firstChild;
+          if (recording) createProject.open = true;
+          showDraft(recording);
         }
       }
       panel.append(navigation, performance.host, videos, canvas.host, incoming, chosen.host, trouble, view, said);
@@ -1326,7 +1335,7 @@ export const studio = (function () {
       }, { loading: null });
       function selectFilm(id, source = "", picture = "") {
         clearSource();
-        if (!id) workspace("BookStudio");
+        if (!id) workspace(source ? "" : "BookStudio");
         asset = source;
         cutaway = picture;
         open = id;

@@ -2,6 +2,7 @@ package modelartifact
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,10 +21,11 @@ import (
 
 // FileSpec: one explicit inventory component.
 type FileSpec struct {
-	Path             string // component file path
-	Name             string // logical component name; also the tensor-fact namespace for weights
-	Role             artifact.ComponentRole
-	GGUFArchitecture string `json:"-"` // optional general.architecture constraint
+	Path                  string // component file path
+	Name                  string // logical component name; also the tensor-fact namespace for weights
+	Role                  artifact.ComponentRole
+	GGUFArchitecture      string                     `json:"-"` // optional general.architecture constraint
+	GGUFTransformerConfig map[string]json.RawMessage `json:"-"` // optional external transformer configuration
 }
 
 // FromFiles builds an Inventory from an explicit component list, for
@@ -64,6 +66,9 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 	var format TensorFormat
 	for _, spec := range specs {
 		kind, mediaType := fileContract(spec.Role, spec.Path)
+		if spec.GGUFTransformerConfig != nil && spec.GGUFArchitecture == "" {
+			return Inventory{}, fmt.Errorf("model artifact: component %s needs an architecture for its transformer configuration", spec.Name)
+		}
 		if spec.GGUFArchitecture != "" && mediaType != ggufMediaType {
 			return Inventory{}, fmt.Errorf("model artifact: component %s requires GGUF weights", spec.Name)
 		}
@@ -148,6 +153,13 @@ func singleFileGGUFFacts(path string, spec FileSpec) ([]TensorFact, error) {
 	}
 	if arch, _ := file.MetadataValue("general.architecture"); spec.GGUFArchitecture != "" && arch.Data != spec.GGUFArchitecture {
 		return nil, fmt.Errorf("expected GGUF architecture %q", spec.GGUFArchitecture)
+	}
+	if spec.GGUFTransformerConfig != nil {
+		stored, _ := file.MetadataValue(spec.GGUFArchitecture + ".transformer_config")
+		raw, _ := stored.Data.(string)
+		if err := checkTransformerConfig(raw, spec.GGUFTransformerConfig); err != nil {
+			return nil, err
+		}
 	}
 	if len(file.Tensors) == 0 {
 		return nil, errors.New("empty GGUF weights")

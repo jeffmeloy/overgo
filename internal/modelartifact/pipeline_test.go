@@ -28,11 +28,15 @@ func TestKandinskySuperResolutionBundles(t *testing.T) {
 		t.Run(tc.arch, func(t *testing.T) {
 			root := t.TempDir()
 			pipelineWrite(t, root, "model_index.json", tc.index)
-			pipelineWrite(t, root, "transformer/config.json", `{"model_dim":32,"in_visual_dim":1,"num_visual_blocks":1}`)
+			const transformer = `{"model_dim":32,"in_visual_dim":1,"num_visual_blocks":1,"patch_size":[1,2,2]}`
+			pipelineWrite(t, root, "transformer/config.json", transformer)
 			writeTransformer := func(arch string) {
 				data := testcheck.Must(quant.Quantize(gguf.DTypeQ8_0, make([]float32, 32*32)))(t)
 				testcheck.NoError(t, gguf.WriteFileExclusive(filepath.Join(root, "sr.gguf"),
-					[]gguf.Metadata{{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: arch}}},
+					[]gguf.Metadata{
+						{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: arch}},
+						{Key: arch + ".transformer_config", Value: gguf.Value{Type: gguf.ValueTypeString, Data: transformer}},
+					},
 					[]gguf.TensorData{{Name: projection, Shape: []uint64{32, 32}, Type: gguf.DTypeQ8_0, Data: bytes.NewReader(data)}}, gguf.WriteOptions{}))
 			}
 			companion := func(dir string, channels int, names ...string) {
@@ -64,6 +68,11 @@ func TestKandinskySuperResolutionBundles(t *testing.T) {
 					t.Fatal("accepted " + reason)
 				}
 			}
+			pipelineWrite(t, root, "transformer/config.json", `{"model_dim":32,"in_visual_dim":1,"num_visual_blocks":1,"patch_size":[1,1,1]}`)
+			reject("different patch geometry with matching projection shapes")
+			pipelineWrite(t, root, "transformer/config.json", `{"_diffusers_version":"0.41.0", "patch_size":[1, 2, 2],"num_visual_blocks":1,"model_dim":32,"in_visual_dim":1}`)
+			testcheck.Must(FromHFPath(root))(t)
+			pipelineWrite(t, root, "transformer/config.json", transformer)
 			pipelineWrite(t, root, "vae/config.json", `{"scaling_factor":0.5}`)
 			if testcheck.Must(FromHFPath(root))(t).Manifest.ID == inv.Manifest.ID {
 				t.Fatal("changed companion retained identity")

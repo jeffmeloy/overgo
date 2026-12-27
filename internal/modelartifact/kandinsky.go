@@ -1,12 +1,14 @@
 package modelartifact
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -76,6 +78,7 @@ func kandinskyGGUF(ctx context.Context, directory, class string, components []Pi
 		}
 		if name == "transformer" {
 			transformerConfig = data
+			specs[0].GGUFTransformerConfig = data
 		}
 		specs = append(specs, FileSpec{Name: config, Role: artifact.ComponentConfig})
 		weights := ""
@@ -106,6 +109,37 @@ func kandinskyGGUF(ctx context.Context, directory, class string, components []Pi
 		return Inventory{}, false, err
 	}
 	return inv, true, nil
+}
+
+// Kandinsky embeds the transformer's public settings, omitting Diffusers'
+// private keys. Compare nested objects independent of order and whitespace.
+func checkTransformerConfig(raw string, external map[string]json.RawMessage) error {
+	var stored map[string]json.RawMessage
+	if err := strictjson.DecodeBytes([]byte(raw), &stored); err != nil {
+		return fmt.Errorf("model artifact: missing or invalid GGUF transformer configuration: %w", err)
+	}
+	value := func(raw json.RawMessage) (any, error) {
+		var v any
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		err := d.Decode(&v)
+		return v, err
+	}
+	for key, setting := range external {
+		if strings.HasPrefix(key, "_") {
+			continue
+		}
+		want, err := value(setting)
+		got, readErr := value(stored[key])
+		if err != nil || readErr != nil || !reflect.DeepEqual(got, want) {
+			return errors.Join(err, readErr, fmt.Errorf("model artifact: GGUF transformer setting %q differs from its configuration", key))
+		}
+		delete(stored, key)
+	}
+	if len(stored) != 0 {
+		return errors.New("model artifact: unexpected GGUF transformer settings")
+	}
+	return nil
 }
 
 // Check the quantized projections and both sides of the shared latent

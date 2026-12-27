@@ -12,17 +12,6 @@
       "title": "Explain regressions and track memory, held quality and training retention.",
       "steps": [
         {
-          "id": "decline",
-          "title": "Narrow a scorecard decline to the commits that reached its request.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestDeclineUsesMatchedReach$'",
-          "files": [
-            "internal/scorecard",
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "Reuse reach records with matched requests, environment and observed spread. Distinguish first measured bad revision, implicated range, verified single cause and unknown. Test concurrent edits and a driver change. Never assign causality solely by proximity."
-        },
-        {
           "id": "host-peak",
           "title": "Report peak host memory separately from card memory.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestPeakHostMemoryUsesComparableRuns$'",

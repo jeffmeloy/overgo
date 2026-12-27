@@ -180,7 +180,13 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
 	}
-	if moved := movedLines(scorecard.Moves(published.Then(current))); len(moved) != 0 {
+	history := published.Then(current)
+	if declines := declineLines(ctx, root, storeRoot, store, history); len(declines) != 0 {
+		if _, err := fmt.Fprintf(output, "\nServing declines against earlier measurements:\n%s\n", strings.Join(declines, "\n")); err != nil {
+			return err
+		}
+	}
+	if moved := movedLines(scorecard.Moves(history)); len(moved) != 0 {
 		_, err = fmt.Fprintf(output, "\nPublished %s. Since the previous record:\n%s\n", path, strings.Join(moved, "\n"))
 		return err
 	}

@@ -129,6 +129,13 @@ func captureServing(output io.Writer, root, storeRoot, name string, args, enviro
 	}
 }
 
+// matchingCaptures requires two complete executions of the same build and inputs on the same machine.
+func matchingCaptures(earlier, later plan.TestReach) bool {
+	return !earlier.Spawns && !later.Spawns && len(earlier.Executed) > 0 && len(later.Executed) > 0 &&
+		artifact.ValidHexDigest(earlier.Inputs) && earlier.Inputs == later.Inputs &&
+		earlier.Build != "" && earlier.Build == later.Build && earlier.Machine != "" && earlier.Machine == later.Machine
+}
+
 // replayReach replays the cells' kept reaches against the trunk's history in the checkout at root, reading records and
 // history alone and running nothing: for each cell whose last two measurements each kept a reach that names what they
 // executed (plan.CellReach), and each commit on the trunk's first-parent line after the earlier's up to the later's,
@@ -167,8 +174,7 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 		build := strings.Fields(earlier.Build)
 		for at := range strings.FieldsSeq(string(listed)) {
 			replayed++
-			if at != later.Commit || !artifact.ValidHexDigest(earlier.Inputs) || earlier.Inputs != later.Inputs ||
-				earlier.Build == "" || earlier.Build != later.Build || earlier.Machine == "" || earlier.Machine != later.Machine {
+			if at != later.Commit || !matchingCaptures(earlier, later) {
 				unknown++
 				continue
 			}

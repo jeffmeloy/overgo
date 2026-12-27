@@ -12,6 +12,15 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
+          "id": "request-cache-budget",
+          "title": "Keep device prompt storage inside the cache budget across request state changes.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestRequestStateRespectsDeviceCacheCapacity$'",
+          "files": [
+            "internal/inference"
+          ],
+          "rationale": "SQA-1056. A request under a different adapter or control signature removes the prior entry before eviction and pressure relief can see it. Keep all device owners visible to normal eviction, including recurrent boundaries. With a single slot prove release before replacement, no cross-state hits, and state restoration on cancellation. With two slots prove a prior entry can be reclaimed or reused. Preserve host cancellation rollback."
+        },
+        {
           "id": "concurrent-panel",
           "title": "Measure concurrent sequences against one at a time.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestConcurrentSequencesAgainstSequential$'",

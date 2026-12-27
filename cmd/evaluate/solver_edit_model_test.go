@@ -51,14 +51,18 @@ func chooseSolverEdit(t *testing.T, editor *inference.Runner, dev []solverReadin
 
 func solverLogits(t *testing.T, r *inference.Runner, prefix []tokenizer.TokenID, cache bool) []float32 {
 	t.Helper()
+	return probeNextLogits(t, r, prefix, modelapi.GenerateOptions{CachePrompt: cache})
+}
+
+func probeNextLogits(t *testing.T, r *inference.Runner, prefix []tokenizer.TokenID, opts modelapi.GenerateOptions) []float32 {
+	t.Helper()
 	start := time.Now()
 	var logits []float32
 	var read modelapi.PromptEvaluation
-	_, _, err := r.Generate(t.Context(), "", modelapi.GenerateOptions{
-		PromptTokenIDs: prefix, PlainDecode: true, MaxNewTokens: 1, CachePrompt: cache,
-		OnPromptEvaluated: func(e modelapi.PromptEvaluation) { read = e },
-		OnToken:           func(e modelapi.TokenEvent) error { logits = slices.Clone(e.Logits); return nil },
-	})
+	opts.PromptTokenIDs, opts.PlainDecode, opts.MaxNewTokens = prefix, true, 1
+	opts.OnPromptEvaluated = func(e modelapi.PromptEvaluation) { read = e }
+	opts.OnToken = func(e modelapi.TokenEvent) error { logits = slices.Clone(e.Logits); return nil }
+	_, _, err := r.Generate(t.Context(), "", opts)
 	t.Logf("probe input=%d cached=%d limit=1 wall=%s", len(prefix), read.Cached, time.Since(start))
 	testcheck.NoError(t, err)
 	if read.Tokens != len(prefix) || read.Cached != 0 || len(logits) != int(r.Spec().VocabularySize) || !checked.AllFinite32(logits) {

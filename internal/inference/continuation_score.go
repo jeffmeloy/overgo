@@ -223,7 +223,7 @@ func (r heldRunner) scoreContinuationsHostLocked(
 		return nil, err
 	}
 	firstRow := firstLogits.LastRowView().Data
-	firstNormalizer, err := logNormalizer(firstRow)
+	firstNormalizer, err := LogNormalizer(firstRow)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func (r heldRunner) scoreContinuationsDeviceLocked(
 	if len(prompt.Logits) == 0 {
 		return nil, errors.New("inference: device continuation prompt returned no logits")
 	}
-	firstNormalizer, err := logNormalizer(prompt.Logits)
+	firstNormalizer, err := LogNormalizer(prompt.Logits)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +355,7 @@ func ScoreForcedChoices(logits []float32, vocabulary int, answers [][]int) (sequ
 	scores := make([]sequencescore.Score, len(answers))
 	for pos := range n {
 		row := logits[pos*vocabulary : (pos+1)*vocabulary]
-		norm, err := logNormalizer(row)
+		norm, err := LogNormalizer(row)
 		if err != nil {
 			return sequencescore.Selection{}, err
 		}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"overgo/internal/controlvector"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tokenizer"
@@ -42,6 +43,12 @@ type MeasuredPass struct {
 // own and neither path inherits the other's memory or graphs; a load that realized another layout than its path, or a
 // pass whose graphs computed otherwise than its path's arithmetic, is a fallback (ErrProjectionFallback).
 func (r *Runner) MeasurePass(ctx context.Context, prompt, forced []tokenizer.TokenID) (MeasuredPass, error) {
+	return r.MeasurePassWithControl(ctx, prompt, forced, nil)
+}
+
+// MeasurePassWithControl measures the same forced history under a request
+// control. The next arm inherits neither the map nor its captured graphs.
+func (r *Runner) MeasurePassWithControl(ctx context.Context, prompt, forced []tokenizer.TokenID, control *controlvector.Program) (MeasuredPass, error) {
 	if len(prompt) == 0 {
 		return MeasuredPass{}, errors.New("inference: a measured pass reads a prompt")
 	}
@@ -56,6 +63,13 @@ func (r *Runner) MeasurePass(ctx context.Context, prompt, forced []tokenizer.Tok
 			return err
 		}
 		defer r.mu.Unlock()
+		if control != nil {
+			restore, err := held.bindControl(ctx, control)
+			if err != nil {
+				return err
+			}
+			defer restore()
+		}
 		if !r.persistentDeviceCache() || held.cuda == nil || held.worker == nil {
 			return errors.New("inference: a measured pass reads its prompt into the card's cache")
 		}

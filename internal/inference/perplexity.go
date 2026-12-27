@@ -286,18 +286,18 @@ func (r heldRunner) logitsBatch(
 }
 
 func negativeLogProbability(logits []float32, target int) (float64, error) {
-	normalizer, err := logNormalizer(logits)
+	normalizer, err := LogNormalizer(logits)
 	if err != nil {
 		return 0, err
 	}
 	return negativeLogProbabilityNormalized(logits, normalizer, target)
 }
 
-// logNormalizer is the log of the softmax denominator over one logits
+// LogNormalizer is the log of the softmax denominator over one logits
 // row, the term every candidate scored from that row shares: a choice
 // suite reads several candidates off the prompt's final row, and the
 // full-vocabulary pass over the row is paid once for all of them.
-func logNormalizer(logits []float32) (float64, error) {
+func LogNormalizer(logits []float32) (float64, error) {
 	if len(logits) == 0 {
 		return 0, errors.New("invalid logits")
 	}

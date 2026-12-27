@@ -37,10 +37,7 @@ import (
 // attempt found over is closed once, at that reading, and read as spent. No training runs here: the run is a stub.
 func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 	t.Parallel()
-	target := scorecard.TrainingTarget{
-		Model: testutil.ArtifactID(t, artifact.KindModel, "trained"), Name: "small", Alias: "objective.registered.text",
-		Objective: testutil.ArtifactID(t, artifact.KindEvidence, "objective"), Steps: 128, Sequence: 512, Order: 25, MaxWall: "10m", Gain: 0.01,
-	}
+	target := attemptTarget(t)
 	const reference = "train/attempt"
 	approval := "- " + target.Command("<its directory>", "<a new directory>") + "\n\nNote: Approved once at this exact budget."
 	check := "go run ./cmd/validate -scorecard -gap " + target.GapKey()
@@ -355,5 +352,54 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 	spent.Spent = ""
 	if why := leftBecause(training, spent); why != "" {
 		t.Errorf("an unspent target's gap is left unfiled: %s", why)
+	}
+}
+
+func attemptTarget(t *testing.T) scorecard.TrainingTarget {
+	t.Helper()
+	return scorecard.TrainingTarget{
+		Model: testutil.ArtifactID(t, artifact.KindModel, "trained"), Name: "small", Alias: "objective.registered.text",
+		Objective: testutil.ArtifactID(t, artifact.KindEvidence, "objective"), Steps: 128, Sequence: 512, Order: 25, MaxWall: "10m", Gain: 0.01,
+	}
+}
+
+// TestTrainAttemptRequiresCurrentEvidence keeps the one-shot training
+// record empty even when the last re-test yielded with a failed test.
+func TestTrainAttemptRequiresCurrentEvidence(t *testing.T) {
+	t.Parallel()
+	roots, _ := overgodbtest.DataRoot(t)
+	root := t.TempDir()
+	gitFixture(t, root, "init", "-q", "-b", "master")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
+	gitFixture(t, root, "add", ".")
+	gitFixture(t, root, "commit", "-qm", "tiny")
+	base := gitFixture(t, root, "rev-parse", "HEAD")
+	testcheck.WriteTextFile(t, root, "other/other.go", "package other\n")
+	gitFixture(t, root, "add", ".")
+	gitFixture(t, root, "commit", "-qm", "unrelated")
+	trunk := trunkAt(t, root)
+	testcheck.NoError(t, landing.NameLanesDue(trunk, gitFixture(t, root, "rev-parse", "HEAD")))
+	ended := time.Now()
+	testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), landing.LanesRun{Commit: base, Ended: ended, How: landing.RetestYielded + "new landing"}, clioptions.PrivateFileMode))
+	key := plan.PassedTest("overgo/internal/tiny", "TestTiny")
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity()}}))
+	world := trainAttempt{root: root, store: roots.Store}
+	target := attemptTarget(t)
+	for _, tc := range []struct {
+		failed bool
+		want   string
+	}{{true, "models-host"}, {false, "whole path"}} {
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: base, Lane: "models-host", Ended: ended, Failed: tc.failed, Reads: map[string]string{}}}))
+		// A relative path deliberately stops the attempt immediately after admission.
+		err := world.record(t.Context(), target, "train/attempt", root, "relative", nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("failed %t: got %v, want %q", tc.failed, err, tc.want)
+		}
+	}
+	store := testcheck.Must(overgodb.Open(roots.Store))(t)
+	defer store.Close()
+	if _, started, err := runrecord.ResolveTrainingAttempt(t.Context(), store, target.GapKey()); err != nil || started {
+		t.Fatalf("training attempt recorded %t, error %v", started, err)
 	}
 }

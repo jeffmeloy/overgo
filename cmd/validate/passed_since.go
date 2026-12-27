@@ -13,21 +13,6 @@ import (
 	"overgo/internal/processlock"
 )
 
-// gitSince is whether, in the repository at root, the commit later is earlier or one descending from it (git merge-base
-// --is-ancestor), each pair asked once; a pair git cannot read reads as no.
-func gitSince(ctx context.Context, root string) func(earlier, later string) bool {
-	answers := map[[2]string]bool{}
-	return func(earlier, later string) bool {
-		pair := [2]string{earlier, later}
-		if answer, read := answers[pair]; read {
-			return answer
-		}
-		_, err := gitauthority.Query(ctx, root, "merge-base", "--is-ancestor", earlier, later)
-		answers[pair] = earlier == later || err == nil
-		return answers[pair]
-	}
-}
-
 // answerPassedSince answers -passed-since: the commit named, resolved in the repository at root, against the results the
 // trunk keeps (testsPassedSince), each pass asked whether it still stands there (landing.CurrentPasses).
 func answerPassedSince(ctx context.Context, output io.Writer, root, named string, tests []string) error {
@@ -47,7 +32,7 @@ func answerPassedSince(ctx context.Context, output io.Writer, root, named string
 	if err != nil {
 		return err
 	}
-	return testsPassedSince(output, results, strings.TrimSpace(string(commit)), tests, gitSince(ctx, root), current)
+	return testsPassedSince(output, results, strings.TrimSpace(string(commit)), tests, landing.CommitSince(ctx, root), current)
 }
 
 // answerLanesPassedAt answers -lanes-passed-at: the commit named, resolved in the repository at root, against the results
@@ -57,7 +42,7 @@ func answerLanesPassedAt(ctx context.Context, output io.Writer, root, named stri
 	if err != nil {
 		return fmt.Errorf("-lanes-passed-at %s names no commit: %w", named, err)
 	}
-	at, since := strings.TrimSpace(string(commit)), gitSince(ctx, root)
+	at, since := strings.TrimSpace(string(commit)), landing.CommitSince(ctx, root)
 	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err

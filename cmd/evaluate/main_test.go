@@ -226,30 +226,8 @@ func TestCaptionLoadsWaitForAPassingSweep(t *testing.T) {
 		return
 	}
 	t.Parallel()
-	roots, _ := overgodbtest.DataRoot(t)
-	root := t.TempDir()
+	linked, trunk, due, manifest, check := evaluationCheckout(t)
 	git := func(dir string, args ...string) string { t.Helper(); return evaluationGit(t, dir, args...) }
-	git(root, "init", "-q", "-b", "master")
-	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
-	git(root, "add", ".")
-	git(root, "commit", "-qm", "code")
-	due := git(root, "rev-parse", "HEAD")
-	linked := filepath.Join(t.TempDir(), "linked")
-	git(root, "worktree", "add", "-q", "--detach", linked, due)
-	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
-	manifest := filepath.Join(t.TempDir(), "manifest.json")
-	testcheck.NoError(t, os.WriteFile(manifest, []byte(`{"repository": "store", "catalog": "catalog.json", "code_commit": "notthisbuild", "device": 0, "models": [{"path": "model", "suites": ["suite.json"]}]}`), 0o600))
-	check := func(says string, modes ...string) {
-		t.Helper()
-		for _, mode := range modes {
-			child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCaptionLoadsWaitForAPassingSweep$")
-			child.Dir, child.Env = linked, append(dataroot.EnvWith(os.Environ(), filepath.Dir(roots.Store)), sweepGateEnvironment+"="+mode)
-			if printed, err := child.CombinedOutput(); err == nil || !strings.Contains(string(printed), says) {
-				t.Fatalf("evaluate %s ended (%v):\n%s\nwant %q", mode, err, printed, says)
-			}
-		}
-	}
 	check("no re-test is on record", manifest, "-all")
 	testcheck.NoError(t, landing.NameLanesDue(trunk, due))
 	check("has no run on record", manifest)
@@ -294,4 +272,58 @@ func TestCaptionLoadsWaitForAPassingSweep(t *testing.T) {
 	git(linked, "add", ".")
 	git(linked, "commit", "-qm", "unlanded")
 	check("unlanded", manifest, "-all")
+}
+
+// evaluationCheckout invokes both parent commands in a linked checkout with
+// an isolated store. The manifest's producer is deliberately wrong.
+func evaluationCheckout(t *testing.T) (linked string, trunk processlock.Trunk, due, manifest string, check func(string, ...string)) {
+	t.Helper()
+	roots, _ := overgodbtest.DataRoot(t)
+	root := t.TempDir()
+	git := func(dir string, args ...string) string { t.Helper(); return evaluationGit(t, dir, args...) }
+	git(root, "init", "-q", "-b", "master")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/tiny/tiny_test.go", "//go:build modeltest\n\npackage tiny\nimport \"testing\"\nfunc TestTiny(t *testing.T) {}\n")
+	git(root, "add", ".")
+	git(root, "commit", "-qm", "code")
+	due = git(root, "rev-parse", "HEAD")
+	linked = filepath.Join(t.TempDir(), "linked")
+	git(root, "worktree", "add", "-q", "--detach", linked, due)
+	trunk = testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	manifest = filepath.Join(t.TempDir(), "manifest.json")
+	testcheck.NoError(t, os.WriteFile(manifest, []byte(`{"repository": "store", "catalog": "catalog.json", "code_commit": "notthisbuild", "device": 0, "models": [{"path": "model", "suites": ["suite.json"]}]}`), 0o600))
+	check = func(says string, modes ...string) {
+		t.Helper()
+		for _, mode := range modes {
+			child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCaptionLoadsWaitForAPassingSweep$")
+			child.Dir, child.Env = linked, append(dataroot.EnvWith(os.Environ(), filepath.Dir(roots.Store)), sweepGateEnvironment+"="+mode)
+			if printed, err := child.CombinedOutput(); err == nil || !strings.Contains(string(printed), says) {
+				t.Fatalf("evaluate %s ended (%v):\n%s\nwant %q", mode, err, printed, says)
+			}
+		}
+	}
+	return linked, trunk, due, manifest, check
+}
+
+// TestEvaluationRequiresCurrentEvidence follows a yield across a code
+// landing. A new test in a different package must block both parents.
+func TestEvaluationRequiresCurrentEvidence(t *testing.T) {
+	t.Parallel()
+	linked, trunk, base, manifest, check := evaluationCheckout(t)
+	testcheck.WriteTextFile(t, linked, "other/other.go", "package other\n")
+	evaluationGit(t, linked, "add", ".")
+	evaluationGit(t, linked, "commit", "-qm", "unrelated")
+	head := evaluationGit(t, linked, "rev-parse", "HEAD")
+	testcheck.NoError(t, landing.NameLanesDue(trunk, head))
+	ended := time.Now()
+	testcheck.NoError(t, jsonfile.Write(processlock.LanesRun.Path(trunk), landing.LanesRun{Commit: base, Ended: ended, How: landing.RetestYielded + "new landing"}, 0o600))
+	key := plan.PassedTest("overgo/internal/tiny", "TestTiny")
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: base, Lane: "models-host", Ended: ended, Reads: map[string]string{}}}))
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity()}}))
+	check("the manifest names commit", manifest)
+	testcheck.WriteTextFile(t, linked, "internal/other/other_test.go", "//go:build modeltest\n\npackage other\nimport \"testing\"\nfunc TestNew(t *testing.T) {}\n")
+	evaluationGit(t, linked, "add", ".")
+	evaluationGit(t, linked, "commit", "-qm", "new model check")
+	testcheck.NoError(t, landing.NameLanesDue(trunk, evaluationGit(t, linked, "rev-parse", "HEAD")))
+	check("models-host", manifest, "-all")
 }

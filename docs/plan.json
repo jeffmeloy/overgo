@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "verification-scope",
-      "title": "Reduce unnecessary invalidation and evaluation waits only after proving that every affected failure is still caught.",
-      "steps": [
-        {
-          "id": "scoped-admission",
-          "title": "Let evaluation and training proceed when every check relevant to the command is current and passing.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCommandAdmissionMatchesFullSweep$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTrainAttemptRequiresCurrentEvidence$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestEvaluationRequiresCurrentEvidence$'",
-          "files": [
-            "internal/landing",
-            "cmd/evaluate",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved."
-        }
-      ]
-    },
-    {
       "id": "browser-and-host-pace",
       "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
       "steps": [

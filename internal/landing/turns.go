@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
@@ -83,8 +85,10 @@ func (run LanesRun) Completed() bool {
 	return !run.Ended.IsZero() && (run.How == RetestPassed || strings.HasPrefix(run.How, RetestFailed))
 }
 
-// RequirePassingSweep returns the clean caller commit covered by a completed re-test.
-// A prior sweep covers later landings only while every required result is current.
+// RequirePassingSweep checks all tests discovered for the command's
+// checkout. Evaluation and training share the full lane set. An earlier
+// run yielding to a newer commit can leave a complete set of individual
+// passes, but a yield never supplies a pass or changes a release receipt.
 func RequirePassingSweep(ctx context.Context, root string) (string, error) {
 	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
@@ -99,21 +103,39 @@ func RequirePassingSweep(ctx context.Context, root string) (string, error) {
 	if err := jsonfile.Decode(processlock.LanesRun.Path(trunk), &last); err != nil {
 		return "", fmt.Errorf("landing: the re-test due at %.12s has no run on record, %s: %w", due.Commit, ask, err)
 	}
+	yielded := strings.HasPrefix(last.How, RetestYielded) && last.Commit != due.Commit
 	switch {
 	case last.Ended.IsZero():
 		return "", fmt.Errorf("landing: the re-test at %.12s has no end on record, %s", last.Commit, ask)
-	case last.How != RetestPassed:
+	case last.How != RetestPassed && !yielded:
 		return "", fmt.Errorf("landing: the re-test at %.12s is no pass, %s: %s", last.Commit, ask, last.How)
 	}
-	head, err := due.check(ctx, trunk, root, last.Commit)
+	head, err := due.check(ctx, trunk, root, last)
 	if errors.Is(err, errStaleLanes) {
 		return "", fmt.Errorf("landing: %w, %s", err, ask)
 	}
-	return head, err
+	if err != nil {
+		return "", err
+	}
+	// Discovery and data verification can span another landing. Never
+	// authorize the new checkout with the previous checkout's decision.
+	now, clean, err := gitauthority.CleanHead(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	var current LanesDue
+	var run LanesRun
+	if err := errors.Join(jsonfile.Decode(processlock.LanesDue.Path(trunk), &current), jsonfile.Decode(processlock.LanesRun.Path(trunk), &run)); err != nil {
+		return "", err
+	}
+	if !clean || now != head || current != due || run != last {
+		return "", fmt.Errorf("landing: checkout or re-test changed during verification, %s", ask)
+	}
+	return head, context.Cause(ctx)
 }
 
 // check admits only the swept code and every test its checkout still requires.
-func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root, swept string) (string, error) {
+func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root string, last LanesRun) (string, error) {
 	head, clean, err := gitauthority.CleanHead(ctx, root)
 	if err != nil {
 		return "", err
@@ -139,11 +161,94 @@ func (due LanesDue) check(ctx context.Context, trunk processlock.Trunk, root, sw
 			}
 		}
 	}
+	if last.How == RetestPassed {
+		results, err := due.results(ctx, trunk, last.Commit)
+		if err != nil {
+			return "", err
+		}
+		return head, checkLaneResults(ctx, io.Discard, root, head, trunk, results)
+	}
+	return head, due.checkAfterYield(ctx, trunk, root, head, last.Commit)
+}
+
+// CommitSince is whether, in the repository at root, the commit later is earlier or one descending from it (git merge-base
+// --is-ancestor), each pair asked once; a pair git cannot read reads as no.
+func CommitSince(ctx context.Context, root string) func(earlier, later string) bool {
+	answers := map[[2]string]bool{}
+	return func(earlier, later string) bool {
+		pair := [2]string{earlier, later}
+		if answer, read := answers[pair]; read {
+			return answer
+		}
+		if !gitauthority.ValidObjectID(earlier) || !gitauthority.ValidObjectID(later) {
+			return false
+		}
+		if earlier == later {
+			return true
+		}
+		_, err := gitauthority.Query(ctx, root, "merge-base", "--is-ancestor", earlier, later)
+		answers[pair] = err == nil
+		return answers[pair]
+	}
+}
+
+// After a yield require positive identity evidence for every discovered
+// test, including unaffected siblings. A missing profile cannot establish
+// which machine ran a test. Concurrent publication invalidates the read.
+func (due LanesDue) checkAfterYield(ctx context.Context, trunk processlock.Trunk, root, head, swept string) error {
+	records := []string{processlock.TestResults.Path(trunk), processlock.TestReach.Path(trunk)}
+	var before []os.FileInfo
+	for _, path := range records {
+		info, err := os.Stat(path)
+		if err != nil {
+			return errors.Join(errStaleLanes, err)
+		}
+		before = append(before, info)
+	}
 	results, err := due.results(ctx, trunk, swept)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return head, checkLaneResults(ctx, io.Discard, root, head, trunk, results)
+	reaches, err := plan.ReadTestReach(trunk)
+	if err != nil {
+		return err
+	}
+	current, err := CurrentTestsAt(ctx, root, "", trunk, results)
+	if err != nil {
+		return err
+	}
+	since := CommitSince(ctx, root)
+	var checked []plan.TestResult
+	covered := func(lane, pkg, key string) bool {
+		result, reach := results[key], reaches[key]
+		if result.Lane != lane || result.Ended.IsZero() || result.Yielded || reach.Machine == "" ||
+			reach.Commit != result.Commit || !since(result.Commit, due.Commit) || !current(lane, pkg, key) {
+			return false
+		}
+		checked = append(checked, result)
+		return true
+	}
+	if err := checkDiscovered(ctx, io.Discard, root, head, covered); err != nil {
+		return err
+	}
+	if len(checked) == 0 {
+		return errStaleLanes
+	}
+	// Discovery can take longer than a checkpoint replacement. Discard
+	// the earlier data cache before accepting a complete set of results.
+	recheck := matchingData(sync.OnceValues(plan.CurrentDataDigest))
+	for _, result := range checked {
+		if reason := recheck(result); reason != "" {
+			return fmt.Errorf("%w: %s", errStaleLanes, reason)
+		}
+	}
+	for i, path := range records {
+		info, err := os.Stat(path)
+		if err != nil || !fsatomic.SameFileVersion(before[i], info) {
+			return errors.Join(errStaleLanes, err)
+		}
+	}
+	return nil
 }
 
 // CheckCommittedLanes checks a sweep against the tree a runner checks out.
@@ -175,6 +280,10 @@ func checkLaneResults(ctx context.Context, output io.Writer, root, commit string
 	if err != nil {
 		return err
 	}
+	return checkDiscovered(ctx, output, root, commit, current)
+}
+
+func checkDiscovered(ctx context.Context, output io.Writer, root, commit string, current func(lane, pkg, key string) bool) error {
 	lanes, err := RetestLanes(ctx, root)
 	if err != nil {
 		return err

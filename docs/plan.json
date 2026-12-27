@@ -20,7 +20,7 @@
             "internal/server",
             "internal/devicestats"
           ],
-          "rationale": "Calibrate the existing 115 percent and 4 GiB assumptions on recorded free bytes and observed peaks by device, recipe and workload. Share the fit calculation across directors. A fitting load closes nothing. Recheck leases and free bytes after each least recently used eviction. Unknown peak retains release-all-idle. Test races, cancellation, overflow, pressure and no active evictions. Keep conservative admission until the paired trial."
+          "rationale": "Use the existing 115 percent and 4 GiB reserve rule for host tests. Reject arithmetic overflow and impossible device readings. Share the fit calculation across directors. A fitting load closes nothing. Recheck leases and free bytes after each least recently used eviction. Unknown peak retains release-all-idle. Test races, cancellation, overflow, pressure and no active evictions. Keep conservative admission until the paired trial."
         }
       ]
     },
@@ -103,7 +103,7 @@
             "internal/capabilityruntime",
             "cmd/evaluate"
           ],
-          "rationale": "Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations.",
+          "rationale": "Calibrate 115 percent plus 4 GiB with pre-load free bytes and observed peaks per device, recipe and workload. Keep the rule until a paired win. Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations.",
           "depends_on": [
             "runtime-fit/idle"
           ]

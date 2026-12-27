@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/hostmath"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/roundoff"
@@ -25,6 +26,7 @@ import (
 // every second model input before saving the final BF16 samples.
 func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 	root := flags.String("model", "Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF", "bundle whose scheduler, transformer and VAE settings the captured predictions use")
+	transformer := flags.Bool("transformer", false, "also compare seeded starting samples and both Q8_0 CUDA transformer evaluations")
 	codec := flags.Bool("codec", false, "also run CUDA K-VAE encoding on source frames and decoding on captured PiFlow outputs")
 	live := flags.Bool("latents", false, "also run the 2x and 4x latent upscalers on CUDA from recorded K-VAE means")
 	if err := flags.Parse(args); err != nil {
@@ -38,6 +40,7 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		return err
 	}
 	model := roots.ResolveModelPath(*root)
+	var dit *latentvideo.VSRDenoiser
 	var bank latentvideo.VSRUpscaler
 	var vae latentvideo.VSRCodec
 	defer func() { err = errors.Join(err, bank.Close(), vae.Close()) }()
@@ -45,13 +48,14 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		enabled      bool
 		name, digest string
 	}{
-		{*live, "latent_upscaler", "ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91"},
-		{*codec, "vae", "76460024619d6be1618bea3d676b0164f597106f0a518cae306f71b66433266e"},
+		{*transformer, "Kandinsky-6.0-VSR-2.0-distilled2steps-Q8_0.gguf", "c89c35dfcf858cd72c494adad7561a456b1641681b628f7c85ebf1e9f180ea75"},
+		{*live, "latent_upscaler/diffusion_pytorch_model.safetensors", "ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91"},
+		{*codec, "vae/diffusion_pytorch_model.safetensors", "76460024619d6be1618bea3d676b0164f597106f0a518cae306f71b66433266e"},
 	} {
 		if !component.enabled {
 			continue
 		}
-		path := dataroot.ReadPath(filepath.Join(model, component.name, "diffusion_pytorch_model.safetensors"))
+		path := dataroot.ReadPath(filepath.Join(model, component.name))
 		id, err := artifact.IdentifyFile(artifact.KindFile, path)
 		if err != nil || id.DigestHex() != component.digest {
 			return errors.Join(err, fmt.Errorf("video SR requires the 5932d053 %s weights", component.name))
@@ -88,7 +92,7 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 			}
 		}
 		data, err := src.MaterializeF32(safetensors.F32Selection{Keep: func(key string) bool {
-			return key != "source" && (*live || (*codec || key != "encoder_0") && !strings.HasPrefix(key, "upscaled_"))
+			return key != "source" && (*live || (*codec || key != "encoder_0") && (*transformer || !strings.HasPrefix(key, "upscaled_")))
 		}})
 		return data.Values, err
 	}
@@ -159,6 +163,13 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 			}
 			fmt.Fprintf(flags.Output(), "video SR CUDA %s: tiles=%d, worst relative RMS=%g, relative peak=%g\n", tc.name, seen, worst, largest)
 		}
+		if *transformer && dit == nil {
+			dit, err = latentvideo.NewVSRDenoiser(ctx, model, shape, tc.scale)
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Join(err, dit.Close()) }()
+		}
 		tile, n := 0, 0
 		var peak float64
 		err = latentvideo.BlendVSR(ctx, shape, tc.scale, func(rect image.Rectangle) ([]float32, error) {
@@ -169,11 +180,37 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 			}
 			step := 0
 			read := func(name string) []float32 { return ref[fmt.Sprintf("%s_%d", name, 2*tile+step)] }
+			if *transformer {
+				const channels = 64
+				up := ref[fmt.Sprintf("upscaled_%d", tile)]
+				initial, err := dit.Initial(hostmath.Transpose2D(up, channels, len(up)/channels), 42, tile)
+				if err != nil {
+					return nil, err
+				}
+				rms, peak := vsrError(initial, read("input"), 1)
+				if !(rms <= roundoff.BF16Epsilon*roundoff.BF16Epsilon && peak <= roundoff.BF16Epsilon) {
+					return nil, fmt.Errorf("%s tile %d seeded input relative RMS %g peak %g", tc.name, tile, rms, peak)
+				}
+				fmt.Fprintf(flags.Output(), "video SR noise %s tile %d: relative RMS=%g, relative peak=%g\n", tc.name, tile, rms, peak)
+			}
 			result, err := latentvideo.WalkVSR(ctx, read("input"), func(time float32, x []float32) ([]float32, error) {
 				if step >= 2 || time != read("time")[0] || !slices.Equal(x, read("input")) {
 					return nil, fmt.Errorf("%s tile %d changed the network input at step %d", tc.name, tile, step)
 				}
 				v := read("flow")
+				if *transformer {
+					// Keep the existing bitwise rollout independent of prediction
+					// error. Compare every live velocity on the exact captured input.
+					got, err := dit.Predict(ctx, time, x)
+					if err != nil {
+						return nil, err
+					}
+					rms, peak := vsrError(got, v, 1)
+					if !(rms <= roundoff.BF16Epsilon && peak <= 2*roundoff.BF16Epsilon) {
+						return nil, fmt.Errorf("%s tile %d step %d velocity relative RMS %g peak %g", tc.name, tile, step, rms, peak)
+					}
+					fmt.Fprintf(flags.Output(), "video SR velocity %s tile %d step %d: relative RMS=%g, relative peak=%g\n", tc.name, tile, step, rms, peak)
+				}
 				step++
 				return v, nil
 			})

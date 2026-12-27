@@ -12,16 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "vsr-transformer",
-          "title": "Check the native Kandinsky Q8_0 transformer and seeded tile noise against both evaluations on all six square tiles.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestKandinskyVideoSRTransformer$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/validate"
-          ],
-          "rationale": "Load the transformer once. Check the noise stream and both sets of velocity predictions independently of encoding and reconstruction. Use full attention only where the NABLA prior covers all blocks. Leave saved-take verification and controls in vsr."
-        },
-        {
           "id": "vsr",
           "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",

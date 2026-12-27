@@ -50,3 +50,15 @@ func TestKandinskyVideoSRCodec(t *testing.T) {
 	}
 	t.Log(log.String())
 }
+
+func TestKandinskyVideoSRTransformer(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	testcheck.NoError(t, runParity([]string{"kandinsky-vsr", "-transformer"}, &log))
+	for _, tile := range []string{"x2 tile 0", "x2.25 tile 0", "x2.25 tile 1", "x2.25 tile 2", "x2.25 tile 3", "x4 tile 0"} {
+		if !strings.Contains(log.String(), "video SR noise "+tile+":") || !strings.Contains(log.String(), "video SR velocity "+tile+" step 0:") || !strings.Contains(log.String(), "video SR velocity "+tile+" step 1:") {
+			t.Fatalf("incomplete transformer comparison for %s in %s", tile, log.String())
+		}
+	}
+	t.Log(log.String())
+}

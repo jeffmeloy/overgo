@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "browser-and-host-pace",
-      "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
-      "steps": [
-        {
-          "id": "validation-width",
-          "title": "Reduce validate rebuilds only if lane scheduling still dominates after scratch and README fixes.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestLaneSelectionUsesSharedScheduling$'",
-          "files": [
-            "internal/landing",
-            "cmd/validate",
-            "internal/lanerunner"
-          ],
-          "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers."
-        }
-      ]
-    },
-    {
       "id": "data-isolation",
       "title": "Trace training inputs to permitted sources and reject overlap with scored cases on every route.",
       "steps": [
@@ -2043,10 +2026,7 @@
             "internal/modelmerge",
             "internal/landing"
           ],
-          "rationale": "At the next relevant change replay matched revisions to price modelbuilder into server and modelmerge into export separately. Compare actual relink time, invalidation, binaries, test wall and reach. Fold only single-owner code with measured benefit and unchanged outputs. Keep the trainer packages, command ownership, distinct cancellation contracts and tests unless new evidence warrants action.",
-          "depends_on": [
-            "browser-and-host-pace/validation-width"
-          ]
+          "rationale": "At the next relevant change replay matched revisions to price modelbuilder into server and modelmerge into export separately. Compare actual relink time, invalidation, binaries, test wall and reach. Fold only single-owner code with measured benefit and unchanged outputs. Keep the trainer packages, command ownership, distinct cancellation contracts and tests unless new evidence warrants action."
         }
       ]
     },

@@ -36,14 +36,30 @@ func laneTests(repo, pkg string, run CycleLane) ([]string, error) {
 	var tests []string
 	fset := token.NewFileSet()
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") || !run.readsFile(dir, entry.Name()) {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		reads, err := run.readsFileIn(build.Default, dir, entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		if !reads {
 			continue
 		}
 		parsed, parseErr := parser.ParseFile(fset, filepath.Join(dir, entry.Name()), nil, parser.SkipObjectResolution)
 		if parseErr != nil {
 			return nil, parseErr
 		}
-		owners := slices.DeleteFunc(slices.Clone(ahead), func(other CycleLane) bool { return !other.readsFile(dir, entry.Name()) })
+		var owners []CycleLane
+		for _, other := range ahead {
+			reads, err := other.readsFileIn(build.Default, dir, entry.Name())
+			if err != nil {
+				return nil, err
+			}
+			if reads {
+				owners = append(owners, other)
+			}
+		}
 		for _, decl := range parsed.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if ok && fn.Recv == nil && run.names(fn.Name.Name) && !slices.ContainsFunc(owners, func(other CycleLane) bool { return other.names(fn.Name.Name) }) {
@@ -55,18 +71,18 @@ func laneTests(repo, pkg string, run CycleLane) ([]string, error) {
 	return slices.Compact(tests), nil
 }
 
-// readsFile says the lane reads tests from the test file name in dir (laneTests): one its tags build, and, for a lane
-// with tags that names its tests by no prefix, one that builds only under them.
-func (c CycleLane) readsFile(dir, name string) bool {
-	return c.readsFileIn(build.Default, dir, name)
-}
-
-func (c CycleLane) readsFileIn(withoutTags build.Context, dir, name string) bool {
+// readsFileIn applies the same build constraints to scheduling and historical
+// coverage. A file that cannot be classified cannot count as absent. Only
+// tagged lanes without a prefix also need to exclude ordinary host files.
+func (c CycleLane) readsFileIn(withoutTags build.Context, dir, name string) (bool, error) {
 	withTags := withoutTags
 	withTags.BuildTags = c.tags()
 	with, err := withTags.MatchFile(dir, name)
-	without, baseErr := withoutTags.MatchFile(dir, name)
-	return err == nil && baseErr == nil && with && (c.TestPrefix != "" || len(withTags.BuildTags) == 0 || !without)
+	if err != nil || !with || c.TestPrefix != "" || len(withTags.BuildTags) == 0 {
+		return with, err
+	}
+	without, err := withoutTags.MatchFile(dir, name)
+	return !without, err
 }
 
 // names says the lane reads the test function named so from a file it reads (laneTests): a test, example or fuzz

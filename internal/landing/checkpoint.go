@@ -259,7 +259,11 @@ func (e checkpointEvidence) checkpointBounds(tree treeAt, base string, edits []s
 	for _, file := range files {
 		dir := path.Dir(file)
 		for _, lane := range packages[dir] {
-			if !lane.readsFileIn(build, dir, path.Base(file)) {
+			reads, err := lane.readsFileIn(build, dir, path.Base(file))
+			if err != nil {
+				return 0, 0, err
+			}
+			if !reads {
 				continue
 			}
 			parsed, err := tree.syntax(file)

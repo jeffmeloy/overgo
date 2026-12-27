@@ -444,3 +444,105 @@ func TestRequestStateRespectsDeviceCacheCapacity(t *testing.T) {
 		})
 	}
 }
+
+// Placeholder IDs alone identify neither the media nor where the tower put it.
+func TestProjectedPrefixByPosition(t *testing.T) {
+	for _, backend := range []string{"host", "dense", "hybrid"} {
+		t.Run(backend, func(t *testing.T) {
+			var r *Runner
+			if backend == "host" {
+				r = openPromptCacheHostRunner(t)
+			} else {
+				path := testutil.HermeticLlamaGGUF(t, hermeticContext)
+				if backend == "hybrid" {
+					path = writeHermeticQwen35GGUF(t)
+				}
+				r = testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{F32Cache: true}))(t)
+				defer r.Close()
+				if !r.persistentDeviceCache() {
+					t.Fatal("no device cache")
+				}
+			}
+			h := heldForTest(r)
+			ids := []tokenizer.TokenID{1, 4, 4, 5}
+			row := make([]float32, r.spec.EmbeddingLength)
+			row[0] = 1
+			inputs := &modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 1, Embedding: row}}}
+			check := func(want int, cancel bool) {
+				t.Helper()
+				var cold []tokenizer.TokenID
+				for _, keep := range []bool{false, true} {
+					ctx, stop := context.WithCancel(t.Context())
+					defer stop()
+					read := -1
+					got, _, err := r.Generate(ctx, "", modelapi.GenerateOptions{
+						PromptTokenIDs: ids, ProjectedInputs: inputs, MaxNewTokens: 3, ContinueAfterEOG: true,
+						Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t), CachePrompt: keep, DeviceGreedy: true,
+						OnPromptEvaluated: func(p modelapi.PromptEvaluation) { read = p.Cached },
+						OnToken: func(modelapi.TokenEvent) error {
+							if keep && cancel {
+								stop()
+							}
+							return ctx.Err()
+						},
+					})
+					if !keep {
+						testcheck.NoError(t, err)
+						cold = got
+						continue
+					}
+					if read != want {
+						t.Fatalf("cached %d rows, want %d (cancel %t)", read, want, cancel)
+					}
+					if cancel {
+						if !errors.Is(err, context.Canceled) {
+							t.Fatalf("cancel returned %v", err)
+						}
+						continue
+					}
+					testcheck.NoError(t, err)
+					if len(got) <= len(ids) || !slices.Equal(got, cold) {
+						t.Fatalf("cached %v, cold %v", got, cold)
+					}
+				}
+			}
+			check(0, false)
+			check(len(ids), false)
+			ids[3] = 6
+			check(2, true)
+			check(len(ids), false)
+			if _, _, err := r.SavePromptState(t.Context()); !errors.Is(err, modelapi.ErrPromptStateRefused) {
+				t.Fatalf("exported projected cache: %v", err)
+			}
+			row[0] = -1
+			check(0, false)
+			inputs.EmbeddingOverrides[0].TokenIndex = 2
+			check(0, false)
+			ids[3] = 5
+			check(3, false)
+			if backend == "hybrid" {
+				inputs.MultiAxisPositions = &modelapi.MultiAxisPositions{{0, 1, 1, 2}, {0, 1, 1, 2}, {0, 1, 1, 2}, {0, 1, 1, 2}}
+				check(0, false)
+				check(len(ids), false)
+				inputs.MultiAxisPositions[1][2] = 2
+				check(0, false)
+				inputs.MultiAxisPositions[1][3] = 3
+				check(3, false)
+			}
+			if backend != "host" {
+				owned := h.promptCaches[0].deviceCaches()
+				if len(owned) == 0 || !testcheck.Must(h.yieldPromptCaches(nil))(t) {
+					t.Fatal("projected cache did not yield")
+				}
+				for _, cache := range owned {
+					if cache.storage != nil {
+						t.Fatal("retained device storage after yielding")
+					}
+				}
+				check(0, false)
+			}
+			inputs = nil
+			check(0, false)
+		})
+	}
+}

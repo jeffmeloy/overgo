@@ -335,6 +335,12 @@ func TestProjectedInputsSignatureIncludesMediaPayload(t *testing.T) {
 	if projectedInputsSignature(first) == projectedInputsSignature(second) {
 		t.Fatal("distinct projected media produced one cache signature")
 	}
+	first.DeepstackEmbeddings = []reference.Value{{Shape: tensor.MustShape(2, 3), Data: []float32{0, 0, 0, 0, 1, 2}}}
+	before := projectedInputsSignature(first)
+	first.DeepstackEmbeddings[0].Data[5] = 3
+	if before == projectedInputsSignature(first) {
+		t.Fatal("changed tower stream reused a media signature")
+	}
 }
 
 func TestDeepstackLayerMapping(t *testing.T) {

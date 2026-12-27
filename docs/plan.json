@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "media-turns",
-      "title": "Reuse safe prefixes on repeated media turns.",
-      "steps": [
-        {
-          "id": "projected",
-          "title": "Reuse projected media by position and value on host and device.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestProjectedPrefixByPosition$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestProjectedTurnAgainstCold$'",
-          "files": [
-            "internal/inference",
-            "internal/modelapi",
-            "internal/projector",
-            "cmd/evaluate"
-          ],
-          "rationale": "Bind each boundary to ordered media positions, actual embedding and tower values, recipe, control and adapter state. Compare with a cold run for repeated images, clip and audio, changed or moved spans, a changed suffix and cancellation. Verify uncached rows and identical output. Report tower time separately from prefill and decode. Tower work still runs. Guard eviction and pressure recovery."
-        }
-      ]
-    },
-    {
       "id": "serving-trials",
       "title": "Compare retained sessions before enabling the new policy.",
       "steps": [
@@ -595,7 +577,6 @@
           "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
           "depends_on": [
             "research-agent/retriever",
-            "media-turns/projected",
             "research-agent/locators"
           ]
         },
@@ -1241,10 +1222,7 @@
             "internal/projector",
             "internal/modelrecipe"
           ],
-          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available.",
-          "depends_on": [
-            "media-turns/projected"
-          ]
+          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available."
         },
         {
           "id": "conversation",
@@ -1598,8 +1576,7 @@
           ],
           "rationale": "Add the vision tower and projector as the pinned release's optional part, from existing projector parts. Read window and merge factors from the file, as the reference does. The record holds each image's embeddings from the reference's card and host; capture-command's rule bounds each row. Compare the answer teacher-forced under the parity step's logit rule. One image per projector path: a grid inside one window, a grid over several with a partial one, a non-square grid. Report the device bytes it adds.",
           "depends_on": [
-            "muse-glimmer/parity",
-            "media-turns/projected"
+            "muse-glimmer/parity"
           ]
         },
         {
@@ -1656,8 +1633,7 @@
           ],
           "rationale": "Add image tasks from MathNet and Monet-SFT-125K in the data root as a subtest of the research-task test. Distractors are items the corpus's own search ranks beside the target for the question's query, confirmed from the label to differ on the graded fact. Grade image items only; video stays in the corpus to search and open, out of graded scope with a counted reason unless a label is true by construction. Controls: media tools off, no tools, and whether search was needed at all.",
           "depends_on": [
-            "research-agent/baseline",
-            "media-turns/projected"
+            "research-agent/baseline"
           ]
         },
         {

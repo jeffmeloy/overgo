@@ -109,24 +109,18 @@ func (r heldRunner) generateHeld(
 	var cache *KVCache
 	var deviceCache *deviceKVCache
 	var selectedPromptCache *cachedPrompt
-	// boundary is the cache before the prompt's last turn, which its entry keeps (nil where it keeps none).
+	// A retained boundary ends after the media or before the last text turn.
 	var boundary *deviceKVCache
-	var projectionSignature [32]byte
-	// A projected prompt the device reads as the host does is read on the device, and its answer decoded there, as a
-	// text prompt's is. No entry keeps its cache, since an entry is found by tokens an image's placeholders do not
-	// tell apart.
+	var projectionSignature projectionKey
 	projectedOnDevice := options.ProjectedInputs != nil && r.deviceProjectable(*options.ProjectedInputs, len(ids))
-	if projectedOnDevice {
-		if _, err := r.compileProjectedRequestPlan(len(ids), false, *options.ProjectedInputs); err != nil {
-			return nil, "", err
-		}
-	}
 	useDeviceCache := (options.ProjectedInputs == nil || projectedOnDevice) && aloraID < 0 && r.persistentDeviceCache()
-	options.CachePrompt = options.CachePrompt && !(useDeviceCache && projectedOnDevice)
 	// deviceGreedy (deviceGreedyOn) keeps the prompt cache: it starts from a cached prefix and keeps its last state.
 	awaitsTrigger := options.Sampler.GreedyUntilTrigger()
 	deviceGreedy := useDeviceCache && r.deviceGreedyOn(options)
 	defer func() {
+		if boundary != nil && !r.ownsDevicePromptCache(boundary) {
+			resultErr = errors.Join(resultErr, boundary.Release())
+		}
 		if deviceCache != nil &&
 			!r.ownsDevicePromptCache(deviceCache) {
 			_ = deviceCache.Release()
@@ -149,8 +143,35 @@ func (r heldRunner) generateHeld(
 			return nil, "", err
 		}
 		cached := 0
+		if options.ProjectedInputs != nil && (options.CachePrompt || projectedOnDevice) {
+			if err := ctx.Err(); err != nil {
+				return nil, "", err
+			}
+			if _, err := r.compileProjectedRequestPlan(len(ids), false, *options.ProjectedInputs); err != nil {
+				return nil, "", err
+			}
+		}
+		if options.ProjectedInputs != nil && options.CachePrompt && useDeviceCache {
+			// External drafts and live windows need state beyond the projected KV.
+			options.CachePrompt = !(r.hyperDraft != nil && r.deviceSpeculationReady(options) || options.StrataRound || r.windowsPlainDecode())
+		}
+		if options.ProjectedInputs != nil && options.CachePrompt {
+			projectionSignature = r.projectionKey(*options.ProjectedInputs, len(ids))
+			selectedPromptCache, cached = r.selectProjectedPromptCache(read, projectionSignature, options.MinCacheReuse, useDeviceCache, deviceGreedy)
+		}
 		if useDeviceCache {
-			if options.CachePrompt {
+			if selectedPromptCache != nil {
+				deviceCache = selectedPromptCache.Device
+				if cached < len(read) {
+					// Return the old suffix before extending its boundary, so the
+					// append can reuse the same allocation even under pressure.
+					if err := deviceCache.Release(); err != nil {
+						return nil, "", err
+					}
+					deviceCache = selectedPromptCache.Boundaries[0]
+					r.promptCaches = slices.Delete(r.promptCaches, 0, 1)
+				}
+			} else if options.CachePrompt && options.ProjectedInputs == nil {
 				deviceCache, cached, err = r.devicePromptPrefix(read, options, deviceGreedy, needLogits)
 				if err != nil {
 					return nil, "", err
@@ -195,7 +216,10 @@ func (r heldRunner) generateHeld(
 				}
 				// The read lends the card memory it borrowed to the experts, which fill it while the request decodes.
 				err = errors.Join(err, r.cuda.ReleasePromptMemory(context.WithoutCancel(ctx)))
-				if err == nil {
+				if nextDevice != nil {
+					if cached > 0 && projected != nil {
+						boundary = deviceCache
+					}
 					deviceCache = nextDevice
 				}
 			}
@@ -209,18 +233,19 @@ func (r heldRunner) generateHeld(
 				hidden, cache, err = r.forwardCachedLocked(ctx, ids[aloraStart:], cache)
 			}
 		} else if options.ProjectedInputs != nil {
-			if options.CachePrompt {
-				projectionSignature = projectedInputsSignature(*options.ProjectedInputs)
-				selectedPromptCache, cached = r.selectProjectedPromptCache(
-					ids, projectionSignature, options.MinCacheReuse,
-				)
-			}
+			inputs := *options.ProjectedInputs
 			if selectedPromptCache != nil {
-				hidden = selectedPromptCache.Hidden
-				cache = selectedPromptCache.Cache
-			} else {
-				inputs := *options.ProjectedInputs
-				hidden, cache, err = r.forwardCachedWithProjectedInputsLocked(ctx, ids, nil, inputs)
+				hidden, cache = selectedPromptCache.Hidden, selectedPromptCache.Cache
+				if cached < len(ids) {
+					cache, err = r.trimHostPromptKV(cache, uint32(cached))
+					if err == nil && inputs.MultiAxisPositions != nil {
+						cache.Position, err = projectedPositionAfter(*inputs.Span(0, cached).MultiAxisPositions, 0, false)
+					}
+					inputs = *projectedTail(inputs, cached, len(ids))
+				}
+			}
+			if err == nil && cached < len(ids) {
+				hidden, cache, err = r.forwardCachedWithProjectedInputsLocked(ctx, ids[cached:], cache, inputs)
 			}
 		} else if options.CachePrompt {
 			selectedPromptCache, cached = r.selectPromptCache(
@@ -271,7 +296,7 @@ func (r heldRunner) generateHeld(
 		if err != nil {
 			return nil, "", err
 		}
-		if options.CachePrompt {
+		if options.CachePrompt && (options.ProjectedInputs == nil || cached < len(read)) {
 			nextPromptCache := &cachedPrompt{
 				Tokens:              slices.Clone(read),
 				Hidden:              hidden,
@@ -283,13 +308,17 @@ func (r heldRunner) generateHeld(
 			}
 			if boundary != nil {
 				nextPromptCache.Boundaries = []*deviceKVCache{boundary}
+				boundary = nil
 			}
 			if storeErr := r.storePromptCache(
 				nextPromptCache,
 			); storeErr != nil {
 				return nil, "", storeErr
 			}
-			selectedPromptCache = nextPromptCache
+		}
+		// A decoded continuation of media must never enter the text pool.
+		if options.ProjectedInputs != nil {
+			options.CachePrompt = false
 		}
 		promptEvaluated = func() error {
 			if options.OnPromptEvaluated == nil {
@@ -319,7 +348,7 @@ func (r heldRunner) generateHeld(
 		ids, hidden, cache, err = r.generateCachedHost(
 			ctx, ids, hidden, cache, options, false, keepTokens, options.DiscardTokens,
 		)
-		if options.CachePrompt && options.ProjectedInputs == nil {
+		if options.CachePrompt {
 			err = errors.Join(err, r.retainDecodedPromptCache(ids, hidden, cache, nil))
 		}
 		if err != nil {

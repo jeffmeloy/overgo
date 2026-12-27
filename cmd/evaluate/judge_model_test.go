@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,19 +35,15 @@ type calibration struct {
 func openCalibration(t *testing.T, ctx context.Context, roots dataroot.Roots, root string) calibration {
 	t.Helper()
 	judge := filepath.Join(roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K"), "Qwen3.8-27B-UD-Q6_K.gguf")
-	return openJudge(t, ctx, roots, root, judge, filepath.Join(filepath.Dir(judge), "mmproj-BF16.gguf"))
+	return openJudge(t, ctx, filepath.Dir(judge), root, judge, filepath.Join(filepath.Dir(judge), "mmproj-BF16.gguf"))
 }
 
 // openJudge opens the model at path with the projector at projector as a judge over the outputs under root, as
 // openCalibration opens Qwen3.8-27B, over a store of the test's own in which both are activated from their own files
 // with the model config the model's own directory declares (activated.Inference): it had opened them through the activation
 // of the live store the roots it was given name (store-pins/activated-store).
-func openJudge(t *testing.T, ctx context.Context, _ dataroot.Roots, root, path, projector string) calibration {
+func openJudge(t *testing.T, ctx context.Context, source, root, path, projector string) calibration {
 	t.Helper()
-	source := path
-	if info := testcheck.Must(os.Stat(path))(t); !info.IsDir() {
-		source = filepath.Dir(path)
-	}
 	judgeRoots, store := activated.Root(t)
 	activated.Inference(t, store, path, projector, source)
 	answers := overgodbtest.Open(t, t.TempDir())

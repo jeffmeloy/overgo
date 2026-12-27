@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -224,13 +223,13 @@ type cachedPrompt struct {
 	Cache               *KVCache
 	Device              *deviceKVCache
 	AdapterSignature    [32]byte
-	ProjectionSignature [32]byte
+	ProjectionSignature projectionKey
 	HasProjection       bool
 	// Decoded: the entry ends in generated tokens, and its Hidden holds only
 	// the last row, the one that predicts the pending token after Tokens.
 	Decoded bool
-	// Boundaries are a recurrent model's device caches of the entry's leading tokens on its storage, ascending, each
-	// before a turn it read: a request that keeps a boundary's tokens and not the entry's reads on from the longest.
+	// Boundaries hold the device state after all projected media or, for
+	// recurrent text prompts, before recent turns in ascending token order.
 	Boundaries []*deviceKVCache
 }
 
@@ -672,18 +671,9 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 	}
 	cachePosition := nextPosition + uint32(len(tokenIDs))
 	if multiPositions != nil {
-		var maximum uint32
-		for axis := range multiPositions {
-			for _, position := range (*multiPositions)[axis] {
-				maximum = max(maximum, position)
-			}
-		}
-		if maximum == math.MaxUint32 {
-			return reference.Value{}, nil, errors.New("inference: multi-axis position exceeds resumable range")
-		}
-		cachePosition = maximum + 1
-		if cache != nil && cachePosition < nextPosition {
-			return reference.Value{}, nil, errors.New("inference: multi-axis positions regress cached position")
+		cachePosition, err = projectedPositionAfter(*multiPositions, nextPosition, inputs.Continues())
+		if err != nil {
+			return reference.Value{}, nil, err
 		}
 	}
 	nextCache := &KVCache{

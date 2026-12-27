@@ -4,12 +4,13 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash"
 	"math"
 	"slices"
 
+	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/executor"
@@ -214,22 +215,88 @@ func (r heldRunner) selectPromptCache(
 	return selected, best
 }
 
+// A projected entry keeps one boundary after all media. Every block is
+// complete there. The remaining text may still have positions and tower rows.
+type projectionKey struct {
+	recipe      artifact.ID
+	end         int
+	media, tail [32]byte
+}
+
+func mediaEnd(inputs modelapi.ProjectedInputs, tokens int) int {
+	if len(inputs.VisualExpertBlocks) > 0 || len(inputs.EmbeddingOverrides) == 0 {
+		return 0
+	}
+	end := 0
+	for _, row := range inputs.EmbeddingOverrides {
+		end = max(end, int(row.TokenIndex)+1)
+	}
+	for _, block := range inputs.BidirectionalAttentionBlocks {
+		end = max(end, int(block.End))
+	}
+	if end >= tokens {
+		return 0
+	}
+	return end
+}
+
+// projectedTail starts strictly after all media and attention blocks. The
+// suffix only needs its own position and deepstack rows.
+func projectedTail(inputs modelapi.ProjectedInputs, end, tokens int) *modelapi.ProjectedInputs {
+	inputs.EmbeddingOverrides = nil
+	inputs.BidirectionalAttentionBlocks = nil
+	return inputs.Span(end, tokens-end)
+}
+
+func (r *Runner) projectionKey(inputs modelapi.ProjectedInputs, tokens int) projectionKey {
+	key := projectionKey{recipe: r.program.Identity.Recipe, end: mediaEnd(inputs, tokens)}
+	if key.end == 0 {
+		key.media = projectedInputsSignature(inputs)
+	} else {
+		key.media = projectedInputsSignature(*inputs.Span(0, key.end))
+		key.tail = projectedInputsSignature(*projectedTail(inputs, key.end, tokens))
+	}
+	return key
+}
+
 func (r heldRunner) selectProjectedPromptCache(
-	requested []tokenizer.TokenID,
-	projection [32]byte,
-	minimum int,
+	requested []tokenizer.TokenID, projection projectionKey, minimum int, device, greedy bool,
 ) (*cachedPrompt, int) {
 	if len(requested) < minimum {
 		return nil, 0
 	}
 	adapters := r.currentAdapterSignature()
+	prefix := -1
 	for index, candidate := range r.promptCaches {
-		if candidate == nil || !candidate.HasProjection || candidate.Cache == nil ||
-			candidate.AdapterSignature != adapters || candidate.ProjectionSignature != projection ||
-			!slices.Equal(candidate.Tokens, requested) {
+		if candidate == nil || !candidate.HasProjection || candidate.AdapterSignature != adapters ||
+			(device && candidate.Device == nil) || (!device && candidate.Cache == nil) {
 			continue
 		}
-		return r.promotePromptCache(index), len(requested)
+		key := candidate.ProjectionSignature
+		if key.recipe != projection.recipe || key.end != projection.end || key.media != projection.media {
+			continue
+		}
+		if key.tail == projection.tail && slices.Equal(candidate.Tokens, requested) {
+			d := candidate.Device
+			if !device || !d.staleCells() && !d.staleLive() && (greedy && d.Selection.Pointer != 0 || !greedy && len(d.Logits) > 0) {
+				return r.promotePromptCache(index), len(requested)
+			}
+		}
+		n := key.end
+		if prefix >= 0 || n == 0 || n < minimum || !slices.Equal(candidate.Tokens[:n], requested[:n]) {
+			continue
+		}
+		if device {
+			if len(candidate.Boundaries) != 1 || candidate.Boundaries[0].staleCells() || candidate.Boundaries[0].staleLive() {
+				continue
+			}
+		} else if r.hasRecurrentCache() {
+			continue
+		}
+		prefix = index
+	}
+	if prefix >= 0 {
+		return r.promotePromptCache(prefix), projection.end
 	}
 	return nil, 0
 }
@@ -352,7 +419,7 @@ func (r heldRunner) devicePromptPrefix(read []tokenizer.TokenID, options modelap
 // tokens on next's storage (the entry's boundaries and its own cache), keeping the latest promptBoundaryLimit; it answers
 // those it drops. A recurrent model's alone: another reads a shorter prefix from the entry itself.
 func (r *Runner) inheritPromptBoundaries(next, replaced *cachedPrompt) []*deviceKVCache {
-	if next.Device == nil || !r.hasRecurrentCache() {
+	if next.Device == nil || next.HasProjection || replaced.HasProjection || !r.hasRecurrentCache() {
 		return nil
 	}
 	moves := func(cache *deviceKVCache) bool {
@@ -473,10 +540,24 @@ func (r heldRunner) storePromptCache(
 
 func projectedInputsSignature(inputs modelapi.ProjectedInputs) [32]byte {
 	digest := sha256.New()
+	// Hash the original float bits in bounded batches. A single image can
+	// supply millions of values across the main and deepstack streams.
+	var buf [4096]byte
+	floats := func(values []float32) {
+		binaryschema.HashUint64(digest, uint64(len(values)))
+		for len(values) > 0 {
+			n := min(len(values), len(buf)/binaryschema.Uint32Bytes)
+			for i, v := range values[:n] {
+				binary.LittleEndian.PutUint32(buf[i*binaryschema.Uint32Bytes:], math.Float32bits(v))
+			}
+			_, _ = digest.Write(buf[:n*binaryschema.Uint32Bytes])
+			values = values[n:]
+		}
+	}
 	binaryschema.HashUint64(digest, uint64(len(inputs.EmbeddingOverrides)))
 	for _, override := range inputs.EmbeddingOverrides {
 		binaryschema.HashUint64(digest, uint64(override.TokenIndex))
-		hashFloat32s(digest, override.Embedding)
+		floats(override.Embedding)
 	}
 	if inputs.MultiAxisPositions == nil {
 		binaryschema.HashUint64(digest, 0)
@@ -495,7 +576,7 @@ func projectedInputsSignature(inputs modelapi.ProjectedInputs) [32]byte {
 		for dimension := range value.Shape.Rank {
 			binaryschema.HashUint64(digest, value.Shape.Dims[dimension])
 		}
-		hashFloat32s(digest, value.Data)
+		floats(value.Data)
 	}
 	binaryschema.HashUint64(digest, uint64(len(inputs.BidirectionalAttentionBlocks)))
 	for _, block := range inputs.BidirectionalAttentionBlocks {
@@ -510,13 +591,6 @@ func projectedInputsSignature(inputs modelapi.ProjectedInputs) [32]byte {
 	var result [32]byte
 	copy(result[:], digest.Sum(nil))
 	return result
-}
-
-func hashFloat32s(digest hash.Hash, values []float32) {
-	binaryschema.HashUint64(digest, uint64(len(values)))
-	for _, value := range values {
-		binaryschema.HashUint64(digest, uint64(math.Float32bits(value)))
-	}
 }
 
 func (r *Runner) trimHostPromptCache(

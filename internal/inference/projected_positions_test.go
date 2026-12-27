@@ -27,7 +27,7 @@ func TestAClipPromptReadInChunksKeepsItsLargestPosition(t *testing.T) {
 	var next uint32
 	start := 0
 	for _, count := range []int{8, 3, 3} {
-		chunk := inputs.Span(start, count)
+		chunk := inputs.Span(start, count).Span(0, count)
 		var err error
 		if next, err = projectedPositionAfter(*chunk.MultiAxisPositions, next, chunk.Continues()); err != nil {
 			t.Fatalf("the chunk of %d tokens from %d is refused: %v", count, start, err)

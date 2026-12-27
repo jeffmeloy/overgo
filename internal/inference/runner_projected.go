@@ -348,6 +348,9 @@ func projectedPositionAfter(positions modelapi.MultiAxisPositions, next uint32, 
 	var after uint32
 	for _, axis := range positions {
 		for _, position := range axis {
+			if position == math.MaxUint32 {
+				return 0, errors.New("inference: multi-axis position exceeds resumable range")
+			}
 			after = max(after, position+1)
 		}
 	}

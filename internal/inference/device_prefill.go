@@ -144,9 +144,18 @@ func (r heldRunner) readDevicePromptLocked(
 	if limit := uint64(r.spec.ContextLength); limit > 0 {
 		reserve = min(reserve, max(limit, uint64(len(ids))))
 	}
-	read := func(tokens []tokenizer.TokenID, from *deviceKVCache) (*deviceKVCache, error) {
+	read := func(start, end int, from *deviceKVCache) (*deviceKVCache, error) {
+		tokens := ids[start:end]
+		inputs := projected
+		if projected != nil {
+			if start > 0 {
+				inputs = projectedTail(*projected, start, len(ids))
+			} else if end < len(ids) {
+				inputs = projected.Span(0, end)
+			}
+		}
 		next, err := r.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{
-			Tokens: tokens, Past: from, Projected: projected, Reserve: uint32(min(reserve, math.MaxUint32)),
+			Tokens: tokens, Past: from, Projected: inputs, Reserve: uint32(min(reserve, math.MaxUint32)),
 		}}, plan)
 		if err != nil {
 			return nil, err
@@ -154,18 +163,23 @@ func (r heldRunner) readDevicePromptLocked(
 		return next[0], nil
 	}
 	turn := r.lastTurnStart(ids)
-	if !keep || projected != nil || turn <= cached || turn < r.promptBoundaryTokens || !r.hasRecurrentCache() {
-		end, err := read(ids[cached:], past)
+	if projected != nil {
+		turn = mediaEnd(*projected, len(ids))
+	} else if turn < r.promptBoundaryTokens || !r.hasRecurrentCache() {
+		turn = 0
+	}
+	if !keep || turn <= cached {
+		end, err := read(cached, len(ids), past)
 		return end, nil, err
 	}
-	boundary, err := read(ids[cached:turn], past)
+	boundary, err := read(cached, turn, past)
 	if err != nil {
 		return nil, nil, err
 	}
 	// The turn's header is marked as the read is (promptReadPlan), unless one token, a decode step's append, which a
 	// kept decode session replays (a 16K Flash-Next prompt's header of 7 tokens: 68 ms against 183).
 	plan.promptExperts = len(ids)-turn > 1 && r.offloadsExperts()
-	end, err := read(ids[turn:], boundary)
+	end, err := read(turn, len(ids), boundary)
 	if err != nil {
 		return nil, nil, errors.Join(err, boundary.Release())
 	}

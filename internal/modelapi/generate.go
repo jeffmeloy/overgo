@@ -291,7 +291,7 @@ func (inputs ProjectedInputs) BlocksSplit() bool { return inputs.blocksSplit }
 // device reads in parts. Visual expert blocks, which no device prompt reads, are not carried, and bidirectional
 // blocks only by a chunk that holds every one whole.
 func (inputs ProjectedInputs) Span(start, count int) *ProjectedInputs {
-	result := &ProjectedInputs{continues: start > 0}
+	result := &ProjectedInputs{continues: inputs.continues || start > 0, blocksSplit: inputs.blocksSplit}
 	for _, override := range inputs.EmbeddingOverrides {
 		if index := int(override.TokenIndex) - start; index >= 0 && index < count {
 			result.EmbeddingOverrides = append(result.EmbeddingOverrides, EmbeddingOverride{TokenIndex: uint32(index), Embedding: override.Embedding})

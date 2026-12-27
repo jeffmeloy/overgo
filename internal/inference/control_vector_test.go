@@ -281,6 +281,18 @@ func TestRequestStateEntersTheCacheSignature(t *testing.T) {
 			t.Fatal("scale missing from identity")
 		}
 	})
+	t.Run("media", func(t *testing.T) {
+		saved := options
+		defer func() { options = saved }()
+		options.ProjectedInputs = &modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: make([]float32, r.spec.EmbeddingLength)}}}
+		run(t, false)
+		run(t, true)
+		options.Control = nil
+		run(t, false)
+		options.LoRA = slices.Clone(options.LoRA)
+		options.LoRA[0].Scale = 1
+		run(t, false)
+	})
 	t.Run("failed", func(t *testing.T) {
 		options.PromptTokenIDs = []tokenizer.TokenID{}
 		options.LoRA[0].Scale = 0.125

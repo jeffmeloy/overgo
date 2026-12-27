@@ -7,6 +7,7 @@ import (
 	"testing"
 	"weak"
 
+	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
@@ -113,34 +114,38 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 }
 
 func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
-	signature := projectedInputsSignature(modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
-		TokenIndex: 1, Embedding: []float32{1, 2},
-	}}})
-	entry := &cachedPrompt{
-		Tokens: []tokenizer.TokenID{1, 2}, Cache: &KVCache{},
-		HasProjection: true, ProjectionSignature: signature,
+	runner := openPromptCacheHostRunner(t)
+	row := make([]float32, runner.spec.EmbeddingLength)
+	row[0] = 1
+	var read modelapi.PromptEvaluation
+	opts := modelapi.GenerateOptions{
+		PromptTokenIDs: []tokenizer.TokenID{1, 2}, MaxNewTokens: 1, CachePrompt: true, MinCacheReuse: 2,
+		ProjectedInputs:   &modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 1, Embedding: row}}},
+		OnPromptEvaluated: func(p modelapi.PromptEvaluation) { read = p },
 	}
-	runner := &Runner{}
-	heldForTest(runner).promptCaches = []*cachedPrompt{entry}
-	selected, cached := heldForTest(runner).selectProjectedPromptCache(
-		[]tokenizer.TokenID{1, 2}, signature, 2,
-	)
-	if selected != entry || cached != 2 {
-		t.Fatalf("selected/cached = %p/%d", selected, cached)
+	check := func(want int) {
+		t.Helper()
+		read = modelapi.PromptEvaluation{}
+		_, _, err := runner.Generate(t.Context(), "", opts)
+		testcheck.NoError(t, err)
+		if read.Tokens != len(opts.PromptTokenIDs) || read.Cached != want {
+			t.Fatalf("read %+v, want %d cached", read, want)
+		}
 	}
-	other := projectedInputsSignature(modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
-		TokenIndex: 1, Embedding: []float32{1, 3},
-	}}})
-	if selected, cached = heldForTest(runner).selectProjectedPromptCache(
-		[]tokenizer.TokenID{1, 2}, other, 2,
-	); selected != nil || cached != 0 {
-		t.Fatalf("different media reused cache = %p/%d", selected, cached)
-	}
-	if selected, cached = heldForTest(runner).selectProjectedPromptCache(
-		[]tokenizer.TokenID{1, 2, 3}, signature, 2,
-	); selected != nil || cached != 0 {
-		t.Fatalf("projected prefix reused cache = %p/%d", selected, cached)
-	}
+	check(0)
+	check(2)
+	runner.program.Identity.Recipe = testcheck.Must(artifact.IdentifyBytes(artifact.KindRecipe, []byte("changed")))(t)
+	check(0)
+	row[0] = 2
+	check(0)
+	// The previous prompt ended on the media itself, with no separate boundary.
+	opts.PromptTokenIDs = append(opts.PromptTokenIDs, 3)
+	check(0)
+	opts.PromptTokenIDs[2] = 4
+	check(2)
+	opts.MinCacheReuse = 3
+	opts.PromptTokenIDs[2] = 5
+	check(0)
 }
 
 // With no decode, a host request can exercise prompt admission without a device.

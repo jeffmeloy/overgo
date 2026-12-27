@@ -12,6 +12,18 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "frame-pipe",
+          "title": "Decode Studio and Wan frames without compressing the local pipe or accepting a truncated picture.",
+          "verify": "go test -count=1 ./internal/media -run '^TestVideoFrameBoundaries$'",
+          "files": [
+            "internal/media/video.go",
+            "internal/media/video_test.go",
+            "internal/media/process_lifecycle_model_test.go",
+            "internal/latentvideo/edit_form.go"
+          ],
+          "rationale": "A saved 214-frame continuation took 1.14 s to read. The pipe accepted a partial second PNG and deadlocked after a corrupt frame with unread output. Share the frame reader with source edits. Keep exact pixels, crop, frame limit, clean EOF and process cleanup. Check both malformed streams and compare full decoded pixels and times on the saved H3 and Wan clips."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

@@ -12,6 +12,22 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "neutral-direction",
+          "title": "Offer a neutral camera direction for an audio-driven presenter without changing existing projects.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioCastCues$'",
+          "files": [
+            "internal/bookstudio/performance.go",
+            "internal/bookstudio/presenter.go",
+            "internal/bookstudio/recording.go",
+            "internal/bookstudio/recording_test.go",
+            "internal/server/webui/performance.js",
+            "internal/server/webui/mod/bookstudio.js",
+            "internal/server/webui_browser_cast_cues_test.go",
+            "README.md"
+          ],
+          "rationale": "The neutral Ines take avoids the false openings but pushes in, so make it optional. Preserve the exact old prompt by default. Apply the choice to the selected speaker’s preview, recorded turn and script line across continuations. Keep cues, listener, the original audio and other takes intact. Show the limited evidence and advise previewing. Check saved requests after reload and avoid merging different directions."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

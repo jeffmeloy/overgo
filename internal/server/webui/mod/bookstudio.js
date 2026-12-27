@@ -19,7 +19,7 @@ export const studio = (function () {
       // Native module loads are pending work even between API calls.
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
-        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline, pictureMonitor }, { studioCanvas }, { scriptReader },
+        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline, pictureMonitor, syncPicture }, { studioCanvas }, { scriptReader },
         { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage, firstAfter, atSample }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
@@ -830,9 +830,7 @@ export const studio = (function () {
           if (!video?.readyState) return;
           const hold = audio.paused || at < shot.from || at >= shot.to;
           const time = Math.max(0, (Math.min(at, shot.to) - shot.from + (shot.skip || 0)) / rate);
-          if (hold) video.pause();
-          if (Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = Math.min(time, video.duration);
-          if (!hold && video.paused && !video.ended) video.play().catch(error => { status.textContent = error.message; });
+          syncPicture(overgo, video, Math.min(time, video.duration), hold, status);
         }
         function seek(at, play, until = samples, repeat) {
           const next = mix[firstAfter(mix, at, p => p.to)];

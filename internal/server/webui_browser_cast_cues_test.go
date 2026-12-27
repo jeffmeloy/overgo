@@ -89,6 +89,29 @@ func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
 	request(0, blue, mix, "directly to camera")
 	request(1, red, reply, "From 0.250000 to 1.000000 seconds, expression: smile. gaze: left. gesture: wave.")
 	settle(`get("Current performance").textContent.startsWith("Blue speaking") && get("Source recording").readyState>0`)
+	// Two paused samples twenty milliseconds apart straddle frame six.
+	// Wait for the audio seek to reach the monitor before checking the
+	// muted video. A playback drift allowance would leave frame five up.
+	settle(`get("Recorded performance")?.readyState>=2`)
+	for _, at := range []int{240, 260, 240} {
+		check(fmt.Sprintf(`(async () => {
+  const audio = get("Source recording"), video = get("Recorded performance");
+  const target = %d / 1000;
+  await new Promise(resolve => {
+    audio.addEventListener("seeked", resolve, { once:true });
+    audio.currentTime = target;
+  });
+  return audio.paused && video.paused && video.muted && !audio.muted && video.currentTime === target;
+})()`, at))
+		settle(fmt.Sprintf(`(() => {
+  const video = get("Recorded performance");
+  if (video.seeking || video.readyState < 2) return false;
+  const frame = new VideoFrame(video);
+  const index = Math.round(frame.timestamp * 24 / 1e6);
+  frame.close();
+  return index === %d;
+})()`, at*24/1000))
+	}
 	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `
   window.first = get("Source recording"); first.currentTime = 2; first.play()`, "userGesture": true}, nil))
 	settle(`get("Source recording")!==first && !get("Source recording").paused && get("Recorded performance").muted &&

@@ -2,11 +2,16 @@ import { studioMenu } from "./studio_navigation.js";
 import { joinReview } from "./join_review.js";
 import { sectionDirection } from "./recording_sections.js";
 
-function syncPicture(overgo, video, time, paused) {
+export function syncPicture(overgo, video, time, paused, status) {
   if (!video.src) return;
-  if (paused || Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = time;
+  // A tiny scrub can cross a closure. Tolerate drift only during playback
+  // and avoid restarting a seek on every refresh of a held picture.
+  if (Math.abs(video.currentTime - time) > (paused ? 0 : 1 / 24)) video.currentTime = time;
   if (paused) video.pause();
-  else if (video.paused && !video.ended) overgo.quiet(video.play(), "A scrub or new shot can interrupt muted playback.");
+  else if (video.paused && !video.ended) {
+    if (status) video.play().catch(error => { status.textContent = error.message; });
+    else overgo.quiet(video.play(), "A scrub or new shot can interrupt muted playback.");
+  }
 }
 
 // The timeline and the source recording use different clocks. Each caller

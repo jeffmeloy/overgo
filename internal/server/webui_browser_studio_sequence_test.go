@@ -24,7 +24,7 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	requireWebUILane(t, "edit a two-speaker sequence in Chromium and decode the exported cut")
 	h, _ := studioFixture(t)
 	ctx := t.Context()
-	const rate = 48000
+	const rate = 44100
 	const fps = 24
 	pcm := make([]float32, 3*rate)
 	for i := range pcm {
@@ -42,7 +42,7 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 		testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Path: ffmpeg, Args: args}))(t)
 		return shotAttachment(t, h, media.MP4MediaType, testcheck.Must(os.ReadFile(path))(t))
 	}
-	shots := []artifact.ID{clip("blue"), clip("red"), clip("yellow,drawbox=c=cyan:t=fill:enable='gte(n,12)'")}
+	shots := []artifact.ID{clip("blue"), clip("red"), clip("yellow,drawbox=c=cyan:t=fill:enable='gte(n,12)+eq(n,9)'")}
 	insert := clip("white,drawbox=c=black:t=fill:enable='gte(n,9)'")
 	first, second := wav(pcm[:rate]), wav(pcm[rate:])
 	portrait := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 160, 90, color.RGBA{G: 255, A: 255}))
@@ -88,7 +88,7 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	settle(`!get("Cutaway movie").hidden && get("Cutaway movie").readyState>0 && get("Cutaway movie").muted && get("Original picture").muted && !get("Timeline sound").muted`)
 	check(`hit("Unlock sound")`)
 	settle(`btn("Lock sound") && !btn("Move scene").disabled`)
-	check(`(set("Timeline shot","recording/96000"),true)`)
+	check(`(set("Timeline shot","recording/88200"),true)`)
 	settle(`get("Timeline sound").readyState>0 && get("Timeline sound").currentTime===1`)
 	check(`!!btn("Hold current frame") && hit("Lock picture")`)
 	settle(`btn("Unlock picture") && get("Original picture").readyState>=2 && btn("Hold current frame")?.disabled`)
@@ -96,8 +96,21 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	settle(`btn("Lock picture") && get("Timeline sound").currentTime===1`)
 	// Hold the cyan frame over part of the yellow opening. The trim below
 	// removes the first half of the hold. Slip leaves the insert in place.
-	check(`(set("Picture in",.125),set("Picture out",.375),scrub(36000),true)`)
-	settle(`get("Original picture").currentTime===.75 && !btn("Hold current frame").disabled`)
+	check(`(set("Snap to","Frame"),scrub(5512),hit("Set in") && hit("Set out") &&
+		get("Picture in").valueAsNumber===5512/44100 && get("Picture out").valueAsNumber===4/24)`)
+	check(`(() => {
+		const seek=get("Scrub timeline");
+		const step=key=>!seek.dispatchEvent(new KeyboardEvent("keydown",{key,cancelable:true}));
+		scrub(42262);
+		if (!step("ArrowRight") || seek.value!=="42262" || !hit("Set out") || get("Picture out").valueAsNumber!==1) return false;
+		scrub(14700);
+		return step("ArrowLeft") && seek.value==="12862" && step("ArrowRight") && seek.value==="14700" &&
+			hit("Set out") && get("Picture out").valueAsNumber===16537/44100;
+	})()`)
+	// Frame 9 is a cyan flash outside the retained edit. Its mark
+	// is at 16537.5 samples. Seeking to the integer sample freezes yellow.
+	check(`(scrub(16537),true)`)
+	settle(`Math.floor(get("Original picture").currentTime*24)===9 && !btn("Hold current frame").disabled`)
 	check(`hit("Hold current frame")`)
 	settle(`get("Sequence tracks").textContent.includes("Insert") && get("Timeline sound").currentTime===1`)
 	check(`(scrub(12000),true)`)
@@ -106,10 +119,10 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	settle(`!get("Sequence tracks").textContent.includes("Insert") && !!btn("Hold current frame")`)
 	check(`hit("Redo the last change")`)
 	settle(`get("Sequence tracks").textContent.includes("Insert") && get("Timeline sound").currentTime===1`)
-	check(`(set("Snap to","Word"),scrub(23500),get("Scrub timeline").value==="24000" && hit("Split at playhead"))`)
-	settle(`order().length===4 && get("Scrub timeline").max==="23999"`)
+	check(`(set("Snap to","Word"),scrub(21900),get("Scrub timeline").value==="22050" && hit("Split at playhead"))`)
+	settle(`order().length===4 && get("Scrub timeline").max==="22049"`)
 	check(`(set("Snap to","Frame"),set("Picture in",.251),hit("Trim shot"))`)
-	settle(`get("Scrub timeline").max==="11999" && get("Timeline sound").currentTime===1.25`)
+	settle(`get("Scrub timeline").max==="11024" && get("Timeline sound").currentTime===1.25`)
 	check(`(set("Slip seconds",-.25),hit("Slip shot"))`)
 	settle(`get("Slip seconds").value==="0" && get("Timeline sound").currentTime===1`)
 	check(`(set("Shot caption","Over here."),hit("Save caption"))`)
@@ -119,10 +132,10 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	check(`hit("Undo the last change")`)
 	settle(`order().length===4`)
 	check(`(set("Snap to","Chapter"),set("Place before","recording/0"),hit("Move scene"))`)
-	const moved = `order()[0]==="recording/96000" && order()[1].startsWith("edit/") && order()[2]==="recording/0" && order()[3]==="recording/48000"`
+	const moved = `order()[0]==="recording/88200" && order()[1].startsWith("edit/") && order()[2]==="recording/0" && order()[3]==="recording/44100"`
 	settle(moved)
 	check(`hit("Undo the last change")`)
-	settle(`order()[0]==="recording/0" && order()[2]==="recording/96000"`)
+	settle(`order()[0]==="recording/0" && order()[2]==="recording/88200"`)
 	check(`hit("Redo the last change")`)
 	settle(moved)
 	check(`!overgo.errors.length && hit("Render preview")`)
@@ -178,9 +191,10 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	if len(heard) < len(expected) || len(heard)-len(expected) >= 1024 {
 		t.Fatalf("decoded %d samples, want %d plus AAC padding", len(heard), len(expected))
 	}
-	for start := 0; start < len(expected); start += rate / fps {
+	for i := range frames {
+		start := i * rate / fps
 		var residual, energy float64
-		for j, v := range expected[start : start+rate/fps] {
+		for j, v := range expected[start : (i+1)*rate/fps] {
 			diff := float64(v - heard[start+j])
 			residual += diff * diff
 			energy += float64(v * v)

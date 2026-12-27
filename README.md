@@ -673,6 +673,14 @@ Studio saves the frame as a still and places it over the selection. The
 audio keeps playing and the take resumes at the end of the selection.
 Use **Restore original picture** to remove the insert.
 
+For a precise hold, set **Snap to** to **Frame**. Focus **Scrub timeline**
+and use the left and right arrow keys to move one frame at a time within
+the shot. **Set out** includes the frame you see, so setting both marks
+on the same frame selects one picture. Check the first frame after the
+hold too. In a 16-second whisper test the hold removed four early mouth
+openings, but the head jumped when motion resumed. Choosing an earlier
+closed-mouth frame with a closer head position reduced the jump.
+
 On one generated portrait at 24 fps, we rendered the same phrase twice
 with H3, then repeated both takes with a closed-lips cue during silence.
 With the phrase delayed by 30 frames, the cue reduced visible mouth

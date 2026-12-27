@@ -12,17 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "frame-marks",
-          "title": "Set inclusive frame marks and step through a pause on the Media Studio timeline.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSequenceEdit$'",
-          "files": [
-            "internal/server/webui/mixed_timeline.js",
-            "internal/server/webui_browser_studio_sequence_test.go",
-            "README.md"
-          ],
-          "rationale": "The continued whisper opened four frames early. Holding the last closed frame removed the openings but introduced the largest head movement in the clip on resumption. Inspect both sides of the edit a frame at a time. With frame snapping, Set out currently adds one sample and rounds back to the same frame as Set in. Include the marked frame, bound the last selection, and prove the edited pixels and sound on export without another draw."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

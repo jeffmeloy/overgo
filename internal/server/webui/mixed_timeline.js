@@ -150,7 +150,12 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         position.textContent = ((s.at + Number(seek.value)) / s.rate).toFixed(3) + " s";
         const c = pictures.find(p => p.from <= sample && sample < p.to);
         showCut(c, sample, s.rate, sound.paused, !!s.clip);
-        syncPicture(overgo, base, (sample + (s.offset || 0)) / s.rate, sound.paused);
+        // A frame mark can fall half a sample before its video timestamp.
+        // Seek inside the displayed frame without moving the audio mark.
+        const source = sample + (s.offset || 0);
+        const time = sound.paused && snap.value === "Frame" && source * 24 % s.rate !== 0 ?
+          (frameAt(source) + 0.5) / 24 : source / s.rate;
+        syncPicture(overgo, base, time, sound.paused);
         updateHold();
       }
       const jump = sample => { sound.currentTime = (start + sample) / s.rate; show(); };
@@ -161,19 +166,30 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const chapterStarts = screens.filter((r, i) => !i || r.chapter !== screens[i - 1].chapter);
       const last = screens.at(-1), duration = last.at + last.samples;
       const boundaries = [...chapterStarts.map(r => r.at), duration];
+      // The renderer takes the first frame at or after a sample. At
+      // 44.1 kHz, rounding a half-sample up would skip that frame.
+      const frameStart = frame => Math.floor(frame * s.rate / 24);
+      const frameAt = at => Math.ceil((at + 1) * 24 / s.rate) - 1;
+      const playhead = () => s.at + Number(seek.value);
       function snapped(sample) {
         if (snap.value === "Chapter") return boundaries.reduce((a, b) => Math.abs(a - sample) <= Math.abs(b - sample) ? a : b);
         if (snap.value === "Word" && words.length) sample = s.at + Math.round((sample - s.at) * words.length / s.samples) * s.samples / words.length;
-        // The renderer takes the first frame at or after a sample. At
-        // 44.1 kHz, rounding a half-sample up would skip that frame.
         if (snap.value === "Frame" || saved.mode === "movie") {
           if (sample === s.at || sample === s.at + s.samples || sample === duration) return sample;
-          return Math.floor(Math.round(sample * 24 / s.rate) * s.rate / 24);
+          return frameStart(Math.round(sample * 24 / s.rate));
         }
         return Math.round(sample);
       }
+      seek.onkeydown = event => {
+        if (snap.value !== "Frame" || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        sound.pause();
+        const frame = frameAt(playhead()) + (event.key === "ArrowLeft" ? -1 : 1);
+        const last = frameAt(s.at + s.samples - 1);
+        jump(Math.max(0, frameStart(Math.min(frame, last)) - s.at));
+      };
       seek.oninput = () => {
-        const at = snapped(s.at + Number(seek.value));
+        const at = snapped(playhead());
         const target = snap.value === "Chapter" && chapterStarts.find(r => r.at === at);
         if (snap.value === "Chapter" && at === duration && last !== s) jumpTo(last.shot, last.samples - 1);
         else if (target && target !== s) jumpTo(target.shot);
@@ -203,7 +219,10 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       };
       const absolute = input => snapped(Math.round(input.valueAsNumber * s.rate) + (scope.value === "Timeline" ? 0 : s.at));
       function mark(input, delta) {
-        const at = snapped(s.at + Number(seek.value) + delta);
+        // The marked picture is included. The stored end is exclusive.
+        const at = snap.value === "Frame" ?
+          Math.max(s.at, Math.min(s.at + s.samples, frameStart(frameAt(playhead()) + delta))) :
+          snapped(playhead() + delta);
         input.value = (at - (scope.value === "Timeline" ? 0 : s.at)) / s.rate;
       }
       const slip = label("input", "Slip seconds", { class: "text", type: "number", step: "any", value: 0 });
@@ -312,7 +331,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         el("div", { class: "row" }, button("Set in", () => mark(from, 0)), button("Set out", () => mark(to, 1)),
           button("Send selection to output", () => output.select(absolute(from), absolute(to))),
           command("Trim shot", "trim", () => ({ from: absolute(from) - s.at, to: absolute(to) - s.at })),
-          command("Split at playhead", "split", () => ({ from: snapped(s.at + Number(seek.value)) - s.at }))),
+          command("Split at playhead", "split", () => ({ from: snapped(playhead()) - s.at }))),
         grid(field("Slip source by (s)", slip), field("Place before", before)),
         el("div", { class: "row" }, command("Slip shot", "slip", () => ({ offset: Math.round(slip.valueAsNumber * s.rate) })),
           command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),

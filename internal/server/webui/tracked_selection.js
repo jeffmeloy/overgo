@@ -70,7 +70,7 @@ export function trackedSelection(overgo, controls) {
         };
         if (!source.isConnected) return;
         if (key === still) alternate.append(finishStill(overgo, controls, id, production, characters));
-        const canvas = s.still && key === still && (!!s.keys || controls.editors.still.length > 0);
+        const canvas = s.still && key === still;
         if (s.keys || canvas) {
           preview = alternateTakes(overgo, controls, {
             selection: s, canvas, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),

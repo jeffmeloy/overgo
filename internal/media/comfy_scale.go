@@ -1,13 +1,17 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"sync"
+	"unsafe"
 
+	"overgo/internal/artifact"
 	"overgo/internal/checked"
 )
 
@@ -94,10 +98,10 @@ func scaleLanczos(picture image.Image, width, height, left, top, croppedWidth, c
 		}
 	}
 	if croppedWidth != width {
-		levels = pillowLanczosRows(levels, croppedWidth, croppedHeight, width)
+		levels = pillowLanczosRows(levels, croppedWidth, croppedHeight, width, RGBChannels)
 	}
 	if croppedHeight != height {
-		levels = pillowLanczosColumns(levels, width, croppedHeight, height)
+		levels = pillowLanczosColumns(levels, width, croppedHeight, height, RGBChannels)
 	}
 	return levels
 }
@@ -209,40 +213,76 @@ func pillowLevel(sum int32) uint8 {
 	return uint8(min(max(sum>>pillowPrecisionBits, 0), UnitLevels))
 }
 
-// pillowLanczosRows resamples each row of a width by height RGB picture to output pixels (ImagingResampleHorizontal_8bpc).
-func pillowLanczosRows(levels []uint8, width, height, output int) []uint8 {
+// pillowLanczosRows resamples each row of a width by height picture to output pixels (ImagingResampleHorizontal_8bpc).
+func pillowLanczosRows(levels []uint8, width, height, output, channels int) []uint8 {
 	windows := pillowLanczosWindows(width, output)
-	resampled := make([]uint8, output*height*RGBChannels)
+	resampled := make([]uint8, output*height*channels)
 	for y := range height {
-		row := levels[y*width*RGBChannels:]
+		row := levels[y*width*channels:]
 		for x, window := range windows {
-			for channel := range RGBChannels {
+			for channel := range channels {
 				sum := int32(1 << (pillowPrecisionBits - 1))
 				for offset, coefficient := range window.coefficients {
-					sum += int32(row[(window.first+offset)*RGBChannels+channel]) * coefficient
+					sum += int32(row[(window.first+offset)*channels+channel]) * coefficient
 				}
-				resampled[(y*output+x)*RGBChannels+channel] = pillowLevel(sum)
+				resampled[(y*output+x)*channels+channel] = pillowLevel(sum)
 			}
 		}
 	}
 	return resampled
 }
 
-// pillowLanczosColumns resamples each column of a width by height RGB picture to output pixels
+// pillowLanczosColumns resamples each column of a width by height picture to output pixels
 // (ImagingResampleVertical_8bpc).
-func pillowLanczosColumns(levels []uint8, width, height, output int) []uint8 {
+func pillowLanczosColumns(levels []uint8, width, height, output, channels int) []uint8 {
 	windows := pillowLanczosWindows(height, output)
-	resampled := make([]uint8, width*output*RGBChannels)
+	resampled := make([]uint8, width*output*channels)
 	for y, window := range windows {
 		for x := range width {
-			for channel := range RGBChannels {
+			for channel := range channels {
 				sum := int32(1 << (pillowPrecisionBits - 1))
 				for offset, coefficient := range window.coefficients {
-					sum += int32(levels[((window.first+offset)*width+x)*RGBChannels+channel]) * coefficient
+					sum += int32(levels[((window.first+offset)*width+x)*channels+channel]) * coefficient
 				}
-				resampled[(y*width+x)*RGBChannels+channel] = pillowLevel(sum)
+				resampled[(y*width+x)*channels+channel] = pillowLevel(sum)
 			}
 		}
 	}
 	return resampled
+}
+
+// EnlargeLanczos filters premultiplied color and coverage together so hidden
+// color behind a transparent edge cannot leak into the enlarged picture.
+func EnlargeLanczos(ctx context.Context, source image.Image, scale int) (*image.RGBA, error) {
+	const channels = RGBChannels + 1
+	size := source.Bounds().Size()
+	width, okW := checked.MulInt(size.X, scale)
+	height, okH := checked.MulInt(size.Y, scale)
+	// A thin strip may fit as a raster but need more memory for the
+	// per-axis windows. Enlargement never widens the filter support.
+	const windowBytes = int(unsafe.Sizeof(pillowWindow{}) + unsafe.Sizeof([2 * lanczosSupport]int32{}))
+	if scale < 2 || !okW || !okH || !checked.PositiveInts(width, height) ||
+		width > artifact.MaxContentBytes/channels/height || max(width, height) > artifact.MaxContentBytes/windowBytes {
+		return nil, errors.New("choose an enlargement that fits one decoded image")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	src := image.NewRGBA(image.Rectangle{Max: size})
+	draw.Draw(src, src.Bounds(), source, source.Bounds().Min, draw.Src)
+	rows := pillowLanczosRows(src.Pix, size.X, size.Y, width, channels)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	pixels := pillowLanczosColumns(rows, width, size.Y, height, channels)
+	// Negative lobes can raise a color channel above its alpha.
+	for i := 0; i < len(pixels); i += channels {
+		for c := range RGBChannels {
+			pixels[i+c] = min(pixels[i+c], pixels[i+RGBChannels])
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &image.RGBA{Pix: pixels, Stride: width * channels, Rect: image.Rect(0, 0, width, height)}, nil
 }

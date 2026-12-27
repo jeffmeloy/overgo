@@ -4,6 +4,7 @@ import { compareStills } from "./still_finish.js";
 // A person or wardrobe take may itself be an aligned upload. Describe
 // the operation recorded with the result, independent of the open form.
 function editMethod(request) {
+  if (request?.enhance) return "Lanczos · " + request.enhance.scale + "×";
   if (request?.character) return "Frontal portrait overlay";
   if (request?.wardrobe) return "Garment warp";
   if (request?.candidate) return "Aligned take composite";
@@ -26,17 +27,24 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const note = text => el("p", { class: "note", text });
   const menu = (label, items, empty) => controlInput({ label, ...pick(items, empty) });
   const { alternates = [] } = production;
-  const kinds = canvas ? [["object", selection.keys ? "Selection or edges" : "Extend canvas"]] :
+  const kinds = canvas ? [] :
     [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]];
+  if (canvas && (selection.keys || editors.still.length)) kinds.push(["object", selection.keys ? "Selection or edges" : "Extend canvas"]);
+  if (canvas) kinds.push(["enhance", "Upscale · Lanczos"]);
   if (!still) kinds.push(["background", "Background"]);
   const background = note("Protect the subject marked in teal and change the background outside it. Foreground strokes and hidden frames stay unchanged.");
   const canEnlarge = r => r.pixels > picture.naturalWidth * picture.naturalHeight;
   if (canvas && editors.still.length) {
     kinds.push(["restyle", "Restyle whole image"]);
-    if (editors.still.some(canEnlarge)) kinds.push(["upscale", "Upscale whole image"]);
+    if (editors.still.some(canEnlarge)) kinds.push(["upscale", "Upscale · Generative redraw"]);
   }
   if (canvas && selection.keys) kinds.push(["person", "Person"], ["wardrobe", "Wardrobe"]);
   const kind = menu("Alternate kind", kinds);
+  const scale = canvas && menu("Image scale", [2, 3, 4].map(n =>
+    [String(n), n + "× · " + n * picture.naturalWidth + " × " + n * picture.naturalHeight]));
+  const enhancement = canvas && el("div", {}, field("Image scale", scale),
+    note("Enlarge the whole image without redrawing it. Transparency is preserved. Compare at actual pixels before applying."));
+  if (scale) scale.onchange = clear;
   const finish = () => kind.value === "restyle" || kind.value === "upscale" ? kind.value : undefined;
   const name = controlInput({ label: "Alternate name", type: "string", placeholder: "Name this edit" });
   const recipes = still ? editors.still : [...editors.clip, ...editors.still.map(r => ({
@@ -129,7 +137,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   function compare(picture, title, previous, request) {
     const applied = request || previous?.inputs?.request;
     const objectEdit = applied?.object;
-    const resized = objectEdit?.extend ? "Extended image" : objectEdit?.finish === "upscale" ? "Upscaled image" : "";
+    const resized = objectEdit?.extend ? "Extended image" : applied?.enhance || objectEdit?.finish === "upscale" ? "Upscaled image" : "";
     clear();
     const portrait = applied?.character && (previous?.inputs?.portrait || portraits[applied.character.presenter]?.file);
     pin(portrait || applied?.wardrobe?.garment || objectEdit?.replacement);
@@ -170,7 +178,13 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     const { mask, request: { object, candidate } } = previous.inputs;
     comparison.append(overgo.fold("Saved edit inputs", false,
       el("div", { class: "preview-text", text: JSON.stringify(previous.inputs, null, 2) })));
-    if (mask && JSON.stringify(mask) !== JSON.stringify(selection)) {
+    if (canvas && applied.enhance) {
+      comparison.append(button("Use saved edit inputs", () => {
+        kind.value = "enhance";
+        scale.value = String(applied.enhance.scale);
+        showMethod();
+      }));
+    } else if (mask && JSON.stringify(mask) !== JSON.stringify(selection)) {
       comparison.append(button("Restore saved mask", () => save(mask)));
     } else if (candidate || object) {
       comparison.append(button("Use saved edit inputs", () => {
@@ -207,6 +221,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       status.textContent = "Enter a nonnegative whole number for the seed."; seed.focus(); return;
     }
     const ask = { film, revision, source, background: kind.value === "background" || undefined };
+    if (kind.value === "enhance") ask.enhance = { method: "lanczos", scale: Number(scale.value) };
     let extend;
     if (canvas && recipe && !finish() && region.value === "extend") {
       extend = Object.fromEntries(edges.map(({ side, input }) => [side, input.valueAsNumber]));
@@ -216,7 +231,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const error = performance?.prepare(ask);
     if (error) { status.textContent = error; return; }
-    const input = ask.character ? null : ask.wardrobe ? performance.garment : recipe ? replacement : take;
+    const input = ask.character || ask.enhance ? null : ask.wardrobe ? performance.garment : recipe ? replacement : take;
     const picked = input && !input.fields.hidden && input.file.files[0];
     let asset = input && !input.fields.hidden && input.saved.value;
     if (input && !recipe && !picked && !asset) {
@@ -225,7 +240,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     pending(new AbortController());
     const { signal } = request;
-    status.textContent = recipe ? "Editing the selection locally…" : "Applying the saved mask…";
+    status.textContent = ask.enhance ? "Enlarging image…" : recipe ? "Editing the selection locally…" : "Applying the saved mask…";
     try {
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
@@ -233,8 +248,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
         remove: (canvas ? !finish() && region.value === "remove" : !removal.hidden && erase.checked) || undefined, extend, finish: finish(),
         instruction: text, replacement: asset || undefined };
       else if (ask.wardrobe) ask.wardrobe.garment = asset;
-      else if (!ask.character) ask.candidate = asset;
-      const title = recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
+      else if (input) ask.candidate = asset;
+      const title = ask.enhance ? editMethod(ask) : recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
       const result = await api.post("/bookstudio/alternate", ask, { signal });
       if (preview.isConnected && !signal.aborted) compare(result, title, null, ask);
     } catch (err) {
@@ -257,13 +272,17 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
         const recipe = recipes.find(r => r.choice[0] === option.value);
         option.disabled = !!finish() && (!recipe || kind.value === "upscale" && !canEnlarge(recipe));
       }
-      if (editor.selectedOptions[0]?.disabled) editor.value = [...editor.options].find(o => !o.disabled).value;
+      if (!method.hidden && !editor.selectedOptions[0]?.matches(":enabled")) {
+        editor.value = [...editor.options].find(o => !o.disabled)?.value || "";
+      }
     }
     const selected = recipes.find(r => r.choice[0] === editor.value);
     const native = performance?.show(kind.value);
-    manual.hidden = !!selected || !!native;
+    const enhancing = kind.value === "enhance";
+    if (enhancement) enhancement.hidden = !enhancing;
+    manual.hidden = enhancing || !!selected || !!native;
     local.hidden = !selected;
-    destinations.hidden = false;
+    destinations.hidden = enhancing;
     if (canvas && selected) {
       removal.hidden = true;
       area.hidden = composite.hidden = !!finish();
@@ -297,7 +316,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card(canvas ? "Canvas · Edit image" : "Timeline · Alternate takes",
     note(label + " · " + range + " · Preview before applying."),
-    grid(field("Edit", kind), field("Name", name), method, performance?.methods), background, manual, local, performance?.host,
+    grid(field("Edit", kind), field("Name", name), method, performance?.methods), enhancement, background, manual, local, performance?.host,
     destinations, row(preview, cancel), status, comparison,
     saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.kind === "still" ? "Version" : a.shot || "Library"), () => compare(a.picture, a.name, a)))));
   return { host, clear };

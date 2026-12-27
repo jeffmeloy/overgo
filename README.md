@@ -620,6 +620,15 @@ aligned voice guide drives the performance while the original mix stays in
 the export. Preview the result before rendering a long track. Speech timing
 and full-song singing quality still need separate evaluation.
 
+### Image enhancement
+
+On the project image, choose **Canvas → Edit image → Upscale · Lanczos**.
+Pick 2×, 3× or 4×, then **Preview alternate**. Use **Actual pixels** to
+inspect edges before choosing **Use as project image**. Lanczos preserves
+transparency and needs no model, prompt or mask. The original stays in
+**Image version**. **Upscale · Generative redraw** is available when an
+image editor has a larger canvas and may change fine details.
+
 ### Video enhancement
 
 In **Media Studio → Video** or **Generation**, open **Video enhancement** on

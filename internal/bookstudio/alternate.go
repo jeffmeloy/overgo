@@ -24,23 +24,35 @@ import (
 // garment or prop that guided it. Only pixels inside the saved mask enter
 // the alternate. The decision to use the result is a separate project edit.
 type askAlternate struct {
-	Film       string         `json:"film"`
-	Revision   int            `json:"revision"`
-	Source     artifact.ID    `json:"source"`
-	Background bool           `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
-	Candidate  artifact.ID    `json:"candidate,omitzero" says:"An already aligned take."`
-	Object     *objectEdit    `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
-	Character  *characterEdit `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
-	Wardrobe   *wardrobeEdit  `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
+	Film       string            `json:"film"`
+	Revision   int               `json:"revision"`
+	Source     artifact.ID       `json:"source"`
+	Background bool              `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
+	Candidate  artifact.ID       `json:"candidate,omitzero" says:"An already aligned take."`
+	Enhance    *stillEnhancement `json:"enhance,omitzero" says:"Preview an enlargement of the current project image without redrawing it."`
+	Object     *objectEdit       `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
+	Character  *characterEdit    `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
+	Wardrobe   *wardrobeEdit     `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
+}
+
+type stillEnhancement struct {
+	Method string `json:"method" says:"Use lanczos to preserve the original composition."`
+	Scale  int    `json:"scale" says:"Multiply both dimensions by 2, 3 or 4."`
 }
 
 func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 	s := find(p.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
 	choices := 0
-	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil} {
+	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil, ask.Enhance != nil} {
 		if supplied {
 			choices++
 		}
+	}
+	if e := ask.Enhance; e != nil {
+		if choices != 1 || ask.Background || !ask.Source.Valid() || ask.Source != p.Still || e.Method != "lanczos" || e.Scale < 2 || e.Scale > 4 {
+			return nil, errors.New("choose Lanczos at 2×, 3× or 4× on the current project image alone")
+		}
+		return nil, nil
 	}
 	whole := ask.Object.wholeImage()
 	if ask.Background && (whole || ask.Character != nil || ask.Wardrobe != nil) {
@@ -94,6 +106,17 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	original, _, err := st.file(ctx, ask.Source)
 	if err != nil {
 		return artifact.ID{}, err
+	}
+	if e := ask.Enhance; e != nil {
+		source, err := editImage(original)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		out, err := media.EnlargeLanczos(ctx, source, e.Scale)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		return st.keepPicture(ctx, out)
 	}
 	var edited []byte
 	var kind string
@@ -374,7 +397,7 @@ func (st *Studio) checkAlternates(ctx context.Context, f *Film, prior Production
 			// Snapshot the reviewed source before this change. The selection
 			// may change later, and full-image edits can have no mask.
 			ask := inputs.Request
-			if ask.Source != a.Source || ask.Film != f.ID || ask.Revision != f.Revision || !version && ask.Object.wholeImage() {
+			if ask.Source != a.Source || ask.Film != f.ID || ask.Revision != f.Revision || !version && (ask.Object.wholeImage() || ask.Enhance != nil) {
 				return ErrChanged
 			}
 			mask, err := ask.selection(prior)

@@ -32,7 +32,20 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	}
 	red, blue, green := color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255}, color.RGBA{G: 255, A: 255}
 	source, ref := solid(80, 60, red), solid(80, 60, blue)
-	paint, large := solid(80, 60, green), solid(160, 120, blue)
+	paint := solid(80, 60, green)
+	cutout := image.NewNRGBA(image.Rect(0, 0, 160, 120))
+	for y := range cutout.Rect.Dy() {
+		for x := range cutout.Rect.Dx() {
+			if x < 80 {
+				cutout.Set(x, y, blue)
+			} else {
+				cutout.SetNRGBA(x, y, color.NRGBA{R: 255})
+			}
+		}
+	}
+	var encoded bytes.Buffer
+	testcheck.NoError(t, png.Encode(&encoded, cutout))
+	large := shotAttachment(t, h, media.PNGMediaType, encoded.Bytes())
 	ink := color.RGBA{R: 32, G: 32, B: 32, A: 255}
 	styled, enlargedInput := solid(80, 60, ink), solid(160, 120, ink)
 	clip := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 24, 24))
@@ -132,6 +145,23 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	open()
 	check(`selected()==="` + large.String() + `" && get("Image version").options.length===4 &&
 	  ![...get("Alternate kind").options].some(o=>o.value==="upscale")`)
+	check(`(set("Alternate kind","enhance"),set("Image scale","3"),
+	  get("Image scale").selectedOptions[0].text.includes("480 × 360") && (press("Preview alternate"),true))`)
+	settle(`get("Upscaled image")?.naturalWidth===480 && has("Use as project image")`)
+	if current().Production.Still != large || len(ws.executed) != 3 {
+		t.Fatal("Lanczos preview changed the project or ran the editor")
+	}
+	check(`(press("Use as project image"),true)`)
+	settle(`get("Selection picture")?.naturalWidth===480 && get("Image version")?.options.length===5`)
+	result := read(current().Production.Still)
+	r, _, b, a := result.At(240, 100).RGBA()
+	_, _, _, clear := result.At(470, 100).RGBA()
+	if result.Bounds() != image.Rect(0, 0, 480, 360) || clear != 0 || r != 0 || b != a || a == 0 || a == 65535 {
+		t.Fatalf("wrong dimensions or transparent edge: %v, red %d blue %d alpha %d clear %d", result.Bounds(), r, b, a, clear)
+	}
+	check(`(set("Image version","` + large.String() + `"),press("Restore image"),true)`)
+	settle(`selected()==="` + large.String() + `" && has("Compare Lanczos · 3× · Version")`)
+	check(`(press("Compare Lanczos · 3× · Version"),press("Use saved edit inputs"),get("Image scale").value==="3")`)
 	check(`(set("Image version","` + source.String() + `"),press("Restore image"),true)`)
 	settle(`selected()==="` + source.String() + `" && has("Compare green jacket · Version")`)
 	check(`(press("Compare green jacket · Version"),press("Use saved edit inputs"),
@@ -143,10 +173,10 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	settle(`panel.querySelector('img[alt="Ines, coat"]')?.naturalWidth===80`)
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
-	check(`selected()==="` + approved.String() + `" && get("Image version").options.length===4 && !overgo.errors.length`)
+	check(`selected()==="` + approved.String() + `" && get("Image version").options.length===5 && !overgo.errors.length`)
 	f := current()
 	versions := f.Production.Alternates
-	if len(versions) != 3 || f.Made["picture/ines/coat"].File != approved || f.Production.Still != approved ||
+	if len(versions) != 4 || f.Made["picture/ines/coat"].File != approved || f.Production.Still != approved ||
 		!reflect.DeepEqual(f.Production.Selections, start.Production.Selections) || !reflect.DeepEqual(versions[0].Inputs.Mask, mask) ||
 		versions[0].Inputs.Request.Object.Instruction != "green jacket" || versions[0].Inputs.Request.Object.Seed != 37 ||
 		versions[1].Source != approved || versions[1].Picture != styled || versions[1].Inputs.Request.Object.Instruction != "ink" ||

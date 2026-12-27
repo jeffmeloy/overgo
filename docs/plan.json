@@ -12,22 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "still",
-          "title": "Preview a non-generative Lanczos enlargement of the project image and keep it as a reversible version.",
-          "verify": "go test -count=1 ./internal/media -run '^TestScaleMatchesComfyUIsImageScale$' && OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
-          "files": [
-            "internal/media/comfy_scale.go",
-            "internal/media/comfy_scale_test.go",
-            "internal/bookstudio/alternate.go",
-            "internal/bookstudio/object_edit.go",
-            "internal/server/webui/alternate_takes.js",
-            "internal/server/webui/tracked_selection.js",
-            "internal/server/webui_browser_studio_finish_test.go",
-            "README.md"
-          ],
-          "rationale": "Use the existing source, alternate, actual-pixel comparison and approval paths. Offer 2×, 3× and 4× with exact dimensions and no editor, prompt or mask. Keep the generative redraw distinct. Resample premultiplied color and alpha together. Reject invalid or oversized canvases before allocating, preserve the source and test approval, restore and saved inputs."
-        },
-        {
           "id": "bundles",
           "title": "Resolve the two pinned Kandinsky GGUF bundles with the existing Go artifact and tensor readers.",
           "verify": "go test -count=1 ./internal/modelartifact -run '^TestKandinskySuperResolutionBundles$'",
@@ -49,10 +33,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Reuse ClipFinish, device worker, NVIDIA runtime admission and media.Sharpen. Process a single RGB frame directly without a video round trip, compare against the binding and retain alpha or explain a refusal. Keep denoise and deblur independent of 2×, 3× and 4× enlargement. Compare lettering, faces, texture and transparency to Lanczos before adopting an image default. Offer optional sharpening after resizing. Keep missing runtimes and memory limits local to the selected method.",
-          "depends_on": [
-            "studio-enhancement/still"
-          ]
+          "rationale": "Reuse ClipFinish, device worker, NVIDIA runtime admission and media.Sharpen. Process a single RGB frame directly without a video round trip, compare against the binding and retain alpha or explain a refusal. Keep denoise and deblur independent of 2×, 3× and 4× enlargement. Compare lettering, faces, texture and transparency to Lanczos before adopting an image default. Offer optional sharpening after resizing. Keep missing runtimes and memory limits local to the selected method."
         },
         {
           "id": "imagesr",
@@ -67,8 +48,7 @@
           ],
           "rationale": "Read kandinsky-imagesr with the original 50 visual blocks, baked conditioning and modulation, FLUX.1-schnell VAE and Q8_0 projections. Validate native-size restoration, 2× and 4× using the same x1 file, creativity 0–8 (default 4), pinned noise, timestep selection, tiles, color and seams. Compare intermediate tensors and full outputs with independent upstream fixtures. Share compatible primitives only after parity. Explain possible invented detail and gate controls on a verified local recipe.",
           "depends_on": [
-            "studio-enhancement/bundles",
-            "studio-enhancement/still"
+            "studio-enhancement/bundles"
           ]
         },
         {
@@ -109,10 +89,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Share the project menu with standalone results and imports. Offer export, comparison at 100%, promotion and bounded cancellable batches. Keep originals and settings by digest. Distinguish preserve, creative redraw and optional hybrid refinement. Show prompts only for methods that accept them. Preserve reference identity, refuse incompatible chained geometry and compare against a single pass.",
-          "depends_on": [
-            "studio-enhancement/still"
-          ]
+          "rationale": "Share the project menu with standalone results and imports. Offer export, comparison at 100%, promotion and bounded cancellable batches. Keep originals and settings by digest. Distinguish preserve, creative redraw and optional hybrid refinement. Show prompts only for methods that accept them. Preserve reference identity, refuse incompatible chained geometry and compare against a single pass."
         },
         {
           "id": "production",

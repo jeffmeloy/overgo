@@ -20,7 +20,7 @@ export const studio = (function () {
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
         { performanceEditor, onCamera, speakerTurns }, { mixedTimeline }, { studioCanvas }, { scriptReader },
-        { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage }] = await Promise.all([
+        { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage, firstAfter, atSample }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
         import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js"),
@@ -588,21 +588,11 @@ export const studio = (function () {
         const context = canvas.getContext("2d"), pixel = at => canvas.width * (at - left) / (right - left);
         const caption = el("p", { class: "note", "aria-label": "Current transcript" });
         const cast = el("p", { class: "note", "aria-label": "Current performance" });
-        const player = el("div"), screen = el("div"), first = shots.find(s => s.clip);
+        const player = el("div"), screen = el("div"), ready = shots.filter(s => s.clip);
         const playhead = el("progress", { class: "recording-position", "aria-label": "Position in recording", max: samples, value: 0 });
         let piece, audio, picture, video, tick, stop = samples, index = -1;
         // Rebuild peak columns only on zoom. Handle drags paint at most one column per pixel.
         const peaks = new Uint8Array(canvas.width), markers = new Set();
-        // The mix and chapter boundaries are ordered on the same sample clock.
-        function firstAfter(rows, time, end) {
-          let lo = 0, hi = rows.length;
-          while (lo < hi) {
-            const mid = Math.floor((lo + hi) / 2);
-            if (end(rows[mid]) <= time) lo = mid + 1;
-            else hi = mid;
-          }
-          return lo;
-        }
         function zoom(start, end) {
           left = start;
           right = end;
@@ -804,6 +794,8 @@ export const studio = (function () {
           context.fillStyle = style.getPropertyValue("--ink");
           for (const x of markers) context.fillRect(x, 0, 2, canvas.height);
         }
+        // Hold the preceding frame through gaps, or the first before playback.
+        const takeAt = at => ready[Math.max(0, firstAfter(ready, at, r => r.from) - 1)];
         function sync() {
           cancelAnimationFrame(tick);
           if (!audio.paused && audio.isConnected) tick = requestAnimationFrame(sync);
@@ -814,14 +806,14 @@ export const studio = (function () {
             audio.pause();
             stop = samples;
           }
-          const turn = ranges.find(r => r.from <= at && at < r.to);
+          const turn = atSample(ranges, at);
           const text = turn?.text || "";
           if (caption.textContent !== text) caption.textContent = text;
           const cue = turn?.performance?.cues?.find(c => c.from <= at - turn.from && at - turn.from < c.to);
           const active = turn?.speaker ? [onCamera(production.presenters.find(p => p.id === turn.speaker), turn.performance?.listener, turn.overlap),
             cue?.gaze, cue?.gesture, cue?.expression].filter(Boolean).join(" · ") : "";
           if (cast.textContent !== active) cast.textContent = active;
-          const shot = shots.findLast(r => r.from <= at && r.clip) || first;
+          const shot = takeAt(at);
           if (picture !== shot) {
             picture = shot;
             video = shot && el("video", { class: "workbench-output", "aria-label": "Recorded performance", src: contentURL(shot.clip) });
@@ -888,7 +880,6 @@ export const studio = (function () {
         const start = Math.round((saved?.from || 0) * rate), end = saved?.to ? Math.round(saved.to * rate) : samples;
         if ((saved?.from || saved?.to) && start >= 0 && start < end && end <= samples) select(start, end);
         else chapter(chapters[0], 0);
-        const ready = shots.filter(s => s.clip);
         const take = studioMenu(overgo, "Recorded take", ready.map((s, i) =>
           [String(i), seconds(s.from) + " – " + seconds(s.to) + (s.approved ? " · Approved" : " · Review")]), ready.findIndex(s => !s.approved));
         const approve = button("Approve recorded take", () => {
@@ -913,7 +904,7 @@ export const studio = (function () {
           last = r.to;
         });
         gap(samples);
-        monitor.show(from.value(), ranges.find(r => r.from <= from.value() && from.value() < r.to), first);
+        monitor.show(from.value(), atSample(ranges, from.value()), takeAt(from.value()));
         return [monitor.stage, card("Recorded performance",
           el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
           cast, caption,

@@ -1,5 +1,21 @@
 import { studioMenu, studioPages } from "./studio_navigation.js";
 
+// Mix pieces, sections, turns and takes share one ordered sample clock.
+export function firstAfter(rows, time, end) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (end(rows[mid]) <= time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function atSample(rows, at) {
+  const row = rows[firstAfter(rows, at, r => r.to)];
+  return row?.from <= at ? row : undefined;
+}
+
 // A section uses the recording editor's handles. Timed lines and repeats
 // become ordinary editable turns, without inserting any sound in the mix.
 export function recordingSections(overgo, { button, grid, edit, importText }, production,
@@ -143,7 +159,7 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
   const time = el("span", { class: "mono" });
   const pages = el("div");
   const byStart = new Map(sections.map((s, i) => [s.from, i]));
-  let selected = -1, first = -1, lastTurn, lastShot, lastStamp, image;
+  let selected = -1, first = -1, lastTurn, lastShot, lastStamp, lastSection, image;
   function cards(page, start) {
     first = start;
     strip.replaceChildren(...page.map((s, i) =>
@@ -175,13 +191,15 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
   }
   function show(at, turn, shot) {
     const second = Math.floor(at / rate);
-    if (lastStamp !== second) {
-      const section = sections.find(s => s.from <= at && at < s.to);
+    const section = atSample(sections, at);
+    if (lastStamp !== second || lastSection !== section) {
+      lastSection = section;
       const now = clock(at);
       stamp.textContent = section ? section.title + " · " + now : now;
       time.textContent = now + " / " + clock(samples);
       lastStamp = second;
-    } else if (lastTurn === turn && lastShot === shot) return;
+    }
+    if (lastTurn === turn && lastShot === shot && facts.firstChild) return;
     lastTurn = turn;
     lastShot = shot;
     const who = turn?.speaker || production.presenter;
@@ -199,13 +217,27 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
     reference.hidden = !source || !!shot && !screen.hidden;
     const active = [who, turn?.overlap].filter(Boolean);
     const names = active.join(" + ");
-    const timing = active.length && active.every(id => track.guides?.[id]?.length) ?
-      (active.length > 1 ? "Separate guides" : "Presenter guide") : track.guide?.length ? "Voice guide" : "Original mix";
+    const lead = track.guides?.[who], other = track.guides?.[turn?.overlap];
+    let timing = lead?.length ? "Presenter guide" : track.guide?.length ? "Voice guide" : "Original mix";
+    let direction = turn?.speaker ? "Preview a phrase and the pause that follows before rendering the whole recording." :
+      "Picture held. Assign a performer to this range to animate a voice.";
+    if (turn?.overlap) {
+      // Match recordingLayers on decoded files, even for differently named uploads.
+      if (!lead?.length || !other?.length) {
+        timing = "Guides needed";
+        const missing = active.filter(id => !track.guides?.[id]?.length);
+        direction = "Save a separate voice guide for " + missing.join(" and ") + " before previewing the overlap.";
+      } else if (lead.length === other.length && lead.every((p, i) => p.file === other[i].file)) {
+        timing = "Identical guides";
+        direction = "Both voices use the same audio. Replace one guide with the other speaker’s isolated voice.";
+      } else {
+        timing = "Separate guides";
+        direction = "Preview both voices together and check each entrance before rendering the overlap.";
+      }
+    }
     facts.replaceChildren(overgo.stat("Soundtrack", production.locks?.sound ? "Full mix · locked" : "Full mix"),
       overgo.stat("Mouth timing", timing), overgo.stat("Performer", names || "Unassigned"));
-    advice.textContent = !turn?.speaker ? "Picture held. Assign a performer to this range to animate a voice." :
-      turn.overlap ? "Preview both voices together and check each entrance before rendering the overlap." :
-      "Preview a phrase and the pause that follows before rendering the whole recording.";
+    advice.textContent = direction;
   }
   return { stage, range, show };
 }

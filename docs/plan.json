@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-monitor",
-      "title": "Show the lip sync director what each recording section can actually play.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Keep the preview on the current section and report missing or identical overlap guides before rendering.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "The monitor suggests a two-voice preview even when the renderer refuses the guides. Match the renderer for missing, identical and distinct tracks. Keep the monitor label accurate across subsecond cuts and across parts of a long recording. Reuse existing browser scenarios."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

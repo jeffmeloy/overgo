@@ -37,6 +37,7 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	}
 	mix := shotAttachment(t, h, media.WAVMediaType, testcheck.Must(media.EncodeWAVPCM16(wave.Samples, rate))(t))
 	create := fmt.Sprintf(`{"title":"Podcast","production":{"mode":"avatar-audio","avatar":%q,"recording":%q,
+ "sections":[{"title":"Opening","from":0,"to":11025},{"title":"Question","from":11025,"to":44100}],
  "presenter":"Blue","presenters":[{"id":"Blue","framing":"bust","layout":"full","portrait":%q,"likeness_consent":true},
  {"id":"Red","framing":"headshot","layout":"full","portrait":%q,"likeness_consent":true}]}}`, ws.capabilities[len(ws.capabilities)-1].Recipe, mix, blue, red)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
@@ -50,6 +51,7 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
  window.panel = document.querySelector('#panel-bookstudio');
 ` + projectControls + `
  window.get = label => inputOf(panel,label);
+ window.previewShows = text => get("Lip sync preview")?.textContent.includes(text);
  window.set = (label,value) => choose(get(label),value);
  window.findTurn = name => [...panel.querySelectorAll("button")].find(b => b.textContent === name && laneShown(b) && !b.disabled);
  window.press = name => {const b=findTurn(name); b.focus(); b.click()};
@@ -58,7 +60,9 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
  })()`)
 	}
 	open()
-	check(`(press("Suggest turns"),true)`)
+	check(`(previewShows("Opening · 00:00") && (get("Recording sections").querySelectorAll("button")[1].click(),true))`)
+	settle(`get("Source recording").currentTime===.25 && previewShows("Question · 00:00")`)
+	check(`(press("Full recording"),press("Suggest turns"),true)`)
 	settle(`get("Turn suggestions")?.textContent.includes("No saved detections")`)
 	check(`(boundary("End",11025),set("Range speaker",""),press("Save range"),true)`)
 	settle(`!!findTurn("Hold · 0.000 s – 0.250 s")`)
@@ -94,12 +98,14 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	settle(`!!findTurn("Unassigned · 0.000 s – 0.250 s")`)
 	check(fmt.Sprintf(`(press("Red · 0.250 s – 1.000 s"),boundary("Start",0),boundary("End",%d),set("Overlap speaker","Blue"),press("Save range"),true)`, end))
 	settle(`!!findTurn("Red + Blue · 0.000 s – 2.250 s") && panel.textContent.includes("separate guides")`)
+	check(`previewShows("Guides needed") && previewShows("Red + Blue")`)
 	for _, g := range []struct {
 		name string
 		data []byte
-	}{{"Red", reply}, {"Blue", wav}} {
+		want string
+	}{{"Red", reply, "Guides needed"}, {"Blue", reply, "Identical guides"}, {"Blue", wav, "Separate guides"}} {
 		check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","` + g.name + `"),attachStudio(panel,"Presenter guide","audio/wav","` + base64.StdEncoding.EncodeToString(g.data) + `"),press("Save guide"),true)`)
-		settle(`panel.textContent.includes("` + g.name + ` · Guide saved")`)
+		settle(`panel.textContent.includes("` + g.name + ` · Guide saved") && previewShows("` + g.want + `")`)
 	}
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()

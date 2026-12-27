@@ -839,7 +839,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) lease(
 		func(ctx context.Context) (Model, error) {
 			// A model about to load takes the card back from the sessions requests left loaded (keep), as a text model
 			// does as it opens; the session being loaded is not ready, so it is not among them.
-			if _, err := ReleaseIdleSessions(ctx); err != nil {
+			if err := prepareLoad(ctx, key); err != nil {
 				var none Model
 				return none, err
 			}

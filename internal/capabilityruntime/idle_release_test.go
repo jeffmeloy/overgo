@@ -93,29 +93,33 @@ func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 	testcheck.NoError(t, borrow(first, 2).Release()) // now most recently used
 	const need = 100
 	memory := devicestats.DeviceMemory{TotalBytes: 200, FreeBytes: need}
-	read := func(context.Context) (devicestats.DeviceMemory, error) { return memory, nil }
-	if n := testcheck.Must(MakeRoom(ctx, card, need, read))(t); n != 0 {
+	fit := LoadFit{Device: card, Need: need, Read: func(context.Context) (devicestats.DeviceMemory, error) { return memory, nil }}
+	if n := testcheck.Must(fit.MakeRoom(ctx))(t); n != 0 {
 		t.Fatalf("exact fit closed %d sessions", n)
 	}
 	memory.FreeBytes--
-	if n, err := MakeRoom(ctx, card, 201, read); err == nil || n != 0 {
+	fit.Need = memory.TotalBytes + 1
+	if n, err := fit.MakeRoom(ctx); err == nil || n != 0 {
 		t.Fatalf("impossible budget closed %d: %v", n, err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
-	if n, err := MakeRoom(cancelled, card, need, func(context.Context) (devicestats.DeviceMemory, error) {
+	fit.Need = need
+	fit.Read = func(context.Context) (devicestats.DeviceMemory, error) {
 		cancel()
 		return memory, nil
-	}); !errors.Is(err, context.Canceled) || n != 0 {
+	}
+	if n, err := fit.MakeRoom(cancelled); !errors.Is(err, context.Canceled) || n != 0 {
 		t.Fatalf("cancelled read closed %d: %v", n, err)
 	}
 	// The other director holds the oldest session. Stop the moment the
 	// driver reports enough room, even with more idle sessions available.
 	reads := 0
-	n := testcheck.Must(MakeRoom(ctx, card, need, func(context.Context) (devicestats.DeviceMemory, error) {
+	fit.Read = func(context.Context) (devicestats.DeviceMemory, error) {
 		reads++
 		memory.FreeBytes = need - 1 + uint64(closed[3].Load())
 		return memory, nil
-	}))(t)
+	}
+	n := testcheck.Must(fit.MakeRoom(ctx))(t)
 	if n != 1 || reads != 2 || closed[3].Load() != 1 {
 		t.Fatalf("released %d across %d reads, oldest closed %d times", n, reads, closed[3].Load())
 	}
@@ -124,7 +128,7 @@ func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 	started, resume := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		_, err := MakeRoom(ctx, card, need, func(context.Context) (devicestats.DeviceMemory, error) {
+		fit.Read = func(context.Context) (devicestats.DeviceMemory, error) {
 			select {
 			case <-resume:
 			default:
@@ -132,7 +136,8 @@ func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 				<-resume
 			}
 			return devicestats.DeviceMemory{TotalBytes: 200, FreeBytes: need - 1 + uint64(closed[2].Load())}, nil
-		})
+		}
+		_, err := fit.MakeRoom(ctx)
 		done <- err
 	}()
 	select {
@@ -147,8 +152,50 @@ func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 		t.Fatal("wrong victim under concurrent use")
 	}
 	testcheck.NoError(t, active.Release())
-	testcheck.Must(MakeRoom(ctx, card, 0, nil))(t)
+	testcheck.Must(ReleaseIdleSessions(ctx))(t)
 	if closed[4].Load() != 1 || closed[1].Load() != 1 || closed[0].Load() != 0 {
 		t.Fatal("unknown peak failed to release only idle sessions")
+	}
+}
+
+// A fast path measured for one pair cannot keep an unknown neighbor, or
+// survive an incompatible workload or a missing driver reading.
+func TestLoadFitOnlyKeepsTheMeasuredPair(t *testing.T) {
+	ctx := t.Context()
+	key := sessionKey{device: "test:0", policy: "image", recipe: testutil.ArtifactID(t, artifact.KindRecipe, "picture")}
+	speech := testutil.ArtifactID(t, artifact.KindRecipe, "speech")
+	for _, change := range []string{"match", "recipe", "peer", "policy", "device", "capacity", "unreadable"} {
+		t.Run(change, func(t *testing.T) {
+			d := testcheck.Must(NewComponentSessionDirector[countedModel]("speech", key.device, 1))(t)
+			t.Cleanup(func() { testcheck.NoError(t, d.Close()) })
+			var closed atomic.Int32
+			entry, _, err := d.leaseEntry(ctx, sessionKey{device: key.device, recipe: speech}, speech, nil, func(context.Context) (countedModel, error) { return countedModel{&closed}, nil })
+			testcheck.NoError(t, err)
+			d.release(entry)
+			reads := 0
+			fit := LoadFit{Device: key.device, Recipe: key.recipe, Policy: key.policy, Beside: speech, Need: 100, Total: 200, Read: func(context.Context) (devicestats.DeviceMemory, error) {
+				reads++
+				if change == "unreadable" {
+					return devicestats.DeviceMemory{}, devicestats.ErrNoDeviceWorker
+				}
+				return devicestats.DeviceMemory{TotalBytes: 200, FreeBytes: 100}, nil
+			}}
+			switch change {
+			case "recipe":
+				fit.Recipe = speech
+			case "peer":
+				fit.Beside = key.recipe
+			case "policy":
+				fit.Policy = "other"
+			case "device":
+				fit.Device = "test:1"
+			case "capacity":
+				fit.Total++
+			}
+			testcheck.NoError(t, prepareLoad(WithLoadFit(ctx, fit), key))
+			if (closed.Load() == 0) != (change == "match") || (reads > 0) != (change == "match" || change == "capacity" || change == "unreadable") {
+				t.Fatalf("released %d sessions after %d driver readings", closed.Load(), reads)
+			}
+		})
 	}
 }

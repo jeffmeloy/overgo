@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"overgo/internal/artifact"
 	"overgo/internal/devicestats"
 )
 
@@ -59,15 +60,45 @@ func ReleasesIdle(release func(context.Context) (int, error)) {
 // projector found 10 MB of the card free for a 72 MB encode); each session loads again on its next request, and a
 // session in use is left as it is.
 func ReleaseIdleSessions(ctx context.Context) (int, error) {
-	return MakeRoom(ctx, "", 0, nil)
+	return LoadFit{}.MakeRoom(ctx)
 }
 
 // sessionUse orders successful leases across model families.
 var sessionUse atomic.Uint64
 
+// LoadFit limits a measured admission to its incoming session and the
+// one idle recipe it was measured beside. The director checks these keys
+// after the store lookup, only when it actually needs to load.
+type LoadFit struct {
+	Device, Policy string
+	Recipe         artifact.ID
+	Beside         artifact.ID
+	Need, Total    uint64
+	Read           func(context.Context) (devicestats.DeviceMemory, error)
+}
+
+type loadFitKey struct{}
+
+// WithLoadFit passes the server's qualification to the load on a cache miss.
+func WithLoadFit(ctx context.Context, fit LoadFit) context.Context {
+	return context.WithValue(ctx, loadFitKey{}, fit)
+}
+
+func prepareLoad(ctx context.Context, key sessionKey) error {
+	fit, ok := ctx.Value(loadFitKey{}).(LoadFit)
+	if ok && fit.Need > 0 && fit.Total > 0 && fit.Read != nil && fit.Beside.Valid() &&
+		fit.Device == key.device && fit.Recipe.Valid() && fit.Recipe == key.recipe && fit.Policy == key.policy {
+		_, err := fit.MakeRoom(ctx)
+		return err
+	}
+	_, err := ReleaseIdleSessions(ctx)
+	return err
+}
+
 type idleCandidate struct {
-	used  uint64
-	evict func(context.Context) (int, error)
+	recipe artifact.ID
+	used   uint64
+	evict  func(context.Context) (int, error)
 }
 
 type idleCollector interface {
@@ -77,7 +108,8 @@ type idleCollector interface {
 // MakeRoom takes the complete admission budget (peak, margin and reserve).
 // Unmeasured loads and explicit handovers release all idle state. Measured
 // callers must supply the device reading again after each retirement.
-func MakeRoom(ctx context.Context, device string, need uint64, read func(context.Context) (devicestats.DeviceMemory, error)) (int, error) {
+func (fit LoadFit) MakeRoom(ctx context.Context) (int, error) {
+	device, need, read := fit.Device, fit.Need, fit.Read
 	idleSessions.Lock()
 	directors := make([]idleReleaser, 0, len(idleSessions.directors))
 	for director := range idleSessions.directors {
@@ -95,16 +127,22 @@ func MakeRoom(ctx context.Context, device string, need uint64, read func(context
 				candidates = source.idleFor(device, candidates)
 			}
 		}
+		if fit.Beside.Valid() && (len(candidates) != 1 || candidates[0].recipe != fit.Beside) {
+			return releaseAll(ctx, directors)
+		}
 		slices.SortFunc(candidates, func(a, b idleCandidate) int { return cmp.Compare(a.used, b.used) })
 		for {
 			if err := ctx.Err(); err != nil {
 				return released, err
 			}
 			memory, err := read(ctx)
-			if err != nil {
-				return released, err
+			if cause := ctx.Err(); cause != nil {
+				return released, cause
 			}
-			if err := ctx.Err(); err != nil {
+			if fit.Beside.Valid() && released == 0 && (err != nil || memory.TotalBytes != fit.Total) {
+				return releaseAll(ctx, directors)
+			}
+			if err != nil {
 				return released, err
 			}
 			if fits, _ := memory.Fits(need); fits {
@@ -121,6 +159,11 @@ func MakeRoom(ctx context.Context, device string, need uint64, read func(context
 			candidates = candidates[1:]
 		}
 	}
+	return releaseAll(ctx, directors)
+}
+
+func releaseAll(ctx context.Context, directors []idleReleaser) (int, error) {
+	released := 0
 	var result error
 	for _, director := range directors {
 		closed, err := director.releaseIdle(ctx)
@@ -184,7 +227,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) idleFor(device string, cand
 			continue
 		}
 		used := entry.used
-		candidates = append(candidates, idleCandidate{used, func(ctx context.Context) (int, error) {
+		candidates = append(candidates, idleCandidate{recipe: key.recipe, used: used, evict: func(ctx context.Context) (int, error) {
 			c.mu.Lock()
 			if err := ctx.Err(); err != nil {
 				c.mu.Unlock()

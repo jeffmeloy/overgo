@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "serving-trials",
-      "title": "Compare retained sessions before enabling the new policy.",
-      "steps": [
-        {
-          "id": "alternate",
-          "title": "Qualify alternating two media capabilities against releasing all idle sessions.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestAlternatingMediaResidency$'",
-          "requires_win": true,
-          "files": [
-            "internal/server",
-            "internal/capabilityruntime",
-            "cmd/evaluate"
-          ],
-          "rationale": "Calibrate 115 percent plus 4 GiB with pre-load free bytes and observed peaks per device, recipe and workload. Keep the rule until a paired win. Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations."
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [

@@ -123,6 +123,41 @@ func (h *Handler) admitPeak(ctx context.Context, peak func() (uint64, error)) (p
 		errResidentFit, required, need, fitMarginPercent, fitPercent, fitReserveBytes, memory.FreeBytes, verdict)
 }
 
+// TestAlternatingMediaResidency qualifies one direction on one environment.
+// The image graph is compiled for this extent and batch. Its process peak
+// was 623060480 bytes, and the driver's free count fell by 1114963968 bytes
+// including context overhead. Apply the existing reserve to the larger one.
+// A different card, workload, idle recipe or unavailable reading falls
+// back to releasing all idle sessions.
+func (h *Handler) mediaLoadFit(ctx context.Context, capability WorkflowCapability) (context.Context, error) {
+	const (
+		environment     = "evidence:sha256:173b804aea3b1c013bec5e94e50438ac3edf2a44022f25bfafa10d99f136891d"
+		simpleDiffusion = "recipe:sha256:4f0b3b9dbad24278519b1a046195978ab0960c52c0b4b40a2d52e0bcec873e9d"
+		drama           = "recipe:sha256:0fbfdd4e2d5443a7ed955c16afb708b8551e196bed89a115e07c96358acabdd7"
+		cardBytes       = 50_917_867_520
+		imageBytes      = 1_114_963_968
+	)
+	if h.host.deviceMemory == nil || capability.Task != recipe.TaskImageGen || capability.Recipe.String() != simpleDiffusion {
+		return ctx, nil
+	}
+	env, err := h.environment.Ran()
+	if err != nil {
+		return nil, fmt.Errorf("media load environment: %w", err)
+	}
+	if env.ID.String() != environment {
+		return ctx, nil
+	}
+	speech, err := artifact.ParseID(drama)
+	if err != nil {
+		return nil, fmt.Errorf("idle speech recipe: %w", err)
+	}
+	need, _, _ := residentFit(imageBytes, devicestats.DeviceMemory{TotalBytes: cardBytes})
+	return capabilityruntime.WithLoadFit(ctx, capabilityruntime.LoadFit{
+		Device: "cuda:0", Recipe: capability.Recipe, Policy: "f32:256x256", Beside: speech,
+		Need: need, Total: cardBytes, Read: h.host.deviceMemory,
+	}), nil
+}
+
 // runDeviceRun runs a workflow, and a device training run where it fits as admitDeviceRun weighs it again as it
 // starts, since what its submission was weighed against may have moved as the runs before it ran: beside the served
 // model, or with the served model parked for it (ParkResident) and restored after it, however it ends. One that fits
@@ -132,6 +167,13 @@ func (h *Handler) runDeviceRun(
 	ctx context.Context, kind WorkflowKind, capability WorkflowCapability,
 	run func(context.Context) (operation.Completion, error),
 ) (operation.Completion, error) {
+	if kind == workflowGeneration {
+		qualified, err := h.mediaLoadFit(ctx, capability)
+		if err != nil {
+			return operation.Completion{}, err
+		}
+		return run(qualified)
+	}
 	if !deviceTrainingRun(kind, capability) {
 		return run(ctx)
 	}

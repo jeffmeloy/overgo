@@ -283,9 +283,7 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 			price.SearchRetained++
 		}
 	}
-	if price.SearchRetained > 0 {
-		price.SearchCardPerFix = price.SearchWall / time.Duration(price.SearchRetained)
-	}
+	price.SearchCardPerFix = cardPerFix(price.SearchWall, price.SearchRetained)
 	next, screened := 0, 0
 	for i, a := range p.Attempts {
 		if i < len(p.Reused) {
@@ -334,9 +332,7 @@ func (e presenceExport) price(run *searchBaseline) (*lessonPrice, error) {
 	}
 	price.Net = price.Gained - price.Lost
 	price.ChargedWall = p.CardWall + price.ReusedWall
-	if price.Retained > 0 {
-		price.CardPerFix = price.ChargedWall / time.Duration(price.Retained)
-	}
+	price.CardPerFix = cardPerFix(price.ChargedWall, price.Retained)
 	price.WithinBudget = price.ChargedWall <= scopedCardWall
 	// The strategy also owes the complete screen and its work budget.
 	price.Qualifies = !editorRule(p.Protocol.Rule) && p.Stopped == "" && price.WithinBudget && price.Net >= 4

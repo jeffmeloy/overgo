@@ -12,16 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "paired-verdict",
-          "title": "Give every two-arm comparison one count, one cost and one verdict.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestPairedArmVerdictAndCost$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "The win-loss-tie count is written 4 times (preset_admission.go:66, 3 more), cost per fix 3. Make one count and one ArmCost: output tokens, tool calls and card seconds per solved task over every attempt, per task source and exposure class, the sealed one refused, none when no task is solved. Verdict: exact grouped sign test at falseGain, SignPower printed first, inapplicable where it finds no win count; a no-loss reading prints its least detectable rate. New cmd/evaluate file: repair_worker.go is hashed."
-        },
-        {
           "id": "request-state",
           "title": "Bind per-request state once, inside the cache signature.",
           "verify": "go test -count=1 ./internal/inference -run '^TestRequestStateEntersTheCacheSignature$'",
@@ -396,10 +386,7 @@
             "internal/model",
             "internal/inference"
           ],
-          "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test.",
-          "depends_on": [
-            "shared-foundations/paired-verdict"
-          ]
+          "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test."
         }
       ]
     },
@@ -670,8 +657,7 @@
           ],
           "rationale": "Compare Muse Glimmer Q6_K with Qwen3.8-27B and Qwen4-35B-A3B. Freeze eligible first-wave ranks, worker policies per model, hints, reasoning effort, context-derived output limits, power and cost ceiling first. Dry-run on previously read ranks. Use fresh first-wave ranks once under the frozen protocol only if powered. Report by exposure class. Assign repair roles only from fresh paired results. Keep the second wave sealed.",
           "depends_on": [
-            "muse-glimmer/serve",
-            "shared-foundations/paired-verdict"
+            "muse-glimmer/serve"
           ]
         },
         {
@@ -685,8 +671,7 @@
           ],
           "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test.",
           "depends_on": [
-            "dory/loops",
-            "shared-foundations/paired-verdict"
+            "dory/loops"
           ]
         },
         {
@@ -700,8 +685,7 @@
           ],
           "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win.",
           "depends_on": [
-            "claims/recurrent-edit",
-            "shared-foundations/paired-verdict"
+            "claims/recurrent-edit"
           ]
         },
         {
@@ -715,8 +699,7 @@
           ],
           "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported.",
           "depends_on": [
-            "saved-state-and-prefix/selector",
-            "shared-foundations/paired-verdict"
+            "saved-state-and-prefix/selector"
           ]
         }
       ]
@@ -772,10 +755,7 @@
             "internal/controlvector",
             "internal/evaluation"
           ],
-          "rationale": "Share the preservation trial’s arm table and scoring. On development data rank each new direction against n unrelated real directions made identically. Choose the least n with 1/(n+1) at or below falseGain. Check strengths 0 and 1. Report norm-matched shuffles and an isotropic arm. Use this panel for the scan. Reserve fresh held prompts and all retention and cost checks for capability-preservation-check. Never retry a failed held candidate.",
-          "depends_on": [
-            "shared-foundations/paired-verdict"
-          ]
+          "rationale": "Share the preservation trial’s arm table and scoring. On development data rank each new direction against n unrelated real directions made identically. Choose the least n with 1/(n+1) at or below falseGain. Check strengths 0 and 1. Report norm-matched shuffles and an isotropic arm. Use this panel for the scan. Reserve fresh held prompts and all retention and cost checks for capability-preservation-check. Never retry a failed held candidate."
         },
         {
           "id": "generated-tasks",
@@ -794,10 +774,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "The repair worker's frozen forecast is always no repair and the harness writes it. Let the proposer of an edit state a probability of success before the trial, stored before any outcome exists, in a new file; repair_presence.go hashes repair_worker.go. Success is the trial's own verdict. The first trial is counted, not scored; for a later trial t the baseline is the success rate before t. Compare per trial which squared error is smaller by the exact sign test; no verdict until SignPower finds a win count.",
-          "depends_on": [
-            "shared-foundations/paired-verdict"
-          ]
+          "rationale": "The repair worker's frozen forecast is always no repair and the harness writes it. Let the proposer of an edit state a probability of success before the trial, stored before any outcome exists, in a new file; repair_presence.go hashes repair_worker.go. Success is the trial's own verdict. The first trial is counted, not scored; for a later trial t the baseline is the success rate before t. Compare per trial which squared error is smaller by the exact sign test; no verdict until SignPower finds a win count."
         },
         {
           "id": "layer-scan",
@@ -923,8 +900,7 @@
           "depends_on": [
             "research-agent/weights",
             "research-agent/ami",
-            "dory/loops",
-            "shared-foundations/paired-verdict"
+            "dory/loops"
           ]
         }
       ]
@@ -1282,8 +1258,7 @@
           ],
           "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds.",
           "depends_on": [
-            "saved-state-and-prefix/adapters",
-            "shared-foundations/paired-verdict"
+            "saved-state-and-prefix/adapters"
           ]
         },
         {
@@ -1397,7 +1372,6 @@
           "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
           "depends_on": [
             "dory/loop-block",
-            "shared-foundations/paired-verdict",
             "claims/dory-loop-cost"
           ]
         }

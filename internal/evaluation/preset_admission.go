@@ -63,24 +63,11 @@ func AdmitPreset(person map[string]float64, reference, candidate PresetArm, refe
 	if err != nil {
 		return PresetVerdict{}, fmt.Errorf("evaluation: %s against its reference: %w", candidate.Preset, err)
 	}
-	var wins, losses, ties uint64
-	nets := map[string]int64{}
+	var counts pairedCount
 	for _, name := range cases {
-		medium, right := media[name], referenceRight[name]
-		net := nets[medium]
-		switch {
-		case candidateRight[name] == right:
-			ties++
-		case candidateRight[name]:
-			wins++
-			net++
-		default:
-			losses++
-			net--
-		}
-		nets[medium] = net
+		counts.binary(media[name], referenceRight[name], candidateRight[name])
 	}
-	return GroupedPresetVerdict(candidate.Preset, wins, losses, ties, nets), nil
+	return counts.verdict(candidate.Preset), nil
 }
 
 // Gained says the verdict shows a gain beyond chance: were the preset no better, a net gain at least its own over its

@@ -310,24 +310,11 @@ func evaluateResponseAttribution(ctx context.Context, repository artifact.Reposi
 // read counts what the change did over the cases, in their order, and says whether it helped, harmed or neither.
 func (change *AttributedChange) read(cases []ResponseAttributionCase) {
 	verdict := func(before, after func(attributedCase) float32) PresetVerdict {
-		var wins, losses, ties uint64
-		nets := map[string]int64{}
+		var counts pairedCount
 		for index, seen := range change.Cases {
-			family := cases[index].Group
-			was, is := before(seen) > 0, after(seen) > 0
-			switch {
-			case was == is:
-				ties++
-				nets[family] += 0
-			case is:
-				wins++
-				nets[family]++
-			default:
-				losses++
-				nets[family]--
-			}
+			counts.binary(cases[index].Group, before(seen) > 0, after(seen) > 0)
 		}
-		return GroupedPresetVerdict(fmt.Sprintf("layer %d at the %s", change.Layer, change.Scope), wins, losses, ties, nets)
+		return counts.verdict(fmt.Sprintf("layer %d at the %s", change.Layer, change.Scope))
 	}
 	asked := verdict(func(seen attributedCase) float32 { return seen.Before }, func(seen attributedCase) float32 { return seen.After })
 	protected := verdict(func(seen attributedCase) float32 { return seen.ProtectedBefore }, func(seen attributedCase) float32 { return seen.ProtectedAfter })

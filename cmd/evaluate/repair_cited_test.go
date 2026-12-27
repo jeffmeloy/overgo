@@ -136,6 +136,22 @@ func TestACitedLessonIsPricedOnWaveOne(t *testing.T) {
 		got.CardPerFix != scopedCardWall/15 || got.SearchCardPerFix != scopedCardWall/11 || got.AuditWall != 32*time.Second {
 		t.Fatalf("wrong paired price %+v", got)
 	}
+	// Reuse changes the order, never the task an attempt is paired with.
+	prior := p
+	prior.Attempts = slices.Clone(p.Attempts)
+	slices.Reverse(prior.Attempts)
+	exposures := make([]string, len(p.Attempts))
+	for i := range exposures {
+		exposures[i] = exposureSpent
+	}
+	readings := testcheck.Must(repairArmReadings(prior, p, solveAudit{}, audit, exposures))(t)
+	if len(readings) != 1 || readings[0].Candidate.Solved != 15 || readings[0].Candidate.ToolCalls != 16 || readings[0].Reference.Solved != 16 || readings[0].Losses != 1 || readings[0].Wins != 0 {
+		t.Fatalf("paired repairs %+v", readings)
+	}
+	exposures[0] = exposureSealed
+	if _, err := repairArmReadings(prior, p, solveAudit{}, audit, exposures); err == nil {
+		t.Fatal("priced a sealed repair")
+	}
 	roots, db := overgodbtest.DataRoot(t)
 	series := testcheck.Must(artifact.JSONID(artifact.KindProfile, p.Protocol))(t)
 	alias := "evaluation.worker-presence." + series.String()

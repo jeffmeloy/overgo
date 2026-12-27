@@ -531,6 +531,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 		suffix = fmt.Sprintf("-qualification-%s-stage%d", protocol.Search.DigestHex()[:12], stage)
 	}
 	var exposures []string
+	var control *searchBaseline
 	export := presenceExport{Receipt: id, Reading: p, Stages: repairStages{WallLimitRanks: []int{}}, Audit: audit, AuditReceipt: audited}
 	if protocol.Rule == fixedRule {
 		// A tagged verifier has the exports and history, never the live store.
@@ -554,6 +555,7 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 			}
 			stands, name = scopes.Run, run.name
 			if protocol.Shown != "" {
+				control = stands
 				export.Price, err = plan.price(export, stands)
 				if err != nil {
 					return err
@@ -631,9 +633,6 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	if id.DigestHex() == "35ce14facbf1e752c136a6f8e5507279923cd076ee17f3cd2cd56f4ef3cc20b5" {
 		export.Interpretation = "harness limited: all attempts ended at the repeat guard"
 	}
-	if err := jsonfile.Write(path, export, 0600); err != nil {
-		return err
-	}
 	report := map[string]any{
 		"receipt": id, "solved": p.Solved, "credited": p.Solved - len(export.Stages.Withdrawn), "audit": audited.String(), "attempts": p.completed(), "verdict": export.Interpretation, "cases_tested": export.CasesTested,
 		"estimated_feasible": export.EstimatedFeasible, "solved_estimated_feasible": export.SolvedEstimatedFeasible,
@@ -641,10 +640,20 @@ func (p presenceReading) export(roots dataroot.Roots, id artifact.ID, protocol p
 	}
 	if export.Price != nil {
 		report["price"] = export.Price
+		if plan.scoped != nil && p.Stopped == "" && p.completed() == len(p.Attempts) {
+			readings, err := repairArmReadings(*plan.scoped, p, solveAudit{Solves: control.Audited}, *audit, exposures)
+			if err != nil {
+				return err
+			}
+			report["paired_attempt_costs"] = readings
+		}
 	}
 	if plan.screen != nil {
 		run, _ := scopedRunOf(protocol.Rule)
 		report["screen"] = append(plan.screen.Controls, plan.screen.score(run.name, export))
+	}
+	if err := jsonfile.Write(path, export, 0600); err != nil {
+		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(report)
 }

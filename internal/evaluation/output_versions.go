@@ -142,20 +142,11 @@ func (v OutputVersions) Metrics(cases []GeneratedAnswerCase, accepted []bool) []
 	}
 	var metrics []runrecord.Metric
 	for _, version := range v.Compared {
-		var lower, higher, same uint64
-		nets := map[string]int64{}
+		var counts pairedCount
 		for output, kept := range right[v.Reference] {
-			nets[output] = right[version][output] - kept
-			switch {
-			case nets[output] < 0:
-				lower++
-			case nets[output] > 0:
-				higher++
-			default:
-				same++
-			}
+			counts.add(output, right[version][output]-kept)
 		}
-		read := GroupedPresetVerdict(version, higher, lower, same, nets)
+		read := counts.verdict(version)
 		metrics = append(metrics,
 			runrecord.Metric{Name: versionLowerMetric + version, Value: float64(read.Losses), Direction: runrecord.DirectionMaximize},
 			runrecord.Metric{Name: versionHigherMetric + version, Value: float64(read.Wins), Direction: runrecord.DirectionMinimize},

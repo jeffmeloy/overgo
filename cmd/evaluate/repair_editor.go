@@ -270,8 +270,8 @@ func (s adviceScreen) score(name string, e presenceExport) adviceScore {
 	} else {
 		r.Qualifies = price.Qualifies && r.WithinBudget && price.Retained >= s.Target
 	}
-	if r.Net > 0 && r.Remaining == 0 {
-		r.CardPerAdditionalFix = r.Card / time.Duration(r.Net)
+	if r.Remaining == 0 {
+		r.CardPerAdditionalFix = cardPerFix(r.Card, r.Net)
 	}
 	return r
 }

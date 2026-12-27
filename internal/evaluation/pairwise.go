@@ -88,20 +88,13 @@ func ReadPairwise(preset string, chose map[string]bool, media map[string]string)
 	for _, name := range cases {
 		asked[media[name]] = append(asked[media[name]], chose[name])
 	}
-	var wins, losses, ties uint64
-	nets := map[string]int64{}
+	var counts pairedCount
 	for medium, chosen := range asked {
 		if len(chosen) != len(pairwiseSides) {
 			return PresetVerdict{}, fmt.Errorf("evaluation: medium %s was asked %d times; a pairwise reading asks each once with the preset on each side", medium, len(chosen))
 		}
-		switch {
-		case chosen[0] && chosen[1]:
-			wins, nets[medium] = wins+1, 1
-		case !chosen[0] && !chosen[1]:
-			losses, nets[medium] = losses+1, -1
-		default:
-			ties, nets[medium] = ties+1, 0
-		}
+		// The two placements agree on an arm only when both choose it.
+		counts.binary(medium, !chosen[0], chosen[1])
 	}
-	return GroupedPresetVerdict(preset, wins, losses, ties, nets), nil
+	return counts.verdict(preset), nil
 }

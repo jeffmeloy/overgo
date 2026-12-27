@@ -14,14 +14,27 @@
         {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",
+          "verify": "go test -count=1 -tags=modeltest -artifacts -outputdir=build ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$' -args -studio-delivery-study",
           "files": [
             "cmd/evaluate",
             "internal/latentvideo",
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Retain the 24-clip calibration and inconclusive Wan result. Compare qualified Kandinsky, RTX, Lanczos, redraw and native H3 at matched sizes, seeds, duration and codec. Freeze held cases, margins and blind review first. Measure full cold and warm cost, peak VRAM, failures, texture, lettering, color, alpha, identity, flicker and sync. Automate only for demonstrated gains within budget and quality limits. Keep manual selection and report losses."
+          "rationale": "Retain calibration, Wan and eight restoration pairs. Exclude VSR after eight losses. Pin Ines and early.wav, 56 frames at 24 fps, 31415 cold then 27182 warm per fresh store. Compare H3 native 512×640, refined from 256×320 and one low draft via Lanczos or RTX clean-high 2× in reversed order. Use AVC slow CRF14. Check grids, exact AAC and decoded timing. Report errors, cold/warm totals, peaks, detail, color and flicker. Save shuffled clips per seed. Routine checks use saved footage."
+        },
+        {
+          "id": "delivery-review",
+          "title": "Review lettered matched-size deliveries independently before recommending any automatic finish.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryReview$'",
+          "files": [
+            "cmd/evaluate",
+            "README.md"
+          ],
+          "rationale": "Rank four anonymous clips per seed before reading the key. Judge identity against Ines, texture, color, flicker and speech timing with ties allowed. Require no losses on any axis, zero failures and lower total time at no higher tracked peak on both seeds versus the path replaced. Otherwise retain manual choice. Test lettering and alpha on relevant stills before extending conclusions beyond opaque portraits. Motion energy cannot establish phoneme sync.",
+          "depends_on": [
+            "studio-enhancement/delivery"
+          ]
         }
       ]
     },

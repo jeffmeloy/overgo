@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/processmeasure"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
@@ -121,7 +123,7 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 	defer lib.Close()
 	testcheck.NoError(t, lib.Init())
 	card := testcheck.Must(lib.DeviceInfo(0))(t)
-	t.Logf("device %+v", card)
+	t.Logf("device %+v, machine hold %q", card, os.Getenv(quietmachine.HeldEnvironment))
 	// CUDA excludes the driver reservation (581 MiB on this 48 GiB board).
 	if !strings.Contains(card.Name, "RTX 4090 D") || math.Ceil(float64(card.TotalMemoryBytes)/(1<<30)) != 48 {
 		t.Fatal("conversation requires the 48 GiB RTX 4090 D")

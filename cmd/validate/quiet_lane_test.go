@@ -185,3 +185,40 @@ func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 		}
 	})
 }
+
+// TestPlaybackDeadlinesOwnTheMachine runs the actual lane driver on a local
+// fixture. A neighboring correctness check should still share the machine.
+func TestPlaybackDeadlinesOwnTheMachine(t *testing.T) {
+	// Serial: isolate both the test resource and the parent's inherited hold.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("playback-deadline"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "internal/server/avatar_test.go", `package server
+import ("testing"; "os")
+func expect(t *testing.T, want string) {
+ if got:=os.Getenv("OVERGO_QUIET_MACHINE_HELD");got!=want { t.Fatalf("%s ran under %q, want %q",t.Name(),got,want) }
+}
+func TestLocalAvatarConversation(t *testing.T) { expect(t,"exclusive") }
+func TestLocalAvatarPreview(t *testing.T) { expect(t,"exclusive") }
+func TestLocalAvatarLiveSpeech(t *testing.T) { expect(t,"exclusive") }
+func TestNeighbor(t *testing.T) { expect(t,"shared") }
+`)
+	var holds []string
+	lanes := Plan{Suites: []landing.CycleLane{{
+		Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./internal/server"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
+	}}, SharesMachine: shareQuietMachine(t.Context()), HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
+		status := quietmachine.Status(quietmachine.Current())
+		kind, _, _ := strings.Cut(status, " ")
+		holds = append(holds, kind)
+		return work()
+	}}
+	var out bytes.Buffer
+	if err := executeRun(t.Context(), &out, root, "", nil, lanes, scopeLanes); err != nil {
+		t.Fatalf("playback admission: %v\n%s", err, out.String())
+	}
+	slices.Sort(holds)
+	if !slices.Equal(holds, []string{"exclusive", "exclusive", "exclusive", "shared"}) || quietmachine.Status(quietmachine.Current()) != "" {
+		t.Fatalf("machine holds at card admission %q, after %q", holds, quietmachine.Status(quietmachine.Current()))
+	}
+}

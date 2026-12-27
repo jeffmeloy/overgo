@@ -83,6 +83,42 @@ type RunLikeReport struct {
 	Output string `json:"output,omitzero"`
 }
 
+const playbackPackage = "./internal/server"
+
+// PlaybackDeadline identifies the model tests that judge frames against
+// Web Audio time. An unlisted package can run all three checks.
+func PlaybackDeadline(pkg, test string) bool {
+	return pkg == playbackPackage && (test == "" || strings.HasPrefix(test, "TestLocalAvatar"))
+}
+
+// A direct run holds one turn across its selection. Use the same top-level
+// matching as the test runner, including when it selects only a subtest.
+func (opts RunLikeOptions) timesPlayback() (bool, error) {
+	if !slices.Contains(strings.Split(opts.Tags, ","), "modeltest") ||
+		len(opts.Packages) != 0 && !namesPackage(gomodule.Declared(opts.Repo), opts.Packages, playbackPackage) {
+		return false, nil
+	}
+	selects, err := runSelects(opts.Run)
+	if err != nil {
+		return false, err
+	}
+	built, err := testsBuilt(opts.Repo, playbackPackage, opts.Tags)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("playback tests: %w", err)
+	}
+	for test := range built {
+		if PlaybackDeadline(playbackPackage, test) {
+			if _, selected := selects(test); selected {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // RunLikeLanding runs go test over opts.Packages (defaulting to ./...), the tests opts.Run selects, in the landing's
 // own stable environment (TMPDIR, PATH, driver identity, and OVERGO_CUDA_TEST=1 when opts.Card is true) without
 // -failfast, recording every top-level pass and failure in test_passes.json, held to the data as its build tags say
@@ -99,9 +135,13 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if opts.WanClock != nil && !opts.Card {
 		return RunLikeReport{}, errors.New("the Wan clock requires the card")
 	}
-	if opts.WanClock != nil || os.Getenv(quietmachine.WorkflowRecord) != "" {
+	playback, err := opts.timesPlayback()
+	if err != nil {
+		return RunLikeReport{}, err
+	}
+	if playback || opts.WanClock != nil || os.Getenv(quietmachine.WorkflowRecord) != "" {
 		release, _, err := quietmachine.Exclusive(ctx, quietmachine.Current(), func() {
-			fmt.Fprintln(log, "run-tests: waiting for the machine to record workflow timings")
+			fmt.Fprintln(log, "run-tests: waiting for the machine to measure timings")
 		})
 		if err != nil {
 			return RunLikeReport{}, err

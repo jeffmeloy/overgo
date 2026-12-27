@@ -787,11 +787,17 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			}
 			return errNoMoreSteps
 		}
-		environment := stepEnvironment(selected, suite.Environment)
+		environment := suite.Environment
 		if len(steps) > 0 && !plan.BarredFromData(suite.Tags) {
 			if seed := identities(); seed != "" {
 				environment = append(slices.Clone(environment), seed)
 			}
+		}
+		shared := stepEnvironment(selected, environment)
+		// These tests judge browser presentation against real audio deadlines.
+		// If listing failed the whole package can include the same checks.
+		timedPlayback := func(step laneStep) bool {
+			return selected.SharesMachine != nil && suite.Name == "models" && landing.PlaybackDeadline(step.path, step.test)
 		}
 		ranStep := false
 		// stopped is why the step at index does not run, asked before its test and before each turn taken for it: the
@@ -903,8 +909,12 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				// stopped for a waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06,
 				// so a handoff costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
 				options, ended := watchedRun(ctx, output, outputs)
+				held := shared
+				if timedPlayback(step) {
+					held = append(slices.Clone(environment), quietmachine.HeldEnvironment+"="+quietmachine.HeldExclusive)
+				}
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
-					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options,
+					Test: step.test, Environment: testEnvironment(held), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options,
 					Outputs: outputs})
 				report := tested.Report
 				// A step the run's stop ended is unfinished, whatever go test said after the stop (judged, SQA-801): the
@@ -970,6 +980,12 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		outer := func(work func() error) error {
 			if selected.SharesMachine == nil || stopped(next) != nil {
 				return work()
+			}
+			if timedPlayback(steps[next]) {
+				// Take the machine before card admission, preserving the usual
+				// cancellation and newer-commit checks inside the turn.
+				_, err := landing.Measuring(ctx, output, work)
+				return err
 			}
 			return selected.SharesMachine(purpose, work)
 		}
@@ -1178,7 +1194,7 @@ func cellEnvironment(validation string, environment []string) []string {
 // timedValidation says whether a cell's result is a time the scorecard compares: the
 // serving and capability measurements read first output, throughput and load, and the
 // proofs that train read load, so a build or a test beside one slows what it reads. The
-// benchmarks, the guards and the lanes read answers and memory, which a busy machine does not change.
+// benchmarks and guards read answers and memory. Playback deadlines are handled per lane step.
 func timedValidation(validation string) bool {
 	switch validation {
 	case trainingProof, projectionProof, servingValidation, "image-proof", "video-proof", videoUserSize, imageUserSize, "speech-proof", "vqa-proof", "specialized-proof":

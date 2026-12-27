@@ -20,6 +20,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
 
@@ -429,5 +430,54 @@ func TestMeasures(t *testing.T) {
 	kept("other said")
 	if _, err := os.Stat(first); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the output of TestMeasures, which the checkout no longer holds, is still kept at %s (%v)", first, err)
+	}
+}
+
+func TestRunTestsSelectsPlaybackDeadlines(t *testing.T) {
+	// Serial: use an isolated machine name and no inherited hold.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("direct-playback"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	t.Setenv(quietmachine.WorkflowRecord, "")
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.26\n",
+		"internal/server/avatar_test.go": `//go:build modeltest
+
+package server
+
+import "testing"
+
+func TestLocalAvatarLiveSpeech(t *testing.T) {}
+func TestNeighbor(t *testing.T) {}
+`,
+	})
+	for _, test := range []struct {
+		packages  []string
+		tags, run string
+		want      bool
+	}{
+		{nil, "modeltest", "", true},
+		{[]string{"./internal/..."}, "cudatest,modeltest", "^TestLocalAvatarLiveSpeech$/long", true},
+		{[]string{"fixture/internal/server"}, "modeltest", "LiveSpeech", true},
+		{[]string{"./internal/server"}, "modeltest", "^TestNeighbor$", false},
+		{[]string{"./internal/media"}, "modeltest", "", false},
+		{nil, "cudatest", "", false},
+	} {
+		opts := RunLikeOptions{Repo: repo, Packages: test.packages, Tags: test.tags, Run: test.run}
+		stop := errors.New("stop at card admission")
+		var hold string
+		opts.Card = true
+		opts.Turn.Take = func(string, io.Writer) (func() error, error) {
+			hold, _, _ = strings.Cut(quietmachine.Status(quietmachine.Current()), " ")
+			return nil, stop
+		}
+		_, err := RunLikeLanding(t.Context(), opts)
+		want := quietmachine.HeldShared
+		if test.want {
+			want = quietmachine.HeldExclusive
+		}
+		if !errors.Is(err, stop) || hold != want || quietmachine.Status(quietmachine.Current()) != "" {
+			t.Errorf("playback selection %+v: got %q, %v, want %q and release", test, hold, err, want)
+		}
 	}
 }

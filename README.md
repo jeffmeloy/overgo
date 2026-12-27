@@ -695,6 +695,15 @@ in `$OVERGO_DATA_ROOT/models/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF`
 with its VAE, latent upscaler and configuration files. This path uses
 CUDA independently of the RTX Video Effects libraries.
 
+Preview before using VSR on a full take. On eight held-out 25-frame
+clips at 24 fps, restored from 256×256 to 512×512, two-step VSR scored
+lower on VMAF and increased frame-to-frame error on every clip compared with
+Lanczos. Mean VMAF was 31.35 for VSR, 81.00 for Lanczos and 83.37 for
+RTX Clean High. RTX increased frame-to-frame error on seven clips.
+On an RTX 4090 D, the first preview averaged 20.20 seconds for VSR,
+0.70 for Lanczos and 0.96 for RTX. These measurements cover saved
+clips at 2× only. They exclude generation and full export.
+
 In BookStudio, expand **Review and Output → Finish approved takes**.
 Choose a project finish and override individual shots, or keep the project
 on **Original take** and finish just one shot. Effects run on the approved

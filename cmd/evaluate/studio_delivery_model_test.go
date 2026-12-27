@@ -3,16 +3,23 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/draw"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
+	"overgo/internal/mediacapability"
 	"overgo/internal/testcheck"
 )
 
@@ -140,4 +147,97 @@ func TestStudioLanczosDelivery(t *testing.T) {
 		}
 		t.Logf("Lanczos 2× VMAF %.3f PSNR %.3f temporal error %.6f", v, p, d)
 	})
+}
+
+// Restoration only. A quality or latency loss in any of the eight pairs
+// rules out automatic substitution. Even a clean sweep still needs blind
+// review and matched generation timings. All three previews use x264.
+func TestStudioRestorationAtMatchedSize(t *testing.T) {
+	type result struct {
+		vmaf, psnr, temporal float64
+		cost                 [2]time.Duration
+	}
+	names := []string{"Lanczos", "RTX", "VSR"}
+	var eligible [3]int
+	var cases int
+	deliveryCases(t, func(t *testing.T, path string) {
+		truth, low := deliveryInputs(t, path)
+		source := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, low))(t)
+		var results [3]result
+		var codec []string
+		start := cases % len(names)
+		cases++
+		for k := range names {
+			index := (start + k) % len(names)
+			name := names[index]
+			r := &results[index]
+			var first []byte
+			for pass := range r.cost {
+				before := driver.ProcessCurrentBytes()
+				driver.ResetStagePeakBytes()
+				began := time.Now()
+				var data []byte
+				var encoding media.Encoding
+				if index == 0 {
+					out := deliveryLanczos(t, low)
+					data, encoding = out.Data, out.Encoding
+				} else {
+					e := media.ClipEnhancement{Source: source, To: deliveryGrid.Frames}
+					if index == 1 {
+						e.Upscale, e.UpscaleLevel = 2, "clean-high"
+					} else {
+						e.VideoSR = 2
+					}
+					identity, render, err := mediacapability.FinishClip(t.Context(), e, deliveryGrid.FPS)
+					testcheck.NoError(t, err)
+					data, encoding, err = render(low)
+					testcheck.NoError(t, err)
+					if identity.Tool != encoding.Tool || identity.Finish == nil || !reflect.DeepEqual(identity.Finish, encoding.Finish) || encoding.Finish.Scale != 2 {
+						t.Fatalf("%s preview changed encoder or finish: %+v", name, encoding)
+					}
+				}
+				r.cost[pass] = time.Since(began)
+				peak := driver.StagePeakBytes()
+				if driver.ProcessCurrentBytes() != before {
+					t.Fatalf("%s retained device allocations after pass %d", name, pass)
+				}
+				at := slices.Index(encoding.Args, "-c:v")
+				end := slices.Index(encoding.Args, "-pix_fmt")
+				if at < 0 || at+1 >= len(encoding.Args) || encoding.Args[at+1] != "libx264" || end < 0 {
+					t.Fatalf("%s used unexpected encoder %v", name, encoding.Args)
+				}
+				// The input format, RGB conversion and MP4 container can
+				// differ. Compare every codec option through the CRF value.
+				crf := slices.Index(encoding.Args, "-crf")
+				if crf <= at || crf+1 >= len(encoding.Args) {
+					t.Fatalf("missing quality in %v", encoding.Args)
+				}
+				args := encoding.Args[at : crf+2]
+				if codec == nil {
+					codec = args
+				}
+				if !slices.Equal(codec, args) {
+					t.Fatalf("unmatched codecs %v and %v", codec, args)
+				}
+				t.Logf("%s pass %d wall=%s tracked_peak_bytes=%d bytes=%d", name, pass+1, r.cost[pass], peak, len(data))
+				if pass == 0 {
+					first = data
+				} else if !bytes.Equal(first, data) {
+					t.Fatalf("%s changed on identical replay", name)
+				}
+			}
+			r.vmaf, r.psnr, r.temporal = deliveryScores(t, truth, first)
+			if !(r.vmaf > 0 && r.psnr > 0 && r.temporal >= 0) || math.IsInf(r.psnr, 0) {
+				t.Fatalf("%s invalid result %+v", name, r)
+			}
+			t.Logf("%s VMAF=%.4f PSNR=%.4f temporal=%.7f", name, r.vmaf, r.psnr, r.temporal)
+		}
+		ref := results[0]
+		for i, r := range results[1:] {
+			if r.vmaf >= ref.vmaf && r.psnr >= ref.psnr && r.temporal <= ref.temporal && r.cost[0] <= ref.cost[0] && r.cost[1] <= ref.cost[1] {
+				eligible[i+1]++
+			}
+		}
+	})
+	t.Logf("No loss on quality and time versus Lanczos: RTX %d/%d, VSR %d/%d. Timing covers preview from saved input, excluding creation of the low-resolution clip. Device peaks count driver-tracked allocations only.", eligible[1], cases, eligible[2], cases)
 }

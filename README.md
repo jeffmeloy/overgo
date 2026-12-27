@@ -674,6 +674,10 @@ or **Compressed** to suppress compression artifacts. **Auto** uses the
 machine's measured upscale level when available. This step runs during clip
 generation and is separate from H3 refinement.
 
+For H3, choose **Draft** and set both refinement dimensions equal to
+the first pass to save a native-size clip. Increase both for a resized
+preview. Choose **Final** for a second pass or to continue the shot.
+
 For an existing MP4, open **Finish clip · NVIDIA RTX or Kandinsky VSR** in Gallery, on a
 generated result or beside a Media Studio take or imported video. Choose an
 effect and **Preview range** to compare the selected frames side by side

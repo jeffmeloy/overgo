@@ -223,7 +223,7 @@ func (s *mp4Encoder) start(height, width int) error {
 		// The frame is tagged as it comes, so FFmpeg converts nothing: untagged, it was read as BT.601 and converted.
 		input = append(slices.Clone(bt709Tags), centredChroma...)
 		conversion, frameBytes = input, yuv420Bytes(height, width)
-	} else if s.preview != (image.Point{}) {
+	} else if s.preview != (image.Point{}) && s.preview != image.Pt(width, height) {
 		// Resize in the existing RGB to BT.709 conversion, without a second pipe or a full-size frame copy.
 		filter := fmt.Sprintf("scale=%d:%d:flags=bicubic:out_color_matrix=bt709:out_range=tv,setsar=1", s.preview.X, s.preview.Y)
 		conversion = append([]string{"-vf", filter}, bt709Tags...)

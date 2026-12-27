@@ -50,6 +50,17 @@ func TestOnlyAnExplicitDraftDecodesTheFirstPass(t *testing.T) {
 		if draw.Draft && (video != "first" || sound != "") || !draw.Draft && video != "" {
 			t.Fatalf("preset %q selected video %q and sound %q", preset, video, sound)
 		}
+		shot.Width, shot.Height = 256, 320
+		shot.RefineWidth, shot.RefineHeight = shot.Width, shot.Height
+		if err := shot.Validate(); (err == nil) != draw.Draft {
+			t.Fatalf("native size with preset %q: %v", preset, err)
+		}
+		for _, target := range []image.Point{image.Pt(256, 352), image.Pt(288, 320), image.Pt(224, 288)} {
+			shot.RefineWidth, shot.RefineHeight = target.X, target.Y
+			if shot.Validate() == nil {
+				t.Fatalf("preset %q accepted partial resize or downscale %v", preset, target)
+			}
+		}
 	}
 }
 

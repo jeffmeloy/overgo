@@ -65,24 +65,34 @@ func (p Ref2VAProfile) ran(clip EncodedVideo, draft bool) media.Preset {
 	return ran
 }
 
-// checkClip refuses canvases off the size grid or past its widest side, a refinement no larger than its first pass
-// and frames off the decoder's grid. A clip of more rows than the transformer or the card takes is refused where it
-// is drawn.
-func (p Ref2VAProfile) checkClip(canvases [2]image.Point, frames int) error {
+func (p Ref2VAProfile) checkFrames(frames int) error {
+	if frames < p.FrameOffset || (frames-p.FrameOffset)%p.FrameStep != 0 {
+		return errors.New("Ref2VA: expected frames on the model's grid")
+	}
+	return nil
+}
+
+// Only a draft can deliver the first pass at its native size. Refinement
+// and resized previews grow both dimensions on the model's grid.
+func (p Ref2VAProfile) checkClip(canvases [2]image.Point, frames int, draft bool) error {
 	for _, side := range []int{canvases[0].X, canvases[0].Y, canvases[1].X, canvases[1].Y} {
 		if side <= 0 || side > p.MaxSide || side%p.SizeMultiple != 0 {
 			return fmt.Errorf("Ref2VA: sides must be positive multiples of %d up to %d", p.SizeMultiple, p.MaxSide)
 		}
 	}
-	if canvases[1].X <= canvases[0].X || canvases[1].Y <= canvases[0].Y || frames < p.FrameOffset || (frames-p.FrameOffset)%p.FrameStep != 0 {
-		return errors.New("Ref2VA: expected a refinement canvas larger than the first pass's and frames on the model's grid")
+	if err := p.checkFrames(frames); err != nil {
+		return err
+	}
+	larger := canvases[1].X > canvases[0].X && canvases[1].Y > canvases[0].Y
+	if !larger && !(draft && canvases[1] == canvases[0]) {
+		return errors.New("Ref2VA: enlarge both dimensions or keep both unchanged for a native draft")
 	}
 	return nil
 }
 
 // Content names the profile independently of the weights it runs.
 func (p Ref2VAProfile) Content() (artifact.Content, error) {
-	if err := p.checkClip([2]image.Point{{X: p.Width, Y: p.Height}, {X: p.RefineWidth, Y: p.RefineHeight}}, p.Frames); err != nil {
+	if err := p.checkClip([2]image.Point{{X: p.Width, Y: p.Height}, {X: p.RefineWidth, Y: p.RefineHeight}}, p.Frames, false); err != nil {
 		return artifact.Content{}, err
 	}
 	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo.ref2va-profile.v1"), p)
@@ -171,7 +181,7 @@ func WriteRef2VACondition(ctx context.Context, root, output string, canvas image
 	return c.tokens, c.tags, pack.write(output, canvas)
 }
 
-// Ref2VADraw draws two passes unless Draft asks to resize the first pass at encode time.
+// Ref2VADraw draws two passes unless Draft asks to deliver the first pass directly or resized.
 // Continuation, where given, makes it a later hop whose first pass continues from the previous hop's saved tail, and
 // Drift pulls that pass toward hop 1's numbers; SaveTail saves the first pass's tail for the next hop.
 type Ref2VADraw struct {
@@ -218,7 +228,7 @@ func ref2vaPart(ctx context.Context, name string, part func(context.Context) err
 // Each pass writes its own condition. The performance is always encoded for this shot alone.
 func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (clips Ref2VAClips, err error) {
 	p := Ref2VA()
-	if err := p.checkClip(shot.Canvases, shot.Frames); err != nil {
+	if err := p.checkClip(shot.Canvases, shot.Frames, shot.Draft); err != nil {
 		return clips, err
 	}
 	if shot.Location != nil && shot.Continuation != "" {
@@ -310,7 +320,7 @@ func SampleRef2VAShot(ctx context.Context, root, dir string, shot Ref2VADraw) (c
 	return clips, nil
 }
 
-// Ref2VAShot requests a two-pass reference shot by default. Preset "draft" delivers a resized first pass.
+// Ref2VAShot requests a two-pass reference shot by default. Preset "draft" delivers the first pass.
 // Its reference slots are filled in order: the words
 // number the pictures (<Picture 1>) and the sounds (<Audio 1>) as the slots do. The step counts and the refinement's
 // strength are the recipe's own, which a request may state and may not change. A silent shot is one that takes no
@@ -402,7 +412,7 @@ func (shot Ref2VAShot) Validate() error {
 	if strings.TrimSpace(shot.Prompt) == "" || shot.Seed < 0 || shot.Seed > math.MaxInt64-p.RefineSeed {
 		return errors.New("Ref2VA: expected a prompt and a nonnegative seed")
 	}
-	if err := p.checkClip(shot.canvases(p), cmp.Or(shot.Frames, p.Frames)); err != nil {
+	if err := p.checkClip(shot.canvases(p), cmp.Or(shot.Frames, p.Frames), shot.Preset == "draft"); err != nil {
 		return err
 	}
 	if cmp.Or(shot.Steps, len(p.Sigmas)-1) != len(p.Sigmas)-1 || cmp.Or(shot.RefineSteps, p.RefineSteps) != p.RefineSteps || cmp.Or(shot.RefineDenoise, p.RefineDenoise) != p.RefineDenoise {
@@ -493,7 +503,7 @@ type Ref2VAClips struct {
 	phase                          int
 	playback                       *ref2vaPlayback
 	driving                        *media.DecodedAudio
-	preview                        image.Point // only an explicit draft has a pixel resize target
+	preview                        image.Point // delivery size of an explicit draft, including native size
 	First, Upscaled, Refined, Tail string
 	Reference                      *[2][fl2vaChannels]float32
 }

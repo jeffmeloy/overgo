@@ -120,7 +120,7 @@ func ref2vaControls() ([]Control, error) {
 			c.NativeModel = "minimax-h3-ref2va"
 		case "preset":
 			c.Choices, c.Default = []string{"final", "draft"}, "final"
-			c.Help = "Final refines the shot. Draft previews the first pass resized to the same output size and cannot save or continue a tail."
+			c.Help = "Final refines the shot. Draft delivers the first pass. Match both output dimensions to the first pass for native size or increase both for a resized preview. Only Final can save or continue a tail."
 		case "driving_audio":
 			c.Help = "Animate one portrait in reference_1 to this recording and keep it as the soundtrack. Omit frames, reference sounds, silent mode, continuation and save_tail."
 		case "prompt":

@@ -12,20 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "native-draft",
-          "title": "Allow an explicit H3 draft to deliver its first pass at native size for a true one-pass control.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestOnlyAnExplicitDraftDecodesTheFirstPass$'",
-          "files": [
-            "internal/latentvideo/ref2va_shot.go",
-            "internal/latentvideo/ref2va_shot_test.go",
-            "internal/latentvideo/ref2va_video.go",
-            "internal/latentvideo/mp4.go",
-            "internal/mediacapability/video_form.go",
-            "README.md"
-          ],
-          "rationale": "The draft currently requires a larger second canvas and applies bicubic scaling before delivery. Accept equal canvases only for explicit drafts, omit the resize and keep the two-pass, grid and tail restrictions. Keep the larger draft preview available. Verify served pictures and sound under delivery."
-        },
-        {
           "id": "finish-admission",
           "title": "Share cancellable device admission across Studio image and video finishing.",
           "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishesShareAdmission$'",

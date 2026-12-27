@@ -26,8 +26,8 @@ func DecodeRef2VAVideo(ctx context.Context, raw []byte, frames int) (Ref2VARefer
 	p := Ref2VA()
 	limit := 15 * p.FPS
 	if frames != 0 {
-		if frames < p.FrameOffset || (frames-p.FrameOffset)%p.FrameStep != 0 {
-			return clip, errors.New("Ref2VA: expected frames on the model's grid")
+		if err := p.checkFrames(frames); err != nil {
+			return clip, err
 		}
 		limit = min(limit, frames)
 	}

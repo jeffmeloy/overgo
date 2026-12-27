@@ -8,6 +8,26 @@
   },
   "items": [
     {
+      "id": "avatar-playback-timing",
+      "title": "Isolate the measured avatar playback deadlines.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Take the quiet machine before the card for live avatar timing in both the cycle and direct test runs.",
+          "verify": "go test -count=1 ./cmd/validate -run '^Test(PlaybackDeadlinesOwnTheMachine|ALaneStepSharesTheQuietMachineBeforeTheCard|QuietLanePlanningAndArmBuildsWait)$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestRunTestsSelectsPlaybackDeadlines$'",
+          "files": [
+            "cmd/validate/run.go",
+            "cmd/validate/quiet_lane_test.go",
+            "cmd/validate/timed_test.go",
+            "internal/landing/run_like_landing.go",
+            "internal/landing/run_like_landing_test.go",
+            "internal/server/avatar_conversation_model_test.go"
+          ],
+          "rationale": "SQA-1052. The 3.740 s live speech miss overlapped a browser run. Require exclusive access for measured model playback and propagate the hold to the child. Ordinary checks still share. Keep every latency, frame and gap condition intact and report the hold on real runs."
+        }
+      ]
+    },
+    {
       "id": "studio-render",
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [

@@ -231,6 +231,7 @@ func (r heldRunner) runLayerCached(
 	multiPositions *modelapi.MultiAxisPositions,
 	visualMode bool,
 	attentionBlockIDs []float32,
+	applyOutputNorm bool,
 ) (reference.Value, LayerCache, error) {
 	program := r.layerProgram(layerIndex)
 	plan := program.Layer()
@@ -316,7 +317,7 @@ func (r heldRunner) runLayerCached(
 		return reference.Value{}, LayerCache{}, err
 	}
 	outputTensor := r.control.Apply(builder, hostFeeds, "", layerIndex+1, result.Output)
-	if r.hasPreloadedWeights() && layerIndex == len(r.weights.Layers)-1 {
+	if applyOutputNorm && r.hasPreloadedWeights() && layerIndex == len(r.weights.Layers)-1 {
 		outputTensor, err = r.applyDeviceOutputNorm(builder, outputTensor, &deviceFeeds)
 		if err != nil {
 			return reference.Value{}, LayerCache{}, err

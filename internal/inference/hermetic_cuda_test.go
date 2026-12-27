@@ -283,3 +283,73 @@ func TestHermeticCUDACapacityCachePageBoundary(t *testing.T) {
 		}
 	}
 }
+
+// The ordinary device forward on either side of a capture must see exactly
+// the same logits. The separate cache path supplies pre-layer rows and the
+// final residual before output normalization.
+func TestServedGraphTapsMatchTheHostPath(t *testing.T) {
+	for _, fixture := range []struct {
+		name string
+		file func(*testing.T) string
+	}{
+		{"dense", func(t *testing.T) string { return testutil.HermeticLlamaGGUF(t, hermeticContext) }},
+		{"hybrid", writeHermeticQwen35GGUF},
+		{"sliding", func(t *testing.T) string { return testutil.HermeticGemma4CellsGGUF(t, 1024) }},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			r := testcheck.Must(openF32FixtureRunner(t, fixture.file(t), OpenOptions{F32Cache: true}))(t)
+			defer r.Close()
+			if !r.persistentDeviceCache() {
+				t.Fatal("lost device-cache coverage")
+			}
+			ctx := t.Context()
+			h := heldForTest(r)
+			ids := []tokenizer.TokenID{1, 4, 5}
+			logits := func() []float32 {
+				cache := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, ids, nil, nil))(t)
+				data := slices.Clone(cache.Logits)
+				testcheck.NoError(t, cache.Release())
+				if len(data) == 0 {
+					t.Fatal("no logits")
+				}
+				return data
+			}
+			before := logits()
+			last := len(r.weights.Layers)
+			taps := []int32{int32(last), 0}
+			for i := 1; i < last; i++ {
+				taps = append(taps, int32(i))
+			}
+			capture := testcheck.Must(newLayerInputCapture(taps, last+1))(t)
+			hidden, _, err := h.forwardCachedProjectedChunkModeLocked(ctx, ids, nil, modelapi.ProjectedInputs{}, false, capture)
+			testcheck.NoError(t, err)
+			capture.set(last, hidden)
+			want := testcheck.Must(capture.result(int(r.spec.EmbeddingLength), len(ids)))(t)
+			got := testcheck.Must(r.ExtractLayerInputs(ctx, ids, taps))(t)
+			if got.Shape != want.Shape {
+				t.Fatalf("tap shape %v, want %v", got.Shape, want.Shape)
+			}
+			sameBits := func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }
+			if !slices.EqualFunc(got.Data, want.Data, sameBits) {
+				t.Fatalf("served rows differ by %g", testcheck.MaxAbsDiff(got.Data, want.Data))
+			}
+			// Replace one text embedding with another and stop after its
+			// lookup. No later layer or cache should be required for this tap.
+			if fixture.name == "dense" {
+				width := int(r.spec.EmbeddingLength)
+				rows := capture.values[0].Data
+				inputs := modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: slices.Clone(rows[width : 2*width])}}}
+				early := testcheck.Must(r.ExtractProjectedLayerInputs(ctx, ids, inputs, []int32{0}))(t)
+				if !slices.EqualFunc(early.Data[:width], rows[width:2*width], sameBits) || !slices.EqualFunc(early.Data[width:], rows[width:], sameBits) {
+					t.Fatal("tapped the wrong projected rows")
+				}
+			}
+			if !slices.EqualFunc(before, logits(), sameBits) {
+				t.Fatal("tapping changed logits")
+			}
+			if _, err := r.ExtractLayerInputs(ctx, ids, []int32{int32(last + 1)}); err == nil {
+				t.Fatal("accepted tap past output")
+			}
+		})
+	}
+}

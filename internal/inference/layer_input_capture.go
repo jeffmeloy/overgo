@@ -104,20 +104,23 @@ func (r *Runner) ExtractLayerInputs(
 }
 
 // ExtractProjectedLayerInputs reads the selected hidden rows of one complete prompt.
-// On a gated trunk layer zero is the embedding, intermediate rows are the mean of
-// the residual streams, and the last index gives the learned mix before output norm.
+// The device path also exposes the final residual before output norm.
+// A gated trunk reduces its intermediate streams and ends with the learned mix.
 func (r *Runner) ExtractProjectedLayerInputs(ctx context.Context, ids []tokenizer.TokenID, inputs modelapi.ProjectedInputs, layers []int32) (reference.Value, error) {
 	h, err := r.lockOpen()
 	if err != nil {
 		return reference.Value{}, err
 	}
 	defer r.mu.Unlock()
-	if !r.spec.GatedHyper() {
+	hasMedia := inputs.MultiAxisPositions != nil || len(inputs.EmbeddingOverrides)+len(inputs.DeepstackEmbeddings)+len(inputs.BidirectionalAttentionBlocks)+len(inputs.VisualExpertBlocks) > 0
+	// Text serving needs no projection support. A host-only media path
+	// must still see the original overrides and attention blocks.
+	if !r.persistentDeviceCache() || r.spec.NonCausalAttention || (hasMedia && !r.deviceProjectable(inputs, len(ids))) || inputs.Continues() || inputs.BlocksSplit() {
+		if r.spec.GatedHyper() {
+			return reference.Value{}, errors.New("inference: residual capture requires a complete device prompt")
+		}
 		_, _, rows, err := h.forwardCachedExtractLayerInputsHeld(ctx, ids, nil, layers, inputs)
 		return rows, err
-	}
-	if !r.persistentDeviceCache() || !r.deviceProjectable(inputs, len(ids)) || inputs.Continues() || inputs.BlocksSplit() {
-		return reference.Value{}, errors.New("inference: residual capture requires a complete device prompt")
 	}
 	if _, err := r.compileProjectedRequestPlan(len(ids), false, inputs); err != nil {
 		return reference.Value{}, err

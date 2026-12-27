@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "shared-foundations",
-      "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
-      "steps": [
-        {
-          "id": "served-taps",
-          "title": "Tap the graph that serving runs, for every model held on the card.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestServedGraphTapsMatchTheHostPath$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "ExtractLayerInputs taps the served device graph only for gated-hyper models; every other model takes the host or preloaded path (layer_input_capture.go:115-117), so a parity of taps would check a graph serving does not run. Admit every model whose weights are on the card to the served-graph tap. On the hermetic fixtures require the tapped rows to equal the host path's within the counted rounding bound, and outputs to be bit-identical with and without taps. Parity checks, readout and layer-compare use it."
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
@@ -306,10 +291,7 @@
             "internal/evaluation",
             "internal/parity"
           ],
-          "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible.",
-          "depends_on": [
-            "shared-foundations/served-taps"
-          ]
+          "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible."
         },
         {
           "id": "readout",
@@ -320,10 +302,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Per layer and token, record rank and log-probability the output head gives the emitted token, from served-graph taps. Gated-hyper taps are stream means (layer_input_capture.go:154); the head reads a learned mix of streams, so tap streams and apply it. That it reads earlier layers is an assumption: report the share of positions where a layer's top token equals the output, beside the same from another position's state; show only layers above that. Looped models: name the pass. Add it to /analyze/states.",
-          "depends_on": [
-            "shared-foundations/served-taps"
-          ]
+          "rationale": "Per layer and token, record rank and log-probability the output head gives the emitted token, from served-graph taps. Gated-hyper taps are stream means (layer_input_capture.go:154); the head reads a learned mix of streams, so tap streams and apply it. That it reads earlier layers is an assumption: report the share of positions where a layer's top token equals the output, beside the same from another position's state; show only layers above that. Looped models: name the pass. Add it to /analyze/states."
         },
         {
           "id": "route-record",
@@ -440,8 +419,7 @@
             "dory/reference-capture",
             "dory/deltaproduct",
             "dory/loop-block",
-            "dory/q8",
-            "shared-foundations/served-taps"
+            "dory/q8"
           ]
         },
         {
@@ -532,8 +510,7 @@
           "depends_on": [
             "muse-glimmer/profile",
             "muse-glimmer/text",
-            "muse-glimmer/reference-capture",
-            "shared-foundations/served-taps"
+            "muse-glimmer/reference-capture"
           ]
         },
         {

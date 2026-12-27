@@ -741,6 +741,7 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 			multiPositions,
 			visualMode,
 			attentionBlockIDs,
+			applyOutputNorm,
 		)
 		if err != nil {
 			return reference.Value{}, nil, fmt.Errorf("inference layer %d: %w", layerIndex, err)

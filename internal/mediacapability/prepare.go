@@ -68,9 +68,13 @@ func ACEStepSource(ctx context.Context, path string, identify modelartifact.Iden
 	if err != nil {
 		return Source{}, err
 	}
-	bindings, manifests, err := stageBindings(inventory, []stageGroup{
+	return bindACEStepStages(inventory)
+}
+
+func bindACEStepStages(inventory modelartifact.Inventory) (Source, error) {
+	bindings, manifests, err := stageBindings(inventory.Manifest, []stageGroup{
 		{"plan", "acestep-5Hz-lm-1.7B"}, {"encode", "Qwen3-Embedding-0.6B"}, {"denoise", "acestep-v15-turbo"}, {"decode", "vae"},
-	})
+	}, false)
 	if err != nil {
 		return Source{}, err
 	}

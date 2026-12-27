@@ -13,6 +13,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults verifies
@@ -81,7 +82,7 @@ func TestStandaloneWanFunDirectoriesResolveDistinctIdentitiesAndDefaults(t *test
 		writeDepth := func(path, value string) Source {
 			t.Helper()
 			testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
-			testcheck.NoError(t, os.WriteFile(path, torchStateDict(t, value), 0600))
+			testcheck.NoError(t, os.WriteFile(path, testutil.TorchTensor(t, "weight", value), 0600))
 			got := testcheck.Must(resolveVideoSource(t.Context(), dir, nil))(t)
 			if got.Inventory.Manifest.ID != modelID {
 				t.Fatal("conditional depth input changed the active generator")

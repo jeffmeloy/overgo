@@ -109,19 +109,19 @@ func fl2vaSource(ctx context.Context, path string, packed latentimage.PackedFile
 	if err := checkFL2VABoundaries(inventory.TensorInventory, encoder, hasAudio); err != nil {
 		return Source{}, err
 	}
-	bindings, manifests, err := stageBindings(inventory, latentStages)
+	bindings, manifests, err := stageBindings(inventory.Manifest, latentStages, true)
 	if err != nil {
 		return Source{}, err
 	}
 	var audio artifact.Manifest
 	if hasAudio {
-		audio, err = componentManifest(inventory, "audio_vae", artifact.KindModel)
+		audio, err = componentManifest(inventory.Manifest, "audio_vae", artifact.KindModel, true)
 		if err != nil {
 			return Source{}, err
 		}
 		manifests = append(manifests, audio)
 	}
-	lora, err := componentManifest(inventory, "lora", artifact.KindAdapter)
+	lora, err := componentManifest(inventory.Manifest, "lora", artifact.KindAdapter, true)
 	if err != nil {
 		return Source{}, err
 	}

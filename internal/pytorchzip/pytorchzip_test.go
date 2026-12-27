@@ -13,6 +13,7 @@ import (
 	"overgo/internal/heldfile"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // pickleWriter builds a minimal torch state_dict pickle stream by hand.
@@ -142,6 +143,24 @@ func TestSyntheticCheckpointRoundTrip(t *testing.T) {
 		if _, err := ParseCatalog(pickle[:cut]); err == nil {
 			t.Fatalf("truncated pickle at %d parsed without error", cut)
 		}
+	}
+	// A root tensor has no key. A dictionary with an empty key must
+	// still fail, even when there is only one member.
+	standalone := filepath.Join(t.TempDir(), "root.pt")
+	testcheck.NoError(t, os.WriteFile(standalone, testutil.TorchTensor(t, "", "\x00\x00\x80\x3f"), 0600))
+	root := testcheck.Must(ReadCatalog(standalone))(t)
+	single := testcheck.Must(CompileBindings(root.Tensors, []string{"tensor"}))(t)
+	r := testcheck.Must(Open(standalone))(t)
+	defer r.Close()
+	if sample := testcheck.Must(r.ReadBinding(single[0]))(t); len(sample) != 1 || sample[0] != 1 {
+		t.Fatalf("standalone value %v", sample)
+	}
+	var empty pickleWriter
+	empty.raw([]byte{0x80, 2, '}'})
+	empty.tensorEntry("", Float32StorageClass(), "0", 1, 0, []int64{1}, []int64{1})
+	empty.raw([]byte{'s', '.'})
+	if _, err := ParseCatalog(empty.buf.Bytes()); err == nil {
+		t.Fatal("accepted an unnamed dictionary member")
 	}
 }
 

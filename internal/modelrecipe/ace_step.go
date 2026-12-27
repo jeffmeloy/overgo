@@ -24,7 +24,7 @@ var aceStepSource []byte
 
 // ACEStepInventory reads the four local component directories. Model and
 // tokenizer bytes are identified once, then checked against the pinned
-// release. The silence tensor is a companion until the native reader is ready.
+// release. The silence input is a standalone PyTorch tensor.
 func ACEStepInventory(ctx context.Context, root string, identify modelartifact.Identifier) (modelartifact.Inventory, error) {
 	var pin hfrepo.SourceReceipt
 	if err := strictjson.DecodeBytes(aceStepSource, &pin); err != nil {
@@ -40,10 +40,8 @@ func readACEStepFiles(ctx context.Context, root string, identify modelartifact.I
 		switch filepath.Base(f.Path) {
 		case "config.json":
 			role = artifact.ComponentConfig
-		case "model.safetensors", "diffusion_pytorch_model.safetensors":
+		case "model.safetensors", "diffusion_pytorch_model.safetensors", "silence_latent.pt":
 			role = artifact.ComponentWeights
-		case "silence_latent.pt":
-			role = artifact.ComponentCompanion
 		}
 		files = append(files, modelartifact.FileSpec{Name: f.Path, Path: filepath.Join(root, f.Path), Role: role})
 	}

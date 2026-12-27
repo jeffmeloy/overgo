@@ -10,6 +10,7 @@ import (
 	"overgo/internal/pathidentity"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestLiveEditRecordsItsOwnDirectory resolves a LiveEdit layout: the edit
@@ -22,7 +23,7 @@ func TestLiveEditRecordsItsOwnDirectory(t *testing.T) {
 	edit, wan := filepath.Join(parent, "LiveEdit"), filepath.Join(parent, "Wan2.1-T2V-1.3B")
 	checkpoint := func(path, value string) {
 		t.Helper()
-		testcheck.NoError(t, os.WriteFile(path, torchStateDict(t, value), 0o600))
+		testcheck.NoError(t, os.WriteFile(path, testutil.TorchTensor(t, "weight", value), 0o600))
 	}
 	for _, directory := range []string{edit, wan} {
 		testcheck.NoError(t, os.Mkdir(directory, 0o700))

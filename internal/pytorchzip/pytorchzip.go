@@ -109,8 +109,11 @@ func ParseCatalog(data []byte) (catalog Catalog, err error) {
 	if len(p.tensors) == 0 {
 		return Catalog{}, fmt.Errorf("pytorchzip pickle: no tensors found")
 	}
-	// Downstream loaders address tensors BY name; an unnamed tensor would be
-	// present but unreachable, so it is a malformed stream, not an oddity.
+	// torch.save(tensor) has no dictionary key. Give just that root value
+	// a stable name for bindings. Unnamed members of containers remain invalid.
+	if len(p.tensors) == 1 && len(p.stack) == 1 && p.stack[0] == (pickleTensorRef{index: 0}) && p.pos == len(data) {
+		p.tensors[0].Name = "tensor"
+	}
 	for _, m := range p.tensors {
 		if m.Name == "" {
 			return Catalog{}, fmt.Errorf("pytorchzip pickle: tensor with storage key %q has no state_dict name", m.StorageKey)

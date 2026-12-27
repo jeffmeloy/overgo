@@ -65,3 +65,33 @@ func TestImageComponentIdentityExcludesSiblingLayout(t *testing.T) {
 		t.Fatal("decoder policy change retained the component identity")
 	}
 }
+
+// ACE-Step stores a PyTorch tensor beside its safetensors denoiser.
+// Both must contribute to that stage's identity alone.
+func TestACEStepSilenceBelongsToDenoiser(t *testing.T) {
+	t.Parallel()
+	var members []artifact.Component
+	for i, dir := range []string{"acestep-5Hz-lm-1.7B", "Qwen3-Embedding-0.6B", "acestep-v15-turbo", "vae", "acestep-v15-turbo"} {
+		file := dir + "/model.safetensors"
+		if i == 4 {
+			file = dir + "/silence_latent.pt"
+		}
+		members = append(members, artifact.Component{Name: file, Role: artifact.ComponentWeights, Ordinal: uint32(i), Artifact: testutil.ArtifactID(t, artifact.KindTensorSet, file)})
+	}
+	bind := func() []artifact.Manifest {
+		inv := modelartifact.Inventory{Manifest: testcheck.Must(artifact.NewManifest(artifact.KindModel, members))(t)}
+		inv.TensorInventory.Format = modelartifact.TensorFormatMixed
+		source := testcheck.Must(bindACEStepStages(inv))(t)
+		if len(source.Manifests) != 4 || len(source.Manifests[2].Components) != 2 {
+			t.Fatal("missing ACE-Step stage inputs")
+		}
+		return source.Manifests
+	}
+	first := bind()
+	members[4].Artifact = testutil.ArtifactID(t, artifact.KindTensorSet, "new silence")
+	for i, m := range bind() {
+		if (first[i].ID != m.ID) != (i == 2) {
+			t.Fatalf("silence changed the wrong stage %d", i)
+		}
+	}
+}

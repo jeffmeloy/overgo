@@ -1,8 +1,6 @@
 package mediacapability
 
 import (
-	"archive/zip"
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,27 +16,9 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/trainingworkflow"
 )
-
-// torchStateDict is a protocol-2 torch state_dict holding one float32 weight
-// of shape [1], whose four little-endian bytes are value: the smallest file
-// the inventory reads as PyTorch weights.
-func torchStateDict(t *testing.T, value string) []byte {
-	t.Helper()
-	metadata := "\x80\x02}X\x06\x00\x00\x00weightctorch._utils\n_rebuild_tensor_v2\n((X\x07\x00\x00\x00storagectorch\nFloatStorage\nX\x01\x00\x00\x000X\x03\x00\x00\x00cpuK\x01tQK\x00K\x01\x85K\x01\x85\x89)tRs."
-	var encoded bytes.Buffer
-	archive := zip.NewWriter(&encoded)
-	for _, entry := range [][2]string{{"archive/data.pkl", metadata}, {"archive/data/0", value}} {
-		writer, err := archive.CreateHeader(&zip.FileHeader{Name: entry[0], Method: zip.Store})
-		if err == nil {
-			_, err = writer.Write([]byte(entry[1]))
-		}
-		testcheck.NoError(t, err)
-	}
-	testcheck.NoError(t, archive.Close())
-	return encoded.Bytes()
-}
 
 // oneWeight is a safetensors file holding one float32 weight of shape [1].
 func oneWeight(t *testing.T, value float32) []byte {
@@ -81,8 +61,8 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 		return path
 	}
 	write([]byte("a checkpoint only looked for"), "collection", filepath.FromSlash(pairCheckpoint))
-	decoder := write(torchStateDict(t, "\x00\x00\x80\x3f"), "collection", filepath.FromSlash(pairDecoder))
-	statistics := write(torchStateDict(t, "\x00\x00\x00\x40"), "collection", filepath.FromSlash(pairStatistics))
+	decoder := write(testutil.TorchTensor(t, "weight", "\x00\x00\x80\x3f"), "collection", filepath.FromSlash(pairDecoder))
+	statistics := write(testutil.TorchTensor(t, "weight", "\x00\x00\x00\x40"), "collection", filepath.FromSlash(pairStatistics))
 	ownProcessor := write([]byte(`{"own":"processor"}`), pairOwnEncoder, "preprocessor_config.json")
 	sourceWeights := write(oneWeight(t, 1), "other-encoder", "model.safetensors")
 	sourceConfig := write([]byte(`{"source":"config"}`), "other-encoder", "config.json")
@@ -166,8 +146,8 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 		name, path string
 		changed    []byte
 	}{
-		{"decoder", decoder, torchStateDict(t, "\x00\x00\x40\x40")},
-		{"latent statistics", statistics, torchStateDict(t, "\x00\x00\x80\x40")},
+		{"decoder", decoder, testutil.TorchTensor(t, "weight", "\x00\x00\x40\x40")},
+		{"latent statistics", statistics, testutil.TorchTensor(t, "weight", "\x00\x00\x80\x40")},
 		{"source encoder's weights", sourceWeights, oneWeight(t, 5)},
 		{"source encoder's configuration", sourceConfig, []byte(`{"source":"other config"}`)},
 		{"source encoder's image processor", sourceProcessor, []byte(`{"source":"other processor"}`)},
@@ -246,7 +226,7 @@ func TestABridgedPairTrainsUnderTheModelItIsServedAs(t *testing.T) {
 	// autoencoder file.
 	release := filepath.Join(models, "release")
 	vae := latentvideo.AutoencoderWeights(release)
-	write(torchStateDict(t, "\x00\x00\xa0\x40"), "release", filepath.Base(vae))
+	write(testutil.TorchTensor(t, "weight", "\x00\x00\xa0\x40"), "release", filepath.Base(vae))
 	if other, err := Catalog()[recipe.TaskReconstruction].Resolve(t.Context(), release, nil); err != nil ||
 		!slices.Equal(other.Inventory.Manifest.Components, []artifact.Component{component(artifact.ComponentWeights, 0, "vae/weights", vae)}) {
 		t.Errorf("a directory holding one autoencoder file is served as %+v (%v), want that file alone", other.Inventory.Manifest.Components, err)

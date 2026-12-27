@@ -92,6 +92,8 @@ func TestACEStepRecipeAndInventory(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(name), 0700))
 		if filepath.Ext(name) == ".safetensors" {
 			testcheck.NoError(t, safetensors.Save(name, map[string][]float32{"weight": {float32(i)}}, map[string][]int{"weight": {1}}, nil))
+		} else if filepath.Ext(name) == ".pt" {
+			testcheck.NoError(t, os.WriteFile(name, testutil.TorchTensor(t, "", "\x00\x00\x80\x3f"), 0600))
 		} else {
 			testcheck.WriteTextFile(t, root, f.Path, filepath.Base(name))
 		}
@@ -100,6 +102,10 @@ func TestACEStepRecipeAndInventory(t *testing.T) {
 		pin.Files[i].Bytes = int64(len(data))
 	}
 	inv := testcheck.Must(readACEStepFiles(t.Context(), root, nil, pin))(t)
+	fact, ok := inv.TensorInventory.Tensor("acestep-v15-turbo/silence_latent.pt/tensor")
+	if !ok || fact.Storage != "f32" || fact.Bytes != 4 || !slices.Equal(fact.Shape, []uint64{1}) {
+		t.Fatalf("missing standalone silence input: %+v", fact)
+	}
 	if _, err := ACEStepInventory(t.Context(), root, nil); err == nil {
 		t.Fatal("fixture passed for the real release")
 	}

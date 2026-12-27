@@ -266,7 +266,9 @@ func latentImageComponentBindings(
 	if source.Prepare != modelrecipe.ModuleLatentImagePrepare {
 		return nil, nil, nil
 	}
-	return stageBindings(inventory, latentStages)
+	// Only the packed image and video layouts require single-file stages.
+	// Other directories may mix safetensors and a PyTorch conditioning tensor.
+	return stageBindings(inventory.Manifest, latentStages, inventory.TensorInventory.Format == modelartifact.TensorFormatMixed)
 }
 
 // The three stages shared by packed image and video recipes.
@@ -281,11 +283,11 @@ type stageGroup struct {
 	directory string
 }
 
-func stageBindings(inventory modelartifact.Inventory, groups []stageGroup) ([]modelrecipe.ComponentBinding, []artifact.Manifest, error) {
+func stageBindings(parent artifact.Manifest, groups []stageGroup, packed bool) ([]modelrecipe.ComponentBinding, []artifact.Manifest, error) {
 	bindings := make([]modelrecipe.ComponentBinding, 0, len(groups))
 	manifests := make([]artifact.Manifest, 0, len(groups))
 	for _, group := range groups {
-		manifest, err := componentManifest(inventory, group.directory, artifact.KindModel)
+		manifest, err := componentManifest(parent, group.directory, artifact.KindModel, packed)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -295,9 +297,9 @@ func stageBindings(inventory modelartifact.Inventory, groups []stageGroup) ([]mo
 	return bindings, manifests, nil
 }
 
-func componentManifest(inventory modelartifact.Inventory, directory string, kind artifact.Kind) (artifact.Manifest, error) {
+func componentManifest(parent artifact.Manifest, directory string, kind artifact.Kind, packed bool) (artifact.Manifest, error) {
 	var members []artifact.Component
-	for _, component := range inventory.Manifest.Components {
+	for _, component := range parent.Components {
 		if strings.HasPrefix(component.Name, directory+"/") {
 			members = append(members, component)
 		}
@@ -305,7 +307,7 @@ func componentManifest(inventory modelartifact.Inventory, directory string, kind
 	if len(members) == 0 {
 		return artifact.Manifest{}, fmt.Errorf("media: component group %q is empty", directory)
 	}
-	if inventory.TensorInventory.Format == modelartifact.TensorFormatMixed && (len(members) != 1 || members[0].Role != artifact.ComponentWeights) {
+	if packed && (len(members) != 1 || members[0].Role != artifact.ComponentWeights) {
 		return artifact.Manifest{}, fmt.Errorf("media: expected one weights file for %s", directory)
 	}
 	slices.SortFunc(members, func(a, b artifact.Component) int { return strings.Compare(a.Name, b.Name) })

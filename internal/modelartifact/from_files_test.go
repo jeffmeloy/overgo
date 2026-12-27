@@ -1,8 +1,6 @@
 package modelartifact
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,26 +8,17 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 func TestFromFilesPyTorchCompoundSuffix(t *testing.T) {
-	// A protocol-2 torch state_dict with one float32 weight, shape [1].
-	metadata := "\x80\x02}X\x06\x00\x00\x00weightctorch._utils\n_rebuild_tensor_v2\n((X\x07\x00\x00\x00storagectorch\nFloatStorage\nX\x01\x00\x00\x000X\x03\x00\x00\x00cpuK\x01tQK\x00K\x01\x85K\x01\x85\x89)tRs."
-	var encoded bytes.Buffer
-	archive := zip.NewWriter(&encoded)
-	for name, body := range map[string]string{"archive/data.pkl": metadata, "archive/data/0": "\x00\x00\x80\x3f"} {
-		entry := testcheck.Must(archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store}))(t)
-		if _, err := entry.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	testcheck.NoError(t, archive.Close())
+	encoded := testutil.TorchTensor(t, "weight", "\x00\x00\x80\x3f")
 	var expected artifact.ID
 	for _, suffix := range []string{".pth", ".pt", ".pth.tar", ".PT.TAR"} {
 		t.Run(suffix, func(t *testing.T) {
 			root := t.TempDir()
 			path := filepath.Join(root, "model"+suffix)
-			testcheck.NoError(t, os.WriteFile(path, encoded.Bytes(), 0o600))
+			testcheck.NoError(t, os.WriteFile(path, encoded, 0o600))
 			inventory := testcheck.Must(FromFiles(t.Context(), root, []FileSpec{{Path: path, Name: "weights", Role: artifact.ComponentWeights}}, nil))(t)
 			fact, found := inventory.TensorInventory.Tensor("weights/weight")
 			if !found || fact.Storage != "f32" || fact.Bytes != 4 || len(fact.Shape) != 1 || fact.Shape[0] != 1 {

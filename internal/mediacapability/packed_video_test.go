@@ -128,7 +128,7 @@ func TestMiniMaxH3RecipeAndFiveSlotBinding(t *testing.T) {
 		// adapter stops each draw after binding and before any device work.
 		profile := testcheck.Must(latentvideo.FL2VA(true, false, true).Content())(t)
 		testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: t.Name(), Contents: []artifact.Content{profile}}))(t)
-		bindings, _, err := stageBindings(source.Inventory, latentStages)
+		bindings, _, err := stageBindings(source.Inventory.Manifest, latentStages, true)
 		testcheck.NoError(t, err)
 		def := testcheck.Must(modelrecipe.PackedVideoDefinition(model, bindings, profile.Descriptor.ID, source.Manifests[3].ID, source.Manifests[4].ID))(t)
 		selection := testcheck.Must(modelrecipe.CompileCandidateExecution(ctx, store, testcheck.Must(modelrecipe.CompileCapability(def))(t)))(t)

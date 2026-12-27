@@ -231,21 +231,21 @@
       "model": "Wan2.1-Fun-1.3B-InP",
       "task": "video-gen",
       "package": "internal/mediacapability",
-      "test": "TestAServedRequestMakesAClipFromAPicture",
+      "test": "TestWanServedClipModes",
       "holds": "the clip a served Wan2.1-Fun-1.3B-InP request returns from stored start and optional end pictures under the official wan-fun-inp preset (480 by 768, 81 frames, 20 steps, UniPC simple, shift 5, guidance 6 with CFG-Zero* and SLG) to ComfyUI's recorded frames for the same workflow and seed, checking both start+end and start-only requests clear ComfyUI's recorded frame floors and that a second served request re-reads no model file"
     },
     {
       "model": "Wan2.1-Fun-1.3B-Control",
       "task": "video-gen",
       "package": "internal/mediacapability",
-      "test": "TestAServedRequestRedrawsAClipByItsDepth",
+      "test": "TestWanServedClipModes",
       "holds": "the clip a served Wan2.1-Fun-1.3B-Control request returns when redrawing a held clip through Depth Anything V2 Small under the official wan-fun-control preset (960 by 544, 77 frames, 20 steps, UniPC simple, shift 5, guidance 6 with CFG-Zero* and SLG) to ComfyUI's recorded frames for the same workflow and seed, checking served depth-guided redraw clears ComfyUI's recorded frame floors and that a second served request re-reads no model file"
     },
     {
       "model": "Wan2.1-Fun-1.3B-Camera",
       "task": "video-gen",
       "package": "internal/mediacapability",
-      "test": "TestAServedRequestMovesTheCamera",
+      "test": "TestWanServedClipModes",
       "holds": "the clip a served Wan2.1-Fun-1.3B-Camera request returns from a stored start picture and named camera move under the official wan-fun-camera preset (832 by 480, 81 frames, 20 steps, UniPC simple, shift 8, guidance 6) to ComfyUI's recorded frames for the same workflow and seed across distinct camera trajectories, checking served camera moves clear ComfyUI's recorded frame floors and that unlisted moves are refused"
     },
     {

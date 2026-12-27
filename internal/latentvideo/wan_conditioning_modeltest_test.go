@@ -10,9 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
-	"overgo/internal/dataroot"
-	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -39,74 +38,74 @@ func normalizeRecordedLatent(raw []float32, stats VAELatentStats, channels, plan
 	return out
 }
 
-// TestTheConditioningLatentAndMaskMatchComfyUIs exercises the shared Wan
-// conditioning builder for start+end pictures (InP), start-only picture (InP),
-// control clip + start picture (Control, no mask), and start picture (Camera),
-// holding every normalized conditioning latent and 4-channel frame mask to
-// ComfyUI's recorded pass-1 conditioning tensors.
-func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
+func readWanRecording(t *testing.T, run, section string) wanRecordingReceipt {
+	t.Helper()
+	var rec wanRecordingReceipt
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
+	testcheck.NoError(t, json.Unmarshal(raw, &rec))
+	return rec
+}
+
+// Check all four conditioning layouts on one encoder, then pass the two live
+// InP inputs to the denoiser. The served workflows use the library codec,
+// so their encoded inputs cannot stand in for these kernel results.
+func checkWanConditioning(t *testing.T, wanRoot, refRoot string, profile Profile) (both, start []float32) {
+	t.Helper()
 	ctx := t.Context()
-	root := testcheck.RepoRoot(t)
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.Models, declared.Name)
-	refRoot := roots.References("comfy", "wan-official")
+	loaded := time.Now()
 	inputsDir := filepath.Join(refRoot, "inputs")
-	profile := testcheck.Must(declaredProfile())(t)
 
 	vaePath := filepath.Join(wanRoot, "vae", "wan_2.1_vae.safetensors")
 	vaeMetas := testcheck.Must(readWanCatalog(vaePath))(t)
 	encPlan := testcheck.Must(CompileVAEEncoderPlan(vaeMetas))(t)
 	encSession := testcheck.Must(newVAEEncoderCUDASession(vaePath, encPlan, 0))(t)
-	t.Cleanup(func() { testcheck.NoError(t, encSession.Close()) })
+	defer func() { testcheck.NoError(t, encSession.Close()) }()
+	t.Logf("VAE load=%s", time.Since(loaded))
 
 	codecProfile := profile.codecProfile()
-
-	readCondFiles := func(t *testing.T, section string) (rec wanRecordingReceipt, condSrc *safetensors.Source) {
-		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings/pass-1", section+".json"))))(t)
-		testcheck.NoError(t, json.Unmarshal(raw, &rec))
-		for _, f := range rec.Files {
-			if f.Node == "overgo-save-cond-pos" {
-				condSrc = testcheck.Must(safetensors.OpenFile(filepath.Join(refRoot, "pass-1", section, f.Name)))(t)
-				return rec, condSrc
-			}
-		}
-		t.Fatalf("recording %s missing overgo-save-cond-pos", section)
-		return rec, nil
-	}
 
 	// Keep each recording's own source, expected channel layout and tensors.
 	for _, tc := range []struct {
 		name, section, start                           string
 		mode                                           WanConditioningMode
 		width, height, frames, channels, modelChannels int
+		input                                          *[]float32
 	}{
-		{"inp-start-and-end", "inp-published", "inp", WanConditioningInP, 480, 768, 81, 16, 20},
-		{"inp-start-only", "inp-start-only", "inp", WanConditioningInP, 480, 768, 81, 16, 20},
-		{"control-clip-and-start", "control-published", "control", WanConditioningControl, 960, 544, 77, 32, 32},
-		{"camera-start", "camera-zoom-in", "camera", WanConditioningCamera, 832, 480, 81, 16, 16},
+		{"inp-start-and-end", "inp-published", "inp", WanConditioningInP, 480, 768, 81, 16, 20, &both},
+		{"inp-start-only", "inp-start-only", "inp", WanConditioningInP, 480, 768, 81, 16, 20, &start},
+		{"control-clip-and-start", "control-published", "control", WanConditioningControl, 960, 544, 77, 32, 32, nil},
+		{"camera-start", "camera-zoom-in", "camera", WanConditioningCamera, 832, 480, 81, 16, 16, nil},
 	} {
+		rec := readWanRecording(t, "pass-1", tc.section)
+		req := WanConditioningRequest{
+			Mode: tc.mode, Profile: codecProfile, Width: tc.width, Height: tc.height, Frames: tc.frames,
+			StartImages: []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_"+tc.start+"_start.png"))},
+		}
+		if tc.section == "inp-published" {
+			req.EndImages = []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png"))}
+		}
+		if tc.mode == WanConditioningControl {
+			for _, file := range wanNodeFiles(rec, "overgo-save-canny") {
+				req.ControlFrames = append(req.ControlFrames, loadPNGImage(t, filepath.Join(refRoot, "pass-1", tc.section, file)))
+			}
+			if len(req.ControlFrames) != tc.frames {
+				t.Fatalf("expected %d recorded canny frames, got %d", tc.frames, len(req.ControlFrames))
+			}
+		}
+		encoded := time.Now()
+		got := testcheck.Must(encSession.conditioning(ctx, req))(t)
+		t.Logf("%s VAE encode=%s", tc.section, time.Since(encoded))
+		// A filtered guidance subtest still needs its live inputs.
+		if tc.input != nil {
+			*tc.input = got.ModelInput
+		}
 		t.Run(tc.name, func(t *testing.T) {
-			rec, condSrc := readCondFiles(t, tc.section)
+			files := wanNodeFiles(rec, "overgo-save-cond-pos")
+			if len(files) != 1 {
+				t.Fatalf("%s: expected one overgo-save-cond-pos file, got %v", tc.section, files)
+			}
+			condSrc := testcheck.Must(safetensors.OpenFile(filepath.Join(refRoot, "pass-1", tc.section, files[0])))(t)
 			defer condSrc.Close()
-			req := WanConditioningRequest{
-				Mode: tc.mode, Profile: codecProfile, Width: tc.width, Height: tc.height, Frames: tc.frames,
-				StartImages: []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_"+tc.start+"_start.png"))},
-			}
-			if tc.section == "inp-published" {
-				req.EndImages = []image.Image{loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png"))}
-			}
-			if tc.mode == WanConditioningControl {
-				for _, f := range rec.Files {
-					if f.Node == "overgo-save-canny" {
-						req.ControlFrames = append(req.ControlFrames, loadPNGImage(t, filepath.Join(refRoot, "pass-1", tc.section, f.Name)))
-					}
-				}
-				if len(req.ControlFrames) != tc.frames {
-					t.Fatalf("expected %d recorded canny frames, got %d", tc.frames, len(req.ControlFrames))
-				}
-			}
-			got := testcheck.Must(encSession.conditioning(ctx, req))(t)
 			plane := got.LatentFrames * got.LatentHeight * got.LatentWidth
 			wantRaw := testcheck.Must(safetensors.ReadF32(condSrc.Tensors["0.meta.concat_latent_image"]))(t)
 			want := normalizeRecordedLatent(wantRaw, profile.LatentStats, tc.channels, plane)
@@ -143,4 +142,5 @@ func TestTheConditioningLatentAndMaskMatchComfyUIs(t *testing.T) {
 			}
 		})
 	}
+	return both, start
 }

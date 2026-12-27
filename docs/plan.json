@@ -12,17 +12,6 @@
       "title": "Shorten the expensive Wan and MOSS tests while retaining every distinct failure witness.",
       "steps": [
         {
-          "id": "wan",
-          "title": "Share equivalent Wan trajectories and avoid repeating latent coverage in served clip checks.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestScorecardReadingStatesItsStanding$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanInPAndGuidanceFloors$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFrozenLatentVideoGeneration$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestWanServedClipModes$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/scorecard/path_comparisons.json"
-          ],
-          "rationale": "SQA-1054. Use the corrected sweep as control. Time loads, trajectories and assertions separately. Share only identical Wan2.1 inputs across attention and frozen generation. Reuse UMT5 and VAE setup for picture, depth and camera requests. Retain full-size witnesses, perturbations, memory pressure and resident transitions. Prove bad outputs still fail in each branch. Compare actual GPU wall, peak and per-case reach. A shared load alone earns no speed claim."
-        },
-        {
           "id": "moss",
           "title": "Share a warm MOSS fixture across compatible refinement, generation and SFT checks and measure the full pass.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestMOSSGenerationCheckpoint$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestServedMossCompletesEveryUltraSection$'",

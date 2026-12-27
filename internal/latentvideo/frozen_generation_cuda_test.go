@@ -24,6 +24,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
+	"overgo/internal/discovery"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
@@ -86,13 +87,14 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 	if own.Schema != "overgo.wan-frozen-own-generation/v1" {
 		t.Fatalf("%s schema=%q", wanFrozenOwnGeneration, own.Schema)
 	}
+	base := stageFrozenWan(t, false)
 	for _, edit := range []bool{false, true} {
 		name := "Wan2.1-T2V-1.3B"
 		if edit {
 			name = "LiveEdit"
 		}
 		t.Run(name, func(t *testing.T) {
-			fixture := newFrozenVideoFixture(t, edit)
+			fixture := base.fixture(t, edit)
 			cases := []struct {
 				inputs []string
 				name   string
@@ -199,6 +201,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					wall := time.Since(started)
 					runtime.ReadMemStats(&hostAfter)
 					testcheck.NoError(t, err)
+					checking := time.Now()
 					wantInputs := make([]artifact.ID, len(inputs))
 					for index, input := range inputs {
 						wantInputs[index] = input.Descriptor.ID
@@ -233,6 +236,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					if !edit {
 						holdOwnGeneration(t, roots, own, tc.name, wantInputs[0], wanRequest, video.Data, gotID)
 					}
+					t.Logf("check=%s process_peak_bytes=%d", time.Since(checking), driver.ProcessPeakBytes())
 				})
 			}
 		})
@@ -261,7 +265,7 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 			input, request.Frames, request.Width, request.Height, request.Steps, request.Shift, request.GuideScale, request.Noise, request.Sampler, request.Schedule)
 	}
 	runs := make(map[string]testutil.ClipMeans, len(held.Runs))
-	for _, run := range held.Runs {
+	for i, run := range held.Runs {
 		frames := make([][]byte, len(run.Frames))
 		for index, sum := range run.Frames {
 			path := roots.References(filepath.FromSlash(own.References), filepath.FromSlash(run.Folder), fmt.Sprintf("%03d.png", index))
@@ -270,7 +274,13 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 				t.Fatalf("%s hashes %s; %s names %s", path, got, wanFrozenOwnGeneration, sum)
 			}
 		}
-		runs[run.Run] = testcheck.Must(testutil.PNGClip(frames))(t)
+		// Verify every file in both passes, but decode identical PNGs once.
+		first := held.Runs[0]
+		if i > 0 && slices.Equal(run.Frames, first.Frames) {
+			runs[run.Run] = runs[first.Run]
+		} else {
+			runs[run.Run] = testcheck.Must(testutil.PNGClip(frames))(t)
+		}
 	}
 	decoded := testcheck.Must(gif.DecodeAll(bytes.NewReader(clip)))(t)
 	var served testutil.ClipMeans
@@ -308,12 +318,38 @@ type frozenVideoFixture struct {
 	profile    Profile
 }
 
-func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
+// Both frozen recipes read the same three Wan files. Only the attention
+// comparison starts from a prompt and needs the tokenizer and UMT5.
+type frozenWanBase struct {
+	wan   string
+	store *overgodb.Store
+	memo  *discovery.Memo
+}
+
+func stageFrozenWan(t *testing.T, prompt bool) frozenWanBase {
 	t.Helper()
-	wan := testutil.ModelArtifactDir(t, "Wan2.1-T2V-1.3B")
+	started := time.Now()
+	source := testutil.ModelArtifactDir(t, wanBaseDirectory)
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	privateRoots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	wan = overgodbtest.StageModel(t, privateRoots, wan)
+	wan := filepath.Join(privateRoots.Models, wanBaseDirectory)
+	for _, name := range []string{"config.json", "diffusion_pytorch_model.safetensors", "Wan2.1_VAE.pth"} {
+		overgodbtest.StageFile(t, filepath.Join(wan, name), filepath.Join(source, name))
+	}
+	if prompt {
+		for _, path := range testcheck.Must(TextPipelineFiles(source))(t) {
+			name := testcheck.Must(filepath.Rel(source, path))(t)
+			overgodbtest.StageFile(t, filepath.Join(wan, name), path)
+		}
+	}
+	t.Logf("stage Wan files=%s", time.Since(started))
+	return frozenWanBase{wan, store, discovery.NewMemo()}
+}
+
+func (base frozenWanBase) fixture(t *testing.T, edit bool) frozenVideoFixture {
+	t.Helper()
+	started := time.Now()
+	wan, store := base.wan, base.store
 	directory, inventoryRoot := wan, wan
 	files := []modelartifact.FileSpec{
 		{Path: filepath.Join(wan, "config.json"), Name: "config", Role: artifact.ComponentConfig},
@@ -322,17 +358,18 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	}
 	wantModel, wantRecipe := "7bb7f43a42450222e958436862c219aa87806f0301c457a0d32043da4b46cce1", "bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4"
 	if edit {
-		directory = overgodbtest.StageModel(t, privateRoots, testutil.ModelArtifactDir(t, "LiveEdit"))
+		directory = filepath.Join(filepath.Dir(wan), "LiveEdit")
+		overgodbtest.StageFile(t, filepath.Join(directory, liveEditCheckpoint), filepath.Join(testutil.ModelArtifactDir(t, "LiveEdit"), liveEditCheckpoint))
 		inventoryRoot = filepath.Dir(directory)
 		files = []modelartifact.FileSpec{
-			{Path: filepath.Join(directory, "ar-forcing_002000.pt"), Name: "liveedit/weights", Role: artifact.ComponentWeights},
+			{Path: filepath.Join(directory, liveEditCheckpoint), Name: "liveedit/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: filepath.Join(wan, "diffusion_pytorch_model.safetensors"), Name: "wan/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "Wan2.1_VAE.pth"), Name: "wan/vae", Role: artifact.ComponentWeights},
 		}
 		wantModel, wantRecipe = "67c7b0c56742b6f7477ec2c414ae8a337ace22e311b4f03f55860916706314df", "7cd66ed08ebee5e566dca3682e7d6d9f0b06f8384f19b1f1dfb416a272126965"
 	}
-	inventory, err := modelartifact.FromFiles(t.Context(), inventoryRoot, files, nil)
+	inventory, err := modelartifact.FromFiles(t.Context(), inventoryRoot, files, base.memo.Identify)
 	testcheck.NoError(t, err)
 	if inventory.Manifest.ID.String() != "model:sha256:"+wantModel {
 		t.Fatal("frozen model changed", inventory.Manifest.ID)
@@ -359,6 +396,7 @@ func newFrozenVideoFixture(t *testing.T, edit bool) frozenVideoFixture {
 	if _, err := artifact.CommitBatch(t.Context(), store, batch); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("fixture=%s", time.Since(started))
 	return frozenVideoFixture{model: inventory.Manifest.ID, store: store, directory: directory, definition: definition, program: program, profile: profile}
 }
 

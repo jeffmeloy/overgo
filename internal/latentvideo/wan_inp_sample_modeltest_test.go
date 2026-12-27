@@ -3,14 +3,14 @@
 package latentvideo
 
 import (
-	"encoding/json"
-	"image"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/sampling"
@@ -40,12 +40,12 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 
 	ditPath := filepath.Join(wanRoot, "diffusion_models", "wan2.1_fun_inp_1.3B_bf16.safetensors")
 	umt5Path := filepath.Join(wanRoot, "text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors")
-	vaePath := filepath.Join(wanRoot, "vae", "wan_2.1_vae.safetensors")
 	clipvPath := filepath.Join(wanRoot, "clip_vision", "clip_vision_h.safetensors")
 
 	ditCfg := testcheck.Must(LoadDenoiserConfig(ditPath, profile.Policy))(t)
 	geom := testcheck.Must(ditCfg.CompileLatentGeometry(81, 480, 768))(t)
 
+	loaded := time.Now()
 	// 1. Encode official InP positive and negative prompts through UMT5 FP8.
 	posPrompt := "a coastal lighthouse transitioning slowly from golden sunrise to deep twilight sky, calm ocean waves"
 	negPrompt := readWanTemplateNegativePrompt(t, testcheck.FixturePath(t, "fixtures/comfy/wan-official/wan2.1_fun_inp.json"))
@@ -73,25 +73,11 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 	condCtx := slices.Concat(imgTokens, conditioned[0].Context)
 	uncondCtx := slices.Concat(imgTokens, conditioned[1].Context)
 
-	// 3. Build start+end and start-only conditioning latents through the shared
-	// Wan VAE encoder and BuildWanConditioning.
-	startImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_start.png"))
-	endImg := loadPNGImage(t, filepath.Join(inputsDir, "overgo_wan_inp_end.png"))
-	vaeMetas := testcheck.Must(readWanCatalog(vaePath))(t)
-	encPlan := testcheck.Must(CompileVAEEncoderPlan(vaeMetas))(t)
-	encSession := testcheck.Must(newVAEEncoderCUDASession(vaePath, encPlan, 0))(t)
-	codecProfile := profile.codecProfile()
-	condBoth := testcheck.Must(encSession.conditioning(ctx, WanConditioningRequest{
-		Mode: WanConditioningInP, Profile: codecProfile, Width: 480, Height: 768, Frames: 81,
-		StartImages: []image.Image{startImg}, EndImages: []image.Image{endImg},
-	}))(t)
-	condStartOnly := testcheck.Must(encSession.conditioning(ctx, WanConditioningRequest{
-		Mode: WanConditioningInP, Profile: codecProfile, Width: 480, Height: 768, Frames: 81,
-		StartImages: []image.Image{startImg},
-	}))(t)
-	testcheck.NoError(t, encSession.Close())
+	t.Logf("text and image conditioning=%s", time.Since(loaded))
+	condBoth, condStartOnly := checkWanConditioning(t, wanRoot, refRoot, profile)
 
-	// 4. Open wan2.1_fun_inp_1.3B_bf16 once and run three live and two
+	loaded = time.Now()
+	// Open wan2.1_fun_inp_1.3B_bf16 once and run three live and two
 	// recorded-conditioning trajectories plus a different-seed check.
 	weights := testcheck.Must(openDenoiserWeights(ditPath, ditCfg))(t)
 	program := testcheck.Must(compileDenoiserProgram(
@@ -102,6 +88,7 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 	session := testcheck.Must(NewDenoiserCUDASession(program, 0))(t)
 	testcheck.NoError(t, weights.Close())
 	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
+	t.Logf("denoiser load=%s", time.Since(loaded))
 
 	plane := geom.LatentFrames * geom.LatentHeight * geom.LatentWidth
 	denorm := func(lat []float32) []float32 {
@@ -115,13 +102,6 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 		}
 		return out
 	}
-	readRec := func(t *testing.T, run, section string) wanRecordingReceipt {
-		var rec wanRecordingReceipt
-		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
-		testcheck.NoError(t, json.Unmarshal(raw, &rec))
-		return rec
-	}
-
 	initSeed1 := testcheck.Must(torchrng.CPUNormal(10201, geom.Elements()))(t)
 	initSeed2 := testcheck.Must(torchrng.CPUNormal(20201, geom.Elements()))(t)
 	officialGuidance := sampling.Guidance{
@@ -129,12 +109,12 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 		ProjectedDenoised: true,
 	}
 
-	live := DenoiseRequest{CondContext: condCtx, UncondContext: uncondCtx, ConditioningLatent: condBoth.ModelInput, Guidance: officialGuidance}
+	live := DenoiseRequest{CondContext: condCtx, UncondContext: uncondCtx, ConditioningLatent: condBoth, Guidance: officialGuidance}
 	start := live
-	start.ConditioningLatent = condStartOnly.ModelInput
+	start.ConditioningLatent = condStartOnly
 	off := live
 	off.Guidance = sampling.Guidance{}
-	recOff := readRec(t, "pass-1", "inp-guidance-off")
+	recOff := readWanRecording(t, "pass-1", "inp-guidance-off")
 	slg := recordedInP(t, refRoot, recOff, ditCfg, projWeights, imgProj, profile.LatentStats, plane)
 	cfg := slg
 	slg.Guidance.SkipLayer = officialGuidance.SkipLayer
@@ -144,11 +124,14 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 		t.Helper()
 		req.Steps, req.Shift, req.GuideScale = steps, 5.0, 6.0
 		req.Sampler, req.Schedule, req.InitialSample = WanSamplerComfyUniPC, sampling.ScheduleSimple, noise
-		return testcheck.Must(session.Denoise(t.Context(), req))(t).Latent
+		started := time.Now()
+		latent := testcheck.Must(session.Denoise(t.Context(), req))(t).Latent
+		t.Logf("steps=%d denoise=%s process_peak_bytes=%d", steps, time.Since(started), driver.ProcessPeakBytes())
+		return latent
 	}
 	reference := func(t *testing.T, pass, section string) []float32 {
 		t.Helper()
-		return readRecordedWanLatent(t, refRoot, pass, section, readRec(t, pass, section))
+		return readRecordedWanLatent(t, refRoot, pass, section, readWanRecording(t, pass, section))
 	}
 	wantOff := readRecordedWanLatent(t, refRoot, "pass-1", "inp-guidance-off", recOff)
 	type pair struct {
@@ -176,7 +159,9 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 		{"only-cfg-zero-star", "inp-only-cfg-zero-star", cfg, disabled, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := denorm(run(t, tc.request, 20, initSeed1))
+			latent := run(t, tc.request, 20, initSeed1)
+			checking := time.Now()
+			got := denorm(latent)
 			want, against, label := tc.control.first, tc.control.second, "seed-2"
 			// Ablations share the guidance-off seed spread and must also
 			// match their own recording more closely than guidance-off.
@@ -186,7 +171,7 @@ func TestWanInPAndGuidanceFloors(t *testing.T) {
 			floorDB, seed2DB := tc.control.floor, tc.control.spread
 			gotDB := testcheck.Must(testutil.LatentDecibels(got, want))(t)
 			otherDB := testcheck.Must(testutil.LatentDecibels(got, against))(t)
-			t.Logf("%s (%s): got=%.2f dB, floor=%.2f dB (seed-2=%.2f dB, got-vs-%s=%.2f dB)", tc.name, tc.section, gotDB, floorDB, seed2DB, label, otherDB)
+			t.Logf("%s (%s): got=%.2f dB, floor=%.2f dB (seed-2=%.2f dB, got-vs-%s=%.2f dB) check=%s", tc.name, tc.section, gotDB, floorDB, seed2DB, label, otherDB, time.Since(checking))
 			if gotDB < floorDB {
 				t.Errorf("%s latent %.2f dB fell below floor %.2f dB (seed-2=%.2f dB)", tc.name, gotDB, floorDB, seed2DB)
 			}

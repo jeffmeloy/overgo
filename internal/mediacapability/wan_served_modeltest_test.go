@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentvideo"
@@ -33,14 +34,36 @@ import (
 	"overgo/internal/testutil"
 )
 
-// wanServed is the official Wan directory served through ModelSessionDirector and the shared video file holder
-// (heldfile.Session): the requests of one served test go to it in turn, so the second meets the resident model the
-// first left, and it counts the model files the holder opens.
+// The official directory contains all three diffusion checkpoints. Inventory
+// their common VAE and companion files once. Each pair still starts with its
+// own empty store and director, and closes its sessions before the next pair.
+func TestWanServedClipModes(t *testing.T) {
+	started := time.Now()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(testcheck.RepoRoot(t), "internal", "modelrecipe", "wan_official_import.json")))(t)
+	wanRoot := filepath.Join(roots.Models, declared.Name)
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	t.Cleanup(heldfile.Session.Use(memo.IdentifyHeld))
+	files := wanServed{
+		wanRoot: wanRoot, refRoot: roots.References("comfy", "wan-official"),
+		ffmpeg: testcheck.Must(media.FFmpeg())(t),
+		fps:    testcheck.Must(latentvideo.ResolveProfile(wanRoot))(t).SampleFPS,
+		source: testcheck.Must(resolveVideoSource(t.Context(), wanRoot, memo.Identify))(t),
+	}
+	t.Logf("inventory=%s", time.Since(started))
+	t.Run("picture", files.fromPicture)
+	t.Run("depth", files.byDepth)
+	t.Run("camera", files.moveCamera)
+}
+
+// Each subtest takes a copy of the common files. The counters and request
+// state belong to that subtest alone.
 type wanServed struct {
 	t                     *testing.T
 	wanRoot, refRoot      string
 	ffmpeg                string
 	fps                   int
+	source                Source
 	negative              string
 	frames, width, height int
 	store                 *overgodb.Store
@@ -49,13 +72,8 @@ type wanServed struct {
 	heldOpens, firstOpens int
 }
 
-// officialWan names the official Wan directory, ComfyUI's recordings of it, the workflow template's negative prompt
-// and the clip size the workflow's preset makes. Nothing is loaded until serve.
-func officialWan(t *testing.T, template string, frames, width, height int) *wanServed {
+func (s *wanServed) workflow(t *testing.T, template string, frames, width, height int) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(testcheck.RepoRoot(t), "internal", "modelrecipe", "wan_official_import.json")))(t)
-	wanRoot := filepath.Join(roots.Models, declared.Name)
 	var workflow struct {
 		Nodes []struct {
 			ID            int    `json:"id"`
@@ -74,12 +92,8 @@ func officialWan(t *testing.T, template string, frames, width, height int) *wanS
 	if negative == "" {
 		t.Fatalf("template %s missing negative prompt node 7", path)
 	}
-	return &wanServed{
-		t: t, wanRoot: wanRoot, refRoot: roots.References("comfy", "wan-official"),
-		ffmpeg:   testcheck.Must(media.FFmpeg())(t),
-		fps:      testcheck.Must(latentvideo.ResolveProfile(wanRoot))(t).SampleFPS,
-		negative: negative, frames: frames, width: width, height: height,
-	}
+	s.t, s.negative = t, negative
+	s.frames, s.width, s.height = frames, width, height
 }
 
 // input reads one of the recorded workflow's input files.
@@ -122,16 +136,13 @@ func (s *wanServed) recorded(run, section, node string) [][]byte {
 	return frames
 }
 
-// serve resolves the directory through videoCapability, stores the model and the files the requests name, and starts
+// serve stores the model and the files the requests name, and starts
 // counting the model files heldfile.Session opens.
 func (s *wanServed) serve(model string, inputs ...artifact.Content) {
 	t := s.t
 	t.Helper()
-	memo := testcheck.Must(servingtest.ModelMemo())(t)
-	t.Cleanup(heldfile.Session.Use(memo.IdentifyHeld))
-	src := testcheck.Must(resolveVideoSource(t.Context(), s.wanRoot, memo.Identify))(t)
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "wan-official-fun-"+model+"-served")
-	definition, extraContents, err := src.Define(modelID)
+	definition, extraContents, err := s.source.Define(modelID)
 	testcheck.NoError(t, err)
 	program := testcheck.Must(modelrecipe.CompileCapability(definition))(t)
 	s.store = overgodbtest.Open(t, t.TempDir())
@@ -155,7 +166,7 @@ func (s *wanServed) serve(model string, inputs ...artifact.Content) {
 func (s *wanServed) execute(req latentvideo.WanRequest) (latentvideo.EncodedVideo, string, error) {
 	s.t.Helper()
 	raw := testcheck.Must(json.Marshal(req))(s.t)
-	stagedCtx, stages := processmeasure.WithStages(s.t.Context())
+	stagedCtx, stages := processmeasure.WithDeviceStages(s.t.Context(), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	started := time.Now()
 	output, err := s.capability.Execute(stagedCtx, s.store, s.wanRoot, s.execution, string(raw))
 	if err != nil {
@@ -168,7 +179,7 @@ func (s *wanServed) execute(req latentvideo.WanRequest) (latentvideo.EncodedVide
 	}
 	var report strings.Builder
 	testcheck.Must(stages.Report(&report, wall))(s.t)
-	s.t.Logf("request took %.2fs (ResidentRun=%d, heldOpens=%d):\n%s", wall.Seconds(), video.ResidentRun, s.heldOpens, report.String())
+	s.t.Logf("request took %.2fs (ResidentRun=%d, heldOpens=%d process_peak_bytes=%d):\n%s", wall.Seconds(), video.ResidentRun, s.heldOpens, driver.ProcessPeakBytes(), report.String())
 	return video, report.String(), nil
 }
 
@@ -211,6 +222,7 @@ func (s *wanServed) second(req latentvideo.WanRequest, kept ...string) latentvid
 func (s *wanServed) meets(section string, video latentvideo.EncodedVideo) {
 	t := s.t
 	t.Helper()
+	checking := time.Now()
 	const saved = "overgo-save-frames-png"
 	want := testcheck.Must(testutil.PNGClip(s.recorded("pass-1", section, saved)))(t)
 	seed2Min, _, err := testcheck.Must(testutil.PNGClip(s.recorded("seed-2", section, saved)))(t).Decibels(want)
@@ -223,17 +235,17 @@ func (s *wanServed) meets(section string, video latentvideo.EncodedVideo) {
 	}
 	gotMin, gotPer, err := got.Decibels(want)
 	testcheck.NoError(t, err)
-	t.Logf("served %s: frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB)", section, gotPer[0], gotMin, floor, seed2Min)
+	t.Logf("served %s: frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB) check=%s", section, gotPer[0], gotMin, floor, seed2Min, time.Since(checking))
 	if gotMin < floor {
 		t.Errorf("served %s frames min %.2f dB fell below floor %.2f dB", section, gotMin, floor)
 	}
 }
 
-// TestAServedRequestMakesAClipFromAPicture serves Wan2.1-Fun-1.3B-InP with stored start and optional end pictures
+// fromPicture serves Wan2.1-Fun-1.3B-InP with stored start and optional end pictures
 // under the official wan-fun-inp preset. Both requests must match ComfyUI's recorded frame floors, and the second
 // (start picture only) must reuse the resident model.
-func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
-	wan := officialWan(t, "wan2.1_fun_inp.json", 81, 480, 768)
+func (wan wanServed) fromPicture(t *testing.T) {
+	wan.workflow(t, "wan2.1_fun_inp.json", 81, 480, 768)
 	start, end := wan.picture(wan.input("overgo_wan_inp_start.png")), wan.picture(wan.input("overgo_wan_inp_end.png"))
 	wan.serve("inp", start, end)
 	request := latentvideo.WanRequest{
@@ -251,15 +263,15 @@ func TestAServedRequestMakesAClipFromAPicture(t *testing.T) {
 	wan.meets("inp-start-only", wan.second(request))
 }
 
-// TestAServedRequestRedrawsAClipByItsDepth serves Wan2.1-Fun-1.3B-Control:
+// byDepth serves Wan2.1-Fun-1.3B-Control:
 //  1. Serving a held source clip, at two steps, reads its depth frame-by-frame via the shared
 //     Depth Anything V2 Small model (vitencoder.DepthCard), binds the depth
 //     checkpoint through Beside, and records the source clip and depth reading.
 //  2. Serving ComfyUI's recorded Canny control frames on the same resident
 //     session re-reads no model file and meets control-published's frame floor,
 //     matching wan-control-run/sample.
-func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
-	wan := officialWan(t, "wan2.1_fun_control.json", 77, 960, 544)
+func (wan wanServed) byDepth(t *testing.T) {
+	wan.workflow(t, "wan2.1_fun_control.json", 77, 960, 544)
 	source, start := wan.clip(wan.input("overgo_wan_control_clip.mp4")), wan.picture(wan.input("overgo_wan_control_start.png"))
 	canny := wan.clip(encodeLosslessRGBMP4(t, wan.ffmpeg, wan.fps, wan.recorded("pass-1", "control-published", "overgo-save-canny")))
 	wan.serve("control", source, canny, start)
@@ -301,13 +313,13 @@ func TestAServedRequestRedrawsAClipByItsDepth(t *testing.T) {
 	wan.meets("control-published", controlled)
 }
 
-// TestAServedRequestMovesTheCamera serves Wan2.1-Fun-1.3B-Camera:
+// moveCamera serves Wan2.1-Fun-1.3B-Camera:
 //  1. An unlisted camera move is refused before loading any model file.
 //  2. Serving "Zoom In" and then "Pan Right" on the same resident session
 //     re-reads no model file on request 2 and meets both ComfyUI recorded
 //     frame floors (pass-1 vs seed-2).
-func TestAServedRequestMovesTheCamera(t *testing.T) {
-	wan := officialWan(t, "video_wan2.1_fun_camera_v1.1_1.3B.json", 81, 832, 480)
+func (wan wanServed) moveCamera(t *testing.T) {
+	wan.workflow(t, "video_wan2.1_fun_camera_v1.1_1.3B.json", 81, 832, 480)
 	start := wan.picture(wan.input("overgo_wan_camera_start.png"))
 	wan.serve("camera", start)
 	move := func(name string) latentvideo.WanRequest {

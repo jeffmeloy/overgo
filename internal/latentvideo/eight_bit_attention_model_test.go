@@ -9,9 +9,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/testcheck"
 	"overgo/internal/workflowclock"
 	"overgo/internal/workflowclock/record"
@@ -61,61 +63,93 @@ const eightBitPreset = "eight-bit-attention"
 // the same blocks, kernels and shapes on other values. The clip's wall, its denoising and decoding, is logged beside
 // the full-precision one's.
 func TestWanEightBitAttentionKeepsItsClipsWithinTheirBound(t *testing.T) {
-	fixture := newFrozenVideoFixture(t, false)
-	prompts := []string{
-		"a red fox trotting through fresh snow at dawn, its breath steaming in the cold air",
-	}
-	full := make([][][]uint8, len(prompts))
-	walls := make([]time.Duration, len(prompts))
-	for _, preset := range []string{"", eightBitPreset} {
+	// The frozen 81-frame input has tensor conditioning and noise seed 31.
+	// Keep this prompt and seed 1, and hold the text files through both loads
+	// so naming the same UMT5 checkpoint again does not rehash its bytes.
+	fixture := stageFrozenWan(t, true).fixture(t, false)
+	release := testcheck.Must(ownModelDirectories(nil, fixture.directory))(t)
+	defer func() { testcheck.NoError(t, release()) }()
+	const prompt = "a red fox trotting through fresh snow at dawn, its breath steaming in the cold air"
+	var baseline WanRequest
+	var full [][]uint8
+	var fullWall time.Duration
+	draw := func(preset string) {
+		t.Helper()
+		loaded := time.Now()
 		runtime := testcheck.Must(LoadWanRuntime(t.Context(), fixture.store, fixture.directory, fixture.program,
-			WanRequest{Prompt: prompts[0], Preset: preset}))(t)
+			WanRequest{Prompt: prompt, Preset: preset}))(t)
+		defer func() { testcheck.NoError(t, runtime.Close()) }()
+		loadWall := time.Since(loaded)
 		if runtime.generator.eightBitAttention != (preset == eightBitPreset) {
 			t.Fatalf("Wan loaded for preset %q computes its attention in 8 bits: %t", preset, runtime.generator.eightBitAttention)
 		}
-		for index, prompt := range prompts {
-			request := testcheck.Must(runtime.resolve(t.Context(), WanRequest{Prompt: prompt, Seed: uint64(index + 1), Preset: preset}))(t)
-			testcheck.NoError(t, runtime.admitsAttention(request))
-			var ratios []float64
-			changed := false
-			started := time.Now()
-			testcheck.NoError(t, runtime.draw(t.Context(), request, func(frame int, pixels []float32, _, _ int) error {
-				shown := eightBitPixels(pixels)
-				if preset == "" {
-					full[index] = append(full[index], shown)
-					return nil
-				}
-				if frame >= len(full[index]) {
-					return fmt.Errorf("the 8-bit clip has a frame %d its full-precision clip of %d frames lacks", frame, len(full[index]))
-				}
-				ratio, differs := pixelPSNR(full[index][frame], shown)
-				ratios, changed = append(ratios, ratio), changed || differs
-				return nil
-			}))
-			wall := time.Since(started)
-			if preset == "" {
-				walls[index] = wall
-				continue
-			}
-			mean, least := 0.0, math.Inf(1)
-			for _, ratio := range ratios {
-				mean += ratio / float64(len(ratios))
-				least = min(least, ratio)
-			}
-			t.Logf("%q: %d frames, mean PSNR %.2f dB, least %.2f dB; drawn in %.1f s at full precision, %.1f s with 8-bit attention, %.2fx",
-				prompt, len(ratios), mean, least, walls[index].Seconds(), wall.Seconds(), walls[index].Seconds()/wall.Seconds())
-			switch {
-			case len(ratios) != len(full[index]):
-				t.Errorf("%q: the 8-bit clip has %d frames, its full-precision clip %d", prompt, len(ratios), len(full[index]))
-			case !changed:
-				t.Errorf("%q: the 8-bit clip equals its full-precision clip, so its attention was not the 8-bit kernel's", prompt)
-			case mean < wanEightBitFramePSNR:
-				t.Errorf("%q: the 8-bit clip reads a mean PSNR of %.2f dB against its full-precision clip, below the bound of %.0f dB",
-					prompt, mean, wanEightBitFramePSNR)
-			}
+		request := testcheck.Must(runtime.resolve(t.Context(), WanRequest{Prompt: prompt, Seed: 1, Preset: preset}))(t)
+		testcheck.NoError(t, runtime.admitsAttention(request))
+		if preset == "" {
+			baseline = request
+			baseline.EightBitAttention = true
+		} else if !reflect.DeepEqual(request, baseline) {
+			t.Fatal("the attention preset changed the resolved inputs")
 		}
-		testcheck.NoError(t, runtime.Close())
+		if request.Width != 832 || request.Height != 480 || request.Frames != 81 || request.Steps != 50 {
+			t.Fatalf("the attention comparison needs 81 frames at 832x480 and 50 steps, got %d at %dx%d and %d steps", request.Frames, request.Width, request.Height, request.Steps)
+		}
+		var checkWall time.Duration
+		var ratios []float64
+		changed := false
+		frames := 0
+		started := time.Now()
+		testcheck.NoError(t, runtime.draw(t.Context(), request, func(frame int, pixels []float32, height, width int) error {
+			checking := time.Now()
+			if frame != frames || frame >= request.Frames || width != request.Width || height != request.Height || len(pixels) != 3*width*height {
+				return fmt.Errorf("preset %q frame %d at %dx%d with %d values, expected frame %d of %d at %dx%d", preset, frame, width, height, len(pixels), frames, request.Frames, request.Width, request.Height)
+			}
+			frames++
+			shown := eightBitPixels(pixels)
+			if preset == "" {
+				full = append(full, shown)
+			} else {
+				ratio, differs := pixelPSNR(full[frame], shown)
+				ratios, changed = append(ratios, ratio), changed || differs
+			}
+			checkWall += time.Since(checking)
+			return nil
+		}))
+		wall := time.Since(started)
+		// The process high water mark spans both runs. Keep the two
+		// sessions' own peaks so each precision is measured separately.
+		denoiser := testcheck.Must(runtime.generator.denoiser.MemoryStats())(t)
+		decoder := testcheck.Must(runtime.generator.decoder.MemoryStats())(t)
+		if denoiser.PeakBytes == 0 || decoder.PeakBytes == 0 {
+			t.Fatalf("preset %q has no device allocation for denoising or decoding: %d, %d", preset, denoiser.PeakBytes, decoder.PeakBytes)
+		}
+		t.Logf("preset=%q load=%s draw=%s frame_checks_in_draw=%s denoiser_peak_bytes=%d decoder_peak_bytes=%d process_peak_bytes=%d", preset, loadWall, wall, checkWall, denoiser.PeakBytes, decoder.PeakBytes, driver.ProcessPeakBytes())
+		if frames != request.Frames {
+			t.Fatalf("preset %q returned %d frames, want %d", preset, frames, request.Frames)
+		}
+		if preset == "" {
+			fullWall = wall
+			return
+		}
+		mean, least := 0.0, math.Inf(1)
+		for _, ratio := range ratios {
+			mean += ratio / float64(len(ratios))
+			least = min(least, ratio)
+		}
+		t.Logf("%q: %d frames, mean PSNR %.2f dB, least %.2f dB; drawn in %.1f s at full precision, %.1f s with 8-bit attention, %.2fx",
+			prompt, len(ratios), mean, least, fullWall.Seconds(), wall.Seconds(), fullWall.Seconds()/wall.Seconds())
+		switch {
+		case !changed:
+			t.Errorf("%q: the 8-bit clip equals its full-precision clip, so its attention was not the 8-bit kernel's", prompt)
+		case math.IsNaN(mean) || math.IsInf(mean, 0):
+			t.Errorf("%q: non-finite mean PSNR %v", prompt, mean)
+		case mean < wanEightBitFramePSNR:
+			t.Errorf("%q: the 8-bit clip reads a mean PSNR of %.2f dB against its full-precision clip, below the bound of %.0f dB",
+				prompt, mean, wanEightBitFramePSNR)
+		}
 	}
+	draw("")
+	draw(eightBitPreset)
 }
 
 // eightBitPixels is a frame of signed unit values as the 8-bit pixels a clip shows.

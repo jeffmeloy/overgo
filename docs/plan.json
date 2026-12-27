@@ -8,6 +8,72 @@
   },
   "items": [
     {
+      "id": "studio-enhancement",
+      "title": "Finish video with NVIDIA Video Effects while keeping the original footage.",
+      "steps": [
+        {
+          "id": "controls",
+          "title": "Offer optional RTX video finishing on supported recipes in Media Studio and Generation.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowserAClipIsAskedAtItsDeclaredSize|AClipAskingNoUpscaleIsTakenIn)$'",
+          "files": [
+            "internal/latentvideo/finish_gpu.go",
+            "internal/media/control.go",
+            "internal/mediacapability/controls.go",
+            "internal/server/webui/shot_inputs.js",
+            "internal/server/webui/workflow.js",
+            "internal/server/webui_browser_clip_size_test.go",
+            "internal/server/generation_finish_intake_test.go",
+            "README.md"
+          ],
+          "rationale": "Use the shared video form and ClipFinish for Original, Clean up, Enhance 2×, Restore footage and manual adjustment. Show predicted dimensions, clean and compressed modes and the measured default where available. Allow independent noise and blur reduction. Explain missing runtime. Check omitted defaults, reset, recipe scope and typed requests in Chromium. Preserve image denoising and H3 refinement."
+        },
+        {
+          "id": "saved-clip",
+          "title": "Preview and finish saved or imported clips without another generation.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFinishStoredClipKeepsTimingAndSound$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability",
+            "internal/server"
+          ],
+          "rationale": "Run the same controls and RTX effects on decoded frames from Gallery and Studio including H3 and lip sync clips. Bind new artifacts to immutable source, range, settings, runtime and encoder. Offer synchronized before/after preview on a short selection before full export. Preserve timestamps, audio samples, captions, color and continuation state. Verify bounded streaming, cancellation, no-op identity, unsupported size and runtime refusal, reuse and one actual processed clip with audio.",
+          "depends_on": [
+            "studio-enhancement/controls"
+          ]
+        },
+        {
+          "id": "production",
+          "title": "Finish selected takes, chapters or a complete BookStudio production at export.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioFinishProduction$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server",
+            "internal/media"
+          ],
+          "rationale": "Apply a project finish with shot overrides to approved takes only. Review dimensions, disk estimate and synchronized preview. Avoid double enhancement, preserve cuts, locked dialogue, audio and subtitles, resume interruptions and reuse other shots when one finish changes. Verify no regeneration.",
+          "depends_on": [
+            "studio-enhancement/saved-clip"
+          ]
+        },
+        {
+          "id": "delivery",
+          "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Retain the 24-clip calibration and inconclusive Wan comparison. Pin held H3 speech, motion, textures and noisy footage, seeds, duration, geometry and codec. Freeze margins and blind review criteria before runs. Compare cold and warm end-to-end time, peak VRAM, failures, detail, temporal flicker, identity and sync. Offer automatic routing only for demonstrated gains within memory and quality limits. Retain manual selection and report losses.",
+          "depends_on": [
+            "studio-enhancement/saved-clip"
+          ]
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

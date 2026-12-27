@@ -116,36 +116,6 @@
       ]
     },
     {
-      "id": "control-vectors",
-      "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
-      "steps": [
-        {
-          "id": "capability-preservation-check",
-          "title": "Measure steering, retention and cost before exposing a control.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector"
-          ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes."
-        },
-        {
-          "id": "studio-and-chat",
-          "title": "Choose a steering map and strength for a project or chat, with preview and reset.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioControlVector$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Share one optional control in Chat and Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged.",
-          "depends_on": [
-            "control-vectors/capability-preservation-check"
-          ]
-        }
-      ]
-    },
-    {
       "id": "acestep-intake-and-reference",
       "title": "Pin ACE-Step inputs and reference outputs before building the native path.",
       "steps": [
@@ -364,6 +334,36 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
+        }
+      ]
+    },
+    {
+      "id": "control-vectors",
+      "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
+      "steps": [
+        {
+          "id": "capability-preservation-check",
+          "title": "Measure steering, retention and cost before exposing a control.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector"
+          ],
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.\n\nNote: Q8_0 negative 8ee866fce (40/42). Require a new candidate, intact dev retention and fresh held prompts."
+        },
+        {
+          "id": "studio-and-chat",
+          "title": "Choose a steering map and strength for a project or chat, with preview and reset.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioControlVector$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Share one optional control in Chat and Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged.",
+          "depends_on": [
+            "control-vectors/capability-preservation-check"
+          ]
         }
       ]
     },

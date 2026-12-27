@@ -57,6 +57,11 @@ func TestStudioSoundtrackSources(t *testing.T) {
 	if sound.Format.Channels != 2 || sound.Samples[5760*2] != .75 || sound.Samples[5760*2+1] != -.75 || slices.Max(track.Mix[0].Peaks) != 75 {
 		t.Fatal("the stereo pulse moved or vanished")
 	}
+	// Isolate the right microphone after the container delay, exactly once.
+	right := testcheck.Must(m.channelGuide(ctx, track, 2))(t)
+	if samples := decode(right[0].File).Samples; len(samples) != track.Samples || samples[5760] != -.75 || slices.Min(samples) != -.75 {
+		t.Fatal("the channel guide lost the source offset or mixed microphones")
+	}
 	compressed := save("aac.mp4", "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", pulse, "-c:a", "aac")
 	aac := m.create(project(compressed)).Soundtrack
 	heard := decode(aac.Mix[0].File).Samples
@@ -103,6 +108,9 @@ func TestStudioSoundtrackSources(t *testing.T) {
 		t.Fatalf("mixed-rate selection lost audio, stereo separation or silence: %v, %d scalar samples", joined.Format, len(joined.Samples))
 	}
 	f.Production.Stem = guide(17639)
+	if _, err := m.channelGuide(ctx, mixed.Soundtrack, 2); err == nil {
+		t.Fatal("accepted a channel missing from part of the book")
+	}
 	if _, err := m.Create(ctx, f, ""); err == nil || !strings.Contains(err.Error(), "must match") {
 		t.Fatalf("mismatched guide: %v", err)
 	}

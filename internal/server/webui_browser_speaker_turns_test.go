@@ -1,16 +1,21 @@
 package server
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image/color"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -35,7 +40,13 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	for i := range wave.Samples[:rate/4] {
 		wave.Samples[i] = float32(i%17-8) / 128
 	}
-	mix := shotAttachment(t, h, media.WAVMediaType, testcheck.Must(media.EncodeWAVPCM16(wave.Samples, rate))(t))
+	left := testcheck.Must(media.EncodeWAVPCM16(wave.Samples, rate))(t)
+	path := filepath.Join(t.TempDir(), "two-mics.wav")
+	testcheck.Must(processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
+		Path: testcheck.Must(media.FFmpeg())(t), Stdin: bytes.NewReader(left),
+		Args: []string{"-i", "pipe:0", "-af", "pan=stereo|c0=c0|c1=-1*c0", path},
+	}))(t)
+	mix := shotAttachment(t, h, media.WAVMediaType, testcheck.Must(os.ReadFile(path))(t))
 	create := fmt.Sprintf(`{"title":"Podcast","production":{"mode":"avatar-audio","avatar":%q,"recording":%q,
  "sections":[{"title":"Opening","from":0,"to":11025},{"title":"Question","from":11025,"to":44100}],
  "presenter":"Blue","presenters":[{"id":"Blue","framing":"bust","layout":"full","portrait":%q,"likeness_consent":true},
@@ -99,13 +110,42 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	check(fmt.Sprintf(`(press("Red · 0.250 s – 1.000 s"),boundary("Start",0),boundary("End",%d),set("Overlap speaker","Blue"),press("Save range"),true)`, end))
 	settle(`!!findTurn("Red + Blue · 0.000 s – 2.250 s") && panel.textContent.includes("separate guides")`)
 	check(`previewShows("Guides needed") && previewShows("Red + Blue")`)
+	for _, pair := range [][2]string{{"Red", "1"}, {"Blue", "1"}, {"Blue", "2"}} {
+		check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","` + pair[0] + `"),set("Guide source","` + pair[1] + `"),!laneShown(get("Presenter guide")) && (press("Save guide"),true))`)
+		settle(`panel.textContent.includes("` + pair[0] + ` · Guide saved · Channel ` + pair[1] + `")`)
+		if pair == [2]string{"Blue", "1"} {
+			check(`previewShows("Identical guides")`)
+		}
+	}
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`previewShows("Separate guides")`)
+	track := testcheck.Must(h.studio.State(ctx, "podcast"))(t).Soundtrack
+	if track.Mix[0].File != mix || len(ws.inputs) != 0 {
+		t.Fatal("choosing microphones changed the mix or ran a model")
+	}
+	for i, who := range []string{"Red", "Blue"} {
+		file := testcheck.Must(artifact.RequireTypedContent(ctx, h.repository.ReadAtHead(), track.Guides[who][0].File))(t)
+		audio, _, err := media.DecodeAudio(ctx, file.Data, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		if i == 1 {
+			for j := range wave.Samples {
+				wave.Samples[j] = -wave.Samples[j]
+			}
+		}
+		if audio.Format.Channels != 1 || audio.Format.SampleRate != rate || !slices.Equal(audio.Samples, wave.Samples) {
+			t.Fatalf("wrong microphone or sample clock for %s", who)
+		}
+	}
+	check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","Blue"),get("Guide source").value==="2" && (press("Remove guide"),true))`)
+	settle(`previewShows("Guides needed")`)
 	for _, g := range []struct {
 		name string
 		data []byte
 		want string
 	}{{"Red", reply, "Guides needed"}, {"Blue", reply, "Identical guides"}, {"Blue", wav, "Separate guides"}} {
-		check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","` + g.name + `"),attachStudio(panel,"Presenter guide","audio/wav","` + base64.StdEncoding.EncodeToString(g.data) + `"),press("Save guide"),true)`)
-		settle(`panel.textContent.includes("` + g.name + ` · Guide saved") && previewShows("` + g.want + `")`)
+		check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","` + g.name + `"),set("Guide source",""),attachStudio(panel,"Presenter guide","audio/wav","` + base64.StdEncoding.EncodeToString(g.data) + `"),press("Save guide"),true)`)
+		settle(`panel.textContent.includes("` + g.name + ` · Guide saved") && !panel.textContent.includes("` + g.name + ` · Guide saved · Channel") && previewShows("` + g.want + `")`)
 	}
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()

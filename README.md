@@ -626,6 +626,13 @@ top edge, width and height in pixels. **Use full portrait** cancels
 the crop. **Save presenter** stores the selection as a separate PNG
 without running the model. Undo restores the previous presenter.
 
+If a recording has one microphone per channel, open **Presenter guides**.
+Choose the presenter, select their channel under **Guide source**, then
+choose **Save guide**. For a stereo interview, assign left and right to
+the two speakers. The channel must be present throughout the recording.
+Voices mixed on one channel stay together. You can still upload a
+separate guide for any speaker. Only the original mix plays in the export.
+
 With a newly imported guide, use **Waveform source** to see the speech
 stem or a presenter's voice against the same timeline. The stem includes
 your timing offset. Switching the display keeps the zoom and selection

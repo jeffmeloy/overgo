@@ -29,7 +29,8 @@ type AudioSource struct {
 
 type SpeakerGuide struct {
 	Speaker string        `json:"speaker"`
-	Sources []AudioSource `json:"sources"`
+	Sources []AudioSource `json:"sources,omitzero"`
+	Channel int           `json:"channel,omitzero" says:"One-based microphone channel from the original mix instead of separate guide files."`
 }
 
 // Every position counts sample frames from the start of the complete mix.
@@ -146,14 +147,18 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		guides = make(map[string][]AudioPiece, len(p.Guides))
 	}
 	for _, g := range p.Guides {
-		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || len(g.Sources) == 0 {
-			return errors.New("choose one guide per saved presenter")
+		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || (len(g.Sources) > 0) == (g.Channel != 0) {
+			return errors.New("choose guide files or one recording channel per saved presenter")
 		}
 		old := find(before.Guides, func(old *SpeakerGuide) bool { return old.Speaker == g.Speaker })
 		pieces := track.Guides[g.Speaker]
-		if pieces == nil || old == nil || !reflect.DeepEqual(g.Sources, old.Sources) {
+		if pieces == nil || old == nil || !reflect.DeepEqual(g, *old) {
 			var err error
-			pieces, err = aligned("guide for "+g.Speaker, g.Sources)
+			if g.Channel != 0 {
+				pieces, err = st.channelGuide(ctx, track, g.Channel)
+			} else {
+				pieces, err = aligned("guide for "+g.Speaker, g.Sources)
+			}
 			if err != nil {
 				return err
 			}
@@ -422,16 +427,61 @@ func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Sou
 		}
 		filter += fmt.Sprintf(",atrim=end_sample=%d", end)
 	}
+	first := len(track.Mix)
+	if err := st.audioPieces(ctx, track, in.dir, stream.Channels, recordingOptions(), filter); err != nil {
+		return err
+	}
+	for i := first; i < len(track.Mix); i++ {
+		track.Mix[i].SourceRate, track.Mix[i].SourceStart = stream.Rate, start+delay
+	}
+	for i, c := range in.Chapters {
+		at := start + int(math.Round(c.Start*float64(track.Rate)))
+		if at < start || at >= track.Samples {
+			continue
+		}
+		title := cmp.Or(c.Tags.Title, fmt.Sprintf("Chapter %d", i+1))
+		if last := &track.Chapters[len(track.Chapters)-1]; last.At == at {
+			last.Title = title
+		} else if last.At < at {
+			track.Chapters = append(track.Chapters, AudioChapter{at, title})
+		}
+	}
+	return nil
+}
+
+// Extract one microphone from each decoded piece. These are already on
+// the project clock, including container delay and resampling.
+func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, channel int) ([]AudioPiece, error) {
+	if channel < 1 || slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels < max(2, channel) }) {
+		return nil, errors.New("choose a channel present throughout the multichannel recording")
+	}
+	guide := &Soundtrack{Rate: track.Rate}
+	filter := fmt.Sprintf("pan=mono|c0=c%d", channel-1)
+	for _, piece := range track.Mix {
+		err := st.stored(ctx, []artifact.ID{piece.File}, func(dir string) error {
+			return st.audioPieces(ctx, guide, dir, 1, []string{"-i", piece.File.DigestHex()}, filter)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if guide.Samples != piece.To {
+			return nil, errors.New("channel guide changed the recording length")
+		}
+	}
+	return guide.Mix, nil
+}
+
+func (st *Studio) audioPieces(ctx context.Context, track *Soundtrack, dir string, channels int, input []string, filter string) error {
 	// Reserve a packet and the header by targeting half a document.
-	seconds := artifact.MaxContentBytes / 2 / 4 / stream.Channels / track.Rate
+	seconds := artifact.MaxContentBytes / 2 / 4 / channels / track.Rate
 	if seconds == 0 {
 		return errors.New("audio packet exceeds the storage limit")
 	}
-	args := append([]string{"-xerror"}, recordingOptions()...)
-	if _, err := ffmpeg(ctx, in.dir, append(args, "-map", "0:a:0", "-af", filter, "-c:a", "pcm_f32le", "-f", "segment", "-segment_time", strconv.Itoa(seconds), "%09d.wav")...); err != nil {
+	args := append([]string{"-xerror"}, input...)
+	if _, err := ffmpeg(ctx, dir, append(args, "-map", "0:a:0", "-af", filter, "-c:a", "pcm_f32le", "-f", "segment", "-segment_time", strconv.Itoa(seconds), "%09d.wav")...); err != nil {
 		return err
 	}
-	pieces, err := filepath.Glob(filepath.Join(in.dir, "*.wav"))
+	pieces, err := filepath.Glob(filepath.Join(dir, "*.wav"))
 	if err != nil {
 		return err
 	}
@@ -445,20 +495,6 @@ func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Sou
 		}
 		if err := st.appendWAV(ctx, track, artifact.ID{}, data); err != nil {
 			return err
-		}
-		piece := &track.Mix[len(track.Mix)-1]
-		piece.SourceRate, piece.SourceStart = stream.Rate, start+delay
-	}
-	for i, c := range in.Chapters {
-		at := start + int(math.Round(c.Start*float64(track.Rate)))
-		if at < start || at >= track.Samples {
-			continue
-		}
-		title := cmp.Or(c.Tags.Title, fmt.Sprintf("Chapter %d", i+1))
-		if last := &track.Chapters[len(track.Chapters)-1]; last.At == at {
-			last.Title = title
-		} else if last.At < at {
-			track.Chapters = append(track.Chapters, AudioChapter{at, title})
 		}
 	}
 	return nil

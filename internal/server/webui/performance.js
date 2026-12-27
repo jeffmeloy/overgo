@@ -114,7 +114,7 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
 // Suggestions are a read-only view over gaps. Selecting one only moves the
 // handles. The same range editor saves manual and suggested intervals.
 export function speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
-  { id, production, select, seconds, current }) {
+  { id, production, track, select, seconds, current }) {
   const { el, field, controlInput, api } = overgo;
   const suggestions = el("div", { "aria-label": "Turn suggestions", role: "status" });
   const suggest = button("Suggest turns", async () => {
@@ -144,6 +144,10 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
   const guides = production.guides || [];
   const presenter = controlInput({ label: "Guide presenter", ...pick(cast.map(p => p.id)) });
   const guide = source({}, "guide", "Presenter guide", formats);
+  const count = track.mix.reduce((n, piece) => Math.min(n, piece.channels || 1), track.mix[0]?.channels || 1);
+  const stereo = count === 2 && track.mix.every(piece => piece.channels === 2);
+  const channel = controlInput({ label: "Guide source", ...pick(Array.from({ length: count }, (_, i) =>
+    [String(i + 1), "Channel " + (i + 1) + (stereo ? (i ? " · Right" : " · Left") : "")]), "Upload files") });
   guide.input.multiple = true;
   const without = who => guides.filter(g => g.speaker !== who);
   const remove = button("Remove guide", () => edit(["production", "guides"], without(presenter.value), guides), "quiet");
@@ -151,21 +155,28 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
     const speaker = presenter.value, files = [...guide.input.files];
     save.disabled = true;
     return act(async signal => {
-      const sources = await uploadRecording(files, signal);
+      const input = channel.value ? { channel: Number(channel.value) } : { sources: await uploadRecording(files, signal) };
       return api.post("/bookstudio/edit", { film: id, at: ["production"], was: production,
-        to: { ...production, guides: [...without(speaker), { speaker, sources }] } }, { signal });
+        to: { ...production, guides: [...without(speaker), { speaker, ...input }] } }, { signal });
     }).finally(update);
   });
   function update() {
-    save.disabled = !guide.input.files.length;
+    guide.host.hidden = !!channel.value;
+    save.disabled = !channel.value && !guide.input.files.length;
     remove.hidden = !guides.some(g => g.speaker === presenter.value);
   }
-  presenter.onchange = () => { guide.input.value = ""; guide.name.textContent = ""; update(); };
+  presenter.onchange = () => {
+    guide.input.value = ""; guide.name.textContent = "";
+    channel.value = guides.find(g => g.speaker === presenter.value)?.channel || "";
+    update();
+  };
+  channel.onchange = update;
   guide.input.addEventListener("change", update);
-  update();
+  presenter.onchange();
   host.append(el("details", {}, el("summary", { text: "Presenter guides" }),
     el("p", { class: "note", text: "For an overlap, supply a separate voice track for each performer from sample zero through the end of the mix. These guides also drive their solo turns. Only the original mix plays." }),
-    grid(field("Guide presenter", presenter), guide.host), el("div", { class: "row" }, save, remove)),
-    ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " + g.sources.map(s => s.title).join(" → ") })));
+    count > 1 && el("p", { class: "note", text: "If each microphone has its own channel, choose that channel instead. Voices mixed together on one channel stay together." }),
+    grid(field("Guide presenter", presenter), count > 1 && field("Guide source", channel), guide.host), el("div", { class: "row" }, save, remove)),
+    ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " + (g.channel ? "Channel " + g.channel : g.sources.map(s => s.title).join(" → ")) })));
   return host;
 }

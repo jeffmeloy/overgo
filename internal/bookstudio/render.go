@@ -118,7 +118,9 @@ func (p pictureRange) command(r *rendition) ([]artifact.ID, []string) {
 		if l.hold {
 			trim += fmt.Sprintf(":end_frame=%d,tpad=stop_mode=clone:stop=-1", l.frame+1)
 		}
-		graph = append(graph, fmt.Sprintf("[%d:v]tpad=stop_mode=clone:stop=-1,fps=%d,%s,setpts=PTS-STARTPTS,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[%s]", len(files), fps, trim, width, height, width, height, label))
+		// Convert each layer before overlay. A still and a generated take
+		// can use different matrices even at the same output dimensions.
+		graph = append(graph, fmt.Sprintf("[%d:v]tpad=stop_mode=clone:stop=-1,fps=%d,%s,setpts=PTS-STARTPTS,scale=%d:%d:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[%s]", len(files), fps, trim, width, height, width, height, label))
 		files = append(files, l.file)
 	}
 	out := "base"
@@ -134,7 +136,10 @@ func (p pictureRange) command(r *rendition) ([]artifact.ID, []string) {
 		graph = append(graph, "[base][speaker]overlay=W-w:H-h[out]")
 		out = "out"
 	}
-	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+out+"]", "-frames:v", strconv.Itoa(p.frames))
+	// Every independently encoded range, including black gaps, is
+	// concatenated without recoding. Keep the same SDR signal throughout.
+	graph = append(graph, "["+out+"]setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709[video]")
+	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", "[video]", "-frames:v", strconv.Itoa(p.frames))
 	args = append(args, videoEncoding(r.Quality == "draft")...)
 	// A one-frame insert and a long performance must have the same decode
 	// delay and an integral track duration when concatenated without recoding.

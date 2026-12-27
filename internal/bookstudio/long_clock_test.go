@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -106,6 +110,48 @@ func testLongIndex(t *testing.T, rate, end int) {
 	want := 22 + (end*fps-1)/rate - (last.From*fps+rate-1)/rate
 	if len(r.pictures) != 1 || !r.pictures[0].base.hold || r.pictures[0].base.frame != want || r.pictures[0].base != full.pictures[len(full.pictures)-1].base {
 		t.Fatalf("hold after sample %d shows %+v, want frame %d", end, r.pictures, want)
+	}
+}
+
+// A change of matrix or range in a concatenated MP4 can restart
+// downstream filters even if all the frames have the same dimensions.
+func TestRecordingPictureColor(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx, dir := t.Context(), t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	portrait := m.keep(testcheck.Must(pngPicture(img))(t), media.PNGMediaType)
+	// The color source uses limited-range BT.601 for the same red.
+	testcheck.Must(ffmpeg(ctx, dir, "-f", "lavfi", "-i", "color=red:s=64x64:r=24", "-frames:v", "2",
+		"-c:v", "libx264", "-colorspace", "smpte170m", "source.mp4"))(t)
+	clip := m.keep(testcheck.Must(os.ReadFile(filepath.Join(dir, "source.mp4")))(t), media.MP4MediaType)
+	var list strings.Builder
+	r := rendition{Resolution: Resolution{64, 64}}
+	for _, file := range []artifact.ID{portrait, clip, {}} {
+		name, _, err := m.picture(ctx, dir, &r, pictureRange{base: layer{file: file}, frames: 2})
+		testcheck.NoError(t, err)
+		fmt.Fprintln(&list, "file", name)
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "ranges"), []byte(list.String()), 0600))
+	testcheck.Must(ffmpeg(ctx, dir, "-f", "concat", "-i", "ranges", "-c", "copy", "joined.mp4"))(t)
+	tags := testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Dir: dir, Path: "ffprobe", Args: []string{
+		"-v", "error", "-show_entries", "frame=color_range,color_space,color_transfer,color_primaries", "-of", "csv=p=0", "joined.mp4",
+	}}))(t)
+	if strings.Count(string(tags), "tv,bt709,bt709,bt709") != 6 {
+		t.Errorf("color changed at a cut: %s", tags)
+	}
+	// Check the actual luma as well as the tags. Limited-range red
+	// rounds to 16 + 219*0.2126 = 63 in BT.709, versus 81 in BT.601.
+	testcheck.Must(ffmpeg(ctx, dir, "-i", "joined.mp4", "-vf", "extractplanes=y", "-f", "rawvideo", "luma"))(t)
+	y := testcheck.Must(os.ReadFile(filepath.Join(dir, "luma")))(t)
+	if len(y) != 6*64*64 {
+		t.Fatal("lost frames at the cut", len(y))
+	}
+	for i, want := range []int{63, 63, 63, 63, 16, 16} {
+		if got := int(y[i*64*64+32*64+32]); got < want-2 || got > want+2 {
+			t.Errorf("frame %d luma %d want %d", i, got, want)
+		}
 	}
 }
 

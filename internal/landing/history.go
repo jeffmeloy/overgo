@@ -176,13 +176,14 @@ func testStage(name string) bool {
 
 // classify reads the window from since into the history: the gate's runs (raw as the record keeps them) with the
 // refusals recorded of them, the re-test runs and the window's commits, newest first.
-func (history *History) classify(since time.Time, runs []spent, refusals []Refusal, retests []retestLogRun, commits []historyCommit) {
+// Delivery reuses the landing index for trial costs and candidate identities.
+func (history *History) classify(since time.Time, runs []spent, refusals []Refusal, retests []retestLogRun, commits []historyCommit) map[string]*spent {
 	refusals = append(slices.Clone(refusals), killedRefusals(runs, refusals)...)
 	runs = settled(slices.Clone(runs))
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
 	history.gateRuns(since, runs, refusals)
 	history.retests(since, retests, commits)
-	history.landings(runs, commits)
+	return history.landings(runs, commits)
 }
 
 // gateRuns classes each refused run of the window by its cause, and each run that followed a refused run of a row it
@@ -312,12 +313,13 @@ func (commit historyCommit) said() string {
 // landings classes each commit of the window: of those that change more than the plan, what their message says the
 // undo run proved; and one no landed run names, since the record named the commits its runs landed as (Unrecorded
 // counts those from before, of which the record can say nothing).
-func (history *History) landings(runs []spent, commits []historyCommit) {
-	landed := map[string]bool{}
+func (history *History) landings(runs []spent, commits []historyCommit) map[string]*spent {
+	landed := map[string]*spent{}
 	var named time.Time
-	for _, run := range runs {
+	for i := range runs {
+		run := &runs[i]
 		if run.Outcome == outcomeLanded && run.Commit != "" {
-			landed[run.Commit] = true
+			landed[run.Commit] = run
 			if named.IsZero() || run.Started.Before(named) {
 				named = run.Started
 			}
@@ -332,13 +334,14 @@ func (history *History) landings(runs []spent, commits []historyCommit) {
 			}
 		}
 		switch {
-		case landed[commit.hash]:
+		case landed[commit.hash] != nil:
 		case named.IsZero() || commit.at.Before(named):
 			history.Unrecorded++
 		default:
 			history.Unlanded = append(history.Unlanded, commit.said())
 		}
 	}
+	return landed
 }
 
 // What a landing's undo run proved, as its message says (undoProof).

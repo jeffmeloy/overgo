@@ -82,7 +82,10 @@ type Delivery struct {
 	// History is what the window's records say against the campaign close's zero targets (History.classify), from the
 	// window's commits, newest first, as commits holds them.
 	History History `json:"history,omitzero"`
-	commits []historyCommit
+	// Trials groups recorded results by date and item. A window without evidence has no known counts.
+	Trials      map[string]map[string]*TrialCounts `json:"trials"`
+	TrialErrors []string                           `json:"trial_errors,omitempty"`
+	commits     []historyCommit
 }
 
 // StageWalls sums each gate stage's wall duration across a day's landings,
@@ -285,7 +288,12 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 	if err != nil {
 		return err
 	}
-	delivery.History.classify(delivery.Since, runs, refusals, retests, delivery.commits)
+	landed := delivery.History.classify(delivery.Since, runs, refusals, retests, delivery.commits)
+	for _, commit := range delivery.commits {
+		if strings.Contains(commit.body, "Trial-") {
+			delivery.readTrials(commit, landed[commit.hash])
+		}
+	}
 	measured, recorded, err := plan.ReadMeasurementRun(trunk)
 	if err != nil {
 		return err
@@ -464,7 +472,7 @@ func filedRows(ctx context.Context, root, filing string) ([]string, error) {
 	return rows, nil
 }
 
-// String is the delivery as the session start and the status say it, in one line.
+// String is the delivery summary followed by the trial results by day and item.
 func (delivery Delivery) String() string {
 	stages := func(counts map[string]int) string {
 		var parts []string
@@ -505,7 +513,7 @@ func (delivery Delivery) String() string {
 		"%d commit attempts failed (%s), %d failed of unknown kind (%s), %d preflights (%d failed); gate %.1f h, %.1f h of it waiting; %s",
 		delivery.Since.Format(time.DateTime), delivery.Opened, delivery.Revision, first, delivery.Commits, delivery.PlanOnly, len(delivery.Landed),
 		len(delivery.Added), len(delivery.Retired), report, refused, stages(delivery.Refused), unknown, stages(delivery.UnknownKind), delivery.Preflights,
-		delivery.PreflightsRefused, delivery.GateHours, delivery.WaitHours, delivery.perVerdict())
+		delivery.PreflightsRefused, delivery.GateHours, delivery.WaitHours, delivery.perVerdict()) + delivery.trialLines()
 }
 
 // perVerdict says what the window's work cost each verdict it completed (no-magic-numbers/delivery): the gate's

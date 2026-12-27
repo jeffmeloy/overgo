@@ -119,18 +119,41 @@ func FinishQueue(ctx context.Context, root, head string, d Plan) (Plan, string, 
 	if err != nil {
 		return d, "", err
 	}
+	evidence, err := publishEvidence(ctx, root, content, VerificationTrailer)
+	if err != nil {
+		return d, "", err
+	}
+	return empty, evidence, nil
+}
+
+// PublishTrial binds the row verdicts to the exact tree the gate checked.
+// A repeat of the same judgment reuses its document. Only the commit
+// naming it establishes that an attempt landed.
+func PublishTrial(ctx context.Context, root, tree string, results map[string]string) (string, error) {
+	record := struct {
+		Tree    string            `json:"tree"`
+		Results map[string]string `json:"results"`
+	}{tree, results}
+	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo.trial-outcome.v1"), record)
+	if err != nil {
+		return "", err
+	}
+	return publishEvidence(ctx, root, content, "Trial-Evidence")
+}
+
+func publishEvidence(ctx context.Context, root string, content artifact.Content, trailer string) (string, error) {
 	id := content.Descriptor.ID.String()
 	path, err := verificationStore(root)
 	if err != nil {
-		return d, "", err
+		return "", err
 	}
 	db, err := overgodb.Open(path)
 	if err != nil {
-		return d, "", err
+		return "", err
 	}
 	_, err = artifact.Publish(ctx, db, artifact.Batch{Key: "campaign/" + id, Contents: []artifact.Content{content}, Artifacts: []artifact.Descriptor{content.Descriptor}})
 	if err = errors.Join(err, db.Close()); err != nil {
-		return d, "", err
+		return "", err
 	}
-	return empty, VerificationTrailer + ": " + id, nil
+	return trailer + ": " + id, nil
 }

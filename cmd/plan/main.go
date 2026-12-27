@@ -872,9 +872,9 @@ func printPromptStep(it plan.Item, st plan.Step, decided []string, output io.Wri
 	if st.Run != "" {
 		fmt.Fprintf(output, "RUN %s, which writes %s; then land the record, editing no code\n", st.Run, st.Record)
 	}
-	if len(st.Files) != 0 {
-		fmt.Fprintf(output, "FILES %s: the change writes these and nothing else\n", strings.Join(st.Files, commandWordSeparator))
-	}
+	g := guidance(it.ID, st)
+	fmt.Fprintln(output, g.FileGuidance)
+	fmt.Fprintln(output, g.TrialResult)
 	for paragraph := range strings.SplitSeq(st.Rationale, paragraphBreak) {
 		if note, noted := strings.CutPrefix(paragraph, notePrefix); noted {
 			fmt.Fprintf(output, "NOTE %s\n", strings.Join(strings.Fields(note), commandWordSeparator))
@@ -886,7 +886,7 @@ func printPromptStep(it plan.Item, st plan.Step, decided []string, output io.Wri
 	if len(st.DependsOn) != 0 {
 		fmt.Fprintf(output, "PREREQUISITES %s\n", strings.Join(st.DependsOn, commandWordSeparator))
 	}
-	fmt.Fprintf(output, `COMMIT go run ./cmd/loop -land %[1]s/%[2]s (the small gate over the dirty tree, which writes the message, the landing confirmed from git)
+	fmt.Fprintf(output, `COMMIT go run ./cmd/loop -land %[1]s/%[2]s -message-file -
 SCRATCH tmp/%[1]s/ for this row's probes and documents only
 FINDINGS park off-scope work: go run ./cmd/finding -h
 `, it.ID, st.ID)

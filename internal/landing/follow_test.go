@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -143,10 +144,12 @@ func TestTrunkCheckoutFollowsWithItsOwnChangesKept(t *testing.T) {
 // Exercise the actual commit and the lead's independently edited plan.
 func TestLandingTrialOutcome(t *testing.T) {
 	t.Parallel()
-	f := newRowFixture(t, map[string]string{"a.txt": "before\n", "internal/p/p.go": emptyPackage})
+	f := newRowFixture(t, map[string]string{"a.txt": "before\n", "internal/p/p.go": emptyPackage, ".gitignore": "overgodb-store*\n"})
 	d := rowPlan([2]string{"qualify", "true"}, [2]string{"sealed", "true"})
+	d.Items[0].Steps[0].RequiresWin = true
 	d.Items[0].Steps[1].DependsOn = []string{"row/qualify"}
 	f.commitPlan(d)
+	testcheck.NoError(t, overgodbtest.Create(t, filepath.Join(f.repo, "overgodb-store")).Close())
 	options := Options{Repo: f.repo, Ref: "row/qualify", Log: io.Discard}
 	land := func(result string) (string, error) {
 		t.Helper()
@@ -166,7 +169,7 @@ func TestLandingTrialOutcome(t *testing.T) {
 	options.Ref = "row/qualify"
 	attempt := testcheck.Must(land("stop"))(t)
 	body := f.git("log", "-1", "--format=%B", attempt)
-	if !strings.Contains(body, "Trial-Row: row/qualify") || strings.Contains(body, "Landed-Row: row/qualify") {
+	if !strings.Contains(body, "Trial-Row: row/qualify") || !strings.Contains(body, "Trial-Evidence: ") || strings.Contains(body, "Landed-Row: row/qualify") {
 		t.Fatalf("trial credited as completion: %s", body)
 	}
 	if got := plan.DispatchOf(testcheck.Must(plan.Load(f.planPath()))(t)); got.Step != "qualify" {
@@ -179,6 +182,12 @@ func TestLandingTrialOutcome(t *testing.T) {
 	followed := testcheck.Must(l.followedPlan([]byte(working), held))(t)
 	if got := plan.DispatchOf(followed); got.Step != "qualify" || followed.Items[0].Steps[1].ID != "later" {
 		t.Fatalf("follow lost trial or concurrent edit: %+v", followed.Items)
+	}
+	l.Message = []byte("Trial-Result: row/qualify negative\n")
+	testcheck.NoError(t, l.row(t.Context()))
+	weakened := strings.Replace(working, `"requires_win": true`, `"requires_win": false`, 1)
+	if _, err := l.followedPlan([]byte(weakened), held); err == nil || !strings.Contains(err.Error(), "requires a win") {
+		t.Fatalf("concurrent edit released a required loss: %v", err)
 	}
 	f.write("a.txt", "winner\n")
 	won := testcheck.Must(land("positive"))(t)

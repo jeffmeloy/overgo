@@ -608,8 +608,13 @@ func Advance(d Plan, itemID, stepID, result string) (Plan, error) {
 			return Plan{}, fmt.Errorf("plan: %s/%s still awaits prerequisite evidence", itemID, stepID)
 		}
 		switch result {
-		case "negative", "stop":
+		case "stop":
 			return d, Validate(d)
+		case "negative":
+			// An ordinary experiment answers its question either way.
+			if step.RequiresWin {
+				return d, Validate(d)
+			}
 		case "positive":
 		case "":
 			if step.RequiresWin {

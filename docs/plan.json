@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "verification-pace",
-      "title": "Resume eligible background work and measure distinct trial outcomes through existing records.",
-      "steps": [
-        {
-          "id": "trial-outcomes",
-          "title": "Count positive, negative and stopped trials by day and item, including experiments without a required win.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTrialOutcomesSurviveRetryAndReordering$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestLandingTrialOutcome$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan",
-            "internal/runrecord"
-          ],
-          "rationale": "Use existing Trial-Result and status.json. Count attempts, distinct judged candidates, outcomes and GPU cost by day and item. Preserve required-win semantics and show missing historical evidence as unknown. Derive status from actual landings, including a repeated landing, an ordinary negative and a stopped prerequisite. Put file-list and result guidance in dispatch. Keep the measured outcome in the commit and store. No second ledger or store scan on each status read."
-        }
-      ]
-    },
-    {
       "id": "model-test-cost",
       "title": "Shorten the expensive Wan and MOSS tests while retaining every distinct failure witness.",
       "steps": [
@@ -937,10 +918,7 @@
             "internal/evaluation",
             "internal/agentloop"
           ],
-          "rationale": "Use the 41 spent tasks only. Check stored repeat controls first. After host evidence identifies a distinct candidate, repeat missing controls once under the pinned worker, order, permissions, budget and scorer. Publish flips, ties, withdrawals, uncertainty, GPU seconds and detectable gain by task. No fresh ranks or claim from a partial panel. Keep the 58 sealed and wave 3 reserved. Continue independent work until a candidate exists.",
-          "depends_on": [
-            "verification-pace/trial-outcomes"
-          ]
+          "rationale": "Use the 41 spent tasks only. Check stored repeat controls first. After host evidence identifies a distinct candidate, repeat missing controls once under the pinned worker, order, permissions, budget and scorer. Publish flips, ties, withdrawals, uncertainty, GPU seconds and detectable gain by task. No fresh ranks or claim from a partial panel. Keep the 58 sealed and wave 3 reserved. Continue independent work until a candidate exists."
         },
         {
           "id": "qualified-candidate",
@@ -2066,8 +2044,7 @@
           "depends_on": [
             "training-prep/powered-split-assigner",
             "data-isolation/trainer-overlap-gate",
-            "measurement-coverage/retention",
-            "verification-pace/trial-outcomes"
+            "measurement-coverage/retention"
           ]
         },
         {
@@ -2211,7 +2188,6 @@
             "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
-            "verification-pace/trial-outcomes",
             "training-prep/reward-group-report"
           ]
         },
@@ -2232,8 +2208,7 @@
             "measurement-coverage/retention",
             "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
-            "training-prep/suite-target",
-            "verification-pace/trial-outcomes"
+            "training-prep/suite-target"
           ]
         },
         {
@@ -2255,7 +2230,6 @@
             "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
-            "verification-pace/trial-outcomes",
             "training-prep/reward-group-report"
           ]
         },
@@ -2277,8 +2251,7 @@
             "measurement-coverage/retention",
             "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
-            "training-prep/suite-target",
-            "verification-pace/trial-outcomes"
+            "training-prep/suite-target"
           ]
         },
         {
@@ -2299,7 +2272,6 @@
             "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
-            "verification-pace/trial-outcomes",
             "training-prep/reward-group-report",
             "training-prep/record-aligned-windows"
           ]

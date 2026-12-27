@@ -10,8 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -121,6 +124,11 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 	root, seed := closingFixture(t, "")
 	seed("first", "second")
 	t.Chdir(root)
+	document := testcheck.Must(plan.Load(plan.Path))(t)
+	document.Items[0].Steps[0].RequiresWin = true
+	testcheck.NoError(t, plan.Save(plan.Path, document))
+	testcheck.WriteTextFile(t, root, ".gitignore", "overgodb-store*\n")
+	testcheck.NoError(t, overgodbtest.Create(t, filepath.Join(root, "overgodb-store")).Close())
 	gitFixture(t, root, "config", "user.name", "fixture")
 	gitFixture(t, root, "config", "user.email", "fixture@example.com")
 	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
@@ -145,7 +153,7 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 	}
 	options := landing.Options{
 		Repo: root, Ref: ref, From: source, Log: io.Discard, Dispatch: &request, Preflight: true,
-		Message: []byte("Exercise the fixture\n\nCause: exercise dispatch.\nPredicted effect: first-output holds.\n"),
+		Message: []byte("Exercise the fixture\n\nCause: exercise dispatch.\nPredicted effect: first-output holds.\nTrial-Result: first/do negative\n"),
 	}
 	commit := func(body string) {
 		t.Helper()
@@ -165,8 +173,6 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 		t.Fatal("passing preflight published a change")
 	}
 	options.Preflight = false
-	original := options.Message
-	options.Message = append(slices.Clone(original), []byte("Trial-Result: first/do negative\n")...)
 	world := execRowWorld{ctx: ctx, reported: testcheck.Must(landing.Run(ctx, options))(t)}
 	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "first" {
 		t.Fatalf("trial commit %s, reported %s, next row %s", got, world.reported, next().Item)
@@ -175,9 +181,25 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 	gitFixture(t, clone, "switch", "-q", "-c", "winner", world.reported)
 	options.From = clone + ":winner"
 	commit(`t.Log("qualified")`)
-	options.Message = append(slices.Clone(original), []byte("Trial-Result: first/do positive\n")...)
+	options.Message = []byte(strings.Replace(string(options.Message), "first/do negative", "first/do positive", 1))
 	world.reported = testcheck.Must(landing.Run(ctx, options))(t)
 	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "second" {
 		t.Fatalf("Git confirms %s, reported %s, next row %s", got, world.reported, next().Item)
+	}
+	trunk := trunkAt(t, root)
+	testcheck.NoError(t, writeStatus(ctx, root, trunk, io.Discard))
+	var status workStatus
+	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(trunk), &status))
+	var attempts, judged, losses, wins int
+	for _, items := range status.Day.Trials {
+		if first := items["first"]; first != nil {
+			attempts += first.Attempts
+			judged += first.Judged
+			losses += first.Negative
+			wins += first.Positive
+		}
+	}
+	if attempts != 2 || judged != 2 || losses != 1 || wins != 1 {
+		t.Fatalf("status counted preflights or lost a published result: %+v", status.Day.Trials)
 	}
 }

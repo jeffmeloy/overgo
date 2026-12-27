@@ -93,6 +93,7 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 // gate decides evidence reuse and takes the holds when the command runs.
 type nextResponse struct {
 	plan.Dispatch
+	landingGuidance
 	Holders         plan.ResourceHolders `json:"holders"`
 	MeasurementRun  string               `json:"measurement_run,omitzero"`
 	Decisions       []string             `json:"open_decisions,omitempty"`
@@ -110,6 +111,32 @@ type nextResponse struct {
 	CheckpointError string               `json:"checkpoint_error,omitzero"`
 }
 
+// landingGuidance keeps the prompt, prose and JSON dispatch on the same
+// file scope and result contract as the gate.
+type landingGuidance struct {
+	FileGuidance string `json:"file_guidance,omitzero"`
+	TrialResult  string `json:"trial_result,omitzero"`
+	RequiresWin  bool   `json:"requires_win,omitzero"`
+}
+
+func guidance(item string, step plan.Step) landingGuidance {
+	g := landingGuidance{RequiresWin: step.RequiresWin}
+	switch {
+	case step.Record != "":
+		g.FileGuidance = "FILES " + step.Record
+	case len(step.Files) != 0:
+		g.FileGuidance = "FILES " + strings.Join(step.Files, " ") + " (a clean -from ref also includes its other changes)"
+	default:
+		g.FileGuidance = "FILES none listed. Use a clean -from ref or go run ./cmd/plan -setfiles -files <paths> " + item + " " + step.ID
+	}
+	condition := "For an experiment, include"
+	if step.RequiresWin {
+		condition = "Required for this qualification. Only positive releases dependents. Include"
+	}
+	g.TrialResult = condition + " one line in -message-file with the measured result, Trial-Result: " + item + "/" + step.ID + " positive|negative|stop"
+	return g
+}
+
 func writeNext(output io.Writer, trunk processlock.Trunk, dispatch plan.Dispatch, notice plan.SessionNotice, document plan.Plan, c cli) error {
 	from := c.from
 	response := nextResponse{
@@ -123,6 +150,7 @@ func writeNext(output io.Writer, trunk processlock.Trunk, dispatch plan.Dispatch
 			return errors.New("plan: dispatched task changed, run plan -next again")
 		}
 		response.Files, response.DependsOn, response.Rationale = step.Files, step.DependsOn, step.Rationale
+		response.landingGuidance = guidance(dispatch.Item, step)
 		response.CardWork, response.Run, response.Record = step.NeedsTheCard(), step.Run, step.Record
 		ref := dispatch.Item + "/" + dispatch.Step
 		response.Check = []string{"go", "run", "./cmd/plan", "-verify", ref}
@@ -131,6 +159,9 @@ func writeNext(output io.Writer, trunk processlock.Trunk, dispatch plan.Dispatch
 				return errors.New("plan: a run step writes its own record, omit -from")
 			}
 			response.Check = []string{"go", "run", "./cmd/gate", "-plan", ref, "-from", from, "-preflight"}
+			if step.RequiresWin {
+				response.Check = append(response.Check, "-message-file", "-")
+			}
 		}
 	}
 	// Only the lead can offer a checkpoint. Failure to prove coverage must
@@ -207,6 +238,13 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 			return writeNext(output, trunk, dispatch, notice, document, c)
 		}
 		fmt.Fprintln(output, dispatch.Line)
+		if notice.Land != "" {
+			if _, step, ok := locateStep(document, dispatch); ok {
+				g := guidance(dispatch.Item, step)
+				fmt.Fprintln(output, g.FileGuidance)
+				fmt.Fprintln(output, g.TrialResult)
+			}
+		}
 		if dispatch.Stop != nil && dispatch.Waiting == "" {
 			fmt.Fprintln(output, dispatch.Stop.String())
 		}

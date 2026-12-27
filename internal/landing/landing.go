@@ -181,7 +181,7 @@ type landing struct {
 	// carried plan states them (SQA-624).
 	planned   []byte
 	advanced  plan.Plan
-	results   map[ref]string
+	results   map[string]string
 	checkOnly bool
 	verifiers []string
 	// checkFiles are the files the steps a check judges list, by the check: the undo run restores the production the
@@ -947,7 +947,7 @@ func (l *landing) row(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if l.results, err = trialResults(l.Message, named); err != nil {
+	if l.results, err = trialResults(string(l.Message), named); err != nil {
 		return err
 	}
 	if len(named) == 0 && len(l.paths) == 0 {
@@ -977,7 +977,7 @@ func (l *landing) row(ctx context.Context) error {
 		if l.checkOnly {
 			continue
 		}
-		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step, l.results[row]); err != nil {
+		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step, l.results[row.String()]); err != nil {
 			return fmt.Errorf("land: %s cannot leave the plan: %w", row, err)
 		}
 	}
@@ -1069,9 +1069,9 @@ func landedRows(ctx context.Context, repo string, rows []string, revisions ...st
 
 // trialResults reads only explicit, row-bound results. The check still
 // has to pass for any attempt to be published.
-func trialResults(message []byte, named []ref) (map[ref]string, error) {
-	results := map[ref]string{}
-	for line := range strings.Lines(string(message)) {
+func trialResults(message string, named []ref) (map[string]string, error) {
+	results := map[string]string{}
+	for line := range strings.Lines(message) {
 		value, found := strings.CutPrefix(strings.TrimSpace(line), "Trial-Result:")
 		if !found {
 			continue
@@ -1081,10 +1081,10 @@ func trialResults(message []byte, named []ref) (map[ref]string, error) {
 			return nil, fmt.Errorf("land: expected Trial-Result: item/step positive|negative|stop, got %q", value)
 		}
 		at := slices.IndexFunc(named, func(row ref) bool { return row.String() == fields[0] })
-		if at < 0 || results[named[at]] != "" {
+		if at < 0 || results[fields[0]] != "" {
 			return nil, fmt.Errorf("land: unknown or repeated trial row %q", fields[0])
 		}
-		results[named[at]] = fields[1]
+		results[fields[0]] = fields[1]
 	}
 	return results, nil
 }
@@ -1690,6 +1690,13 @@ func (l *landing) commit(ctx context.Context) (landed string, err error) {
 	defer func() { err = errors.Join(err, lock.Close()) }()
 	if err := l.settled(ctx); err != nil {
 		return "", err
+	}
+	if len(l.results) != 0 {
+		evidence, err := plan.PublishTrial(ctx, l.home.Checkout(), l.candidate, l.results)
+		if err != nil {
+			return "", fmt.Errorf("land: record trial results: %w", err)
+		}
+		l.trailers = append(l.trailers, evidence)
 	}
 	if l.Ref != PlanOnlyRef {
 		var evidence string

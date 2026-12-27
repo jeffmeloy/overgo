@@ -48,7 +48,10 @@ type nextProjection struct {
 	MeasurementRun                        string   `json:"measurement_run"`
 	Decisions                             []string `json:"open_decisions"`
 	Files, Status, Leftovers, Check, Land []string
-	CardWork                              bool `json:"card_work"`
+	CardWork                              bool   `json:"card_work"`
+	RequiresWin                           bool   `json:"requires_win"`
+	TrialResult                           string `json:"trial_result"`
+	FileGuidance                          string `json:"file_guidance"`
 	Rationale                             string
 	Run, Record                           string
 }
@@ -75,6 +78,10 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 		return response
 	}
 	here := project("")
+	const result = "Trial-Result: replay/do positive|negative|stop"
+	if here.RequiresWin || !strings.Contains(here.TrialResult, result) || !strings.Contains(here.FileGuidance, step.Files[0]) {
+		t.Fatalf("ordinary experiment guidance = %+v", here)
+	}
 	if here.Verify != step.Verify || here.Rationale != step.Rationale || !here.CardWork || !slices.Equal(here.Files, step.Files) ||
 		!slices.Equal(here.Check, []string{"go", "run", "./cmd/plan", "-verify", "replay/do"}) ||
 		!slices.Equal(here.Land, []string{"go", "run", "./cmd/loop", "-land", "replay/do", "-message-file", "-"}) {
@@ -102,6 +109,21 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 	}
 	if err := printDispatch(cli{verify: true, from: from}, nil, &out); err == nil {
 		t.Fatal("verification ignored its candidate and checked the wrong checkout")
+	}
+	document.Items[0].Steps[0].RequiresWin = true
+	document.Items[0].Steps[0].Files = nil
+	testcheck.NoError(t, plan.Save(plan.Path, document))
+	required := project(from)
+	if !required.RequiresWin || !strings.Contains(required.TrialResult, result) || !strings.Contains(required.FileGuidance, "-setfiles") ||
+		!slices.Equal(required.Check, append(candidate.Check, "-message-file", "-")) {
+		t.Fatalf("qualification guidance = %+v", required)
+	}
+	for _, projection := range []cli{{next: true}, {prompt: true}} {
+		out.Reset()
+		testcheck.NoError(t, printDispatch(projection, nil, &out))
+		if !strings.Contains(out.String(), required.FileGuidance) || !strings.Contains(out.String(), required.TrialResult) {
+			t.Fatalf("qualification guidance missing from %s", out.String())
+		}
 	}
 	const run, record = "go test -tags modeltest ./internal/inference -run '^TestCapture$'", "result.json"
 	if output, err := planCommand(t, root, "-addstep", "-before", "do", "-title", "Capture", "-reason", "Record the device run.",

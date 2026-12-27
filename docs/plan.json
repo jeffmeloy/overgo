@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "preview-cues",
+          "title": "Audition the selected speaker’s timed directions and listener on the recording clock.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestRecordedPreviewCues$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Apply the final shot’s cue clipping to previews contained in one turn. Keep the mix and guide independent of picture changes. Check partial cues at 44.1 kHz, reuse after unrelated edits, the listener placement and selection of another presenter."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

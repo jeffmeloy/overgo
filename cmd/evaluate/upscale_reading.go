@@ -189,17 +189,35 @@ type upscaleScorer struct {
 // add scores produced against the original clip by VMAF and PSNR, and adds each, as a share of a mean over clips
 // clips, to vmaf and psnr.
 func (read upscaleScorer) add(original, produced [][]float32, vmaf, psnr *float64, clips int) error {
-	reference, distorted := filepath.Join(read.scratch, "reference.rgb"), filepath.Join(read.scratch, "distorted.rgb")
-	if err := errors.Join(writeRaw(reference, original), writeRaw(distorted, produced)); err != nil {
-		return err
-	}
-	score, err := readVMAF(read.ctx, read.ffmpeg, distorted, reference, read.scratch)
+	grid := media.MP4Shape{Width: upscaleWidth, Height: upscaleHeight, Frames: upscaleFrames, FPS: upscaleFPS}
+	score, peak, err := read.score(grid, original, produced)
 	if err != nil {
 		return err
 	}
 	*vmaf += score / float64(clips)
-	*psnr += meanPSNR(produced, original) / float64(clips)
+	*psnr += peak / float64(clips)
 	return nil
+}
+
+// A short input can otherwise be repeated by FFmpeg's framesync, while
+// the PSNR loop silently averages only the frames that were supplied.
+func (read upscaleScorer) score(grid media.MP4Shape, original, produced [][]float32) (float64, float64, error) {
+	if grid.Frames < 1 || grid.FPS < 1 || len(original) != grid.Frames || len(produced) != grid.Frames {
+		return 0, 0, fmt.Errorf("evaluate: need %d frames at %d fps, got %d reference and %d output frames", grid.Frames, grid.FPS, len(original), len(produced))
+	}
+	if err := media.ValidatePlanarGeometry(media.RGBChannels, grid.Height, grid.Width); err != nil {
+		return 0, 0, err
+	}
+	reference, distorted := filepath.Join(read.scratch, "reference.rgb"), filepath.Join(read.scratch, "distorted.rgb")
+	plane := grid.Width * grid.Height
+	if err := errors.Join(writeRaw(reference, original, plane), writeRaw(distorted, produced, plane)); err != nil {
+		return 0, 0, err
+	}
+	score, err := readVMAF(read.ctx, read.ffmpeg, distorted, reference, read.scratch, grid)
+	if err != nil {
+		return 0, 0, err
+	}
+	return score, meanPSNR(produced, original), nil
 }
 
 // upscaleSources are the first upscaleClips VidGen clips VidGen_frames names that decode to upscaleFrames frames at
@@ -314,13 +332,21 @@ func (read upscaleScorer) upscale(level uint32, small [][]float32, factor int) (
 }
 
 // writeRaw writes planar frames as interleaved 8-bit RGB, the raw video FFmpeg reads.
-func writeRaw(path string, frames [][]float32) error {
-	plane := upscaleWidth * upscaleHeight
+func writeRaw(path string, frames [][]float32, plane int) error {
+	for i, frame := range frames {
+		if len(frame) != media.RGBChannels*plane {
+			return fmt.Errorf("evaluate: frame %d has %d values, want %d", i, len(frame), media.RGBChannels*plane)
+		}
+	}
 	data := make([]byte, 0, len(frames)*media.RGBChannels*plane)
-	for _, frame := range frames {
+	for i, frame := range frames {
 		for at := range plane {
 			for channel := range media.RGBChannels {
-				data = append(data, byte(math.Round(float64(min(max(frame[channel*plane+at], 0), 1))*math.MaxUint8)))
+				v := frame[channel*plane+at]
+				if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+					return fmt.Errorf("evaluate: nonfinite sample in frame %d", i)
+				}
+				data = append(data, byte(math.Round(float64(min(max(v, 0), 1))*math.MaxUint8)))
 			}
 		}
 	}
@@ -328,11 +354,11 @@ func writeRaw(path string, frames [][]float32) error {
 }
 
 // readVMAF is the pooled mean VMAF of the distorted raw clip against the reference, by FFmpeg's libvmaf.
-func readVMAF(ctx context.Context, ffmpeg, distorted, reference, scratch string) (float64, error) {
+func readVMAF(ctx context.Context, ffmpeg, distorted, reference, scratch string, grid media.MP4Shape) (float64, error) {
 	// The log is named relative to the scratch directory FFmpeg runs in: a drive letter's colon ends a filter option.
 	const logName = "vmaf.json"
-	size := fmt.Sprintf("%dx%d", upscaleWidth, upscaleHeight)
-	raw := []string{"-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", fmt.Sprint(upscaleFPS)}
+	size := fmt.Sprintf("%dx%d", grid.Width, grid.Height)
+	raw := []string{"-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size, "-r", fmt.Sprint(grid.FPS)}
 	args := slices.Concat([]string{"-nostdin", "-hide_banner", "-loglevel", "error"}, raw, []string{"-i", distorted}, raw,
 		[]string{"-i", reference, "-lavfi", "[0:v][1:v]libvmaf=log_fmt=json:log_path=" + logName + ":n_threads=8", "-f", "null", "-"})
 	var diagnostic strings.Builder
@@ -344,16 +370,20 @@ func readVMAF(ctx context.Context, ffmpeg, distorted, reference, scratch string)
 		return 0, err
 	}
 	var log struct {
+		Frames []struct{} `json:"frames"`
 		Pooled struct {
 			VMAF struct {
-				Mean float64 `json:"mean"`
+				Mean *float64 `json:"mean"`
 			} `json:"vmaf"`
 		} `json:"pooled_metrics"`
 	}
 	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(scratch, logName)), &log); err != nil {
 		return 0, err
 	}
-	return log.Pooled.VMAF.Mean, nil
+	if len(log.Frames) != grid.Frames || log.Pooled.VMAF.Mean == nil {
+		return 0, fmt.Errorf("evaluate: incomplete VMAF report for %d frames", grid.Frames)
+	}
+	return *log.Pooled.VMAF.Mean, nil
 }
 
 // meanPSNR is the mean over frames of each frame's peak signal-to-noise ratio, in dB, in [0, 1].

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
@@ -65,32 +65,34 @@ type mossPicture = trainingworkflow.ManifestPicture
 // training picture and caption was prepared (SQA-514).
 func refuseTrainedHeldOut(trained, held []mossPicture, size int) error {
 	process := trainingdata.ImageProcessor(trainingdata.RoleTarget)
-	digest := func(picture mossPicture) ([sha256.Size]byte, error) {
+	decoded := func(picture mossPicture) (curation.OverlapItem, error) {
 		example, err := process(context.Background(), trainingdata.RawRecord{ID: picture.Path, Group: picture.Path, Data: picture.Data})
 		if err != nil {
-			return [sha256.Size]byte{}, fmt.Errorf("picture %s: %w", picture.Path, err)
+			return curation.OverlapItem{}, fmt.Errorf("picture %s: %w", picture.Path, err)
 		}
 		value := example.Values[0]
 		if _, err := interleavedRows(value, size); err != nil {
-			return [sha256.Size]byte{}, fmt.Errorf("picture %s: %w", picture.Path, err)
+			return curation.OverlapItem{}, fmt.Errorf("picture %s: %w", picture.Path, err)
 		}
-		return sha256.Sum256(fmt.Appendf(nil, "%v\x00%s", value.Shape, value.Data)), nil
+		return curation.DecodedItem(value)
 	}
-	seen := make(map[[sha256.Size]byte]string, len(trained))
+	seen := curation.NewOverlapIndex()
 	for _, picture := range trained {
-		sum, err := digest(picture)
+		item, err := decoded(picture)
 		if err != nil {
 			return err
 		}
-		seen[sum] = picture.Path
+		if err := seen.Add(picture.Path, item); err != nil {
+			return err
+		}
 	}
 	for _, picture := range held {
-		sum, err := digest(picture)
+		item, err := decoded(picture)
 		if err != nil {
 			return err
 		}
-		if path, found := seen[sum]; found {
-			return fmt.Errorf("%s is held out and holds the picture of %s, which is trained on", picture.Path, path)
+		if hit := seen.Match(item); hit.Reference != "" {
+			return fmt.Errorf("%s is held out and holds the picture of %s, which is trained on", picture.Path, hit.Reference)
 		}
 	}
 	return nil

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/dataset"
 	"overgo/internal/strictjson"
 	"overgo/internal/trainingdata"
@@ -149,7 +150,7 @@ func (request ExportReplay) Read(ctx context.Context, base string) (map[string]e
 	var seed uint64
 	var partitions []artifact.HashPartition
 	turns := map[string]string{}
-	conversations := map[string]string{}
+	conversations := exportConversations{map[string]string{}, curation.NewOverlapIndex()}
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -176,12 +177,12 @@ func (request ExportReplay) Read(ctx context.Context, base string) (map[string]e
 					continue
 				}
 				for line := range bytes.Lines(files[path]) {
-					if _, err := readExportConversation(line, conversations, "eval"); err != nil {
+					if _, err := readExportConversation(line, conversations, dataset.UseEval); err != nil {
 						return nil, fmt.Errorf("%s: %w", path, err)
 					}
 				}
 			}
-			if len(conversations) == 0 {
+			if len(conversations.seen) == 0 {
 				return nil, errors.New("export-sft: missing evaluation messages")
 			}
 		} else if seed != *manifest.Split.Seed || !maps.Equal(commonSplit, manifest.Split.Partitions) {
@@ -300,30 +301,39 @@ func (counter *maskCounter) result() (exportReading, error) {
 	return counter.exportReading, nil
 }
 
-// readExportConversation checks overlap by decoded messages, independent of JSON formatting.
-func readExportConversation(line []byte, seen map[string]string, part string) (dataset.Conversation, error) {
+// Only evaluation sources supply prose and prefix exclusions. Within and
+// across the release partitions keep the whole-conversation duplicate check.
+type exportConversations struct {
+	seen map[string]string
+	eval *curation.OverlapIndex
+}
+
+func readExportConversation(line []byte, conversations exportConversations, part string) (dataset.Conversation, error) {
 	var doc dataset.Conversation
 	if err := strictjson.DecodeBytes(line, &doc); err != nil {
 		return doc, err
 	}
-	if len(doc.Messages) == 0 {
-		return doc, errors.New("empty conversation")
-	}
-	content, err := json.Marshal(doc)
+	item, err := curation.ConversationItem(doc)
 	if err != nil {
 		return doc, err
 	}
-	key := artifact.SHA256Hex(content)
-	if prior := seen[key]; prior != "" {
+	if prior := conversations.seen[item.Digest()]; prior != "" {
 		return doc, fmt.Errorf("repeats a conversation in %s", prior)
 	}
-	seen[key] = part
+	if part == dataset.UseEval {
+		if err := conversations.eval.Add(part, item); err != nil {
+			return doc, err
+		}
+	} else if hit := conversations.eval.Match(item); hit.Reference != "" {
+		return doc, fmt.Errorf("%s overlap with a conversation in %s", hit.Kind, hit.Reference)
+	}
+	conversations.seen[item.Digest()] = part
 	return doc, nil
 }
 
 // readConversations keeps the supplied split. Evaluation files are checked
 // for overlap but are never rendered as training rows.
-func readConversations(raw []byte, template exportTemplate, tokens trainableTokenizer, seen map[string]string, part string) (exportReading, error) {
+func readConversations(raw []byte, template exportTemplate, tokens trainableTokenizer, seen exportConversations, part string) (exportReading, error) {
 	var counter maskCounter
 	for line := range bytes.Lines(raw) {
 		counter.Records++

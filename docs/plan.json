@@ -12,20 +12,6 @@
       "title": "Trace training inputs to permitted sources and reject overlap with scored cases on every route.",
       "steps": [
         {
-          "id": "overlap",
-          "title": "Share text and media overlap checks across curation, MOSS, export and training admission.",
-          "verify": "go test -count=1 ./internal/curation -run '^TestReferenceOverlapFindsWrappedAndSharedItems$'",
-          "files": [
-            "internal/curation",
-            "internal/dataset",
-            "internal/export",
-            "internal/mosstrain",
-            "cmd/evaluate",
-            "cmd/train"
-          ],
-          "rationale": "Extend reference_overlap.go for cross-source exact, prefix and shared runs, plus decoded item identity for clips, images and audio. Recover 756 MuSR copies. Report recall on planted whitespace and template changes and inspect all WikiText and templated BBH controls before using 13 tokens beyond conversations. Separate validation demos from scored items. Count math, TruthfulQA, QPQA and VidGen collisions per split. Reserve paraphrase matching for labelled pairs."
-        },
-        {
           "id": "trainer-overlap-gate",
           "title": "Refuse untraceable, disallowed and overlapping training inputs before optimization on every route.",
           "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainerRefusesHeldOutOverlap$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestEveryTrainingRouteChecksInputUse$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestHeldoutRunTrainsOnlyOnTrainingRecords$'",
@@ -39,10 +25,7 @@
             "cmd/loop",
             "cmd/evaluate"
           ],
-          "rationale": "Bind selected items and actual reads to fresh and resumed runs. Include objective checkpoint and resume IDs, raw paths, DiT clips and LibriSpeech. Enforce at ResolveSessionAuthority and cover encoder-bridge separately. Audit all routes with actual records, then require refusal before updates on missing proof, changed inputs, forbidden use or overlap. Report shared counts beside verdicts. Check clean, tampered and resumed inputs. No claims about pretraining.",
-          "depends_on": [
-            "data-isolation/overlap"
-          ]
+          "rationale": "Bind selected items and actual reads to fresh and resumed runs. Include objective checkpoint and resume IDs, raw paths, DiT clips and LibriSpeech. Enforce at ResolveSessionAuthority and cover encoder-bridge separately. Audit all routes with actual records, then require refusal before updates on missing proof, changed inputs, forbidden use or overlap. Report shared counts beside verdicts. Check clean, tampered and resumed inputs. No claims about pretraining."
         }
       ]
     },
@@ -101,7 +84,6 @@
           ],
           "rationale": "Sample only comparison or audit shares with proven terms, provenance and no suite overlap. Exclude role play, prompt-only LongWriter and unverified sources. Pin render, tokenizer, passage, split and source digests. Check determinism, changed content and injected leaks. Both model readers score their reference twice, report variation and per-kind deltas without an invented cutoff. Defer importance matrices until a native lower-bit writer has demonstrated need.",
           "depends_on": [
-            "data-isolation/overlap",
             "data-measurement-inputs/evidence-units"
           ]
         }

@@ -2,6 +2,10 @@ package curation
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -9,7 +13,12 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/binaryschema"
+	"overgo/internal/checked"
 	"overgo/internal/dataset"
+	"overgo/internal/media"
+	"overgo/internal/recipecontract"
+	"overgo/internal/trainingdata"
 )
 
 // The reference's exact eligibility over many sources (combine_sharegpt dedup/exact.py DedupExact, eval/overlap.py
@@ -179,10 +188,183 @@ type evalReference struct {
 	data []byte
 }
 
-// evalText is an evaluation text and the reference it is reported by: "<first eval source>#<conversation id>" or
-// "<reference path>:<line number>".
-type evalText struct {
-	reference, text string
+// Overlap identifies one witness in the indexed source. Run and short-prompt
+// matches are prose evidence only. Different templated questions can share
+// either, particularly where the prose tokenizer omits mathematical notation.
+type Overlap struct {
+	Reference string
+	Kind      string
+}
+
+// OverlapIndex holds one reference split. Keep demonstrations and scored
+// questions in separate indexes and probe one source item at a time.
+type OverlapIndex struct {
+	exact, prefixes, runs, short map[string]string
+	questions                    map[string][]question
+}
+
+type question struct {
+	words     []string
+	reference string
+}
+
+func NewOverlapIndex() *OverlapIndex {
+	return &OverlapIndex{
+		exact: map[string]string{}, prefixes: map[string]string{},
+		runs: map[string]string{}, short: map[string]string{},
+		questions: map[string][]question{},
+	}
+}
+
+// OverlapItem is built from decoded content, independent of file and record names.
+type OverlapItem struct {
+	digest   string
+	prefixes []string
+	turns    []dataset.ChatMessage
+}
+
+// Digest identifies the decoded item without its leading system message.
+func (item OverlapItem) Digest() string { return item.digest }
+
+// ConversationItem accepts a single user turn for a benchmark question.
+// Fold whitespace while retaining punctuation, math and code for whole
+// matches. Like the reference, exclude the leading system template.
+func ConversationItem(doc dataset.Conversation) (OverlapItem, error) {
+	messages := doc.Messages
+	if len(messages) > 0 && messages[0].Role == "system" {
+		messages = messages[1:]
+	}
+	if len(messages) == 0 {
+		return OverlapItem{}, errors.New("curation: empty conversation")
+	}
+	turns := make([]dataset.ReferenceTurn, len(messages))
+	for i, msg := range messages {
+		if msg.Role == "" || msg.Role == "system" || strings.TrimSpace(msg.Content) == "" {
+			return OverlapItem{}, errors.New("curation: invalid conversation turn")
+		}
+		turns[i] = dataset.ReferenceTurn{Role: msg.Role, Kind: dataset.TurnText, Text: strings.Join(strings.Fields(msg.Content), " ")}
+	}
+	c, err := cleanedConversation("", "", 0, turns)
+	if err != nil {
+		return OverlapItem{}, err
+	}
+	// Preserve line boundaries for the reference prose tokenizer.
+	return OverlapItem{c.cleanHash, c.prefixes, slices.Clone(messages)}, nil
+}
+
+// DecodedItem names the values read by a model: RGB [C,H,W], ordered
+// clip [C,T,H,W] or mono [samples] at the supplied sample rate. Decoder
+// configuration belongs to the caller. Do not hash a container or a path.
+func DecodedItem(value trainingdata.Value) (OverlapItem, error) {
+	shape := value.Shape
+	valid := false
+	switch value.Modality {
+	case recipecontract.ModalityImage:
+		valid = len(shape) == 3 && shape[0] == media.RGBChannels && value.SampleRate == 0
+	case recipecontract.ModalityVideo:
+		valid = len(shape) == 4 && shape[0] == media.RGBChannels && value.SampleRate == 0
+	case recipecontract.ModalityAudio:
+		valid = len(shape) == 1 && value.SampleRate > 0
+	}
+	if !valid || value.Encoding != trainingdata.EncodingFloat32LE || checked.Length(value.Data, append([]int{binaryschema.Uint32Bytes}, shape...)...) != nil {
+		return OverlapItem{}, errors.New("curation: invalid decoded media")
+	}
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%s %v %d\x00", value.Modality, shape, value.SampleRate)
+	hash.Write(value.Data)
+	return OverlapItem{digest: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+func remember(keys map[string]string, key, reference string) {
+	if keys[key] == "" {
+		keys[key] = reference
+	}
+}
+
+// Add keeps the first reference for each identity, in source order.
+func (index *OverlapIndex) Add(reference string, item OverlapItem) error {
+	if reference == "" || item.digest == "" {
+		return errors.New("curation: missing overlap item or reference")
+	}
+	if index.exact[item.digest] != "" {
+		return nil
+	}
+	index.exact[item.digest] = reference
+	for _, prefix := range item.prefixes {
+		remember(index.prefixes, prefix, reference)
+	}
+	if len(item.turns) == 1 && item.turns[0].Role == "user" {
+		words := strings.Fields(item.turns[0].Content)
+		index.questions[words[0]] = append(index.questions[words[0]], question{words, reference})
+	}
+	for _, turn := range item.turns {
+		index.addText(reference, turn.Content, turn.Role == "user")
+	}
+	return nil
+}
+
+// Match prefers a whole item, then a conversation prefix in either direction,
+// then the longest contained question, before looking for shared prose.
+// Inspect containment claims because some questions are generic stems.
+func (index *OverlapIndex) Match(item OverlapItem) Overlap {
+	if ref := index.exact[item.digest]; ref != "" {
+		return Overlap{ref, "exact"}
+	}
+	if ref := index.prefixes[item.digest]; ref != "" {
+		return Overlap{ref, "prefix"}
+	}
+	for _, prefix := range item.prefixes {
+		if ref := index.exact[prefix]; ref != "" {
+			return Overlap{ref, "prefix"}
+		}
+	}
+	if len(index.questions) > 0 {
+		var longest question
+		for _, turn := range item.turns {
+			words := strings.Fields(turn.Content)
+			for i, word := range words {
+				for _, q := range index.questions[word] {
+					if n := len(q.words); n > len(longest.words) && n <= len(words)-i && slices.Equal(words[i:i+n], q.words) {
+						longest = q
+					}
+				}
+			}
+		}
+		if longest.reference != "" {
+			return Overlap{longest.reference, "contained"}
+		}
+	}
+	for _, turn := range item.turns {
+		if hit := index.matchText(turn.Content); hit.Reference != "" {
+			return hit
+		}
+	}
+	return Overlap{}
+}
+
+func (index *OverlapIndex) addText(reference, text string, prompt bool) {
+	tokens := proseTokens(text)
+	for _, run := range tokenRuns(tokens) {
+		remember(index.runs, run, reference)
+	}
+	if prompt && len(tokens) >= evalShortTokensAt && len(tokens) < evalOverlapRun {
+		remember(index.short, tokenKey(tokens), reference)
+	}
+}
+
+func (index *OverlapIndex) matchText(text string) Overlap {
+	tokens := proseTokens(text)
+	if len(tokens) < evalOverlapRun {
+		if ref := index.short[tokenKey(tokens)]; ref != "" {
+			return Overlap{ref, "short-prompt"}
+		}
+	}
+	for _, run := range tokenRuns(tokens) {
+		if ref := index.runs[run]; ref != "" {
+			return Overlap{ref, "run"}
+		}
+	}
+	return Overlap{}
 }
 
 // overlap flags every conversation no eval-use source holds that shares a run of evalOverlapRun prose tokens with an
@@ -190,7 +372,7 @@ type evalText struct {
 // for a run (overlap.py input_set and find_overlaps): the flag sits on the first such turn, with the first evaluation
 // text matched in reference order.
 func (exact referenceExact) overlap(references []evalReference) {
-	var texts, prompts []evalText
+	index := NewOverlapIndex()
 	var train []referenceConversation
 	for _, id := range slices.Sorted(maps.Keys(exact.conversations)) {
 		conversation := exact.conversations[id]
@@ -200,51 +382,25 @@ func (exact referenceExact) overlap(references []evalReference) {
 		}
 		reference := conversation.evalSources[0] + "#" + id
 		for _, turn := range conversation.cleaned {
-			if turn.Kind == dataset.TurnText && turn.Text != "" {
-				texts = append(texts, evalText{reference, turn.Text})
-			}
-			if turn.Kind == dataset.TurnText && turn.Role == "user" {
-				prompts = append(prompts, evalText{reference, turn.Text})
+			if turn.Kind == dataset.TurnText {
+				index.addText(reference, turn.Text, turn.Role == "user")
 			}
 		}
 	}
 	for _, file := range references {
 		for number, line := range pythonLines(string(file.data)) {
 			if dataset.PythonStrip(line) != "" {
-				line := evalText{file.path + ":" + strconv.Itoa(number+1), strings.TrimRight(line, "\r\n")}
-				texts, prompts = append(texts, line), append(prompts, line)
+				index.addText(file.path+":"+strconv.Itoa(number+1), strings.TrimRight(line, "\r\n"), true)
 			}
-		}
-	}
-	runs, short := map[string]string{}, map[string]string{}
-	for _, text := range texts {
-		for _, run := range tokenRuns(proseTokens(text.text)) {
-			if _, seen := runs[run]; !seen {
-				runs[run] = text.reference
-			}
-		}
-	}
-	for _, prompt := range prompts {
-		tokens := proseTokens(prompt.text)
-		if _, seen := short[tokenKey(tokens)]; !seen && len(tokens) >= evalShortTokensAt && len(tokens) < evalOverlapRun {
-			short[tokenKey(tokens)] = prompt.reference
 		}
 	}
 	for _, conversation := range train {
-		for index, turn := range conversation.cleaned {
-			text := map[bool]string{true: turn.Text}[turn.Kind == dataset.TurnText]
-			tokens := proseTokens(text)
-			hit := ""
-			for _, run := range tokenRuns(tokens) {
-				if hit = runs[run]; hit != "" {
-					break
-				}
+		for n, turn := range conversation.cleaned {
+			if turn.Kind != dataset.TurnText {
+				continue
 			}
-			if hit == "" {
-				hit = short[tokenKey(tokens)]
-			}
-			if hit != "" {
-				exact.flags[conversation.id] = append(exact.flags[conversation.id], stageFlag{stageEvalOverlap, cleanFlag{flagOverlapsEval, index, hit}})
+			if hit := index.matchText(turn.Text); hit.Reference != "" {
+				exact.flags[conversation.id] = append(exact.flags[conversation.id], stageFlag{stageEvalOverlap, cleanFlag{flagOverlapsEval, n, hit.Reference}})
 				break
 			}
 		}

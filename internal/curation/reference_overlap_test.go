@@ -1,13 +1,22 @@
 package curation
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/binaryschema"
+	"overgo/internal/dataset"
+	"overgo/internal/media"
+	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata"
 )
 
 // referenceEvalReference is golden m1's one eval_references file (fixtures/golden/stages/config.yaml), the reference's
@@ -166,5 +175,128 @@ func TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining(t *testing.T) {
 				t.Errorf("%s in the training view repeats or continues the eval-held conversation %s", id, eval)
 			}
 		}
+	}
+}
+
+func TestReferenceOverlapFindsWrappedAndSharedItems(t *testing.T) {
+	t.Parallel()
+	chat := func(text ...string) OverlapItem {
+		t.Helper()
+		var doc dataset.Conversation
+		for n, s := range text {
+			doc.Messages = append(doc.Messages, dataset.ChatMessage{Role: []string{"user", "assistant"}[n%2], Content: s})
+		}
+		return testcheck.Must(ConversationItem(doc))(t)
+	}
+	check := func(index *OverlapIndex, item OverlapItem, want Overlap) {
+		t.Helper()
+		if got := index.Match(item); got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	}
+	eval := NewOverlapIndex()
+	pair := chat("Which bird?", "An owl.")
+	continued := chat("Which bird?", "An owl.", "When?", "Last night.")
+	testcheck.NoError(t, eval.Add("pair", pair))
+	rewrapped := dataset.Conversation{Messages: []dataset.ChatMessage{
+		{Role: "system", Content: "Answer in one sentence."},
+		{Role: "user", Content: "Which\t  bird?"},
+		{Role: "assistant", Content: "An\nowl."},
+	}}
+	check(eval, testcheck.Must(ConversationItem(rewrapped))(t), Overlap{"pair", "exact"})
+	check(eval, continued, Overlap{"pair", "prefix"})
+	check(eval, chat("Which bird?", "A robin."), Overlap{})
+	extended := NewOverlapIndex()
+	testcheck.NoError(t, extended.Add("extended", continued))
+	check(extended, pair, Overlap{"extended", "prefix"})
+	check(extended, chat("Which bird?", "A robin.", "When?", "Last night."), Overlap{})
+
+	const run = "a b c d e f g h i j k l m"
+	testcheck.NoError(t, eval.Add("long", chat("before "+run+" after", "reply")))
+	check(eval, chat("wrapper A\t b c d e f g h i j k l m end"), Overlap{"long", "run"})
+	check(eval, chat("wrapper "+strings.TrimSuffix(run, " m")+" end"), Overlap{})
+	check(eval, chat("a b c d e f", "g h i j k l m"), Overlap{})
+	check(eval, chat("unrelated", "~~~\n"+run+"\n~~~"), Overlap{})
+	testcheck.NoError(t, eval.Add("short", chat("Where is my mug?", "On the desk.")))
+	check(eval, chat("where is MY mug!"), Overlap{"short", "short-prompt"})
+
+	// A demonstration does not become a scored item. Changing math can
+	// leave the same prose. Check the full question inside the template.
+	demos := NewOverlapIndex()
+	testcheck.NoError(t, demos.Add("validation", chat("Solve $x=2$.")))
+	testcheck.NoError(t, eval.Add("test", chat("Solve $x=3$.")))
+	wrapped := chat("Question:\nSolve\u00a0$x=2$.\nOptions:\nA) 2", "A")
+	check(demos, wrapped, Overlap{"validation", "contained"})
+	check(eval, wrapped, Overlap{})
+	// Two MMLU-Pro questions can begin with another complete question.
+	testcheck.NoError(t, eval.Add("stem", chat("According to this theory")))
+	testcheck.NoError(t, eval.Add("full", chat("According to this theory what changes?")))
+	check(eval, chat("Q: According to this theory what changes? A:"), Overlap{"full", "contained"})
+	const template = "Three people are standing in a line from left to right in this order"
+	testcheck.NoError(t, eval.Add("template", chat(template+": Tom, Sal, Jo.")))
+	check(eval, chat(template+": Sal, Jo, Tom."), Overlap{"template", "run"})
+	// An exact question inside a wrapper wins over an earlier common run.
+	testcheck.NoError(t, eval.Add("other", chat(template+": Jo, Sal, Tom.")))
+	check(eval, chat("Q: "+template+": Jo, Sal, Tom.\nA:"), Overlap{"other", "contained"})
+	if _, err := ConversationItem(dataset.Conversation{}); err == nil {
+		t.Fatal("empty conversation accepted")
+	}
+	if err := eval.Add("missing", OverlapItem{}); err == nil {
+		t.Fatal("empty item accepted")
+	}
+
+	t.Run("decoded media", checkDecodedOverlap)
+}
+
+func checkDecodedOverlap(t *testing.T) {
+	index := NewOverlapIndex()
+	decoded := func(v trainingdata.Value) OverlapItem {
+		t.Helper()
+		return testcheck.Must(DecodedItem(v))(t)
+	}
+	produce := func(process trainingdata.Processor, data []byte) trainingdata.Value {
+		t.Helper()
+		return testcheck.Must(process(t.Context(), trainingdata.RawRecord{Data: data}))(t).Values[0]
+	}
+	match := func(value trainingdata.Value, reference string) {
+		t.Helper()
+		if hit := index.Match(decoded(value)); hit.Reference != reference {
+			t.Errorf("%s hit %+v, want %q", value.Modality, hit, reference)
+		}
+	}
+	var buf bytes.Buffer
+	frame := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	frame.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
+	testcheck.NoError(t, png.Encode(&buf, frame))
+	imageProcessor := trainingdata.ImageProcessor(trainingdata.RoleInput)
+	picture := produce(imageProcessor, buf.Bytes())
+	testcheck.NoError(t, index.Add("picture", decoded(picture)))
+	match(produce(imageProcessor, append(buf.Bytes(), 0)), "picture")
+	picture.Shape = []int{3, 2, 1}
+	match(picture, "")
+
+	samples := []float32{0, 0.5, -0.5}
+	audio := func(rate int) trainingdata.Value {
+		data := testcheck.Must(media.EncodeWAVPCM16(samples, rate))(t)
+		return produce(trainingdata.AudioProcessor(trainingdata.RoleTarget, uint64(len(samples))), data)
+	}
+	testcheck.NoError(t, index.Add("speech", decoded(audio(16000))))
+	match(audio(16000), "speech")
+	match(audio(8000), "")
+	samples[1] = 0
+	match(audio(16000), "")
+
+	// The same RGB values as the still, in two consecutive frames.
+	clip := trainingdata.Value{Modality: recipecontract.ModalityVideo, Encoding: trainingdata.EncodingFloat32LE,
+		Shape: []int{3, 2, 1, 1}, Data: picture.Data}
+	match(clip, "")
+	testcheck.NoError(t, index.Add("clip", decoded(clip)))
+	clip.Data = binaryschema.LittleEndian.Float32s([]float32{1, -1, -1, -1, -1, -1})
+	match(clip, "clip")
+	clip.Data = binaryschema.LittleEndian.Float32s([]float32{-1, 1, -1, -1, -1, -1})
+	match(clip, "")
+	clip.Data = clip.Data[:len(clip.Data)-1]
+	if _, err := DecodedItem(clip); err == nil {
+		t.Fatal("truncated clip accepted")
 	}
 }

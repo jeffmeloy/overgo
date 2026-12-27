@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/dataset"
 	"overgo/internal/hfbpe"
 	"overgo/internal/testcheck"
@@ -207,10 +208,23 @@ func checkBrokenExports(t *testing.T, request ExportReplay, root string, files m
 	pair.Context.Messages[0].Content += "!"
 	reject(pair.check(), "context key")
 	eval, _, _ := bytes.Cut(files["export-sft/openai_messages/eval/eval.jsonl"], []byte("\n"))
-	seenText := map[string]string{}
-	testcheck.Must(readExportConversation(eval, seenText, "eval"))(t)
+	seenText := exportConversations{map[string]string{}, curation.NewOverlapIndex()}
+	held := testcheck.Must(readExportConversation(eval, seenText, "eval"))(t)
 	_, err := readExportConversation(append([]byte("  "), eval...), seenText, "train")
 	reject(err, "in eval")
+	held.Messages = append(held.Messages, dataset.ChatMessage{Role: "user", Content: "Continue."}, dataset.ChatMessage{Role: "assistant", Content: "Done."})
+	_, err = readExportConversation(testcheck.Must(json.Marshal(held))(t), seenText, "train")
+	reject(err, "prefix overlap")
+	const shared = "Every page of the old atlas showed a different route across the mountains"
+	conversation := func(prompt string) []byte {
+		return testcheck.Must(json.Marshal(dataset.Conversation{Messages: []dataset.ChatMessage{
+			{Role: "user", Content: prompt}, {Role: "assistant", Content: "OK"},
+		}}))(t)
+	}
+	testcheck.Must(readExportConversation(conversation(shared), seenText, "eval"))(t)
+	_, err = readExportConversation(conversation("Read this: "+shared+" and explain."), seenText, "train")
+	reject(err, "run overlap")
+	testcheck.Must(readExportConversation(conversation("Where are the plains?"), seenText, "train"))(t)
 
 	name := "export-sft"
 	manifestPath := filepath.Join(root, name, "manifest.json")

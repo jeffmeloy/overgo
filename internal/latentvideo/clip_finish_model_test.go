@@ -3,10 +3,14 @@
 package latentvideo
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"image"
+	"image/color"
+	"image/png"
 	"math"
 	"testing"
 	"time"
@@ -75,6 +79,40 @@ func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
 	}
 
 	signed := make([]float32, len(frame))
+	// The still path consumes actual image coordinates and must quantize
+	// the same planes as the binding, with no MP4 or YUV conversion.
+	still, ok := any(ClipFinish{Upscale: 2, UpscaleLevel: "high"}).(interface {
+		FinishStill(context.Context, image.Image, bool) ([]byte, error)
+	})
+	if !ok {
+		t.Fatal("the clip effects cannot finish an individual picture")
+	}
+	source := image.NewNRGBA(image.Rect(7, 3, 7+finishReferenceWidth, 3+finishReferenceHeight))
+	for i := range plane {
+		source.SetNRGBA(source.Rect.Min.X+i%finishReferenceWidth, source.Rect.Min.Y+i/finishReferenceWidth,
+			color.NRGBA{R: uint8(frame[i] * 255), G: uint8(frame[plane+i] * 255), B: uint8(frame[2*plane+i] * 255), A: 255})
+	}
+	data := testcheck.Must(still.FinishStill(t.Context(), source, false))(t)
+	picture := testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
+	if picture.Bounds() != image.Rect(0, 0, capture.width, capture.height) {
+		t.Fatalf("RTX picture bounds %v", picture.Bounds())
+	}
+	for i := range capture.width * capture.height {
+		r, g, b, _ := picture.At(i%capture.width, i/capture.width).RGBA()
+		for c, value := range []uint32{r, g, b} {
+			want := capture.frames[0][c*capture.width*capture.height+i]
+			if media.RGBAChannel8(value) != uint8(math.RoundToEven(float64(min(max(want, 0), 1)*255))) {
+				t.Fatalf("pixel %d channel %d differs from RTX reference %g", i, c, want)
+			}
+		}
+	}
+	if bytes.Equal(data, testcheck.Must(still.FinishStill(t.Context(), source, true))(t)) {
+		t.Fatal("sharpening had no effect on the reference")
+	}
+	source.Pix[3] = 0
+	if _, err := still.FinishStill(t.Context(), source, false); err == nil {
+		t.Fatal("flattened a transparent image")
+	}
 	for index, value := range frame {
 		signed[index] = 2*value - 1
 	}

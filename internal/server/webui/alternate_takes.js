@@ -4,7 +4,12 @@ import { compareStills } from "./still_finish.js";
 // A person or wardrobe take may itself be an aligned upload. Describe
 // the operation recorded with the result, independent of the open form.
 function editMethod(request) {
-  if (request?.enhance) return "Lanczos · " + request.enhance.scale + "×";
+  if (request?.enhance) {
+    const e = request.enhance;
+    if (e.method === "rtx") return ["NVIDIA RTX", e.denoise && "Noise " + e.denoise, e.deblur && "Deblur " + e.deblur,
+      e.scale > 1 && e.scale + "× " + e.upscale_level, e.sharpen && "Sharpen"].filter(Boolean).join(" · ");
+    return "Lanczos · " + e.scale + "×";
+  }
   if (request?.character) return "Frontal portrait overlay";
   if (request?.wardrobe) return "Garment warp";
   if (request?.candidate) return "Aligned take composite";
@@ -30,7 +35,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const kinds = canvas ? [] :
     [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]];
   if (canvas && (selection.keys || editors.still.length)) kinds.push(["object", selection.keys ? "Selection or edges" : "Extend canvas"]);
-  if (canvas) kinds.push(["enhance", "Upscale · Lanczos"]);
+  if (canvas) kinds.push(["enhance", "Upscale · Lanczos"], ["rtx", "Clean up or upscale · NVIDIA RTX"]);
   if (!still) kinds.push(["background", "Background"]);
   const background = note("Protect the subject marked in teal and change the background outside it. Foreground strokes and hidden frames stay unchanged.");
   const canEnlarge = r => r.pixels > picture.naturalWidth * picture.naturalHeight;
@@ -40,11 +45,20 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   }
   if (canvas && selection.keys) kinds.push(["person", "Person"], ["wardrobe", "Wardrobe"]);
   const kind = menu("Alternate kind", kinds);
-  const scale = canvas && menu("Image scale", [2, 3, 4].map(n =>
-    [String(n), n + "× · " + n * picture.naturalWidth + " × " + n * picture.naturalHeight]));
-  const enhancement = canvas && el("div", {}, field("Image scale", scale),
-    note("Enlarge the whole image without redrawing it. Transparency is preserved. Compare at actual pixels before applying."));
-  if (scale) scale.onchange = clear;
+  const scale = canvas && menu("Image scale", [2, 3, 4, 1].map(n =>
+    [String(n), (n === 1 ? "Original" : n + "×") + " · " + n * picture.naturalWidth + " × " + n * picture.naturalHeight]));
+  const quality = canvas && menu("Image upscale quality", ["clean-high", "clean-ultra", "clean-medium", "clean-low",
+    "high", "ultra", "medium", "low", "bicubic"].map(q => [q, q === "bicubic" ? "Bicubic" :
+      q.startsWith("clean-") ? "Clean · " + q.slice(6) : "Compressed · " + q]));
+  const strength = label => canvas && menu(label, [1, 2, 3, 4].map(n => [String(n), String(n)]), "Off");
+  const noise = strength("Image noise reduction"), blur = strength("Image deblur");
+  const sharp = canvas && controlInput({ label: "Sharpen image", attrs: { type: "checkbox" } });
+  const qualityField = canvas && field("Upscale quality", quality);
+  const effects = canvas && el("div", {}, grid(field("Noise reduction", noise), field("Deblur", blur), qualityField, field("Sharpen after effects", sharp)),
+    note("RTX processes opaque images only. Choose Original to clean up without changing size. For transparency, use Lanczos."));
+  const preserve = note("Enlarge the whole image without redrawing it. Transparency is preserved. Compare at actual pixels before applying.");
+  const enhancement = canvas && el("div", {}, field("Image scale", scale), preserve, effects);
+  if (enhancement) enhancement.onchange = showMethod;
   const finish = () => kind.value === "restyle" || kind.value === "upscale" ? kind.value : undefined;
   const name = controlInput({ label: "Alternate name", type: "string", placeholder: "Name this edit" });
   const recipes = still ? editors.still : [...editors.clip, ...editors.still.map(r => ({
@@ -180,8 +194,13 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       el("div", { class: "preview-text", text: JSON.stringify(previous.inputs, null, 2) })));
     if (canvas && applied.enhance) {
       comparison.append(button("Use saved edit inputs", () => {
-        kind.value = "enhance";
-        scale.value = String(applied.enhance.scale);
+        const e = applied.enhance;
+        kind.value = e.method === "rtx" ? "rtx" : "enhance";
+        scale.value = String(e.scale);
+        quality.value = e.upscale_level || "clean-high";
+        noise.value = String(e.denoise || "");
+        blur.value = String(e.deblur || "");
+        sharp.checked = !!e.sharpen;
         showMethod();
       }));
     } else if (mask && JSON.stringify(mask) !== JSON.stringify(selection)) {
@@ -222,6 +241,15 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const ask = { film, revision, source, background: kind.value === "background" || undefined };
     if (kind.value === "enhance") ask.enhance = { method: "lanczos", scale: Number(scale.value) };
+    if (kind.value === "rtx") {
+      const factor = Number(scale.value);
+      if (factor === 1 && !noise.value && !blur.value) {
+        status.textContent = "Choose noise reduction or deblur to keep the original size.";
+        return;
+      }
+      ask.enhance = { method: "rtx", scale: factor, upscale_level: factor > 1 ? quality.value : undefined,
+        denoise: Number(noise.value) || undefined, deblur: Number(blur.value) || undefined, sharpen: sharp.checked || undefined };
+    }
     let extend;
     if (canvas && recipe && !finish() && region.value === "extend") {
       extend = Object.fromEntries(edges.map(({ side, input }) => [side, input.valueAsNumber]));
@@ -240,7 +268,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     pending(new AbortController());
     const { signal } = request;
-    status.textContent = ask.enhance ? "Enlarging image…" : recipe ? "Editing the selection locally…" : "Applying the saved mask…";
+    status.textContent = ask.enhance ? "Enhancing image…" : recipe ? "Editing the selection locally…" : "Applying the saved mask…";
     try {
       if (picked) asset = (await api.upload("/artifacts/intake", picked, { signal })).id;
       if (!preview.isConnected || signal.aborted) return;
@@ -278,8 +306,16 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const selected = recipes.find(r => r.choice[0] === editor.value);
     const native = performance?.show(kind.value);
-    const enhancing = kind.value === "enhance";
-    if (enhancement) enhancement.hidden = !enhancing;
+    const rtx = kind.value === "rtx", enhancing = kind.value === "enhance" || rtx;
+    if (enhancement) {
+      enhancement.hidden = !enhancing;
+      effects.hidden = !rtx;
+      preserve.hidden = rtx;
+      const original = scale.querySelector('option[value="1"]');
+      original.disabled = original.hidden = !rtx;
+      if (!rtx && scale.value === "1") scale.value = "2";
+      qualityField.hidden = scale.value === "1";
+    }
     manual.hidden = enhancing || !!selected || !!native;
     local.hidden = !selected;
     destinations.hidden = enhancing;

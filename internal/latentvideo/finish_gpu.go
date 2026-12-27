@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"slices"
 	"strconv"
@@ -291,6 +292,17 @@ const (
 
 // add finishes the frame and hands it on.
 func (f *finishingEncoder) add(ctx context.Context, index int, frame []float32, height, width int) error {
+	if err := f.process(ctx, frame, height, width); err != nil {
+		return err
+	}
+	last := f.frames[len(f.frames)-1]
+	if f.yuv != nil {
+		return f.yuv.addYUV(ctx, index, f.result, last.Height, last.Width)
+	}
+	return f.next.add(ctx, index, f.finished, last.Height, last.Width)
+}
+
+func (f *finishingEncoder) process(ctx context.Context, frame []float32, height, width int) error {
 	err := f.worker.Do(ctx, func(state *device.State) error {
 		if f.frames == nil {
 			if err := f.build(state, height, width); err != nil {
@@ -327,17 +339,75 @@ func (f *finishingEncoder) add(ctx context.Context, index int, frame []float32, 
 		}
 		return state.Driver.MemcpyDtoH(f.result, result)
 	})
-	if err != nil {
+	if err != nil || f.yuv != nil {
 		return err
-	}
-	last := f.frames[len(f.frames)-1]
-	if f.yuv != nil {
-		return f.yuv.addYUV(ctx, index, f.result, last.Height, last.Width)
 	}
 	for index := range f.finished {
 		f.finished[index] = math.Float32frombits(binary.LittleEndian.Uint32(f.result[index*float32Bytes:]))
 	}
-	return f.next.add(ctx, index, f.finished, last.Height, last.Width)
+	return nil
+}
+
+// FinishStill runs one opaque RGB frame, keeping the effects' float output
+// through sharpening. No video, chroma subsampling or frame history is used.
+func (finish ClipFinish) FinishStill(ctx context.Context, source image.Image, sharpen bool) ([]byte, error) {
+	if source == nil || finish.None() {
+		return nil, errors.New("choose an image and at least one NVIDIA RTX effect")
+	}
+	if err := finish.Validate(); err != nil {
+		return nil, err
+	}
+	bounds := source.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	scale := max(1, finish.Upscale)
+	if w <= 0 || h <= 0 || w > artifact.MaxContentBytes/4/scale/scale/h {
+		return nil, errors.New("choose a finish that fits one decoded image")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	plane := w * h
+	frame := make([]float32, media.RGBChannels*plane)
+	for y := range h {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for x := range w {
+			r, g, b, a := source.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+			if a != math.MaxUint16 {
+				return nil, errors.New("NVIDIA RTX processes opaque RGB only. Choose Lanczos to keep transparency")
+			}
+			i := y*w + x
+			frame[i], frame[i+plane], frame[i+2*plane] = media.NormalizedRGBAChannel(r), media.NormalizedRGBAChannel(g), media.NormalizedRGBAChannel(b)
+		}
+	}
+	f, err := newFinishingEncoder(nil, finish, UnitPixels)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(f.process(ctx, frame, h, w), f.release()); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	w, h = w*scale, h*scale
+	plane = w * h
+	pixels := make([]float32, len(f.finished))
+	for i := range plane {
+		for channel := range media.RGBChannels {
+			pixels[i*media.RGBChannels+channel] = f.finished[channel*plane+i]
+		}
+	}
+	if sharpen {
+		// Match the MOSS Ultra ImageSharpen pass.
+		pixels, err = media.Sharpen(pixels, h, w, media.Sharpening{Radius: 1, Sigma: 0.6, Alpha: 0.7})
+		if err != nil {
+			return nil, err
+		}
+	}
+	data, _, _, err := media.EncodeUnitRGBPNG(pixels, h, w)
+	return data, errors.Join(err, ctx.Err())
 }
 
 // Finish finishes the clip after it and records the finish beside its encoding.

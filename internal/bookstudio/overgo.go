@@ -25,8 +25,9 @@ type Studio struct {
 	Key    string // its key, when it asks for one
 	Folder string // where finished films are kept
 	// Changed is called after a film changed or its run said something, nil for nobody.
-	Changed   func()
-	Resources func(context.Context, RenderWork) RenderResources
+	Changed     func()
+	Resources   func(context.Context, RenderWork) RenderResources
+	FinishStill media.StillFinisher
 
 	changing sync.Mutex // held while a film's record is read, changed and kept
 	running  sync.Mutex // held while a run is read or told of

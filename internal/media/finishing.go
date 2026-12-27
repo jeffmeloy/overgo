@@ -1,14 +1,30 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"strconv"
 	"strings"
 
 	"overgo/internal/checked"
 )
+
+// StillEnhancement describes a whole-image finish. At scale one the
+// original resolution is kept while repairing noise or blur.
+type StillEnhancement struct {
+	Method       string `json:"method" says:"Use lanczos for enlargement with transparency or rtx for NVIDIA effects on an opaque picture."`
+	Scale        int    `json:"scale" says:"Multiply both dimensions by 2, 3 or 4. Use 1 for RTX cleanup alone."`
+	UpscaleLevel string `json:"upscale_level,omitzero" says:"RTX quality for enlargement, such as clean-high or high."`
+	Denoise      int    `json:"denoise,omitzero" says:"RTX noise reduction from 1 to 4, or zero for off."`
+	Deblur       int    `json:"deblur,omitzero" says:"RTX deblur strength from 1 to 4, or zero for off."`
+	Sharpen      bool   `json:"sharpen,omitzero" says:"Sharpen after the RTX effects."`
+}
+
+// StillFinisher returns the finished PNG without a video codec round trip.
+type StillFinisher func(context.Context, image.Image, StillEnhancement) ([]byte, error)
 
 // sharpenGain is the factor the alpha of a sharpening scales the subtracted blur by.
 const sharpenGain = 10

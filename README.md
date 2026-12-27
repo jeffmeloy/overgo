@@ -629,6 +629,13 @@ transparency and needs no model, prompt or mask. The original stays in
 **Image version**. **Upscale · Generative redraw** is available when an
 image editor has a larger canvas and may change fine details.
 
+For an opaque image, **Clean up or upscale · NVIDIA RTX** runs NVIDIA Video
+Effects on a single frame. Choose **Original** with noise reduction or deblur
+to keep the size, or enlarge by 2×, 3× or 4×. Choose a **Clean** level for
+clean sources or **Compressed** for compression artifacts. **Sharpen after
+effects** is optional. Preview at actual pixels before saving a version.
+If RTX is unavailable or the image has transparency, use Lanczos.
+
 ### Video enhancement
 
 In **Media Studio → Video** or **Generation**, open **Video enhancement** on

@@ -31,6 +31,7 @@ import (
 	"overgo/internal/devicestats"
 	"overgo/internal/discovery"
 	"overgo/internal/gguf"
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
@@ -255,7 +256,8 @@ type Config struct {
 	Repository   *overgodb.Store
 	// FilmModels answers what films ask of models: the model swapper, which runs whichever model is named. Nil is this
 	// server itself.
-	FilmModels http.Handler
+	FilmModels  http.Handler
+	FinishStill media.StillFinisher
 	// HubEndpoint and HubToken configure Hugging Face intake; an empty
 	// endpoint means the public hub. Downloads write into Repository's
 	// managed role folders (models or datasets).

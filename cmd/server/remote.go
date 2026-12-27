@@ -98,6 +98,7 @@ func serveRemote(ctx context.Context, remote *remoteServing, options serveOption
 		MaxStoredResponses: options.storedResponses, ResponseStoreBytes: options.responseStoreBytes,
 		OvergoDBPath: options.repository, Repository: workspaceStore, Environment: environment,
 		HubToken: os.Getenv("OVERGO_HF_TOKEN"), WebUIDir: options.webuiDir, Workflows: generation,
+		FinishStill:   mediacapability.FinishStill,
 		LibraryIntake: libraryIntake,
 		ProviderKeys:  providerIntake.Keys,
 	}, generator)

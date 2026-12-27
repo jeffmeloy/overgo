@@ -493,6 +493,7 @@ func (o *serverCommand) modelBuilder(ctx context.Context) error {
 
 // generation enables store-backed generation, exports and merges.
 func (o *serverCommand) generation(roots dataroot.Roots, rootsErr error) {
+	o.config.FinishStill = mediacapability.FinishStill
 	o.workflows = append(o.workflows, llamaserver.NewStoreGenerationWorkspace(o.config.Repository,
 		llamaserver.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit))
 	// GGUF exports and merges ride the store too, written under the models root.

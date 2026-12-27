@@ -24,20 +24,15 @@ import (
 // garment or prop that guided it. Only pixels inside the saved mask enter
 // the alternate. The decision to use the result is a separate project edit.
 type askAlternate struct {
-	Film       string            `json:"film"`
-	Revision   int               `json:"revision"`
-	Source     artifact.ID       `json:"source"`
-	Background bool              `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
-	Candidate  artifact.ID       `json:"candidate,omitzero" says:"An already aligned take."`
-	Enhance    *stillEnhancement `json:"enhance,omitzero" says:"Preview an enlargement of the current project image without redrawing it."`
-	Object     *objectEdit       `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
-	Character  *characterEdit    `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
-	Wardrobe   *wardrobeEdit     `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
-}
-
-type stillEnhancement struct {
-	Method string `json:"method" says:"Use lanczos to preserve the original composition."`
-	Scale  int    `json:"scale" says:"Multiply both dimensions by 2, 3 or 4."`
+	Film       string                  `json:"film"`
+	Revision   int                     `json:"revision"`
+	Source     artifact.ID             `json:"source"`
+	Background bool                    `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
+	Candidate  artifact.ID             `json:"candidate,omitzero" says:"An already aligned take."`
+	Enhance    *media.StillEnhancement `json:"enhance,omitzero" says:"Preview cleanup or enlargement of the current project image without redrawing it."`
+	Object     *objectEdit             `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
+	Character  *characterEdit          `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
+	Wardrobe   *wardrobeEdit           `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
 }
 
 func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
@@ -49,8 +44,20 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		}
 	}
 	if e := ask.Enhance; e != nil {
-		if choices != 1 || ask.Background || !ask.Source.Valid() || ask.Source != p.Still || e.Method != "lanczos" || e.Scale < 2 || e.Scale > 4 {
-			return nil, errors.New("choose Lanczos at 2×, 3× or 4× on the current project image alone")
+		if choices != 1 || ask.Background || !ask.Source.Valid() || ask.Source != p.Still || e.Scale < 1 || e.Scale > 4 {
+			return nil, errors.New("choose a supported finish on the current project image alone")
+		}
+		switch e.Method {
+		case "lanczos":
+			if e.Scale == 1 || *e != (media.StillEnhancement{Method: "lanczos", Scale: e.Scale}) {
+				return nil, errors.New("choose Lanczos at 2×, 3× or 4× without RTX effects")
+			}
+		case "rtx":
+			if e.Scale == 1 && (e.UpscaleLevel != "" || e.Denoise == 0 && e.Deblur == 0) {
+				return nil, errors.New("at original size choose noise reduction or deblur without an upscale quality")
+			}
+		default:
+			return nil, errors.New("choose Lanczos or NVIDIA RTX")
 		}
 		return nil, nil
 	}
@@ -111,6 +118,16 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		source, err := editImage(original)
 		if err != nil {
 			return artifact.ID{}, err
+		}
+		if e.Method == "rtx" {
+			if st.FinishStill == nil {
+				return artifact.ID{}, errors.New("NVIDIA RTX image effects are unavailable on this server. Choose Lanczos to enlarge the image")
+			}
+			data, err := st.FinishStill(ctx, source, *e)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			return st.keepFile(ctx, data, media.PNGMediaType)
 		}
 		out, err := media.EnlargeLanczos(ctx, source, e.Scale)
 		if err != nil {

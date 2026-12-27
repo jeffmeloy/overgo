@@ -12,19 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "rtx-still",
-          "title": "Share the existing RTX frame pipeline with stills and add optional sharpening.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAClipIsFinishedOnTheCardBeforeItIsEncoded$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/bookstudio",
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Reuse ClipFinish, device worker, NVIDIA runtime admission and media.Sharpen. Process a single RGB frame directly without a video round trip, compare against the binding and retain alpha or explain a refusal. Keep denoise and deblur independent of 2×, 3× and 4× enlargement. Compare lettering, faces, texture and transparency to Lanczos before adopting an image default. Offer optional sharpening after resizing. Keep missing runtimes and memory limits local to the selected method."
-        },
-        {
           "id": "imagesr",
           "title": "Run the requested original Kandinsky ImageSR 2.0 Q8_0 as an optional image method.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKandinskyImageSRReference$'",

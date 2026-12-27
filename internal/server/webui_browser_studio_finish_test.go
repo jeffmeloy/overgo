@@ -145,8 +145,12 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	open()
 	check(`selected()==="` + large.String() + `" && get("Image version").options.length===4 &&
 	  ![...get("Alternate kind").options].some(o=>o.value==="upscale")`)
-	check(`(set("Alternate kind","enhance"),set("Image scale","3"),
-	  get("Image scale").selectedOptions[0].text.includes("480 × 360") && (press("Preview alternate"),true))`)
+	check(`(set("Alternate kind","rtx"),set("Image scale","1"),press("Preview alternate"),
+	  get("Alternate status").textContent.includes("noise reduction") && get("Image upscale quality").closest("label").hidden)`)
+	check(`(set("Image noise reduction","2"),set("Image deblur","1"),press("Preview alternate"),true)`)
+	settle(`get("Alternate status").textContent.includes("NVIDIA RTX image effects are unavailable")`)
+	check(`(set("Alternate kind","enhance"),get("Image scale").value==="2" && (set("Image scale","3"),
+	  get("Image scale").selectedOptions[0].text.includes("480 × 360") && (press("Preview alternate"),true)))`)
 	settle(`get("Upscaled image")?.naturalWidth===480 && has("Use as project image")`)
 	if current().Production.Still != large || len(ws.executed) != 3 {
 		t.Fatal("Lanczos preview changed the project or ran the editor")

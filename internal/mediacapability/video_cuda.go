@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"path/filepath"
 
 	"overgo/internal/artifact"
@@ -22,6 +23,15 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/workflowruntime"
 )
+
+// FinishStill applies the same device effects as a generated clip.
+func FinishStill(ctx context.Context, source image.Image, e media.StillEnhancement) ([]byte, error) {
+	finish := latentvideo.ClipFinish{UpscaleLevel: latentvideo.UpscaleLevel(e.UpscaleLevel), Denoise: e.Denoise, Deblur: e.Deblur}
+	if e.Scale != 1 {
+		finish.Upscale = e.Scale
+	}
+	return finish.FinishStill(ctx, source, e.Sharpen)
+}
 
 // latentVideoGeneration selects a reference shot's fileset or packed output before opening a Wan text pipeline. A
 // shot's recipe binds no component, as a Wan recipe binds none, so its fileset tells it apart.

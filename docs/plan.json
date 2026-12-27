@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-export-ready",
-      "title": "Make consecutive recording exports reproducible.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Wait for the render controls to be released between a preview and a final export.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioRecordedPerformance$'",
-          "files": [
-            "internal/server/webui_browser_recording_test.go"
-          ],
-          "rationale": "The draft video can load while the job still owns the output controls. Confirm the button accepts the next action and retain both height, caption and model reuse checks."
-        }
-      ]
-    },
-    {
       "id": "studio-render",
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [

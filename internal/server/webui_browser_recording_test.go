@@ -47,7 +47,8 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 ` + projectControls + `
   window.get = label => inputOf(panel,label);
   window.press = name => pressStudio(panel,name);
-  window.has = text => [...panel.querySelectorAll("button")].some(b => b.textContent === text);
+  window.btn = text => [...panel.querySelectorAll("button")].find(b => b.textContent === text);
+  window.has = text => !!btn(text);
   window.selectRange = () => press('reader · 28.000 s – 30.250 s');
   return true;
 })()`)
@@ -184,10 +185,11 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	check(`(selectRange(),press("Send range to output"),get("Output range").value==="selection" &&
   get("Output start sample").valueAsNumber===1234802 && get("Output end sample").valueAsNumber===1334026)`)
 	check(`(press("Render preview"),true)`)
-	settle(`get("Rendered output")?.videoHeight===544 && panel.textContent.includes("Save captions")`)
+	// The preview file can load before the job releases the output controls.
+	settle(`get("Rendered output")?.videoHeight===544 && panel.textContent.includes("Save captions") && btn("Render preview")?.disabled===false`)
 	check(`(choose(get("Output range"),"chapter"),choose(get("Output chapter"),"2"),
-  choose(get("Output quality"),"final"),choose(get("Resolution"),"768"),get("Captions").click(),press("Export MP4"),true)`)
-	settle(`get("Rendered output")?.videoHeight===768 && !panel.textContent.includes("Save captions")`)
+  choose(get("Output quality"),"final"),choose(get("Resolution"),"768"),get("Captions").click(),!btn("Export MP4").disabled && (press("Export MP4"),true))`)
+	settle(`get("Rendered output")?.videoHeight===768 && !panel.textContent.includes("Save captions") && btn("Export MP4")?.disabled===false`)
 	if len(ws.inputs) != 1 {
 		t.Fatal("export ran a model")
 	}

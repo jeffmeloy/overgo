@@ -661,7 +661,7 @@ or **Compressed** to suppress compression artifacts. **Auto** uses the
 machine's measured upscale level when available. This step runs during clip
 generation and is separate from H3 refinement.
 
-For an existing MP4, open **Finish clip · NVIDIA RTX** in Gallery, on a
+For an existing MP4, open **Finish clip · NVIDIA RTX or Kandinsky VSR** in Gallery, on a
 generated result or beside a Media Studio take or imported video. Choose an
 effect and **Preview range** to compare the selected frames side by side
 without sound. Frame numbering starts at zero. **Export full MP4** saves a
@@ -670,6 +670,17 @@ remains available for continuation. Repeating the same export reuses it.
 Use unrotated, square-pixel SDR footage with a constant whole-number frame
 rate. The saved file limit is 64 MiB. Previews use H.264. Full exports use
 HEVC where NVENC is available and H.264 otherwise.
+
+**Kandinsky VSR** is experimental. Use 24 fps at 256×256 for 2× or 2.25×,
+or 128×128 for 4×. The model may invent details. Enter the first frame of
+each new shot in **New shots** (for example, `48, 120`) to prevent blending
+across cuts. An empty field treats the clip as one shot. Overgo runs two
+denoising steps per tile in five-frame windows, averages their shared
+frame and discards tail padding. Preview uses the same windows as export.
+Install the [two-step Q8_0 release](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF/tree/5932d05392420b67c1dac144d74212c442f0079e)
+in `$OVERGO_DATA_ROOT/models/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF`
+with its VAE, latent upscaler and configuration files. This path uses
+CUDA independently of the RTX Video Effects libraries.
 
 ### Making a film
 

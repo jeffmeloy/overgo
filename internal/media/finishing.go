@@ -31,6 +31,8 @@ type StillFinisher func(context.Context, image.Image, StillEnhancement) ([]byte,
 // ClipEnhancement identifies an immutable source and an optional preview
 // interval. A full export has both frame numbers zero.
 type ClipEnhancement struct {
+	VideoSR      float64     `json:"video_sr,omitzero" says:"Kandinsky VSR scale 2, 2.25 or 4, without RTX effects. Requires 24 fps."`
+	Cuts         string      `json:"cuts,omitzero" says:"Comma-separated first frame numbers of new shots for Video SR, starting at zero."`
 	Source       artifact.ID `json:"source" says:"The saved MP4 to finish. The original stays available for continuation."`
 	From         int         `json:"from,omitzero" says:"First frame of a preview, starting at zero."`
 	To           int         `json:"to,omitzero" says:"Exclusive preview end frame. Omit both frame numbers to export with original sound and captions."`

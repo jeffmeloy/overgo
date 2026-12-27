@@ -24,7 +24,7 @@ var clipExportRecord = artifact.DocumentContract{Kind: artifact.KindCheckpoint, 
 func (st *Studio) finishClip(ctx context.Context, ask media.ClipEnhancement) (clipExport, error) {
 	var result clipExport
 	if st.FinishClip == nil {
-		return result, errors.New("the NVIDIA RTX video effects runtime is unavailable on this server")
+		return result, errors.New("video finishing is unavailable on this server")
 	}
 	if !ask.Source.Valid() || ask.Source.Kind() != artifact.KindFile && ask.Source.Kind() != artifact.KindOutput {
 		return result, errors.New("choose a saved MP4")

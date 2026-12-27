@@ -18,6 +18,10 @@ import (
 // encoder as newly drawn frames. A preview is a half-open frame interval
 // played alongside the original. Only a full export copies the source tracks.
 func (finish ClipFinish) FinishStoredClip(ctx context.Context, data []byte, from, to int) (out EncodedVideo, err error) {
+	return finish.renderStored(ctx, data, from, to, nil)
+}
+
+func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to int, sr *storedVSR) (out EncodedVideo, err error) {
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -27,7 +31,7 @@ func (finish ClipFinish) FinishStoredClip(ctx context.Context, data []byte, from
 	if !media.OpensAsMP4(data) {
 		return out, errors.New("choose an MP4 video to finish")
 	}
-	if finish.None() && from == 0 && to == 0 {
+	if sr == nil && finish.None() && from == 0 && to == 0 {
 		err = out.DecodeContent(artifact.Content{Data: data, Descriptor: artifact.Descriptor{MediaType: media.MP4MediaType}})
 		return out, err
 	}
@@ -39,11 +43,19 @@ func (finish ClipFinish) FinishStoredClip(ctx context.Context, data []byte, from
 	if full {
 		to = shape.Frames
 	}
-	if finish.None() || from < 0 || from >= to || to > shape.Frames {
+	if sr == nil && finish.None() || from < 0 || from >= to || to > shape.Frames {
 		return out, errors.New("choose effects and an interval within the saved clip")
 	}
 	scale := max(1, finish.Upscale)
-	if shape.Width > artifact.MaxContentBytes/float32Bytes/scale/scale/shape.Height || shape.Width*scale%chromaSubsampling != 0 || shape.Height*scale%chromaSubsampling != 0 {
+	width, height := shape.Width*scale, shape.Height*scale
+	if sr != nil {
+		layout, err := sr.layout(shape)
+		if err != nil {
+			return out, err
+		}
+		width, height = layout.output.X, layout.output.Y
+	}
+	if width > artifact.MaxContentBytes/float32Bytes/height || width%chromaSubsampling != 0 || height%chromaSubsampling != 0 {
 		return out, errors.New("the finished frame must fit a decoded image with even sides")
 	}
 	dir, err := os.MkdirTemp("", "overgo-finish-*")
@@ -62,19 +74,35 @@ func (finish ClipFinish) FinishStoredClip(ctx context.Context, data []byte, from
 		return out, err
 	}
 	encoder.muxDir, encoder.storedSource, encoder.copyTracks = dir, true, full
-	f, err := newFinishingEncoder(encoder, finish, UnitPixels)
-	if err != nil {
-		return out, errors.Join(err, encoder.Close())
+	if sr != nil {
+		encoder.encoding.Finish = sr.record(codec)
+		out, err = writeClip(ctx, encoder, func(sink VideoFrameSink) error {
+			return sr.stream(ctx, encoder.ffmpeg, dir, shape, from, to, sink)
+		})
+	} else {
+		f, setupErr := newFinishingEncoder(encoder, finish, UnitPixels)
+		if setupErr != nil {
+			return out, errors.Join(setupErr, encoder.Close())
+		}
+		f.encodedBy = codec
+		out, err = writeClip(ctx, f, func(sink VideoFrameSink) error {
+			plane := shape.Width * shape.Height
+			pixels := make([]float32, media.RGBChannels*plane)
+			return streamStoredClip(ctx, encoder.ffmpeg, dir, shape, from, to, func(i int, raw []byte) error {
+				for j := range plane {
+					for c := range media.RGBChannels {
+						pixels[c*plane+j] = float32(raw[j*media.RGBChannels+c]) / 255
+					}
+				}
+				return sink(i, pixels, shape.Height, shape.Width)
+			})
+		})
 	}
-	f.encodedBy = codec
-	out, err = writeClip(ctx, f, func(sink VideoFrameSink) error {
-		return streamStoredClip(ctx, encoder.ffmpeg, dir, shape, from, to, sink)
-	})
 	if err != nil {
 		return EncodedVideo{}, err
 	}
 	decoded, err := media.MP4FrameGrid(out.Data)
-	if err != nil || decoded.Frames != to-from || decoded.FPS != shape.FPS || decoded.Width != shape.Width*scale || decoded.Height != shape.Height*scale {
+	if err != nil || decoded.Frames != to-from || decoded.FPS != shape.FPS || decoded.Width != width || decoded.Height != height {
 		return EncodedVideo{}, errors.Join(err, errors.New("finished clip changed frame count, dimensions or timing"))
 	}
 	out.SourceClip, err = artifact.IdentifyBytes(artifact.KindFile, data)
@@ -99,22 +127,46 @@ func storedEncoder(ctx context.Context, fps int, preview bool) (*mp4Encoder, str
 	return newFinishedMP4Encoder(ctx, ffmpeg, fps, UnitPixels)
 }
 
-// StoredEncoding identifies the runtime and encoder before looking for a
+// PrepareStoredClip identifies the runtime and encoder before looking for a
 // reusable export. No frame, device or encoder process is opened here.
-func (finish ClipFinish) StoredEncoding(ctx context.Context, fps int, preview bool) (media.Encoding, error) {
+func (finish ClipFinish) PrepareStoredClip(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
 	if err := finish.Validate(); err != nil {
-		return media.Encoding{}, err
+		return media.Encoding{}, nil, err
 	}
-	if finish.None() {
-		return media.Encoding{}, errors.New("choose at least one RTX effect")
+	var sr *storedVSR
+	if e.VideoSR != 0 {
+		if !finish.None() {
+			return media.Encoding{}, nil, errors.New("choose either Kandinsky VSR or RTX effects")
+		}
+		var err error
+		sr, err = newStoredVSR(ctx, e, fps)
+		if err != nil {
+			return media.Encoding{}, nil, err
+		}
+	} else if finish.None() || e.Cuts != "" {
+		return media.Encoding{}, nil, errors.New("choose a video effect and use cut frames only with Kandinsky VSR")
 	}
-	encoder, codec, err := storedEncoder(ctx, fps, preview)
+	encoder, codec, err := storedEncoder(ctx, fps, e.To != 0)
 	if err != nil {
-		return media.Encoding{}, err
+		return media.Encoding{}, nil, err
 	}
 	identity := encoder.encoding
-	identity.Finish, err = finish.record(codec)
-	return identity, err
+	render := finish.FinishStoredClip
+	if sr != nil {
+		identity.Finish = sr.record(codec)
+		render = func(ctx context.Context, data []byte, from, to int) (EncodedVideo, error) {
+			return finish.renderStored(ctx, data, from, to, sr)
+		}
+	} else {
+		identity.Finish, err = finish.record(codec)
+		if err != nil {
+			return media.Encoding{}, nil, err
+		}
+	}
+	return identity, func(data []byte) ([]byte, media.Encoding, error) {
+		video, err := render(ctx, data, e.From, e.To)
+		return video.Data, video.Encoding, err
+	}, nil
 }
 
 // The output encoder writes square pixels and SDR BT.709. Reject sources
@@ -148,7 +200,7 @@ func checkStoredClip(ctx context.Context, dir string, shape media.MP4Shape) erro
 		}
 	}
 	if s.Width != shape.Width || s.Height != shape.Height || s.Aspect != "" && s.Aspect != "1:1" || s.Transfer != "" && s.Transfer != "bt709" || s.Primaries != "" && s.Primaries != "bt709" || s.Space != "" && s.Space != "bt709" {
-		return errors.New("choose square pixels and standard BT.709 color for RTX finishing")
+		return errors.New("choose square pixels and standard BT.709 color for video finishing")
 	}
 	// FFmpeg subtracts the container origin on input. A fragmented silent
 	// clip can have a nonzero origin because of reordered frames.
@@ -160,7 +212,7 @@ func checkStoredClip(ctx context.Context, dir string, shape media.MP4Shape) erro
 
 // Backpressure from the encoder bounds decoded storage to one RGB frame.
 // Closing the read side also unblocks the supervisor on cancellation.
-func streamStoredClip(ctx context.Context, ffmpeg, dir string, shape media.MP4Shape, from, to int, sink VideoFrameSink) error {
+func streamStoredClip(ctx context.Context, ffmpeg, dir string, shape media.MP4Shape, from, to int, sink func(int, []byte) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	reader, writer := io.Pipe()
 	done := make(chan struct{})
@@ -181,7 +233,6 @@ func streamStoredClip(ctx context.Context, ffmpeg, dir string, shape media.MP4Sh
 	defer func() { cancel(); _ = reader.Close(); <-done }()
 	plane := shape.Width * shape.Height
 	raw := make([]byte, media.RGBChannels*plane)
-	pixels := make([]float32, len(raw))
 	for i := range to - from {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -189,12 +240,7 @@ func streamStoredClip(ctx context.Context, ffmpeg, dir string, shape media.MP4Sh
 		if _, err := io.ReadFull(reader, raw); err != nil {
 			return fmt.Errorf("read frame %d on the %d fps grid: %w", from+i, shape.FPS, err)
 		}
-		for j := range plane {
-			for c := range media.RGBChannels {
-				pixels[c*plane+j] = float32(raw[j*media.RGBChannels+c]) / 255
-			}
-		}
-		if err := sink(i, pixels, shape.Height, shape.Width); err != nil {
+		if err := sink(i, raw); err != nil {
 			return err
 		}
 	}

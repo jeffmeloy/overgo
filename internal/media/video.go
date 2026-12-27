@@ -450,12 +450,12 @@ type Encoding struct {
 	Finish *Finish `json:"finish,omitempty"`
 }
 
-// Finish is what finished a clip's frames before they were encoded: NVIDIA's RTX Video Super Resolution at each level
-// in the order run, the scale the last of them wrote at, and the runtime's libraries by their digests, so the clip names
-// what would finish it again.
+// Finish records RTX levels and libraries or a video SR recipe and
+// model manifest, together with the scale and encoder.
 type Finish struct {
+	Method  string        `json:"method,omitzero"`
 	Levels  []uint32      `json:"levels"`
-	Scale   int           `json:"scale"`
+	Scale   float64       `json:"scale"`
 	Runtime []artifact.ID `json:"runtime"`
 	// Encoder is the encoder the finished clip was written by (hevc_nvenc), and why where it is not NVENC.
 	Encoder string `json:"encoder,omitzero"`

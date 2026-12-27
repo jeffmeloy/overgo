@@ -136,7 +136,7 @@ func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
 	}
 	if len(record.Levels) != 2 || record.Levels[0] != denoiseLevelBase+1 || record.Levels[1] != upscaleLevels[finish.UpscaleLevel] ||
 		record.Scale != 2 || len(record.Runtime) != len(nvvfx.Files()) {
-		t.Fatalf("the finish records levels %v at scale %d, %d runtime libraries; want [%d %d] at 2 and %d", record.Levels, record.Scale,
+		t.Fatalf("the finish records levels %v at scale %v, %d runtime libraries; want [%d %d] at 2 and %d", record.Levels, record.Scale,
 			len(record.Runtime), denoiseLevelBase+1, upscaleLevels[finish.UpscaleLevel], len(nvvfx.Files()))
 	}
 }

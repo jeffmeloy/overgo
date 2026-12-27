@@ -49,9 +49,21 @@ func TestWebUIBrowserFinishSavedClip(t *testing.T) {
 	source := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 16, 16))
 	preview := syntheticPlayableMP4Variant(t, 160, 96, 8, 16, true)
 	full := syntheticPlayableMP4Variant(t, 160, 96, 16, 16, true)
+	vsr := make(chan struct{}, 1)
 	h.studio.FinishClip = func(_ context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
 		enc := media.Encoding{Tool: source, Finish: &media.Finish{Scale: 1, Runtime: []artifact.ID{source}}}
 		return enc, func([]byte) ([]byte, media.Encoding, error) {
+			if e.VideoSR != 0 {
+				if e.VideoSR != 2.25 || e.Cuts != "6, 10" || e.Source != source || e.From != 0 || e.To != 0 || e.Denoise != 0 || e.Deblur != 0 || e.Upscale != 0 || e.UpscaleLevel != "" {
+					t.Errorf("unexpected VSR settings %+v", e)
+				}
+				select {
+				case vsr <- struct{}{}:
+				default:
+					t.Error("duplicate VSR render")
+				}
+				return full, enc, nil
+			}
 			if fps != 16 || e.Source != source || e.Denoise != 2 || e.Upscale != 0 || e.UpscaleLevel != "" {
 				t.Errorf("unexpected request %+v at %d fps", e, fps)
 			}
@@ -97,6 +109,16 @@ func TestWebUIBrowserFinishSavedClip(t *testing.T) {
 	check(`(buttonFor("Export full MP4").click(),true)`)
 	settle(`!!fx.querySelector('a[download="finished.mp4"]')`)
 	check(`(setEffect("Clip noise reduction",1),!fx.querySelector("video,a[download]"))`)
+	check(`(setEffect("Clip finishing method","2.25"),setEffect("Shot cut frames","6, 10"),
+  fx.querySelector('[aria-label="Clip noise reduction"]').closest("[hidden]") !== null &&
+  fx.textContent.includes("256×256") && !buttonFor("Export full MP4").disabled)`)
+	check(`(buttonFor("Export full MP4").click(),true)`)
+	settle(`!!fx.querySelector('a[download="finished.mp4"]')`)
+	check(`(setEffect("Clip finishing method",""),!fx.querySelector("video,a[download]") &&
+  fx.querySelector('[aria-label="Shot cut frames"]').closest("[hidden]") !== null)`)
+	if len(vsr) != 1 {
+		t.Fatal("VSR export did not reach the renderer")
+	}
 }
 
 func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, runrecord.Run) {

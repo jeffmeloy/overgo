@@ -12,19 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "vsr",
-          "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/media",
-            "internal/mediacapability",
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Run kandinsky-vsr Q8_0 with its BF16 KVAE, required latent upscaler paths and exactly two π-Flow steps. Verify 2×, 9/4× and 4× geometry independently. Begin at 24 fps on 1+4k frames. Test temporal masks, overlap, tail padding and trim, cuts, lip timing and exact soundtrack against the pinned reference. Refuse unsupported clocks explicitly. Avoid unrelated weights and carry no temporal state across shots. Expose only measured routes."
-        },
-        {
           "id": "image-workflow",
           "title": "Reuse enhancement in Image, Gallery, character references and opening frames.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",

@@ -411,7 +411,7 @@ func (finish ClipFinish) record(codec string) (*media.Finish, error) {
 	record := &media.Finish{Scale: 1, Runtime: identity, Encoder: codec}
 	for _, stage := range finish.levels() {
 		record.Levels = append(record.Levels, stage.level)
-		record.Scale *= stage.scale
+		record.Scale *= float64(stage.scale)
 	}
 	return record, nil
 }

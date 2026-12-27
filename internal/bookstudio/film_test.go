@@ -1261,3 +1261,37 @@ func TestStudioSelectiveRefinement(t *testing.T) {
 		t.Fatal("resuming the export changed the movie or its duration")
 	}
 }
+
+func TestTakeFindingsByShot(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	s.Scenes[0].Shots[0].Opening.Size = "wide"
+	s.Scenes[0].Shots[0].Closing.Size = "close"
+	f := Film{Script: *s, asks: map[string]ask{"a": {digest: "first"}, "b": {digest: "second"}}, Takes: map[string][]Take{
+		"a": {{Asked: "first", Checked: []string{"look"}, Found: []Finding{{Code: "look_person"}, {Code: "look_person"}}, Inputs: &shotRequest{Pictures: []reference{{Role: "place"}}}},
+			{Asked: "first", Checked: []string{"look"}}, {Asked: "first", Checked: []string{"frames"}}, {Asked: "old"}},
+		"b":       {{Asked: "second", Checked: []string{"look"}, Found: []Finding{{Code: "look_place"}}}},
+		"removed": {{Checked: []string{"listen"}, Found: []Finding{{Code: "words"}}}},
+	}}
+	for shot, takes := range f.Takes {
+		for i := range takes {
+			takes[i].Clip = testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte(fmt.Sprintf("%s/%d", shot, i))))(t)
+		}
+	}
+	before := testcheck.Must(json.Marshal(f))(t)
+	report := f.takeReport()
+	cuts := report.Groups["transition"]["cut"]
+	if len(report.Takes) != 6 || cuts == nil || cuts.Takes != 3 || cuts.Codes["look_person"] != (faultCount{Findings: 2, Affected: 1, Checked: 2}) || cuts.Codes["look_clothes"] != (faultCount{Checked: 2}) {
+		t.Fatalf("wrong checked or affected counts: %+v", cuts)
+	}
+	if report.Groups["size"]["close"].Codes["look_place"].Affected != 1 || report.Groups["transition"]["continuation"].Takes != 1 || report.Groups["size"]["unknown"].Takes != 2 || report.Groups["picture_count"]["1"].Takes != 1 || !bytes.Equal(before, testcheck.Must(json.Marshal(f))(t)) {
+		t.Fatal("lost source grouping, attributed a stale take or changed the film")
+	}
+	m := newServed(t)
+	saved := m.create(river())
+	op := testcheck.Must(OperationNamed("film"))(t)
+	got := testcheck.Must(op.Do(t.Context(), m.Studio, []byte(fmt.Sprintf(`{"film":%q,"faults":true}`, saved.ID))))(t)
+	if !op.Reads || got.(TakeReport).Film != saved.ID || m.film(saved.ID).Revision != saved.Revision {
+		t.Fatal("faults must only read the saved film")
+	}
+}

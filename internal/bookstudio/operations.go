@@ -79,6 +79,7 @@ type (
 		Redo     bool   `json:"redo,omitzero" says:"Reapply the last change taken back."`
 	}
 	askPart struct {
+		Faults    bool        `json:"faults,omitzero" says:"Group saved take findings by opening size, transition, cast count and reference picture count."`
 		SoundCues *cueRequest `json:"sound_cues,omitzero" says:"Suggest cutaways from the original sound of one recording hold, without editing it."`
 		Turns     bool        `json:"turns,omitzero" says:"Suggest anonymous speaker turns in unassigned recording intervals from saved analysis."`
 		Choice    *takeChoice `json:"choice,omitzero" says:"Preview the effects of keeping a movie take without changing the project."`
@@ -337,6 +338,16 @@ var Operations = sync.OnceValue(func() []Operation {
 			return listing, nil
 		}),
 		operation("film", "Reads a film: its script, what was made for it, what it still needs, and what the review of the script found.", true, func(ctx context.Context, st *Studio, asked askPart) (any, error) {
+			if asked.Faults {
+				if asked.SoundCues != nil || asked.Turns || asked.Choice != nil || len(asked.At) > 0 {
+					return nil, errors.New("request take findings separately")
+				}
+				film, err := st.Film(ctx, asked.Film)
+				if err != nil {
+					return nil, err
+				}
+				return film.takeReport(), nil
+			}
 			if asked.SoundCues != nil && (asked.Turns || asked.Choice != nil || len(asked.At) != 0) {
 				return nil, errors.New("request sound cues separately")
 			}

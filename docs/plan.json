@@ -12,17 +12,6 @@
       "title": "Count film faults on saved takes and verify the delivered audio before spending more render time.",
       "steps": [
         {
-          "id": "faults",
-          "title": "Explain take findings by framing, transition, cast and references.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeFindingsByShot$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestBookStudioLegacyFindings$'",
-          "files": [
-            "internal/bookstudio",
-            "cmd/evaluate",
-            "internal/server"
-          ],
-          "rationale": "One read-only operation for saved films, available now on v14 via the existing legacy reader. Count all findings and distinct affected takes over eligible checked takes. Include zeroes and unknown or unchecked bins. Start with look_person, look_clothes and look_place by opening size and cut versus continuation. Expose missing legacy fields, never infer per-shot drift or join jumps. Compare with a hand-counted film and prove no writes."
-        },
-        {
           "id": "delivery",
           "title": "Measure an exported mix and verify ducking against a matched control.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestExportedMixMeetsItsTargets$'",
@@ -437,10 +426,7 @@
             "internal/speechrecognition",
             "cmd/evaluate"
           ],
-          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation.",
-          "depends_on": [
-            "film-checks/faults"
-          ]
+          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation."
         },
         {
           "id": "take-music",
@@ -1316,7 +1302,6 @@
           ],
           "rationale": "Read saved findings and the delivered chapter without generating shots. Reconcile the counts and coverage with the film ledger and report missing classifications. Check join frames across cuts and continuations against labelled positives and intentional cuts. Store new join measurements separately from first-shot colour statistics.",
           "depends_on": [
-            "film-checks/faults",
             "bookstudio-writer/chapter"
           ]
         },

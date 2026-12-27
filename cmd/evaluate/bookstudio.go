@@ -10,9 +10,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/bookstudio"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
@@ -49,6 +51,7 @@ type bookProject struct {
 			ID    string
 			Shots []struct {
 				ID, Mode string
+				Cast     []string `json:"character_ids,omitempty"`
 				bookDialogue
 				Transition string `json:"transition_in"`
 				Selected   string `json:"selected_attempt_id"`
@@ -65,6 +68,41 @@ type bookProject struct {
 			}
 		}
 	}
+}
+
+// v14's QA scores and render notes are not evidence of a look, frame
+// or word check. Free-text camera directions and asset names cannot
+// identify opening size or the pictures actually passed to the worker.
+func legacyTakeReport(data []byte) (bookstudio.TakeReport, error) {
+	var p bookProject
+	if err := json.Unmarshal(data, &p); err != nil {
+		return bookstudio.TakeReport{}, err
+	}
+	if p.ID == "" || len(p.Chapters) == 0 {
+		return bookstudio.TakeReport{}, errors.New("expected a BookStudio project with chapters")
+	}
+	rows := []bookstudio.TakeObservation{}
+	for _, chapter := range p.Chapters {
+		for _, scene := range chapter.Scenes {
+			for _, shot := range scene.Shots {
+				transition := shot.Transition
+				if shot.Mode == "continue" || transition == "continuous_latent" {
+					transition = "continuation"
+				}
+				cast := ""
+				if shot.Cast != nil {
+					cast = strconv.Itoa(len(shot.Cast))
+				}
+				for _, attempt := range shot.Attempts {
+					if shot.ID == "" || attempt.ID == "" {
+						return bookstudio.TakeReport{}, errors.New("missing shot or attempt identity")
+					}
+					rows = append(rows, bookstudio.TakeObservation{Shot: shot.ID, Take: attempt.ID, Transition: transition, Cast: cast})
+				}
+			}
+		}
+	}
+	return bookstudio.SummarizeTakes(p.ID, 0, rows), nil
 }
 
 type bookAudit struct {

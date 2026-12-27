@@ -8,9 +8,172 @@
   },
   "items": [
     {
+      "id": "film-checks",
+      "title": "Count film faults on saved takes and verify the delivered audio before spending more render time.",
+      "steps": [
+        {
+          "id": "faults",
+          "title": "Explain take findings by framing, transition, cast and references.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeFindingsByShot$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestBookStudioLegacyFindings$'",
+          "files": [
+            "internal/bookstudio",
+            "cmd/evaluate",
+            "internal/server"
+          ],
+          "rationale": "One read-only operation for saved films, available now on v14 via the existing legacy reader. Count all findings and distinct affected takes over eligible checked takes. Include zeroes and unknown or unchecked bins. Start with look_person, look_clothes and look_place by opening size and cut versus continuation. Expose missing legacy fields, never infer per-shot drift or join jumps. Compare with a hand-counted film and prove no writes."
+        },
+        {
+          "id": "delivery",
+          "title": "Measure an exported mix and verify ducking against a matched control.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestExportedMixMeetsItsTargets$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "rationale": "Decode a short exported fixture. Check integrated loudness against the recorded target, speech intervals against an unducked control, recovery outside speech, sample count, subtitle times and delivery streams. Include silent and clipped controls. Reuse the export for the chapter check."
+        }
+      ]
+    },
+    {
+      "id": "store-recovery",
+      "title": "Prove a sealed backup can restore a usable store.",
+      "steps": [
+        {
+          "id": "drill",
+          "title": "Restore into scratch and show what the newest seal would lose.",
+          "verify": "go test -count=1 ./cmd/overgodb -run '^TestRestoreDrillFromOlderSeal$'",
+          "files": [
+            "cmd/overgodb",
+            "internal/overgodb"
+          ],
+          "rationale": "Extend precheck with explicit restore from a verified older seal. Rebuild and reopen a scratch store, compare all referenced blobs, report newer live commits, seal age, location and same-volume risk. Refuse tampering, partial backups and a live destination. Keep ordinary current-head precheck intact. Make replacement explicit, preserving the old store on failure."
+        }
+      ]
+    },
+    {
+      "id": "runtime-fit",
+      "title": "Use measured capacity to keep idle sessions that fit.",
+      "steps": [
+        {
+          "id": "idle",
+          "title": "Evict only idle sessions needed to fit a measured load.",
+          "verify": "go test -count=1 ./internal/capabilityruntime -run '^TestIdleSessionsMakeRoomInUseOrder$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestResidentFitUsesMeasuredHeadroom$'",
+          "files": [
+            "internal/capabilityruntime",
+            "internal/server",
+            "internal/devicestats"
+          ],
+          "rationale": "Calibrate the existing 115 percent and 4 GiB assumptions on recorded free bytes and observed peaks by device, recipe and workload. Share the fit calculation across directors. A fitting load closes nothing. Recheck leases and free bytes after each least recently used eviction. Unknown peak retains release-all-idle. Test races, cancellation, overflow, pressure and no active evictions. Keep conservative admission until the paired trial."
+        }
+      ]
+    },
+    {
+      "id": "agent-turn",
+      "title": "Run one bounded tool loop under the active agent’s authority.",
+      "steps": [
+        {
+          "id": "chat",
+          "title": "Share the coordinator turn with the authenticated agent chat route.",
+          "verify": "go test -count=1 ./internal/agentloop -run '^TestTurnUsesOnlyBoundManuals$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAgentChatRunsAuthorizedTools$'",
+          "files": [
+            "internal/agentloop",
+            "internal/agenttool",
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Render bound manuals, generate, parse, authorize each call through the coordinator, append results and continue to an answer, step bound, cancellation or undecided mutation. Test exact stored identity with a scripted generator, a no-tools control, forged calls, mixed results and an undecided write. Reuse this turn in research and self-edit. Leave digest-frozen repair worker files untouched."
+        }
+      ]
+    },
+    {
+      "id": "audio-analysis",
+      "title": "Share timing and sound detection across footage checks, research and Media Studio.",
+      "steps": [
+        {
+          "id": "events",
+          "title": "Read overlapping speech, singing and music spans from local FireRedVAD AED.",
+          "verify": "go test -count=1 ./internal/speechactivity -run '^TestAudioEventsKeepOverlappingClasses$'",
+          "files": [
+            "internal/speechactivity",
+            "internal/audiodsp",
+            "internal/audioparity"
+          ],
+          "rationale": "Reuse DFSMN and existing features. Pin local AED/model.pth.tar (ad08a4e0) and cmvn.ark (c87f6f13) by full digest. Verify class order, smoothing, thresholds, partial frames and sample offsets against saved reference probabilities and overlapping labelled clips. Preserve binary VAD behavior. Publish independent class spans, never an exclusive label."
+        },
+        {
+          "id": "word-times",
+          "title": "Return aligned timed words for recordings and provided text.",
+          "verify": "go test -count=1 ./internal/speechrecognition -run '^TestTimedWordsRetainRecordingOffsets$'",
+          "files": [
+            "internal/speechrecognition",
+            "internal/agenttool",
+            "internal/mediacapability",
+            "internal/evaluation"
+          ],
+          "rationale": "One Go operation for activity, optional anonymous diarization, transcription and alignment of heard or supplied text. Preserve sample clocks and deduplicate window overlaps, including recordings beyond the 600 s transcription window. Surface CC-BY-NC-4.0 diarizer terms and four-speaker limit. Treat 30 aligned words as limited evidence. No singing claim. Share with listen and Studio."
+        }
+      ]
+    },
+    {
+      "id": "media-turns",
+      "title": "Reuse safe prefixes on repeated media turns.",
+      "steps": [
+        {
+          "id": "projected",
+          "title": "Reuse projected media by position and value on host and device.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestProjectedPrefixByPosition$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestProjectedTurnAgainstCold$'",
+          "files": [
+            "internal/inference",
+            "internal/modelapi",
+            "internal/projector",
+            "cmd/evaluate"
+          ],
+          "rationale": "Bind each boundary to ordered media positions, actual embedding and tower values, recipe, control and adapter state. Compare with a cold run for repeated images, clip and audio, changed or moved spans, a changed suffix and cancellation. Verify uncached rows and identical output. Report tower time separately from prefill and decode. Tower work still runs. Guard eviction and pressure recovery."
+        }
+      ]
+    },
+    {
+      "id": "serving-trials",
+      "title": "Compare retained sessions before enabling the new policy.",
+      "steps": [
+        {
+          "id": "alternate",
+          "title": "Qualify alternating two media capabilities against releasing all idle sessions.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/server -run '^TestAlternatingMediaResidency$'",
+          "requires_win": true,
+          "files": [
+            "internal/server",
+            "internal/capabilityruntime",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations.",
+          "depends_on": [
+            "runtime-fit/idle"
+          ]
+        }
+      ]
+    },
+    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
+        {
+          "id": "packed-rows",
+          "title": "Pack concurrent rows of different pasts on cell runners.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^packed-rows$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedCellRowsAgainstBranches$'",
+          "requires_win": true,
+          "files": [
+            "internal/tensor",
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "cmd/benchmark",
+            "cmd/evaluate"
+          ],
+          "rationale": "Pack different past lengths in decode and one short-prompt prefill using a page-table base per row. Require exact agreement with branches in the hermetic cell suite. Use cmd/benchmark -batch-sequences at the fastest token-exact concurrent width measured on the development panel, even if sequential won. Beat branches beyond their consecutive spread in all five interleaved rounds. A recipe width still requires a separate concurrent-panel win over sequential."
+        },
         {
           "id": "concurrent-panel",
           "title": "Measure concurrent sequences against one at a time.",
@@ -22,7 +185,7 @@
             "cmd/evaluate",
             "internal/modelrecipe"
           ],
-          "rationale": "Measure Qwen3.5-9B's concurrent path with cmd/benchmark -batch-sequences, which gives all sequences one prompt and ends at the first error (main.go:654): add a development repair prompt per sequence and let the rest finish if one fails. Read each width, two to what fits at the longest prompt; then interleave the fastest with the sequential arm for five rounds. Win: every round's gain past that arm's consecutive spread. Greedy outputs equal the sequential run's. Record that width in the model's recipe."
+          "rationale": "Run Qwen3.5-9B through the shared benchmark batch path on the twelve spent development repair prompts. Try widths two through the panel size that fit the longest input. Finish surviving peers and disqualify failed or token-divergent arms. Interleave the fastest exact width with sequential for five rounds. Require every gain to exceed consecutive sequential spread. Record only a winning width in the matching recipe. Rerun after a material change to batching."
         },
         {
           "id": "fork-combine",
@@ -64,23 +227,6 @@
           "depends_on": [
             "saved-state-and-prefix/shared-prefix"
           ]
-        },
-        {
-          "id": "packed-rows",
-          "title": "Pack concurrent rows of different pasts on cell runners.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^packed-rows$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedCellRowsAgainstBranches$'",
-          "requires_win": true,
-          "files": [
-            "internal/tensor",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "cmd/benchmark",
-            "cmd/evaluate"
-          ],
-          "rationale": "Pack different past lengths in decode and one short-prompt prefill using a page-table base per row. Require exact agreement with branches in the hermetic cell suite. Use cmd/benchmark -batch-sequences at the fastest token-exact concurrent width measured on the development panel, even if sequential won. Beat branches beyond their consecutive spread in all five interleaved rounds. A recipe width still requires a separate concurrent-panel win over sequential."
         },
         {
           "id": "draft-sources",
@@ -169,9 +315,196 @@
       ]
     },
     {
+      "id": "film-portability",
+      "title": "Reuse approved assets across projects and move film work safely between stores.",
+      "steps": [
+        {
+          "id": "bundle",
+          "title": "Round-trip a film, history and all referenced media between stores.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestFilmBundleRestoresHistoryAndAnalysis$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/overgodb",
+            "cmd/bookstudio",
+            "internal/artifact"
+          ],
+          "rationale": "One bundle includes revisions, takes, approvals, all referenced files and analysis children. Validate every digest and safe path before atomic import. Check two independent scratch stores, repeat import, missing and corrupt members and no partial publication. Keep approvals attached to their exact inputs."
+        },
+        {
+          "id": "peer",
+          "title": "Keep the local film authoritative while drawing on a declared peer.",
+          "verify": "go test -count=1 ./internal/server -run '^TestPeerDrawSurvivesDisconnect$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server",
+            "cmd/bookstudio",
+            "internal/apimanifest"
+          ],
+          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload.",
+          "depends_on": [
+            "film-portability/bundle"
+          ]
+        },
+        {
+          "id": "cast",
+          "title": "Save consented character and presenter packs in OvergoDB.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server",
+            "internal/artifact"
+          ],
+          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs.",
+          "depends_on": [
+            "film-portability/bundle"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "capability-access",
+      "title": "Expose activated capabilities through the existing server and client configuration.",
+      "steps": [
+        {
+          "id": "mcp",
+          "title": "Share the BookStudio MCP transport with generation tools.",
+          "verify": "go test -count=1 ./internal/server -run '^TestCapabilityMCPUsesGenerationAdmission$' \u0026\u0026 go test -count=1 ./cmd/server -run '^TestConnectWritesOptInMCP$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest",
+            "cmd/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Extract JSON-RPC handling without changing BookStudio tools. Add a bearer route derived from active speech, transcription, activity, image, video, VQA, image embedding, forecast and tabular capabilities. Use generation/run admission, limits, cancellation and results. Test discovery, malformed and unauthorized requests, disabled tools and idempotent opt-in server connect config. Reuse HTTP."
+        },
+        {
+          "id": "search",
+          "title": "Expose the active corpus search tool to MCP and Chat.",
+          "verify": "go test -count=1 ./internal/server -run '^TestSearchToolReturnsAuthorizedLocators$'",
+          "files": [
+            "internal/server",
+            "internal/agenttool",
+            "internal/curation"
+          ],
+          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions.",
+          "depends_on": [
+            "capability-access/mcp",
+            "research-agent/retriever",
+            "research-agent/locators"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "response-evidence",
+      "title": "Make request budgets and token probabilities accurate on each supported route.",
+      "steps": [
+        {
+          "id": "reasoning-budget",
+          "title": "Honor a per-request reasoning token limit and reject unsupported combinations.",
+          "verify": "go test -count=1 ./internal/server -run '^TestReasoningBudgetIsEnforcedOrRefused$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^TestReasoningLimitAcrossDecodePaths$'",
+          "files": [
+            "internal/server",
+            "internal/modelapi",
+            "internal/inference",
+            "internal/strataspec"
+          ],
+          "rationale": "Stop silently accepting Anthropic thinking.budget_tokens. Share one option and token counter, including streaming, multi-token closing markers, drafts and batch boundaries. Check finite total limits, exact reasoning end, answer space, cancellation and disabled thinking. Refuse unsupported modes before generation."
+        },
+        {
+          "id": "logprobs",
+          "title": "Serve sampled token probabilities and alternatives on OpenAI routes.",
+          "verify": "go test -count=1 ./internal/server -run '^TestOpenAITokenProbabilitiesAcrossRoutes$'",
+          "files": [
+            "internal/server",
+            "internal/modelapi",
+            "internal/inference"
+          ],
+          "rationale": "Share native completion probability computation and request resolution. Test chat, completions and responses with their own wire contracts, streaming deltas, split UTF-8 bytes, token order, selected alternatives and invalid counts. Preserve the fast path when unused and refuse unavailable evidence."
+        }
+      ]
+    },
+    {
+      "id": "audio-delivery",
+      "title": "Use timed words and event spans in Studio and take checks.",
+      "steps": [
+        {
+          "id": "take-speech",
+          "title": "Flag unexpected speech and extra words, including narration-only takes.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSpeechFindsUnscriptedWords$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTakeRecognizerInsertionControl$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechrecognition",
+            "cmd/evaluate"
+          ],
+          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation.",
+          "depends_on": [
+            "film-checks/faults"
+          ]
+        },
+        {
+          "id": "take-music",
+          "title": "Distinguish requested music and singing from unexpected sound in takes.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSoundHonorsOverlappingMusic$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechactivity",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection.",
+          "depends_on": [
+            "audio-analysis/events",
+            "audio-delivery/take-speech"
+          ]
+        },
+        {
+          "id": "studio",
+          "title": "Analyze a recording and propose editable ranges and word-timed subtitles.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSubtitleCuesFollowWordTimes$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRecordingAnalysis$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/media",
+            "internal/mediacapability"
+          ],
+          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export.",
+          "depends_on": [
+            "audio-analysis/word-times",
+            "research-agent/tools"
+          ]
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
+        {
+          "id": "inverse-spectrum",
+          "title": "Reconstruct edited spectra in the native audio path.",
+          "verify": "go test -count=1 ./internal/audiodsp -run '^TestInverseSpectrumAcceptsEditedBins$'",
+          "files": [
+            "internal/audiodsp",
+            "internal/audioparity"
+          ],
+          "rationale": "Extend existing STFT windowing with normalized overlap-add for modified complex spectra. Test an independent small transform, impulse, stereo phase, masked bands, silence, padding, partial final windows, exact length and latency. Reuse for separation."
+        },
+        {
+          "id": "separator",
+          "title": "Run one compact native separator as an optional guide candidate.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestNativeGuideMatchesPinnedSeparator$'",
+          "files": [
+            "internal/audiodsp",
+            "internal/mediacapability",
+            "internal/modelintake",
+            "internal/modelrecipe",
+            "cmd/evaluate"
+          ],
+          "rationale": "HiDolen/Mini-BS-RoFormer-18M at d3ff400db0c72c236775ecc82e038f3117e52bf8. Card declares MIT. Confirm terms and provenance, verify config 9f1d048588743992bb4aaec0f978d40bae3e635e7a48b8445b570e86b8480562 and weights 61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e. Load data only. Check bands, masks and vocal timing on authorized audio. Reuse Go transforms, attention and existing Stem and Guides. Manual only.",
+          "depends_on": [
+            "studio-performance/inverse-spectrum"
+          ]
+        },
         {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
@@ -182,9 +515,13 @@
             "internal/media",
             "internal/audiodsp",
             "internal/mediacapability",
-            "internal/server"
+            "internal/server",
+            "internal/bookstudio"
           ],
-          "rationale": "Keep aligned manual stems usable without weights. Compare local separation with the original mix and isolated sources on speech over noise and singing over instruments. Start with stereo dialogue, centered and off-center. Measure delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject a guide following a competing voice. Offer automatic guidance, A/B preview and discard only after qualification."
+          "rationale": "Add the native separator to the existing comparison with the original mix, manual channels, subtraction and isolated sources. Keep aligned supplied stems usable without weights. Test speech over noise and singing over instruments, centered and off-center competitors, delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject wrong voices. Offer automatic guidance, A/B preview and discard only after qualification. Deliver the original mix.",
+          "depends_on": [
+            "studio-performance/separator"
+          ]
         },
         {
           "id": "sync",
@@ -194,9 +531,13 @@
           "files": [
             "cmd/evaluate",
             "internal/latentvideo",
-            "internal/bookstudio"
+            "internal/bookstudio",
+            "internal/speechactivity"
           ],
-          "rationale": "Pin consented speech, narrative, mixed sound and silence. Freeze tolerances on annotated controls. Use independent mouth landmarks or annotated closures and sustained notes, shifted guides, identity crops and blind review. Check framing, starts, joins, ends, drift, seams and false openings. Require the Ines controls before held trials, including one-frame timing on both halves (1fb53fe7a). Report by source type and qualify speech separately from singing."
+          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing.",
+          "depends_on": [
+            "audio-analysis/events"
+          ]
         },
         {
           "id": "dub",
@@ -244,7 +585,11 @@
             "internal/latentvideo",
             "internal/media"
           ],
-          "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds."
+          "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
+          "depends_on": [
+            "studio-performance/sync",
+            "audio-analysis/events"
+          ]
         }
       ]
     },
@@ -323,6 +668,129 @@
             "internal/inference"
           ],
           "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test."
+        }
+      ]
+    },
+    {
+      "id": "research-agent",
+      "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
+      "steps": [
+        {
+          "id": "retriever",
+          "title": "Hold one lexical index per corpus and search documents with it.",
+          "verify": "go test -count=1 ./internal/curation -run '^TestHeldLexicalIndexRanksAsThePerCallOne$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "cmd/evaluate"
+          ],
+          "rationale": "Move both repair callers to one held BM25 index per corpus with identical rankings, k1 and b. Store documents, labelled snippets, media refs and passages with stable page or sample-span locators by digest in OvergoDB. Record DR-Tulu2 Lucene constants and analyzer. Verify locator round trips, stale index refusal and per-query ranks including misses for baseline. Use provided text and samples only. No OCR or video ingestion."
+        },
+        {
+          "id": "locators",
+          "title": "Return stable source locations with every retrieved passage.",
+          "verify": "go test -count=1 ./internal/curation -run '^TestPassagesKeepSourceLocators$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "internal/agenttool"
+          ],
+          "rationale": "Use document revision plus page or absolute sample interval. Resolve the original passage after a round trip. Refuse stale locators and out-of-range spans, retain identical BM25 ordering.",
+          "depends_on": [
+            "research-agent/retriever"
+          ]
+        },
+        {
+          "id": "tools",
+          "title": "Add search, webterminal, view and listen as a builtin tool set.",
+          "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
+          "card_work": true,
+          "files": [
+            "internal/agenttool",
+            "internal/speechrecognition",
+            "internal/evaluation",
+            "internal/agentloop"
+          ],
+          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
+          "depends_on": [
+            "research-agent/retriever",
+            "agent-turn/chat",
+            "audio-analysis/word-times",
+            "media-turns/projected",
+            "research-agent/locators"
+          ]
+        },
+        {
+          "id": "ami",
+          "title": "Build meeting research tasks whose answers need the recording.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
+          "files": [
+            "internal/evaluation",
+            "internal/dataset",
+            "internal/audioparity"
+          ],
+          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
+          "depends_on": [
+            "research-agent/tools"
+          ]
+        },
+        {
+          "id": "weights",
+          "title": "Pin DR-Tulu2-4B and serve it from its safetensors.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFineTunesServeFromTheirSafetensors$/^DR-Tulu2-4B$'",
+          "files": [
+            "internal/inference",
+            "internal/hfconvert",
+            "internal/modelrecipe"
+          ],
+          "rationale": "DR-Tulu2-4B is a Qwen3.5-4B fine-tune in safetensors. Pin revision bde87918 (confirm at download) by per-file digest after reading its license. Add TestFineTunesServeFromTheirSafetensors, a subtest per folder, with a case per template branch the agent loop emits. Equal tensor digests against the base show the vision tensors unchanged; read unequal ones only after confirming the card's base revision. It has no draft layer: serve it without drafting. Record the publisher's recommended sampling in the recipe."
+        },
+        {
+          "id": "baseline",
+          "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
+          "depends_on": [
+            "research-agent/weights",
+            "research-agent/ami",
+            "dory/loops"
+          ]
+        },
+        {
+          "id": "vectors",
+          "title": "Measure a vector stage against held lexical search.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchVectorRetrievalAgainstBM25$'",
+          "requires_win": true,
+          "files": [
+            "internal/curation",
+            "internal/embedding",
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available.",
+          "depends_on": [
+            "research-agent/baseline"
+          ]
+        },
+        {
+          "id": "rerank",
+          "title": "Admit a reranker only after a separate controlled gain.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchRerankerAgainstBM25$'",
+          "requires_win": true,
+          "files": [
+            "internal/curation",
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
+          "depends_on": [
+            "research-agent/baseline"
+          ]
         }
       ]
     },
@@ -729,8 +1197,35 @@
             "edit-evidence/edit-forecast",
             "layer-reading/readout",
             "layer-reading/route-record",
-            "control-vectors/capability-preservation-check"
+            "control-vectors/capability-preservation-check",
+            "agent-turn/chat"
           ]
+        },
+        {
+          "id": "tool-cases",
+          "title": "Generate multi-call tasks with independently computed answers.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedToolsHaveIndependentAnswers$'",
+          "files": [
+            "internal/evaluation",
+            "internal/agenttool",
+            "cmd/evaluate"
+          ],
+          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities.",
+          "depends_on": [
+            "edit-evidence/generated-tasks",
+            "agent-turn/chat"
+          ]
+        },
+        {
+          "id": "tree-repairs",
+          "title": "Generate replayable repair tasks from the local tree.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairsReproduceAndRecover$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/agenttool"
+          ],
+          "rationale": "Use isolated local snapshots, a reproduced failing test and an independently passing repair before admission. Reject duplicate or leaked solutions and nondeterministic controls. Freeze disjoint families. Keep existing worker hashes, spent ranks and both fresh waves separate."
         }
       ]
     },
@@ -755,74 +1250,168 @@
       ]
     },
     {
-      "id": "research-agent",
-      "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
+      "id": "measurement-coverage",
+      "title": "Explain regressions and track memory, held quality and training retention.",
       "steps": [
         {
-          "id": "retriever",
-          "title": "Hold one lexical index per corpus and search documents with it.",
-          "verify": "go test -count=1 ./internal/curation -run '^TestHeldLexicalIndexRanksAsThePerCallOne$'",
+          "id": "decline",
+          "title": "Narrow a scorecard decline to the commits that reached its request.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestDeclineUsesMatchedReach$'",
           "files": [
-            "internal/curation",
-            "internal/dataset",
+            "internal/scorecard",
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "Reuse reach records with matched requests, environment and observed spread. Distinguish first measured bad revision, implicated range, verified single cause and unknown. Test concurrent edits and a driver change. Never assign causality solely by proximity."
+        },
+        {
+          "id": "host-peak",
+          "title": "Report peak host memory separately from card memory.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestPeakHostMemoryUsesComparableRuns$'",
+          "files": [
+            "internal/scorecard",
+            "internal/processmeasure",
+            "internal/runrecord",
+            "cmd/validate"
+          ],
+          "rationale": "Bind peak host memory to process scope, child accounting, units, platform, request and sampling method. Test an omitted value as unknown, an actual measured peak and a change of method. Preserve prior scorecard series and gap behavior."
+        },
+        {
+          "id": "video",
+          "title": "Add held quality readings for conditioned video, H3 and Drama 3.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldConditionedVideoQuality$'",
+          "files": [
+            "internal/scorecard",
+            "internal/evaluation",
+            "cmd/evaluate",
+            "cmd/validate"
+          ],
+          "rationale": "Use separate frozen consented clips by family and task, include wrong conditioning and unchanged controls. Record denominators, failures, evidence digests, identity, motion, continuity and alignment where relevant. Reuse rendered fixtures. Keep unsupported combinations explicit."
+        },
+        {
+          "id": "retention",
+          "title": "Compare each trained model against its base on every shared suite.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRetentionPairsCheckpointWithBase$'",
+          "files": [
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "cmd/train",
+            "internal/scorecard"
+          ],
+          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy."
+        }
+      ]
+    },
+    {
+      "id": "later-integration",
+      "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
+      "steps": [
+        {
+          "id": "chapter",
+          "title": "Run the fault report on the actual exported Overgo chapter.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioChapterFaultReport$'",
+          "files": [
+            "internal/bookstudio",
             "cmd/evaluate"
           ],
-          "rationale": "LexicalRanking builds its index on every call (lexical.go:136-157). Hold it per corpus and move the two repair callers onto it with byte-identical rankings, which fix their k1 and b. Documents (id, title, labelled snippet, media reference) and their index are kept in OvergoDB by digest. DR-Tulu2 searches a Lucene BM25 index built by Pyserini: record its constants and analyzer, use them for documents. Keep each query's ranks: research-agent/baseline reports each question's best rank and those no query found."
-        },
-        {
-          "id": "tools",
-          "title": "Add search, webterminal, view and listen as a builtin tool set.",
-          "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
-          "card_work": true,
-          "files": [
-            "internal/agenttool",
-            "internal/speechrecognition",
-            "internal/evaluation"
-          ],
-          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
+          "rationale": "Read saved findings and the delivered chapter without generating shots. Reconcile the counts and coverage with the film ledger and report missing classifications. Check join frames across cuts and continuations against labelled positives and intentional cuts. Store new join measurements separately from first-shot colour statistics.",
           "depends_on": [
-            "research-agent/retriever"
+            "film-checks/faults",
+            "bookstudio-writer/chapter"
           ]
         },
         {
-          "id": "ami",
-          "title": "Build meeting research tasks whose answers need the recording.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
+          "id": "chapters",
+          "title": "Export chapter markers and split supplied footage into reviewable shots.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestShotBoundariesAndChapterMarkers$'",
           "files": [
-            "internal/evaluation",
-            "internal/dataset",
-            "internal/audioparity"
+            "internal/bookstudio",
+            "internal/media",
+            "internal/server"
           ],
-          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
+          "rationale": "Use existing timeline and export clocks. Check known cuts, dissolves, stills and speech spanning a boundary. Review, merge or undo proposed splits, verify exact first and last samples and preserve source media. Read back chapter markers after trimming."
+        },
+        {
+          "id": "busy-switch",
+          "title": "Prevent the swap proxy from replacing a model under an active job.",
+          "verify": "go test -count=1 ./internal/modelswap -run '^TestSwitchProtectsRunningJobs$'",
+          "files": [
+            "cmd/swap",
+            "internal/modelswap"
+          ],
+          "rationale": "Route model changes through existing job admission. Return a clear busy result or wait with cancellation. Exercise streaming, queued work, failures and the last release. Never kill an active child to serve an unrelated request."
+        },
+        {
+          "id": "restore-cost",
+          "title": "Compare parked restore phases with a warm page cache.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
+          "files": [
+            "cmd/swap",
+            "internal/modelswap",
+            "internal/processmeasure",
+            "cmd/evaluate"
+          ],
+          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output.",
           "depends_on": [
-            "research-agent/tools"
+            "later-integration/busy-switch"
           ]
         },
         {
-          "id": "weights",
-          "title": "Pin DR-Tulu2-4B and serve it from its safetensors.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFineTunesServeFromTheirSafetensors$/^DR-Tulu2-4B$'",
+          "id": "gemma",
+          "title": "Read Gemma-4-E4B image and audio prompts on the card.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestGemmaE4BMediaOnCard$'",
           "files": [
             "internal/inference",
-            "internal/hfconvert",
+            "internal/projector",
             "internal/modelrecipe"
           ],
-          "rationale": "DR-Tulu2-4B is a Qwen3.5-4B fine-tune in safetensors. Pin revision bde87918 (confirm at download) by per-file digest after reading its license. Add TestFineTunesServeFromTheirSafetensors, a subtest per folder, with a case per template branch the agent loop emits. Equal tensor digests against the base show the vision tensors unchanged; read unequal ones only after confirming the card's base revision. It has no draft layer: serve it without drafting. Record the publisher's recommended sampling in the recipe."
+          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available.",
+          "depends_on": [
+            "media-turns/projected"
+          ]
         },
         {
-          "id": "baseline",
-          "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
+          "id": "conversation",
+          "title": "Move spoken turn coordination from Chat to a server session.",
+          "verify": "go test -count=1 ./internal/server -run '^TestConversationSessionCancelsOnSpeech$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserChatConversationSession$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest",
+            "internal/mediacapability"
+          ],
+          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures.",
+          "depends_on": [
+            "runtime-fit/idle"
+          ]
+        },
+        {
+          "id": "music",
+          "title": "Expose the activated music capability through the same tool registry.",
+          "verify": "go test -count=1 ./internal/server -run '^TestMusicToolFollowsActivation$'",
+          "files": [
+            "internal/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result.",
+          "depends_on": [
+            "capability-access/mcp",
+            "acestep-serving-and-fantasi/mediacapability-and-http"
+          ]
+        },
+        {
+          "id": "fields",
+          "title": "Test whether enum and boolean token probabilities predict correct fields.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFieldProbabilityAgainstPermutation$'",
           "requires_win": true,
           "files": [
             "cmd/evaluate",
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/bookstudio",
+            "internal/server"
           ],
-          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
+          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration.",
           "depends_on": [
-            "research-agent/weights",
-            "research-agent/ami",
-            "dory/loops"
+            "response-evidence/logprobs"
           ]
         }
       ]
@@ -925,7 +1514,8 @@
           ],
           "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability.",
           "depends_on": [
-            "acestep-native-components/turbo-dit-denoiser"
+            "acestep-native-components/turbo-dit-denoiser",
+            "runtime-fit/idle"
           ]
         },
         {
@@ -1136,7 +1726,8 @@
           ],
           "rationale": "Add the vision tower and projector as the pinned release's optional part, from existing projector parts. Read window and merge factors from the file, as the reference does. The record holds each image's embeddings from the reference's card and host; capture-command's rule bounds each row. Compare the answer teacher-forced under the parity step's logit rule. One image per projector path: a grid inside one window, a grid over several with a partial one, a non-square grid. Report the device bytes it adds.",
           "depends_on": [
-            "muse-glimmer/parity"
+            "muse-glimmer/parity",
+            "media-turns/projected"
           ]
         },
         {
@@ -1193,7 +1784,8 @@
           ],
           "rationale": "Add image tasks from MathNet and Monet-SFT-125K in the data root as a subtest of the research-task test. Distractors are items the corpus's own search ranks beside the target for the question's query, confirmed from the label to differ on the graded fact. Grade image items only; video stays in the corpus to search and open, out of graded scope with a counted reason unless a label is true by construction. Controls: media tools off, no tools, and whether search was needed at all.",
           "depends_on": [
-            "research-agent/baseline"
+            "research-agent/baseline",
+            "media-turns/projected"
           ]
         },
         {
@@ -1243,7 +1835,8 @@
           ],
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
-            "claims/lptune-savings"
+            "claims/lptune-savings",
+            "measurement-coverage/retention"
           ]
         },
         {
@@ -1259,7 +1852,8 @@
           "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain. Other counts reported.",
           "depends_on": [
             "dory/parity",
-            "claims/dory-loop-cost"
+            "claims/dory-loop-cost",
+            "measurement-coverage/retention"
           ]
         },
         {
@@ -1276,7 +1870,8 @@
           "depends_on": [
             "research-agent/baseline",
             "after-wins/research-vision",
-            "after-wins/research-long-audio"
+            "after-wins/research-long-audio",
+            "measurement-coverage/retention"
           ]
         },
         {
@@ -1293,7 +1888,25 @@
           "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
           "depends_on": [
             "dory/loop-block",
-            "claims/dory-loop-cost"
+            "claims/dory-loop-cost",
+            "measurement-coverage/retention"
+          ]
+        },
+        {
+          "id": "qwen-adapter",
+          "title": "Qualify GPU adapter training on the Qwen3.5 family.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQwen35AdapterTrainingAgainstBase$'",
+          "requires_win": true,
+          "files": [
+            "internal/adaptertrain",
+            "internal/loratrain",
+            "internal/trainingworkflow",
+            "cmd/train",
+            "cmd/evaluate"
+          ],
+          "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
+          "depends_on": [
+            "measurement-coverage/retention"
           ]
         }
       ]

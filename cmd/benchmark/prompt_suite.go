@@ -62,3 +62,21 @@ func benchmarkPromptIndex(run, count int) int {
 	}
 	return run % count
 }
+
+// Batch runs consume consecutive suite entries, wrapping at the end. Each
+// warmup repeats the first group without advancing the measured rotation.
+func batchPrompts[T any](suite []T, run, width int) []T {
+	rows := make([]T, width)
+	start := benchmarkPromptIndex(run*width, len(suite))
+	for i := range rows {
+		rows[i] = suite[(start+i)%len(suite)]
+	}
+	return rows
+}
+
+func runPromptDigest(suite []string, run, width int) string {
+	if width <= 1 || len(suite) == 1 {
+		return benchmarkPromptDigest(suite[benchmarkPromptIndex(run, len(suite))])
+	}
+	return benchmarkWorkloadDigest(batchPrompts(suite, run, width))
+}

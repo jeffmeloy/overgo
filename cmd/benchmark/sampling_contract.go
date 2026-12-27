@@ -107,12 +107,12 @@ func validateBenchmarkResult(result benchmarkResult) error {
 	if result.BatchSequences > 0 {
 		expected *= result.BatchSequences
 	}
-	validateRun := func(run runMetrics, index int, prompt string) error {
+	validateRun := func(run runMetrics, index int) error {
 		sequences := 1
 		if result.BatchSequences > 0 {
 			sequences = result.BatchSequences
 		}
-		if run.Run != index || run.PromptDigest != benchmarkPromptDigest(prompt) ||
+		if run.Run != index || run.PromptDigest != runPromptDigest(result.PromptSuite, index, sequences) ||
 			len(run.OutputDigests) != sequences {
 			return fmt.Errorf("benchmark: run %d lacks exact prompt or sequence identity", index)
 		}
@@ -141,12 +141,12 @@ func validateBenchmarkResult(result benchmarkResult) error {
 		return nil
 	}
 	for index, run := range result.WarmupRuns {
-		if err := validateRun(run, -(index + 1), result.PromptSuite[0]); err != nil {
+		if err := validateRun(run, -(index + 1)); err != nil {
 			return err
 		}
 	}
 	for index, run := range result.Runs {
-		if err := validateRun(run, index, result.PromptSuite[index%len(result.PromptSuite)]); err != nil {
+		if err := validateRun(run, index); err != nil {
 			return err
 		}
 	}

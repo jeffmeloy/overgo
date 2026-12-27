@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/benchmarkrecord/sequencebatch"
+	"overgo/internal/inference"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -128,4 +132,53 @@ func pairedFixture(t *testing.T) (benchmarkResult, benchmarkResult) {
 	}
 	candidate.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(options{Tokens: 4, Runs: 3, Warmup: 1, CachePrompt: true}, nil))(t)
 	return baseline, candidate
+}
+
+func TestBatchPromptSequences(t *testing.T) {
+	result, _ := pairedFixture(t)
+	result.BatchSequences = 2
+	result.PromptSuite = append(result.PromptSuite, "third")
+	result.WorkloadDigest = benchmarkWorkloadDigest(result.PromptSuite)
+	bindFixtureBenchmarkIdentity(t, &result, result.CodeCommit)
+	for i, pair := range [][]string{{"first", "second"}, {"first", "second"}, {"third", "first"}, {"second", "third"}} {
+		run := &result.WarmupRuns[0]
+		if i > 0 {
+			run = &result.Runs[i-1]
+		}
+		run.PromptDigest = benchmarkWorkloadDigest(pair)
+		run.OutputDigests = append(run.OutputDigests, fixtureOutputDigest(4))
+		run.OutputTokens *= 2
+		run.HostLogitTokens *= 2
+		if got := batchPrompts(result.PromptSuite, run.Run, 2); !slices.Equal(got, pair) {
+			t.Fatalf("run %d: %v, want %v", run.Run, got, pair)
+		}
+	}
+	testcheck.NoError(t, validateBenchmarkResult(result))
+	result.Runs[1].PromptDigest = benchmarkPromptDigest("second")
+	if validateBenchmarkResult(result) == nil {
+		t.Fatal("a single prompt stood for a distinct pair")
+	}
+
+	// Fail the middle append on the second turn, after every row has
+	// committed once. The surviving sequence keeps its original ID.
+	bad := errors.New("append refused")
+	step := func(_ context.Context, inputs []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error) {
+		var out []inference.SequenceBatchOutput
+		for _, in := range inputs {
+			if in.ID == 2 && in.Tokens[0] == 21 {
+				return nil, bad
+			}
+			out = append(out, inference.SequenceBatchOutput{ID: in.ID, Token: in.Tokens[len(in.Tokens)-1] + 1})
+		}
+		return out, nil
+	}
+	var got [3][]tokenizer.TokenID
+	record := func(_ int, out inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
+		got[out.ID-1] = append(got[out.ID-1], out.Token)
+		return out.Token, nil
+	}
+	err := sequencebatch.Run(t.Context(), [][]tokenizer.TokenID{{10}, {20}, {1, 30}}, 3, step, record, func() error { return nil })
+	if !errors.Is(err, bad) || !slices.Equal(got[0], []tokenizer.TokenID{11, 12, 13}) || !slices.Equal(got[1], []tokenizer.TokenID{21}) || !slices.Equal(got[2], []tokenizer.TokenID{31, 32, 33}) {
+		t.Fatalf("sequences %v, error %v", got, err)
+	}
 }

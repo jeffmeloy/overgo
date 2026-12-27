@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
+	"overgo/internal/benchmarkrecord/sequencebatch"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
@@ -173,7 +174,7 @@ func parseOptions(args []string) (options, error) {
 	flags := flag.NewFlagSet("benchmark", flag.ContinueOnError)
 	var result options
 	modelFlags := modelcli.AddModelFlags(flags, "load GGUF LoRA adapter at scale 1; repeatable")
-	flags.StringVar(&result.PromptSuite, "prompt-suite", "", "JSON array of prompts, rotated in order across measured runs")
+	flags.StringVar(&result.PromptSuite, "prompt-suite", "", "JSON array of prompts, rotated in order across measured sequences")
 	flags.StringVar(&result.CompareFactor, "compare", "", "interleaved lossless comparison factor: cache_prompt or speculative")
 	flags.IntVar(&result.Tokens, "tokens", defaultBenchmarkTokens, "maximum generated tokens per run")
 	flags.IntVar(&result.Runs, "runs", defaultBenchmarkRuns, "measured runs")
@@ -428,7 +429,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		prompt := prompts[promptIndex]
 		ids := promptIDs[promptIndex]
 		if arm.BatchSequences > 0 {
-			return executeContinuousBatch(ctx, runner, arm, ids, prompt, index)
+			return executeContinuousBatch(ctx, runner, arm, batchPrompts(promptIDs, index, arm.BatchSequences), runPromptDigest(prompts, index, arm.BatchSequences), index)
 		}
 		generation, samplerErr := benchmarkGenerationOptions(arm)
 		if samplerErr != nil {
@@ -637,10 +638,10 @@ func executeContinuousBatch(
 	ctx context.Context,
 	runner *inference.Runner,
 	options options,
-	prompt []tokenizer.TokenID,
-	promptText string,
+	prompts [][]tokenizer.TokenID,
+	promptDigest string,
 	index int,
-) (runMetrics, error) {
+) (metrics runMetrics, err error) {
 	device := runner.DeviceResident()
 	batch, err := runner.NewContinuousBatch(inference.ContinuousBatchOptions{
 		MaxSequences: options.BatchSequences,
@@ -650,11 +651,7 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	defer batch.Close()
-	inputs := make([]inference.SequenceBatchInput, options.BatchSequences)
-	for sequence := range inputs {
-		inputs[sequence] = inference.SequenceBatchInput{ID: inference.SequenceID(sequence + 1), Tokens: prompt}
-	}
+	defer func() { err = errors.Join(err, batch.Close()) }()
 	beforeExecution, err := runner.DeviceExecutionStats()
 	if err != nil {
 		return runMetrics{}, err
@@ -668,10 +665,6 @@ func executeContinuousBatch(
 		step = func(ctx context.Context, inputs []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error) {
 			return batch.StepTopK(ctx, inputs, uint32(options.TopK))
 		}
-	}
-	outputs, err := step(ctx, inputs)
-	if err != nil {
-		return runMetrics{}, err
 	}
 	sampler, err := benchmarkSampler(options)
 	if err != nil {
@@ -698,29 +691,16 @@ func executeContinuousBatch(
 	for index := range outputDigests {
 		outputDigests[index] = newTokenDigest()
 	}
-	for generated := range options.Tokens {
-		if len(outputs) != len(inputs) {
-			return runMetrics{}, errors.New("benchmark: incomplete batch output")
-		}
-		for sequence, output := range outputs {
-			token, selectErr := selected(output)
-			if selectErr != nil {
-				return runMetrics{}, selectErr
-			}
-			inputs[sequence].Tokens = []tokenizer.TokenID{token}
-			outputDigests[sequence].add(token)
+	err = sequencebatch.Run(ctx, prompts, options.Tokens, step, func(_ int, output inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
+		token, selectErr := selected(output)
+		if selectErr == nil {
+			outputDigests[output.ID-1].add(token)
 			outputTokens++
 		}
-		if err := timing.token(); err != nil {
-			return runMetrics{}, err
-		}
-		if generated+1 == options.Tokens {
-			break
-		}
-		outputs, err = step(ctx, inputs)
-		if err != nil {
-			return runMetrics{}, err
-		}
+		return token, selectErr
+	}, timing.token)
+	if err != nil {
+		return runMetrics{}, err
 	}
 	total, ttft, decode, err := timing.finish()
 	if err != nil {
@@ -730,13 +710,16 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	promptTokens := len(prompt) * options.BatchSequences
+	promptTokens := 0
+	for _, prompt := range prompts {
+		promptTokens += len(prompt)
+	}
 	digests := make([]string, len(outputDigests))
 	for index, digest := range outputDigests {
 		digests[index] = digest.sum()
 	}
-	metrics := runMetrics{
-		Run: index, PromptDigest: benchmarkPromptDigest(promptText), OutputDigests: digests,
+	metrics = runMetrics{
+		Run: index, PromptDigest: promptDigest, OutputDigests: digests,
 		PromptTokens: promptTokens, OutputTokens: outputTokens,
 	}
 	switch {

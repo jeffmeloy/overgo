@@ -4,6 +4,8 @@ package mediacapability
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -11,8 +13,11 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
@@ -23,6 +28,15 @@ import (
 // Bound every channel's absolute error, the worst line in either direction
 // and the worst sample by the differences between those runs.
 func TestKandinskyImageSRReference(t *testing.T) {
+	// Serial: the upload and memory counters span the process.
+	testcheck.Must(capabilityruntime.ReleaseIdleSessions(t.Context()))(t)
+	base := driver.ProcessCurrentBytes()
+	defer func() {
+		testcheck.Must(capabilityruntime.ReleaseIdleSessions(t.Context()))(t)
+		if driver.ProcessCurrentBytes() != base {
+			t.Error("idle ImageSR weights did not release")
+		}
+	}()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := roots.References("kandinsky-imagesr", "f8119222e190be41486adda7c5153751c198ff39")
 	load := func(name, digest string) image.Image {
@@ -44,7 +58,28 @@ func TestKandinskyImageSRReference(t *testing.T) {
 		name := fmt.Sprintf("x%d.png", tc.scale)
 		target := load(filepath.Join("cuda-float16", name), tc.half)
 		control := load(filepath.Join("cuda-bfloat16", name), tc.bfloat)
-		raw := testcheck.Must(FinishStill(t.Context(), src, media.StillEnhancement{Method: "imagesr", Scale: tc.scale}))(t)
+		e := media.StillEnhancement{Method: "imagesr", Scale: tc.scale}
+		draw := func() ([]byte, uint64) {
+			before, _ := driver.ProcessTransferBytes()
+			driver.ResetStagePeakBytes()
+			start := time.Now()
+			data := testcheck.Must(FinishStill(t.Context(), src, e))(t)
+			after, _ := driver.ProcessTransferBytes()
+			t.Logf("%s wall %s uploaded %d peak %d held %d", name, time.Since(start), after-before, driver.StagePeakBytes(), driver.ProcessCurrentBytes())
+			return data, after - before
+		}
+		raw, cold := draw()
+		if tc.scale == 2 {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if _, err := FinishStill(ctx, src, e); !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled render: %v", err)
+			}
+			again, warm := draw()
+			if !bytes.Equal(raw, again) || warm >= cold {
+				t.Fatalf("ImageSR did not reuse matching weights: cold %d, warm %d, identical %t", cold, warm, bytes.Equal(raw, again))
+			}
+		}
 		got := testcheck.Must(png.Decode(bytes.NewReader(raw)))(t)
 		size := src.Bounds().Size().Mul(tc.scale)
 		for _, im := range []image.Image{target, control, got} {

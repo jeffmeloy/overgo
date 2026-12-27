@@ -764,6 +764,10 @@ func (h *Handler) Close() error {
 		// resident users is a wait for their release, not a bounded grace.
 		closeErrors = append(closeErrors, h.sessions.Close())
 	}
+	if h.studio != nil && h.config.FinishStill != nil {
+		_, err := capabilityruntime.ReleaseIdleSessions(context.Background())
+		closeErrors = append(closeErrors, err)
+	}
 	if h.browseRepository != nil {
 		closeErrors = append(closeErrors, h.browseRepository.Close())
 	}

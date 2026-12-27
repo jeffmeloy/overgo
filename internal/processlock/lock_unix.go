@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"overgo/internal/envsetting"
 )
 
 // Lock is a file lock, exclusive (Acquire) or shared (AcquireShared), released by Close or process exit.
@@ -85,7 +87,7 @@ func (lock *Lock) Pass(start func(setting string) error) error {
 // PassedEnvironment names stays open, holding the lock until this process ends, and the processes it starts inherit
 // neither the descriptor nor the setting. A process passed none takes nothing.
 func TakePassed() error {
-	setting, passed := os.LookupEnv(PassedEnvironment)
+	setting, passed := envsetting.NeutralLookup(PassedEnvironment, "identifies the inherited lock descriptor for process coordination without changing any computed result")
 	if !passed {
 		return nil
 	}

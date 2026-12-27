@@ -160,7 +160,7 @@ func (h *Handler) runDeviceRun(
 // Both finishers take the same slot even when text serving has several.
 // This bounds the wait and respects model parking and server shutdown.
 // Host-only Lanczos never uses a device callback.
-func (h *Handler) runStudioFinish(ctx context.Context, required uint64, render func() error) (err error) {
+func (h *Handler) runStudioFinish(ctx context.Context, required uint64, reuse bool, render func() error) (err error) {
 	lease, err := h.sessions.Lease(ctx, 0)
 	if err != nil {
 		return err
@@ -170,14 +170,26 @@ func (h *Handler) runStudioFinish(ctx context.Context, required uint64, render f
 			err = errors.Join(err, lease.Release())
 		}
 	}()
-	if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
+	peak := func() (uint64, error) { return required, nil }
+	// A matching image can borrow the previous graph. When there is
+	// pressure, reclaim idle allocations and weigh the cold load again.
+	var park bool
+	if reuse {
+		park, err = h.admitPeak(ctx, peak)
+	}
+	if !reuse || err != nil || park {
+		released, releaseErr := capabilityruntime.ReleaseIdleSessions(ctx)
+		if releaseErr != nil {
+			return errors.Join(err, releaseErr)
+		}
+		if !reuse || released > 0 {
+			park, err = h.admitPeak(ctx, peak)
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	park, err := h.admitPeak(ctx, func() (uint64, error) { return required, nil })
-	if err != nil {
 		return err
 	}
 	if !park {
@@ -195,6 +207,9 @@ func (h *Handler) runStudioFinish(ctx context.Context, required uint64, render f
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return render()
+		renderErr := render()
+		// Restore the served model only after returning the borrowed memory.
+		_, releaseErr := capabilityruntime.ReleaseIdleSessions(ctx)
+		return errors.Join(renderErr, releaseErr)
 	})
 }

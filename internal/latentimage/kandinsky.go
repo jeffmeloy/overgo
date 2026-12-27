@@ -7,12 +7,19 @@ import (
 	"image"
 	"math"
 	"path/filepath"
+	"sync"
 
+	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
+	"overgo/internal/cuda/device"
+	"overgo/internal/discovery"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/vitencoder"
@@ -33,6 +40,23 @@ func imageSRStep(scale, level int) (int, float32, error) {
 	return rows[level], steps[rows[level]], nil
 }
 
+type imageSRSession struct {
+	*graphruntime.ResidentSession
+	graph   *imageSRGraph
+	encoder *PictureEncoder
+	decoder *residentSpatialDecoder
+}
+
+// Keep one graph for successive pictures. Changing its baked timestep
+// evicts it before loading another copy of the same weights.
+var imageSRDirector = sync.OnceValues(func() (*capabilityruntime.ModelSessionDirector[struct{}, *imageSRSession, struct{}], error) {
+	return capabilityruntime.NewComponentSessionDirector[*imageSRSession]("image-sr", fmt.Sprintf("cuda:%d", device.DefaultOrdinal()), 1)
+})
+
+// Rebuild the manifest on every request, reusing only file digests whose
+// source versions still match. A warm request otherwise hashes 4.4 GB.
+var imageSRFiles = sync.OnceValue(discovery.NewMemo)
+
 // KandinskyImageSR applies a deterministic one-step flow to each tile. Only
 // the measured transformer, VAE and companion configs may use this recipe.
 func KandinskyImageSR(ctx context.Context, root string, source image.Image, scale, level int) (_ []byte, err error) {
@@ -44,22 +68,55 @@ func KandinskyImageSR(ctx context.Context, root string, source image.Image, scal
 	if err != nil {
 		return nil, err
 	}
-	inv, err := modelartifact.FromHFPathContext(ctx, root, nil)
+	inv, err := modelartifact.FromHFPathContext(ctx, root, imageSRFiles().Identify)
 	if err != nil {
 		return nil, fmt.Errorf("image SR: install Kandinsky-ImageSR-2.0-GGUF Q8_0 with its VAE: %w", err)
 	}
 	if inv.Manifest.ID.String() != "model:sha256:af551e89536d914848cbc4ef8768a8fe5d61e85c80859dcbe536fae831dca53a" {
 		return nil, errors.New("image SR requires the verified ImageSR 2.0 x1 Q8_0 release and its original FLUX VAE")
 	}
+	director, err := imageSRDirector()
+	if err != nil {
+		return nil, err
+	}
+	profile, err := artifact.IdentifyBytes(artifact.KindProfile, fmt.Appendf(nil, "overgo/imagesr/row/%d", row))
+	if err != nil {
+		return nil, err
+	}
+	component := modelrecipe.ComponentSession{Model: inv.Manifest.ID, Identity: profile, Session: recipe.SessionRequest}
+	lease, err := director.LeaseComponent(ctx, component, func(ctx context.Context) (*imageSRSession, error) {
+		return openImageSR(ctx, root, row)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, lease.Release())
+		if err != nil {
+			_, releaseErr := capabilityruntime.ReleaseIdleSessions(ctx)
+			err = errors.Join(err, releaseErr)
+		}
+	}()
+	return lease.Model().draw(ctx, planes, source.Bounds().Size(), scale, t)
+}
+
+func openImageSR(ctx context.Context, root string, row int) (_ *imageSRSession, err error) {
+	if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
+		return nil, err
+	}
 	graph, err := compileImageSR(row)
 	if err != nil {
 		return nil, err
 	}
-	session, err := graphruntime.NewResidentSession(0)
+	session, err := graphruntime.NewResidentSession(device.DefaultOrdinal())
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, session.Close()) }()
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, session.Close())
+		}
+	}()
 	if err := graph.bind(ctx, session, filepath.Join(root, "Kandinsky-ImageSR-2.0-x1-Q8_0.gguf")); err != nil {
 		return nil, err
 	}
@@ -80,8 +137,13 @@ func KandinskyImageSR(ctx context.Context, root string, source image.Image, scal
 	if err != nil {
 		return nil, err
 	}
-	return imageSRTiles(ctx, planes, source.Bounds().Size(), scale, func(rgb []float32) ([]float32, error) {
-		moments, err := enc.encode(ctx, rgb)
+	return &imageSRSession{session, graph, enc, dec}, nil
+}
+
+func (s *imageSRSession) draw(ctx context.Context, planes []float32, size image.Point, scale int, t float32) ([]byte, error) {
+	graph := s.graph
+	return imageSRTiles(ctx, planes, size, scale, func(rgb []float32) ([]float32, error) {
+		moments, err := s.encoder.encode(ctx, rgb)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +159,7 @@ func KandinskyImageSR(ctx context.Context, root string, source image.Image, scal
 		if err != nil {
 			return nil, err
 		}
-		out, err := session.Execute(ctx, graph.program, map[*tensor.Tensor]reference.Value{graph.input: {Shape: graph.input.Shape, Data: patches}})
+		out, err := s.Execute(ctx, graph.program, map[*tensor.Tensor]reference.Value{graph.input: {Shape: graph.input.Shape, Data: patches}})
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +174,7 @@ func KandinskyImageSR(ctx context.Context, root string, source image.Image, scal
 		if !checked.AllFinite32(lq) {
 			return nil, errors.New("image SR produced a non-finite latent")
 		}
-		return dec.decodePixels(ctx, hostmath.Transpose2D(lq, zImageChannels, area))
+		return s.decoder.decodePixels(ctx, hostmath.Transpose2D(lq, zImageChannels, area))
 	})
 }
 

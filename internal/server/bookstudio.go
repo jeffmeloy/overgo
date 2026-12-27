@@ -54,7 +54,7 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 	if finish := h.config.FinishStill; finish != nil {
 		studio.FinishStill = func(ctx context.Context, src image.Image, e media.StillEnhancement) ([]byte, error) {
 			var data []byte
-			err := h.runStudioFinish(ctx, e.DeviceBytes(src), func() (err error) {
+			err := h.runStudioFinish(ctx, e.DeviceBytes(src), e.Method == "imagesr", func() (err error) {
 				data, err = finish(ctx, src, e)
 				return err
 			})
@@ -71,7 +71,7 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 			return identity, func(src []byte) ([]byte, media.Encoding, error) {
 				var data []byte
 				var encoding media.Encoding
-				err := h.runStudioFinish(ctx, e.DeviceBytes(src), func() (err error) {
+				err := h.runStudioFinish(ctx, e.DeviceBytes(src), false, func() (err error) {
 					data, encoding, err = render(src)
 					return err
 				})

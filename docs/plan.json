@@ -12,17 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "image-reuse",
-          "title": "Reuse ImageSR weights across matching Gallery requests while the device is idle.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestKandinskyImageSRReference$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/latentimage",
-            "internal/server"
-          ],
-          "rationale": "SQA-1055. Use a bounded lease keyed by verified model, graph configuration and device. Compare first and subsequent image costs and peak memory. Check exact repeat output, scale changes, cancellation, release on pressure or shutdown and refusal of changed weights."
-        },
-        {
           "id": "video-residency",
           "title": "Measure and reduce simultaneous VSR session memory without losing temporal or pixel parity.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",

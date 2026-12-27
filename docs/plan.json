@@ -12,6 +12,20 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "region-hold",
+          "title": "Hold a selected region during a pause while the rest of the take keeps moving.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackedEdits$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server/webui/alternate_takes.js",
+            "internal/server/webui/performance_edit.js",
+            "internal/server/webui_browser_alternate_test.go",
+            "docs/api_manifest.json",
+            "README.md"
+          ],
+          "rationale": "A full-frame hold suppressed the blink and jumped on release. On the used whisper a closed-mouth selection carried through three boxes kept the blink and removed the four early openings. Offer it as a manual alternate with a soft edge. Respect hidden frames and protection, use original audio and unselected pixels, review before accepting, and keep the broader sync trial open."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

@@ -115,11 +115,19 @@ func ballSelection() bookstudio.TrackedSelection {
 	return s
 }
 
-func propClip(t *testing.T) []byte {
+func propClip(t *testing.T, swap bool) []byte {
 	t.Helper()
 	var raw bytes.Buffer
 	for n := range propFrames {
-		raw.Write(ballFrame(n).Pix)
+		pixels := ballFrame(n).Pix
+		if swap {
+			// Also recolor the foreground and background. A leaky mask
+			// must fail even if the candidate is aligned perfectly.
+			for j := 0; j < len(pixels); j += 4 {
+				pixels[j], pixels[j+2] = pixels[j+2], pixels[j]
+			}
+		}
+		raw.Write(pixels)
 	}
 	dir := t.TempDir()
 	testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Dir: dir, Stdin: &raw, Args: []string{
@@ -150,18 +158,21 @@ func checkBallLight(t *testing.T, n int, luma func(x, y int) int) {
 // Compare the decoded planes directly. RGB conversion interpolates the
 // neighbouring chroma samples across a mask edge. Each changed 4:2:0
 // sample must belong to four selected pixels.
-func checkBallClip(t *testing.T, source, result []byte) int {
+func checkBallClip(t *testing.T, before, audio, result []byte) (int, int) {
 	t.Helper()
 	grid := media.MP4Shape{Width: propW, Height: propH, FPS: 24, Frames: propFrames}
 	const plane = propW * propH
-	before, a := readEdit(t, source, grid)
 	after, b := readEdit(t, result, grid)
-	if !bytes.Equal(a, b) {
+	if !bytes.Equal(audio, b) {
 		t.Fatal("changed AAC packets")
 	}
+	// Follow the same material points in a four-pixel ring inside
+	// the silhouette. Subtract the source change so the moving
+	// light and background are not charged to the edit.
+	var edgeChange, probes, transitions int
 	var scored, hidden, correct int
 	for n := range propFrames {
-		selected, blue := 0, 0
+		selected, blue, prior := 0, 0, probes
 		start := n * plane * 3 / 2
 		for y := range propH {
 			for x := range propW {
@@ -174,11 +185,24 @@ func checkBallClip(t *testing.T, source, result []byte) int {
 					}
 					continue
 				}
+				dx, dy := 2*(x-propX(n))+1, 2*(y-propY)+1
+				if n > 0 && dx*dx+dy*dy >= 4*(propRadius-4)*(propRadius-4) {
+					step := propX(n) - propX(n-1)
+					if visibleBall(n-1, x-step, y) {
+						prev := luma - plane*3/2 - step
+						delta := int(after[luma]) - int(before[luma]) - (int(after[prev]) - int(before[prev]))
+						edgeChange += max(delta, -delta)
+						probes++
+					}
+				}
 				selected++
 				if blueBall(color.YCbCrToRGB(after[luma], after[u], after[v])) {
 					blue++
 				}
 			}
+		}
+		if probes > prior {
+			transitions++
 		}
 		if selected == 0 {
 			hidden++
@@ -199,21 +223,31 @@ func checkBallClip(t *testing.T, source, result []byte) int {
 		}
 	}
 	t.Logf("colour scored on %d/%d frames, %d fully protected", scored, propFrames, hidden)
+	// Nine visible frames on each side of the hand. Never compare
+	// a point behind it with an exposed point on the next frame.
+	if transitions != 16 || probes == 0 {
+		t.Fatalf("only %d visible edge transitions, %d probes", transitions, probes)
+	}
+	t.Logf("motion-compensated boundary change %.4f luma levels over %d paired probes", float64(edgeChange)/float64(probes), probes)
 	if scored != 14 || hidden != 7 {
 		t.Fatal("incomplete motion or occlusion coverage")
 	}
-	return correct
+	return correct, edgeChange
 }
 
-func TestTrackedObjectEdit(t *testing.T) {
-	// Serial. Both editors use the same card and disposable store.
+func TestStudioMovingEditQuality(t *testing.T) {
+	// Serial: the two model trials share the device. Decode the input once.
+	source := propClip(t, false)
+	before, audio := readEdit(t, source, media.MP4Shape{Width: propW, Height: propH, FPS: 24, Frames: propFrames})
+	if t.Run("aligned", func(t *testing.T) { movingEdit(t, source, before, audio, true) }) {
+		t.Run("editors", func(t *testing.T) { movingEdit(t, source, before, audio, false) })
+	}
+}
+
+func movingEdit(t *testing.T, source, before, audio []byte, aligned bool) {
 	ctx := t.Context()
-	live := testcheck.Must(dataroot.Resolve())(t)
 	roots, db := activated.Root(t)
-	video := activated.Capability(t, db, modeltest.Directory(t, "LiveEdit"), recipe.TaskVideoGen)
-	still := activated.Capability(t, db, live.References("flux2-klein-4b", "004c5cd45fc1b6f0"), recipe.TaskImageGen)
 	post, keep := editStudio(t, roots, db)
-	source := propClip(t)
 	track := ballSelection()
 	photo := ballFrame(2)
 	cover := bookstudio.TrackedSelection{Label: "ball", Still: true, To: 1, Keys: []bookstudio.MaskKeyframe{{Strokes: track.Keys[0].Strokes}}}
@@ -221,23 +255,52 @@ func TestTrackedObjectEdit(t *testing.T) {
 	cover.Source = keep(pngBytes(t, photo), media.PNGMediaType)
 	var f bookstudio.Saved
 	post("create", map[string]any{"title": "Crossing", "production": bookstudio.Production{Footage: track.Source, Selections: []bookstudio.TrackedSelection{track, cover}}}, &f)
-	edit := func(selection bookstudio.TrackedSelection, id artifact.ID) []byte {
+	render := func(selection bookstudio.TrackedSelection, method string, input any) []byte {
 		t.Helper()
 		start := time.Now()
 		var result artifact.ID
-		post("alternate", map[string]any{"film": f.Film, "revision": f.Revision, "source": selection.Source, "object": map[string]any{"recipe": id, "color_only": !selection.Still && id == still.ID, "instruction": "Change the red ball to a bright blue ball.", "seed": 42}}, &result)
-		t.Logf("recipe %s, source %s, output %s, masked delivery %s", id, selection.Source, result, time.Since(start))
+		post("alternate", map[string]any{"film": f.Film, "revision": f.Revision, "source": selection.Source, method: input}, &result)
+		t.Logf("%s, source %s, output %s, masked delivery %s", method, selection.Source, result, time.Since(start))
 		out, found, err := artifact.ReadContent(ctx, db, result)
 		if err != nil || !found {
 			t.Fatalf("missing edited take: %v", err)
 		}
-		_, err = capabilityruntime.ReleaseIdleSessions(context.Background())
-		testcheck.NoError(t, err)
 		return out.Data
 	}
-	control := checkBallClip(t, source, edit(track, video.ID))
-	transfer := checkBallClip(t, source, edit(track, still.ID))
-	t.Logf("correct color before and after occlusion: LiveEdit %d/14, tracked hue %d/14", control, transfer)
+	if aligned {
+		start := time.Now()
+		for n := range propFrames {
+			mask := track.MaskAt(float64(n)/propFrames, propW, propH)
+			for i, alpha := range mask.Pix {
+				x, y := i%propW, i/propW
+				if (alpha == 255) != visibleBall(n, x, y) || alpha != 0 && alpha != 255 {
+					t.Fatalf("frame %d mask at %d,%d before encoding: %d", n, x, y, alpha)
+				}
+			}
+		}
+		t.Logf("tracked %d masks through occlusion in %s", propFrames, time.Since(start))
+		candidate := keep(propClip(t, true), media.MP4MediaType)
+		correct, change := checkBallClip(t, before, audio, render(track, "candidate", candidate))
+		if correct != 14 || change != 0 {
+			t.Fatalf("constant aligned replacement lost color on %d visible frames, edge change %d", 14-correct, change)
+		}
+		return
+	}
+	live := testcheck.Must(dataroot.Resolve())(t)
+	video := activated.Capability(t, db, modeltest.Directory(t, "LiveEdit"), recipe.TaskVideoGen)
+	still := activated.Capability(t, db, live.References("flux2-klein-4b", "004c5cd45fc1b6f0"), recipe.TaskImageGen)
+	edit := func(selection bookstudio.TrackedSelection, id artifact.ID) []byte {
+		t.Helper()
+		t.Logf("editor %s", id)
+		defer func() {
+			_, err := capabilityruntime.ReleaseIdleSessions(context.Background())
+			testcheck.NoError(t, err)
+		}()
+		return render(selection, "object", map[string]any{"recipe": id, "color_only": !selection.Still && id == still.ID, "instruction": "Change the red ball to a bright blue ball.", "seed": 42})
+	}
+	control, controlEdge := checkBallClip(t, before, audio, edit(track, video.ID))
+	transfer, transferEdge := checkBallClip(t, before, audio, edit(track, still.ID))
+	t.Logf("correct color before and after occlusion: LiveEdit %d/14, tracked hue %d/14, total edge change %d vs %d", control, transfer, controlEdge, transferEdge)
 	if transfer != 14 {
 		t.Fatalf("lost color on %d visible frames", 14-transfer)
 	}

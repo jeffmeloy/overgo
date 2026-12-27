@@ -25,24 +25,6 @@
       ]
     },
     {
-      "id": "studio-edits",
-      "title": "Bring BookStudio selections and local editors to any imported still or video.",
-      "steps": [
-        {
-          "id": "quality",
-          "title": "Verify replacement identity and temporal stability on moving subjects.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioMovingEditQuality$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/latentvideo",
-            "internal/latentimage"
-          ],
-          "rationale": "Reuse matching wardrobe and object trials. Fill only missing cases with permitted local references. Compare tracking alone, existing compositing and qualified generative edits on motion, occlusion and reappearance. Check independent identity, boundary flicker, protected pixels before encoding, soundtrack and wall time. Only enable a new method when it wins on its stated task without protected losses."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

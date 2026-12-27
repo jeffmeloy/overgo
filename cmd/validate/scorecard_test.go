@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"maps"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
@@ -802,5 +804,54 @@ func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Use the lane's real go test output and failure retention. A controlled
+// clock bearing the same attribute must never supply native measurements.
+func TestScorecardPublishesAvatarPlayback(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	roots, repo := measuredFixture(t)
+	trunk := testcheck.Must(processlock.TrunkOf(ctx, repo))(t)
+	testcheck.Must(processlock.StateIgnore.Place(repo))(t)
+	trial := publication.AvatarPlayback{
+		Test: "TestLocalAvatarLiveSpeech", Commit: runTestGit(t, repo, "rev-parse", "HEAD"),
+		Machine: testcheck.Must(runrecord.ThisMachine())(t), Browser: "Chromium", Device: "fixture", Hold: "exclusive",
+		Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "portrait"), Ended: time.Now().UTC(), Failed: true,
+		Turns: []publication.AvatarTurn{{
+			Name: "warm", Audio: testutil.ArtifactID(t, artifact.KindOutput, "speech"), Width: 192, Height: 256,
+			Samples: 24000, Rate: 24000, Frames: 24, Unique: 23, Span: time.Second, FPS: 22,
+			EffectiveFPS: 23, Target: 24, Late: 50 * time.Millisecond, Missed: 1, WorstSync: 50 * time.Millisecond,
+		}},
+	}
+	expected := testcheck.Must(json.Marshal(trial))(t)
+	raw := strconv.Quote(string(expected))
+	commitTestFile(t, repo, "internal/server/avatar_test.go", `package server
+import "testing"
+func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) { t.Attr("avatar-playback", `+raw+`) }
+func TestLocalAvatarLiveSpeech(t *testing.T) {
+  t.Cleanup(func() { t.Attr("avatar-playback", `+raw+`) })
+  t.Error("missed frame")
+}
+`)
+	var out bytes.Buffer
+	lane := Plan{LanesKept: trunk, Suites: []landing.CycleLane{{
+		Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./internal/server"},
+	}}}
+	if err := executeRun(ctx, &out, repo, "", nil, lane, scopeLanes); err == nil || !strings.Contains(out.String(), "missed frame") {
+		t.Fatalf("expected missed frame in lane: %v, %s", err, out.String())
+	}
+	out.Reset()
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
+	history := testcheck.Must(scorecard.OpenHistory(ctx, roots.Store))(t)
+	got := history.Records()[0].AvatarPlayback
+	if len(got) != 1 || !bytes.Equal(testcheck.Must(json.Marshal(got[0]))(t), expected) {
+		t.Fatalf("published playback %+v, want only %+v", got, trial)
+	}
+	for _, want := range []string{trial.Test, "Chromium", "exclusive", "trial failed", "warm 192x256", "22.00 fps observed", "1 late beyond one frame", "max late 50ms"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in scorecard:\n%s", want, out.String())
+		}
 	}
 }

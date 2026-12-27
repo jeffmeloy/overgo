@@ -15,6 +15,7 @@ import (
 	"overgo/internal/binaryschema"
 	"overgo/internal/media"
 	"overgo/internal/operation"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/testcheck"
 )
 
@@ -112,7 +113,7 @@ const observeAvatarPlayback = `(async () => {
     } catch (e) { if (!signal.aborted || e.name !== "AbortError") throw e; }
     r.done = now();
     await Promise.all(r.hashes);
-    return {opened:r.opened, received:r.received, last:r.last, preload:r.preload, backlog:r.backlog, timeline:r.timeline, pending:r.pending, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
+    return {browser:navigator.userAgent, opened:r.opened, received:r.received, last:r.last, preload:r.preload, backlog:r.backlog, timeline:r.timeline, pending:r.pending, audio:r.audio, pictures:r.pictures, first:r.first, origin:r.origin, done:r.done, stale, live:r.live, peak:r.peak,
             outputEnd:r.outputEnd, cut:r.cut, silent:r.silent, held:r.held, stops:r.stops, hidden:canvas.hidden,
             closed:r.context.state === "closed", width:canvas.width, height:canvas.height};
   };
@@ -135,6 +136,7 @@ type playedPicture struct {
 
 type playedAvatar struct {
 	preview                                                         bool
+	Browser                                                         string
 	Timeline                                                        avatarTimeline
 	Audio                                                           []playedAudio
 	Pictures                                                        []playedPicture
@@ -254,9 +256,10 @@ func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, 
 const liveFPS = 24
 
 type playbackStats struct {
-	Unique, Gaps                               int
+	Unique, Gaps, Missed                       int
 	PeakBuffer, ScheduleSkew, WorstSync, Drift time.Duration
-	FPS                                        float64
+	Late, Span                                 time.Duration
+	FPS, EffectiveFPS                          float64
 }
 
 // Charge initial silence to reply latency. The source is the PCM16 recording
@@ -274,12 +277,12 @@ func (p playedAvatar) audible(line media.DecodedAudio) time.Time {
 	return time.Time{}
 }
 
-// Live conversation must also meet presentation deadlines on the host.
-// Keep these measurements visible in the shared browser lane, where other
-// jobs can delay a canvas callback independently of the Web Audio schedule.
+// Live conversation and the controlled clock must meet the same one-frame
+// deadlines. Qualification counts every slot, including the last one. The
+// observed rate counts only intervals between actual presentations.
 func (p playedAvatar) measure(line media.DecodedAudio, interrupt bool) (playbackStats, error) {
 	s, err := p.playback(line, interrupt)
-	if err == nil && (s.WorstSync > time.Second/liveFPS || s.Drift > time.Second/liveFPS || s.FPS < liveFPS) {
+	if err == nil && (s.WorstSync > time.Second/liveFPS || s.Drift > time.Second/liveFPS || s.EffectiveFPS < liveFPS) {
 		return s, fmt.Errorf("missed %d unique fps or playback deadline: %+v", liveFPS, s)
 	}
 	return s, err
@@ -357,20 +360,28 @@ func (p playedAvatar) playback(line media.DecodedAudio, interrupt bool) (s playb
 			origin = p.Origin
 		}
 		s.ScheduleSkew = max(s.ScheduleSkew, time.Duration(math.Abs(f.Clock-a.At)*1e9))
-		s.WorstSync = max(s.WorstSync, (time.Duration(f.Wall-origin)*time.Microsecond - time.Duration(a.At*1e9)).Abs())
+		offset := time.Duration(f.Wall-origin)*time.Microsecond - time.Duration(a.At*1e9)
+		s.WorstSync = max(s.WorstSync, offset.Abs())
+		s.Late = max(s.Late, offset)
+		if offset > time.Second/liveFPS {
+			s.Missed++
+		}
 		late := time.Duration(f.Wall-p.Pictures[0].Wall)*time.Microsecond - time.Duration(f.Index)*time.Second/liveFPS
 		s.Drift = max(s.Drift, late)
 	}
 	s.Unique = len(seen)
+	if len(p.Pictures) > 1 {
+		s.Span = time.Duration(p.Pictures[len(p.Pictures)-1].Wall-p.Pictures[0].Wall) * time.Microsecond
+		s.FPS = float64(s.Unique-1) / s.Span.Seconds()
+	}
 	// Measure on the original sample grid so a floating-point addition in
 	// AudioBufferSourceNode.start cannot turn a full second into a miss.
 	span := math.Round((p.Audio[want-1].At-first)*float64(rate)) + float64(rate)/liveFPS
-	s.FPS = float64(s.Unique*rate) / span
-	if s.Unique != want || s.Gaps != 0 || s.FPS < liveFPS {
+	wall := float64(s.Span.Microseconds()) * float64(rate) / 1e6
+	s.EffectiveFPS = float64(s.Unique*rate) / max(span, wall)
+	if s.Unique != want || s.Gaps != 0 || float64(s.Unique*rate)/span < liveFPS {
 		return s, fmt.Errorf("expected %d unique frames at %d fps on the audio clock: %+v", want, liveFPS, s)
 	}
-	span = max(span, float64(p.Pictures[len(p.Pictures)-1].Wall-p.Pictures[0].Wall)*float64(rate)/1e6)
-	s.FPS = float64(s.Unique*rate) / span
 	return s, nil
 }
 
@@ -429,22 +440,22 @@ func TestWebUIBrowserAvatarPlaybackClock(t *testing.T) {
 	// duration of 17 frames, as in a slow Realita decoder.
 	play := openAvatarPlayback(t, h, c.Recipe, portrait, false, fmt.Sprintf(avatarFixtureClock, 5, 4, liveFPS/2, 17000.0/liveFPS))
 	stop := play(sound, true)
-	stats, err := stop.playback(line, true)
+	stats, err := stop.measure(line, true)
 	t.Logf("interrupted after %d pictures, %d buffers scheduled, peak %d live: %+v", len(stop.Pictures), len(stop.Audio), stop.Peak, stats)
 	if err != nil {
 		t.Error(err)
 	}
 	restart := play(sound, false)
-	stats, err = restart.playback(line, false)
+	stats, err = restart.measure(line, false)
 	t.Logf("host playback %+v", stats)
 	testcheck.NoError(t, err)
-	stats, err = play(sound, false).playback(line, false)
-	if err == nil || stats.Unique != liveFPS-1 {
+	stats, err = play(sound, false).measure(line, false)
+	if err == nil || stats.Unique != liveFPS-1 || stats.FPS >= liveFPS {
 		t.Fatalf("one repeated frame: %+v, %v", stats, err)
 	}
 	long, longLine := avatarPlaybackLine(t, h, 3*liveFPS)
 	bursts := play(long, false)
-	stats = testcheck.Must(bursts.playback(longLine, false))(t)
+	stats = testcheck.Must(bursts.measure(longLine, false))(t)
 	if bursts.Preload <= liveFPS/2 || bursts.Preload >= bursts.Timeline.Frames || bursts.Backlog > 3*liveFPS {
 		t.Fatalf("burst playback %+v, started at %d of %d, peak queued %d", stats, bursts.Preload, bursts.Timeline.Frames, bursts.Backlog)
 	}
@@ -487,7 +498,7 @@ func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
 	}
 	play := openAvatarPlayback(t, h, c.Recipe, portrait, false, fmt.Sprintf(avatarFixtureClock, 0, 1, window, 1000.0*window/producerFPS))
 	p := play(sound, false)
-	stats, err := p.playback(line, false)
+	stats, err := p.measure(line, false)
 	t.Logf("producer %d fps, first to last received %s, scheduled after %s, read ahead %d, peak backlog %d, buffered playback %+v",
 		producerFPS, time.Duration(p.Last-p.Received)*time.Microsecond, time.Duration(p.First-p.Received)*time.Microsecond, p.Preload, p.Backlog, stats)
 	testcheck.NoError(t, err)
@@ -502,7 +513,7 @@ func TestWebUIBrowserLongAvatarPlayback(t *testing.T) {
 	// The same long line delivered at full speed must still apply
 	// backpressure after three seconds, even while audio starts up.
 	fast := play(sound, false)
-	stats = testcheck.Must(fast.playback(line, false))(t)
+	stats = testcheck.Must(fast.measure(line, false))(t)
 	t.Logf("unpaced source, scheduled after %s, read ahead %d, peak backlog %d, playback %+v",
 		time.Duration(fast.First-fast.Received)*time.Microsecond, fast.Preload, fast.Backlog, stats)
 	if fast.Backlog > 3*liveFPS || fast.Pictures[0].Wall >= fast.Last {
@@ -528,9 +539,37 @@ func TestAvatarPlaybackDeadlines(t *testing.T) {
 		p.Pictures = append(p.Pictures, playedPicture{Index: i, Clock: at, Wall: p.First + int64(at*1e6), Hash: fmt.Sprint(i)})
 	}
 	s := testcheck.Must(p.measure(line, false))(t)
-	if s.FPS != liveFPS || s.Unique != liveFPS {
+	if s.EffectiveFPS != liveFPS || s.Unique != liveFPS || s.Missed != 0 {
 		t.Fatalf("one second: %+v", s)
 	}
+	// A 20 ms slip fits inside the live deadline. It still slows the
+	// canvas even though Web Audio has exactly a second of scheduled PCM.
+	slow := p
+	slow.Pictures = slices.Clone(p.Pictures)
+	slow.Pictures[liveFPS-1].Wall += (20 * time.Millisecond).Microseconds()
+	delivered := testcheck.Must(slow.measure(line, false))(t)
+	elapsed := time.Duration(slow.Pictures[liveFPS-1].Wall-slow.Pictures[0].Wall) * time.Microsecond
+	if want := float64(liveFPS-1) / elapsed.Seconds(); delivered.FPS != want || delivered.EffectiveFPS != liveFPS || delivered.Missed != 0 {
+		t.Errorf("slower canvas delivered %v fps, reported %+v", want, delivered)
+	}
+	// A refused turn still reports what reached the canvas.
+	missing := slow
+	missing.Pictures = slices.Delete(slices.Clone(slow.Pictures), 1, 2)
+	lost, err := missing.measure(line, false)
+	if err == nil || lost.FPS != float64(liveFPS-2)/elapsed.Seconds() {
+		t.Errorf("missing picture: %+v, %v", lost, err)
+	}
+	slow.Done += 1e6
+	slow.Pictures[liveFPS-1].Wall += 1e6
+	late, err := slow.measure(line, false)
+	if err == nil || late.Late != delivered.Late+time.Second || late.Missed != 1 || late.EffectiveFPS >= liveFPS {
+		t.Fatalf("missed deadline: %+v, %v", late, err)
+	}
+	// The published scorecard must accept observed cadence and late
+	// deadlines separately from the rate used to qualify a live turn.
+	raw := fmt.Sprintf(`{"avatar_playback":[{"turns":[{"fps":%g,"effective_fps":%g,"late_ns":%d,"missed":%d}]}]}`,
+		late.FPS, late.EffectiveFPS, late.Late, late.Missed)
+	_ = testcheck.Must(publication.Decode[json.RawMessage]("playback", []byte(raw)))(t)
 	partial := p
 	partial.preview, partial.Pending, partial.Hidden = true, true, true
 	partial.Width, partial.Height = 192, 256

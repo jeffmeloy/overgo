@@ -47,11 +47,52 @@ type Record[Row any] struct {
 	// plan.MachineIdentity's words, which Machine does not name: a cycle under others measures every cell (cmd/validate
 	// reachedCells). None on a record published before records named it, which covers no cell of any.
 	MachineIdentity string `json:"machine_identity,omitzero"`
-	Rows            []Row  `json:"rows"`
-	Name            string `json:"-"`
+	// AvatarPlayback records real browser consumers separately from serving
+	// cells. Each trial names its own source, machine and time of observation.
+	AvatarPlayback []AvatarPlayback `json:"avatar_playback,omitempty"`
+	Rows           []Row            `json:"rows"`
+	Name           string           `json:"-"`
 	// Digest is the hex SHA-256 of the file it was read from, as published, whatever the store judges of its readings
 	// since (History): what a measurement run's record names its publication by (cmd/validate -check-cycle).
 	Digest string `json:"-"`
+}
+
+// AvatarPlayback is the native Web Audio and canvas trial kept by the model
+// lane. A failed trial still has measurements for the turns it reached.
+type AvatarPlayback struct {
+	Test    string            `json:"test"`
+	Commit  string            `json:"commit"`
+	Ended   time.Time         `json:"ended"`
+	Machine runrecord.Machine `json:"machine"`
+	Device  string            `json:"device"`
+	Browser string            `json:"browser"`
+	Hold    string            `json:"machine_hold"`
+	Recipe  artifact.ID       `json:"recipe"`
+	Failed  bool              `json:"failed"`
+	Turns   []AvatarTurn      `json:"turns"`
+}
+
+// FPS counts changes of unique picture per second from first paint to last.
+// Late and Missed count only late paints, while WorstSync includes early
+// paints. EffectiveFPS includes the last PCM slot for live qualification.
+type AvatarTurn struct {
+	Name         string        `json:"name"`
+	Audio        artifact.ID   `json:"audio"`
+	Width        int           `json:"width"`
+	Height       int           `json:"height"`
+	Samples      int           `json:"samples"`
+	Rate         int           `json:"sample_rate"`
+	Frames       int           `json:"frames"`
+	Unique       int           `json:"unique"`
+	Gaps         int           `json:"gaps"`
+	Span         time.Duration `json:"span_ns"`
+	FPS          float64       `json:"fps"`
+	EffectiveFPS float64       `json:"effective_fps"`
+	Target       int           `json:"target_fps"`
+	Late         time.Duration `json:"late_ns"`
+	Missed       int           `json:"missed"`
+	WorstSync    time.Duration `json:"worst_sync_ns"`
+	Drift        time.Duration `json:"drift_ns"`
 }
 
 // Directory is where the scorecards of the store at root are published.

@@ -12,17 +12,6 @@
       "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
       "steps": [
         {
-          "id": "playback-clock",
-          "title": "Keep avatar playback correctness deterministic and publish observed delivery rate and lateness separately.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarPlaybackClock$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAvatarPlaybackDeadlines$'",
-          "files": [
-            "internal/server",
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "Exercise the browser, HTTP and Web Audio path. Retain exact frame order, unique pixels, PCM grid, cancellation, restart, burst and bounded backlog checks. Inject late, missing and repeated frames on a controlled clock. Record live FPS and deadlines with workload and environment in the scorecard. Keep the real 24 fps qualification for live use. Compare unchanged-tree refusals under host load."
-        },
-        {
           "id": "early-findings",
           "title": "Report all independent rule violations together and surface expensive Go test refusals sooner.",
           "verify": "go test -count=1 ./internal/landing -run '^TestGateReportsIndependentFindingsOnce$'",
@@ -166,7 +155,6 @@
           ],
           "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure.",
           "depends_on": [
-            "commit-pace/playback-clock",
             "browser-and-host-pace/browser-cost"
           ]
         },

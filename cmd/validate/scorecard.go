@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,8 +18,10 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -27,6 +30,8 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/scorecard/publication"
+	"overgo/internal/strictjson"
 )
 
 // scorecardHeadings names each scorecard column the way a user reads it.
@@ -100,6 +105,12 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		return err
 	}
 	current.MachineIdentity = plan.MachineIdentity()
+	if !baseline {
+		current.AvatarPlayback, err = avatarPlayback(ctx, root, current.Machine)
+		if err != nil {
+			return err
+		}
+	}
 	var phase *plan.MeasurementPhase
 	var chosen []string
 	if publish {
@@ -175,6 +186,54 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	}
 	_, err = fmt.Fprintf(output, "\nPublished %s: nothing moved since the previous record.\n", path)
 	return err
+}
+
+// The model lane and loop -run-tests already keep each test's whole output,
+// including the first failed run beside its latest run. Read only the named
+// native browser trials. A controlled browser fixture has no live reading.
+func avatarPlayback(ctx context.Context, root string, machine runrecord.Machine) ([]publication.AvatarPlayback, error) {
+	trunk, err := processlock.RepositoryTrunkOf(ctx, root)
+	if err != nil || trunk.Checkout() == "" {
+		return nil, err
+	}
+	const pkg = "./internal/server"
+	dir := filepath.Join(processlock.TestOutput.Path(trunk), gomodule.Declared(root), pkg)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var trials []publication.AvatarPlayback
+	for _, file := range files {
+		test, ok := strings.CutSuffix(file.Name(), ".txt")
+		test = strings.TrimSuffix(test, ".failed")
+		if !ok || test == "" || !landing.PlaybackDeadline(pkg, test) {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(data)) {
+			raw, found := strings.CutPrefix(line, "=== ATTR  "+test+" avatar-playback ")
+			if !found {
+				continue
+			}
+			var trial publication.AvatarPlayback
+			if err := strictjson.Decode(strings.NewReader(raw), &trial); err != nil {
+				return nil, fmt.Errorf("avatar playback in %s: %w", file.Name(), err)
+			}
+			if trial.Test != test || trial.Ended.IsZero() || trial.Browser == "" || trial.Device == "" || !trial.Recipe.Valid() || len(trial.Turns) == 0 {
+				return nil, fmt.Errorf("incomplete avatar playback in %s", file.Name())
+			}
+			if trial.Machine == machine && gitauthority.ValidObjectID(trial.Commit) {
+				trials = append(trials, trial)
+			}
+		}
+	}
+	return trials, nil
 }
 
 // baselineRows excludes unrelated observations from a historical publication.
@@ -850,6 +909,19 @@ func printScorecard(ctx context.Context, record scorecard.Record, root string, o
 			}
 		}
 		table.WriteString("\n")
+	}
+	for _, trial := range record.AvatarPlayback {
+		fmt.Fprintf(&table, "\nAvatar playback %s at %.12s, %s, %s, %s, %s, machine hold %q",
+			trial.Test, trial.Commit, trial.Ended.Format(time.RFC3339), trial.Machine, trial.Device, trial.Browser, trial.Hold)
+		if trial.Failed {
+			table.WriteString(" (trial failed)")
+		}
+		table.WriteByte('\n')
+		for _, turn := range trial.Turns {
+			fmt.Fprintf(&table, "- %s %dx%d, %d samples at %d Hz, %d unique of %d paints in %s, %.2f fps observed, %.2f effective (target %d), %d late beyond one frame, max late %s, sync error %s, drift %s, %d PCM gaps\n",
+				turn.Name, turn.Width, turn.Height, turn.Samples, turn.Rate, turn.Unique, turn.Frames, turn.Span,
+				turn.FPS, turn.EffectiveFPS, turn.Target, turn.Missed, turn.Late, turn.WorstSync, turn.Drift, turn.Gaps)
+		}
 	}
 	text := table.String() + share
 	if len(gaps) != 0 {

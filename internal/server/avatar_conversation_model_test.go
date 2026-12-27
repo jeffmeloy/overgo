@@ -15,6 +15,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/gitauthority"
 	"overgo/internal/heldfile"
 	"overgo/internal/inference"
 	"overgo/internal/media"
@@ -25,7 +26,9 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/servingtest"
 	"overgo/internal/servingtest/activated"
 	"overgo/internal/speechrecognition"
@@ -157,6 +160,21 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 		speech = activated.Capability(t, h.repository, filepath.Join(roots.Models, "pocket-tts"), recipe.TaskSpeech).ID
 	}
 	play := openAvatarPlayback(t, h, listed[0].Recipe, portrait, preview, "")
+	trial := publication.AvatarPlayback{
+		Test: t.Name(), Device: card.Name, Recipe: listed[0].Recipe, Hold: os.Getenv(quietmachine.HeldEnvironment),
+		Machine: testcheck.Must(runrecord.ThisMachine())(t),
+	}
+	commit, clean, err := gitauthority.CleanHead(ctx, testcheck.RepoRoot(t))
+	testcheck.NoError(t, err)
+	if clean {
+		trial.Commit = commit
+	}
+	t.Cleanup(func() {
+		if len(trial.Turns) != 0 {
+			trial.Ended, trial.Failed = time.Now(), t.Failed()
+			t.Attr("avatar-playback", string(testcheck.Must(json.Marshal(trial))(t)))
+		}
+	})
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(
 		t, modeltest.Directory(t, "Qwen3.5-4B-f16.gguf"), recipe.PlacementHybrid,
 		modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative,
@@ -259,6 +277,16 @@ func checkAvatarConversation(t *testing.T, preview bool, liveDeadline time.Durat
 		line, _, err := media.DecodeAudio(ctx, wave.Data, uint64(len(wave.Data)))
 		testcheck.NoError(t, err)
 		stats, err := p.measure(line, turn.interrupt)
+		trial.Browser = p.Browser
+		if stats.Span > 0 {
+			trial.Turns = append(trial.Turns, publication.AvatarTurn{
+				Name: turn.name, Audio: wave.Descriptor.ID, Width: p.Width, Height: p.Height,
+				Samples: len(line.Samples), Rate: int(line.Format.SampleRate), Frames: len(p.Pictures),
+				Unique: stats.Unique, Gaps: stats.Gaps, Span: stats.Span, FPS: stats.FPS,
+				EffectiveFPS: stats.EffectiveFPS, Target: liveFPS, Late: stats.Late,
+				Missed: stats.Missed, WorstSync: stats.WorstSync, Drift: stats.Drift,
+			})
+		}
 		if err != nil {
 			t.Errorf("%s: %v", turn.name, err)
 		}

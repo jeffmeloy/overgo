@@ -22,7 +22,8 @@ func TestDerivedQualityRunsWithoutPerformanceQualification(t *testing.T) {
 	defer session.Close()
 	hosted := session.(*hostedSession)
 	// Reuse the local suite orchestration with a CPU fixture runtime.
-	native := nativeSession{store: hosted.store, campaign: hosted.campaign, model: declaration.Model}
+	var native nativeSession
+	native.store, native.campaign, native.model = hosted.store, hosted.campaign, declaration.Model
 	fixture := testcheck.Must(os.ReadFile(filepath.Join(root, "internal", "dataset", "testdata", "mmlu-dev.arrow")))(t)
 	cache := t.TempDir()
 	target := filepath.Join(cache, "cais___mmlu", "abstract_algebra", "0.0.0", "aa11", "mmlu-test.arrow")

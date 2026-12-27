@@ -459,7 +459,7 @@ func judgeSession(store, answers *overgodb.Store, value manifest, read answerer,
 	}
 	keepJudgedAnswers(campaign)
 	return &projectionSession{
-		nativeSession: nativeSession{store: store, campaign: campaign, model: identity.Model, commit: value.CodeCommit},
+		nativeSession: nativeSession{campaignSession: campaignSession{store, campaign, identity.Model}},
 		projected:     runtime.projected,
 	}, nil
 }

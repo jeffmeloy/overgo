@@ -148,9 +148,8 @@ func openTabularSession(ctx context.Context, store *overgodb.Store, value manife
 // the records it publishes bind that recipe, so the scorecard reads them as
 // the recipe's held-out quality.
 type capabilitySession struct {
-	store    *overgodb.Store
-	release  func(context.Context) error
-	campaign *evaluation.Campaign
+	campaignSession
+	release func(context.Context) error
 }
 
 // openCapabilitySession binds a campaign over the runtime load opens to the
@@ -205,7 +204,7 @@ func openCapabilitySession(
 		return nil, errors.Join(err, release(ctx))
 	}
 	campaign.WithPrompting(evaluation.PromptingRawCompletion)
-	return &capabilitySession{store: store, release: release, campaign: campaign}, nil
+	return &capabilitySession{campaignSession: campaignSession{store, campaign, modelID}, release: release}, nil
 }
 
 // capabilityEnvironment names where a capability session of task does its
@@ -350,11 +349,6 @@ func openPathCapability(ctx context.Context, store *overgodb.Store, value manife
 		runtime, err := load(request.Path)
 		return runtime, func(context.Context) error { return nil }, err
 	})
-}
-
-// Evaluate campaigns the suite file under the recipe's authorities.
-func (s *capabilitySession) Evaluate(ctx context.Context, path string) error {
-	return evaluateSuiteFile(ctx, s.campaign, path)
 }
 
 // Close releases the runtime and the session's store.

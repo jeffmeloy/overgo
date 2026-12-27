@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/benchmarkrecord"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
@@ -78,37 +79,31 @@ type options struct {
 type benchmarkOptions = options
 
 type runMetrics struct {
-	Run                      int      `json:"run"`
-	PromptDigest             string   `json:"prompt_digest"`
-	OutputDigests            []string `json:"output_digests"`
-	PromptTokens             int      `json:"prompt_tokens"`
-	CachedPromptTokens       int      `json:"cached_prompt_tokens"`
-	OutputTokens             int      `json:"output_tokens"`
-	HostLogitTokens          int      `json:"host_logit_tokens"`
-	DeviceSelectedTokens     int      `json:"device_selected_tokens"`
-	DeviceTopKTokens         int      `json:"device_top_k_tokens"`
-	PromptMilliseconds       float64  `json:"prompt_ms"`
-	PromptTokensPerSecond    float64  `json:"prompt_tokens_per_second"`
-	TTFTMilliseconds         float64  `json:"ttft_ms"`
-	TotalMilliseconds        float64  `json:"total_ms"`
-	DecodeMilliseconds       float64  `json:"decode_ms"`
-	EndToEndTokensPerSecond  float64  `json:"end_to_end_tokens_per_second"`
-	DecodeTokensPerSecond    float64  `json:"decode_tokens_per_second"`
-	KernelLaunches           uint64   `json:"custom_kernel_launches"`
-	StreamSynchronizations   uint64   `json:"stream_synchronizations"`
-	HostToDeviceCopies       uint64   `json:"host_to_device_copies"`
-	HostToDeviceBytes        uint64   `json:"host_to_device_bytes"`
-	DeviceToHostCopies       uint64   `json:"device_to_host_copies"`
-	DeviceToHostBytes        uint64   `json:"device_to_host_bytes"`
-	DeviceToDeviceCopies     uint64   `json:"device_to_device_copies"`
-	DeviceToDeviceBytes      uint64   `json:"device_to_device_bytes"`
-	DeviceMemsets            uint64   `json:"device_memsets"`
-	DeviceMemsetBytes        uint64   `json:"device_memset_bytes"`
-	GraphInstantiations      uint64   `json:"graph_instantiations"`
-	GraphUpdates             uint64   `json:"graph_updates"`
-	GraphLaunches            uint64   `json:"graph_launches"`
-	KernelLaunchesPerToken   float64  `json:"custom_kernel_launches_per_output_token"`
-	SynchronizationsPerToken float64  `json:"stream_synchronizations_per_output_token"`
+	Run                     int      `json:"run"`
+	PromptDigest            string   `json:"prompt_digest"`
+	OutputDigests           []string `json:"output_digests"`
+	PromptTokens            int      `json:"prompt_tokens"`
+	CachedPromptTokens      int      `json:"cached_prompt_tokens"`
+	OutputTokens            int      `json:"output_tokens"`
+	HostLogitTokens         int      `json:"host_logit_tokens"`
+	DeviceSelectedTokens    int      `json:"device_selected_tokens"`
+	DeviceTopKTokens        int      `json:"device_top_k_tokens"`
+	PromptMilliseconds      float64  `json:"prompt_ms"`
+	PromptTokensPerSecond   float64  `json:"prompt_tokens_per_second"`
+	TTFTMilliseconds        float64  `json:"ttft_ms"`
+	TotalMilliseconds       float64  `json:"total_ms"`
+	DecodeMilliseconds      float64  `json:"decode_ms"`
+	EndToEndTokensPerSecond float64  `json:"end_to_end_tokens_per_second"`
+	DecodeTokensPerSecond   float64  `json:"decode_tokens_per_second"`
+	KernelLaunches          uint64   `json:"custom_kernel_launches"`
+	StreamSynchronizations  uint64   `json:"stream_synchronizations"`
+	HostToDeviceCopies      uint64   `json:"host_to_device_copies"`
+	HostToDeviceBytes       uint64   `json:"host_to_device_bytes"`
+	DeviceToHostCopies      uint64   `json:"device_to_host_copies"`
+	DeviceToHostBytes       uint64   `json:"device_to_host_bytes"`
+	benchmarkrecord.DeviceOperations
+	KernelLaunchesPerToken   float64 `json:"custom_kernel_launches_per_output_token"`
+	SynchronizationsPerToken float64 `json:"stream_synchronizations_per_output_token"`
 }
 
 type summaryMetrics struct {
@@ -305,7 +300,7 @@ func runBenchmark(ctx context.Context, args []string) error {
 	var candidateResult *benchmarkResult
 	var pairFirst []string
 	reading, err := landing.Measuring(ctx, os.Stderr, func() error {
-		result, candidateResult, pairFirst, err = profileArms(options, prompts)
+		result, candidateResult, pairFirst, err = profileArms(ctx, options, prompts)
 		return err
 	})
 	if err != nil {
@@ -333,7 +328,7 @@ func runBenchmark(ctx context.Context, args []string) error {
 }
 
 // profileArms starts profiling after admission so queue time stays outside the sample.
-func profileArms(options options, prompts []string) (benchmarkResult, *benchmarkResult, []string, error) {
+func profileArms(ctx context.Context, options options, prompts []string) (benchmarkResult, *benchmarkResult, []string, error) {
 	if options.CPUProfile != "" {
 		profile, profileErr := os.Create(options.CPUProfile)
 		if profileErr != nil {
@@ -345,16 +340,13 @@ func profileArms(options options, prompts []string) (benchmarkResult, *benchmark
 		}
 		defer pprof.StopCPUProfile()
 	}
-	return measureArms(options, prompts, nil)
+	return measureArms(ctx, options, prompts)
 }
 
 // measureArms loads the model, measures the baseline arm and, when a
 // comparison factor is set, the candidate arm interleaved with it, and
 // returns the validated results and which arm ran first in each pair.
-// loaded, when given, hears the result's identity once the model is loaded
-// and before any run, so a crash while measuring still says what it was
-// measuring.
-func measureArms(options options, prompts []string, loaded func(benchmarkResult)) (benchmarkResult, *benchmarkResult, []string, error) {
+func measureArms(ctx context.Context, options options, prompts []string) (benchmarkResult, *benchmarkResult, []string, error) {
 	cuda, err := driver.Open()
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
@@ -376,7 +368,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	}
 	openOptions := modelcli.BuildOpenOptions(options.Device, options.LoRA, 1)
 	runner, err := modelcli.OpenRunner(
-		context.Background(), roots.Store, roots.ResolveModelPath(options.Model), openOptions,
+		ctx, roots.Store, roots.ResolveModelPath(options.Model), openOptions,
 	)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
@@ -413,12 +405,6 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
-	if loaded != nil {
-		loaded(benchmarkResult{
-			ModelID: runner.ModelID(), RecipeID: description.Identity.Recipe, WorkloadDigest: benchmarkWorkloadDigest(prompts),
-			OptionsDigest: optionsDigest, EnvironmentID: environment.ID, ModelName: runner.ModelProperties().Name,
-		})
-	}
 	loadDuration, err := loadStarted.Elapsed()
 	if err != nil {
 		return benchmarkResult{}, nil, nil, fmt.Errorf("benchmark load measurement: %w", err)
@@ -441,7 +427,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 		prompt := prompts[promptIndex]
 		ids := promptIDs[promptIndex]
 		if arm.BatchSequences > 0 {
-			return executeContinuousBatch(context.Background(), runner, arm, ids, prompt, index)
+			return executeContinuousBatch(ctx, runner, arm, ids, prompt, index)
 		}
 		generation, samplerErr := benchmarkGenerationOptions(arm)
 		if samplerErr != nil {
@@ -467,7 +453,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 			}
 			return timing.token()
 		}
-		_, _, generationErr := runner.Generate(context.Background(), prompt, generation)
+		_, _, generationErr := runner.Generate(ctx, prompt, generation)
 		total, ttft, decode, timingErr := timing.finish()
 		if generationErr != nil {
 			return runMetrics{}, generationErr
@@ -479,49 +465,12 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 		if statsErr != nil {
 			return runMetrics{}, statsErr
 		}
-		execution := subtractExecutionStats(afterExecution, beforeExecution)
 		metrics := runMetrics{
-			Run:                    index,
-			PromptDigest:           benchmarkPromptDigest(prompt),
-			OutputDigests:          []string{outputDigest.sum()},
-			PromptTokens:           len(ids),
-			CachedPromptTokens:     promptEvaluation.Cached,
-			OutputTokens:           outputTokens,
-			HostLogitTokens:        hostLogitTokens,
-			DeviceSelectedTokens:   deviceSelectedTokens,
-			PromptMilliseconds:     float64(promptEvaluation.Duration) / float64(time.Millisecond),
-			TTFTMilliseconds:       float64(ttft) / float64(time.Millisecond),
-			TotalMilliseconds:      float64(total) / float64(time.Millisecond),
-			DecodeMilliseconds:     float64(decode) / float64(time.Millisecond),
-			KernelLaunches:         execution.KernelLaunches,
-			StreamSynchronizations: execution.StreamSynchronizations,
-			HostToDeviceCopies:     execution.HostToDeviceCopies,
-			HostToDeviceBytes:      execution.HostToDeviceBytes,
-			DeviceToHostCopies:     execution.DeviceToHostCopies,
-			DeviceToHostBytes:      execution.DeviceToHostBytes,
-			DeviceToDeviceCopies:   execution.DeviceToDeviceCopies,
-			DeviceToDeviceBytes:    execution.DeviceToDeviceBytes,
-			DeviceMemsets:          execution.DeviceMemsets,
-			DeviceMemsetBytes:      execution.DeviceMemsetBytes,
-			GraphInstantiations:    execution.GraphInstantiations,
-			GraphUpdates:           execution.GraphUpdates,
-			GraphLaunches:          execution.GraphLaunches,
+			Run: index, PromptDigest: benchmarkPromptDigest(prompt), OutputDigests: []string{outputDigest.sum()},
+			PromptTokens: len(ids), OutputTokens: outputTokens,
+			HostLogitTokens: hostLogitTokens, DeviceSelectedTokens: deviceSelectedTokens,
 		}
-		uncachedPromptTokens := promptEvaluation.Tokens - promptEvaluation.Cached
-		if uncachedPromptTokens > 0 && promptEvaluation.Duration > 0 {
-			metrics.PromptTokensPerSecond = float64(uncachedPromptTokens) / promptEvaluation.Duration.Seconds()
-		}
-		if outputTokens > 0 {
-			metrics.KernelLaunchesPerToken = float64(execution.KernelLaunches) / float64(outputTokens)
-			metrics.SynchronizationsPerToken = float64(execution.StreamSynchronizations) / float64(outputTokens)
-		}
-		if total > 0 {
-			metrics.EndToEndTokensPerSecond = float64(outputTokens) / total.Seconds()
-		}
-		if outputTokens > 1 && decode > 0 {
-			metrics.DecodeTokensPerSecond = float64(outputTokens-1) / decode.Seconds()
-		}
-		return metrics, nil
+		return metrics.measured(promptEvaluation, total, ttft, decode, beforeExecution, afterExecution), nil
 	}
 	var candidate benchmarkOptions
 	var candidateWarmups, candidateRuns []runMetrics
@@ -644,23 +593,42 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	return result, &candidateResult, pairFirst, nil
 }
 
-func subtractExecutionStats(after, before devicestats.ExecutionStats) devicestats.ExecutionStats {
-	return devicestats.ExecutionStats{
-		KernelLaunches:          after.KernelLaunches - before.KernelLaunches,
-		StreamSynchronizations:  after.StreamSynchronizations - before.StreamSynchronizations,
-		ContextSynchronizations: after.ContextSynchronizations - before.ContextSynchronizations,
-		HostToDeviceCopies:      after.HostToDeviceCopies - before.HostToDeviceCopies,
-		HostToDeviceBytes:       after.HostToDeviceBytes - before.HostToDeviceBytes,
-		DeviceToHostCopies:      after.DeviceToHostCopies - before.DeviceToHostCopies,
-		DeviceToHostBytes:       after.DeviceToHostBytes - before.DeviceToHostBytes,
-		DeviceToDeviceCopies:    after.DeviceToDeviceCopies - before.DeviceToDeviceCopies,
-		DeviceToDeviceBytes:     after.DeviceToDeviceBytes - before.DeviceToDeviceBytes,
-		DeviceMemsets:           after.DeviceMemsets - before.DeviceMemsets,
-		DeviceMemsetBytes:       after.DeviceMemsetBytes - before.DeviceMemsetBytes,
-		GraphInstantiations:     after.GraphInstantiations - before.GraphInstantiations,
-		GraphUpdates:            after.GraphUpdates - before.GraphUpdates,
-		GraphLaunches:           after.GraphLaunches - before.GraphLaunches,
+// Each output digest represents one sequence. The first token of every
+// sequence belongs to TTFT, and only uncached input contributes to prompt
+// throughput. PromptTokens retains the full tokenized request.
+func (m runMetrics) measured(prompt modelapi.PromptEvaluation, total, ttft, decode time.Duration, before, after devicestats.ExecutionStats) runMetrics {
+	m.CachedPromptTokens = prompt.Cached
+	m.PromptMilliseconds = float64(prompt.Duration) / float64(time.Millisecond)
+	m.TTFTMilliseconds = float64(ttft) / float64(time.Millisecond)
+	m.TotalMilliseconds = float64(total) / float64(time.Millisecond)
+	m.DecodeMilliseconds = float64(decode) / float64(time.Millisecond)
+	m.KernelLaunches = after.KernelLaunches - before.KernelLaunches
+	m.StreamSynchronizations = after.StreamSynchronizations - before.StreamSynchronizations
+	m.HostToDeviceCopies = after.HostToDeviceCopies - before.HostToDeviceCopies
+	m.HostToDeviceBytes = after.HostToDeviceBytes - before.HostToDeviceBytes
+	m.DeviceToHostCopies = after.DeviceToHostCopies - before.DeviceToHostCopies
+	m.DeviceToHostBytes = after.DeviceToHostBytes - before.DeviceToHostBytes
+	m.DeviceToDeviceCopies = after.DeviceToDeviceCopies - before.DeviceToDeviceCopies
+	m.DeviceToDeviceBytes = after.DeviceToDeviceBytes - before.DeviceToDeviceBytes
+	m.DeviceMemsets = after.DeviceMemsets - before.DeviceMemsets
+	m.DeviceMemsetBytes = after.DeviceMemsetBytes - before.DeviceMemsetBytes
+	m.GraphInstantiations = after.GraphInstantiations - before.GraphInstantiations
+	m.GraphUpdates = after.GraphUpdates - before.GraphUpdates
+	m.GraphLaunches = after.GraphLaunches - before.GraphLaunches
+	if uncached := prompt.Tokens - prompt.Cached; uncached > 0 && prompt.Duration > 0 {
+		m.PromptTokensPerSecond = float64(uncached) / prompt.Duration.Seconds()
 	}
+	if m.OutputTokens > 0 {
+		m.KernelLaunchesPerToken = float64(m.KernelLaunches) / float64(m.OutputTokens)
+		m.SynchronizationsPerToken = float64(m.StreamSynchronizations) / float64(m.OutputTokens)
+	}
+	if total > 0 {
+		m.EndToEndTokensPerSecond = float64(m.OutputTokens) / total.Seconds()
+	}
+	if tokens := m.OutputTokens - len(m.OutputDigests); tokens > 0 && decode > 0 {
+		m.DecodeTokensPerSecond = float64(tokens) / decode.Seconds()
+	}
+	return m
 }
 
 func executeContinuousBatch(
@@ -760,7 +728,6 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	execution := subtractExecutionStats(afterExecution, beforeExecution)
 	promptTokens := len(prompt) * options.BatchSequences
 	digests := make([]string, len(outputDigests))
 	for index, digest := range outputDigests {
@@ -769,17 +736,6 @@ func executeContinuousBatch(
 	metrics := runMetrics{
 		Run: index, PromptDigest: benchmarkPromptDigest(promptText), OutputDigests: digests,
 		PromptTokens: promptTokens, OutputTokens: outputTokens,
-		PromptMilliseconds: float64(ttft) / float64(time.Millisecond),
-		TTFTMilliseconds:   float64(ttft) / float64(time.Millisecond),
-		TotalMilliseconds:  float64(total) / float64(time.Millisecond),
-		DecodeMilliseconds: float64(decode) / float64(time.Millisecond),
-		KernelLaunches:     execution.KernelLaunches, StreamSynchronizations: execution.StreamSynchronizations,
-		HostToDeviceCopies: execution.HostToDeviceCopies, HostToDeviceBytes: execution.HostToDeviceBytes,
-		DeviceToHostCopies: execution.DeviceToHostCopies, DeviceToHostBytes: execution.DeviceToHostBytes,
-		DeviceToDeviceCopies: execution.DeviceToDeviceCopies, DeviceToDeviceBytes: execution.DeviceToDeviceBytes,
-		DeviceMemsets: execution.DeviceMemsets, DeviceMemsetBytes: execution.DeviceMemsetBytes,
-		GraphInstantiations: execution.GraphInstantiations,
-		GraphUpdates:        execution.GraphUpdates, GraphLaunches: execution.GraphLaunches,
 	}
 	switch {
 	case deviceGreedy:
@@ -789,19 +745,9 @@ func executeContinuousBatch(
 	default:
 		metrics.HostLogitTokens = outputTokens
 	}
-	if ttft > 0 {
-		metrics.PromptTokensPerSecond = float64(promptTokens) / ttft.Seconds()
-	}
-	if outputTokens > 0 {
-		metrics.KernelLaunchesPerToken = float64(execution.KernelLaunches) / float64(outputTokens)
-		metrics.SynchronizationsPerToken = float64(execution.StreamSynchronizations) / float64(outputTokens)
-		metrics.EndToEndTokensPerSecond = float64(outputTokens) / total.Seconds()
-	}
-	decodeTokens := outputTokens - options.BatchSequences
-	if decodeTokens > 0 && decode > 0 {
-		metrics.DecodeTokensPerSecond = float64(decodeTokens) / decode.Seconds()
-	}
-	return metrics, nil
+	// A continuous batch evaluates the whole prompt in its first step.
+	evaluation := modelapi.PromptEvaluation{Tokens: promptTokens, Duration: ttft}
+	return metrics.measured(evaluation, total, ttft, decode, beforeExecution, afterExecution), nil
 }
 
 func summarizeRuns(runs []runMetrics) summaryMetrics {

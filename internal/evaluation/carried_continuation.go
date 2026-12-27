@@ -91,15 +91,11 @@ type carriedObservation struct {
 // loss with the memory the document wrote, with the two losses and the
 // standard error of the gain over the documents.
 type carriedContinuationReport struct {
-	ID           artifact.ID          `json:"-"`
-	Version      uint16               `json:"version"`
-	Plan         artifact.ID          `json:"plan"`
-	Dataset      artifact.ID          `json:"dataset"`
-	Observations []carriedObservation `json:"observations"`
-	CarriedGain  float64              `json:"carried_gain"`
-	GainError    float64              `json:"carried_gain_error"`
-	CarriedLoss  float64              `json:"carried_loss"`
-	ResetLoss    float64              `json:"reset_loss"`
+	caseReport[carriedObservation]
+	CarriedGain float64 `json:"carried_gain"`
+	GainError   float64 `json:"carried_gain_error"`
+	CarriedLoss float64 `json:"carried_loss"`
+	ResetLoss   float64 `json:"reset_loss"`
 }
 
 // compileCarriedContinuation validates and identifies the suite.
@@ -143,28 +139,30 @@ func evaluateCarriedContinuation(
 	if err != nil {
 		return carriedContinuationReport{}, err
 	}
-	report := carriedContinuationReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
+	var report carriedContinuationReport
 	gains := make([]RecordScore, 0, len(compiled.suite.Cases))
 	documents := float64(len(compiled.suite.Cases))
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
-	for _, testCase := range compiled.suite.Cases {
-		carried, reset, err := scorer.ScoreCarried(ctx, testCase.Text, compiled.suite.Chunks, compiled.suite.Opening)
-		if err != nil {
-			return carriedContinuationReport{}, fmt.Errorf("evaluation: carried-continuation case %q: %w", testCase.Name, err)
-		}
-		if !carried.Valid() || !reset.Valid() || carried.LogProbability > 0 || reset.LogProbability > 0 {
-			return carriedContinuationReport{}, fmt.Errorf("evaluation: carried-continuation case %q: the scores are not finite likelihoods", testCase.Name)
-		}
-		opening := uint64(compiled.suite.Opening)
-		if carried.Tokens != opening || reset.Tokens != opening {
-			return carriedContinuationReport{}, fmt.Errorf("evaluation: carried-continuation case %q scored %d carried and %d reset tokens, want %d in each opening", testCase.Name, carried.Tokens, reset.Tokens, opening)
-		}
-		observation := carriedObservation{Name: testCase.Name, CarriedLoss: -carried.LogProbability / float64(opening), ResetLoss: -reset.LogProbability / float64(opening)}
-		report.Observations = append(report.Observations, observation)
-		gains = append(gains, RecordScore{Record: testCase.Name, Value: observation.ResetLoss - observation.CarriedLoss})
-		report.CarriedLoss += observation.CarriedLoss / documents
-		report.ResetLoss += observation.ResetLoss / documents
-		progress.advance()
+	report.caseReport, err = observeCases(ctx, plan, artifact.InitialDocumentVersion, compiled.suite.Source, compiled.suite.Cases,
+		func(testCase CarriedContinuationCase) (carriedObservation, error) {
+			carried, reset, err := scorer.ScoreCarried(ctx, testCase.Text, compiled.suite.Chunks, compiled.suite.Opening)
+			if err != nil {
+				return carriedObservation{}, fmt.Errorf("evaluation: carried-continuation case %q: %w", testCase.Name, err)
+			}
+			if !carried.Valid() || !reset.Valid() || carried.LogProbability > 0 || reset.LogProbability > 0 {
+				return carriedObservation{}, fmt.Errorf("evaluation: carried-continuation case %q: the scores are not finite likelihoods", testCase.Name)
+			}
+			opening := uint64(compiled.suite.Opening)
+			if carried.Tokens != opening || reset.Tokens != opening {
+				return carriedObservation{}, fmt.Errorf("evaluation: carried-continuation case %q scored %d carried and %d reset tokens, want %d in each opening", testCase.Name, carried.Tokens, reset.Tokens, opening)
+			}
+			observation := carriedObservation{Name: testCase.Name, CarriedLoss: -carried.LogProbability / float64(opening), ResetLoss: -reset.LogProbability / float64(opening)}
+			gains = append(gains, RecordScore{Record: testCase.Name, Value: observation.ResetLoss - observation.CarriedLoss})
+			report.CarriedLoss += observation.CarriedLoss / documents
+			report.ResetLoss += observation.ResetLoss / documents
+			return observation, nil
+		})
+	if err != nil {
+		return carriedContinuationReport{}, err
 	}
 	report.CarriedGain, report.GainError = report.ResetLoss-report.CarriedLoss, meanError(gains)
 	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, carriedContinuationReportContract, report); err != nil {

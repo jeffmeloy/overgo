@@ -117,14 +117,10 @@ type speechRoundTripObservation struct {
 }
 
 type speechRoundTripReport struct {
-	ID            artifact.ID                  `json:"-"`
-	Version       uint16                       `json:"version"`
-	Plan          artifact.ID                  `json:"plan"`
-	Dataset       artifact.ID                  `json:"dataset"`
-	Observations  []speechRoundTripObservation `json:"observations"`
-	Errors        uint64                       `json:"errors"`
-	Words         uint64                       `json:"words"`
-	WordErrorRate float64                      `json:"word_error_rate"`
+	caseReport[speechRoundTripObservation]
+	Errors        uint64  `json:"errors"`
+	Words         uint64  `json:"words"`
+	WordErrorRate float64 `json:"word_error_rate"`
 }
 
 // compileSpeechRoundTrip validates and identifies the suite.
@@ -204,23 +200,25 @@ func evaluateSpeechRoundTrip(
 	if err != nil {
 		return speechRoundTripReport{}, err
 	}
-	report := speechRoundTripReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
-	for _, testCase := range compiled.suite.Cases {
-		transcript, err := speaker.RoundTrip(ctx, testCase.Text, compiled.suite.Voice, compiled.suite.Seed)
-		if err != nil {
-			return speechRoundTripReport{}, fmt.Errorf("evaluation: speech-round-trip case %q: %w", testCase.Name, err)
-		}
-		reference := strings.Fields(normalizeTranscription(testCase.Text, compiled.normalization))
-		heard := strings.Fields(normalizeTranscription(transcript, compiled.normalization))
-		observation := speechRoundTripObservation{
-			Name: testCase.Name, Transcript: strings.ToValidUTF8(transcript, string(unicode.ReplacementChar)),
-			Errors: uint64(sequenceEditDistance(reference, heard)), Words: uint64(len(reference)),
-		}
-		report.Observations = append(report.Observations, observation)
-		report.Errors += observation.Errors
-		report.Words += observation.Words
-		progress.advance()
+	var report speechRoundTripReport
+	report.caseReport, err = observeCases(ctx, plan, artifact.InitialDocumentVersion, compiled.suite.Source, compiled.suite.Cases,
+		func(testCase SpeechRoundTripCase) (speechRoundTripObservation, error) {
+			transcript, err := speaker.RoundTrip(ctx, testCase.Text, compiled.suite.Voice, compiled.suite.Seed)
+			if err != nil {
+				return speechRoundTripObservation{}, fmt.Errorf("evaluation: speech-round-trip case %q: %w", testCase.Name, err)
+			}
+			reference := strings.Fields(normalizeTranscription(testCase.Text, compiled.normalization))
+			heard := strings.Fields(normalizeTranscription(transcript, compiled.normalization))
+			observation := speechRoundTripObservation{
+				Name: testCase.Name, Transcript: strings.ToValidUTF8(transcript, string(unicode.ReplacementChar)),
+				Errors: uint64(sequenceEditDistance(reference, heard)), Words: uint64(len(reference)),
+			}
+			report.Errors += observation.Errors
+			report.Words += observation.Words
+			return observation, nil
+		})
+	if err != nil {
+		return speechRoundTripReport{}, err
 	}
 	report.WordErrorRate = float64(report.Errors) / float64(report.Words)
 	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, speechRoundTripReportContract, report); err != nil {

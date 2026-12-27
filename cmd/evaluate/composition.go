@@ -105,7 +105,7 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 		return fail(err)
 	}
 	return &projectionSession{
-		nativeSession: nativeSession{store: store, campaign: campaign, model: identity.Model, commit: value.CodeCommit},
+		nativeSession: nativeSession{campaignSession: campaignSession{store, campaign, identity.Model}},
 		projected:     runtime.projected, source: card,
 	}, nil
 }

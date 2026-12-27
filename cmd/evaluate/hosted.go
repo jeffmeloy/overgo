@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -34,9 +32,7 @@ func (hostedRuntime) ShapeChatPrompt(prompt string) (string, error) { return pro
 // reproducible, and the model's definition binds the provider profile
 // and the relay recipe where a local model's architecture would stand.
 type hostedSession struct {
-	store    *overgodb.Store
-	campaign *evaluation.Campaign
-	model    artifact.ID
+	campaignSession
 }
 
 func openHostedSession(ctx context.Context, store *overgodb.Store, value manifest, reference string) (evaluationSession, error) {
@@ -81,12 +77,7 @@ func openHostedSession(ctx context.Context, store *overgodb.Store, value manifes
 		return nil, err
 	}
 	campaign.WithPrompting(evaluation.PromptingHostedChat)
-	return &hostedSession{store: store, campaign: campaign, model: modelID}, nil
-}
-
-// Evaluate campaigns the suite file under the hosted authorities.
-func (s *hostedSession) Evaluate(ctx context.Context, path string) error {
-	return evaluateSuiteFile(ctx, s.campaign, path)
+	return &hostedSession{campaignSession{store, campaign, modelID}}, nil
 }
 
 // EvaluateDerived campaigns the store's multiple-choice suites (the ones
@@ -94,29 +85,12 @@ func (s *hostedSession) Evaluate(ctx context.Context, path string) error {
 // not taken. No prompt template is published and no long-form admission
 // runs: neither belongs to a model without local weights.
 func (s *hostedSession) EvaluateDerived(ctx context.Context, family string) error {
-	suites, skipped, err := evaluation.DeriveStoreSuiteFamily(ctx, s.store, s.campaign.Authorities(), family)
-	if err != nil {
-		return err
-	}
-	domains, declared, err := modelartifact.EvalDomains(ctx, s.store, s.model)
-	if err != nil {
-		return err
-	}
-	suites = evaluation.FilterSuitesForDomains(suites, domains, declared)
-	if len(suites) == 0 {
-		fmt.Printf("model domains %v admit no derived suite; nothing to evaluate\n", domains)
-		return nil
-	}
-	selected, err := campaignDerivedSuites(ctx, s.campaign, suites, skipped, family, func(descriptor evaluation.SuiteDescriptor) string {
+	return s.evaluateDerived(ctx, family, func(descriptor evaluation.SuiteDescriptor) string {
 		if descriptor.Kind != evaluation.MultipleChoiceKind {
 			return "a hosted model scores multiple choice through the generated-letter protocol only"
 		}
 		return ""
 	})
-	if err != nil {
-		return err
-	}
-	return familyFilterOutcome(selected, declared, domains, family)
 }
 
 // Close releases the session's store.

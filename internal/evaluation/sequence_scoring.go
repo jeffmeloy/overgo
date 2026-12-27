@@ -56,12 +56,7 @@ type sequenceScoringSuite struct {
 }
 
 // sequenceScoringPlan is the compiled suite with its authorities.
-type sequenceScoringPlan struct {
-	identity artifact.ID
-	dataset  artifact.ID
-	split    artifact.ID
-	suite    sequenceScoringSuite
-}
+type sequenceScoringPlan = kindPlan[sequenceScoringSuite]
 
 // sequenceObservation is one scored sequence.
 type sequenceObservation struct {
@@ -74,14 +69,10 @@ type sequenceObservation struct {
 // sequenceScoringReport aggregates held-out likelihoods: mean NLL per
 // token across every scored token, and its exponential as perplexity.
 type sequenceScoringReport struct {
-	ID              artifact.ID           `json:"-"`
-	Version         uint16                `json:"version"`
-	Plan            artifact.ID           `json:"plan"`
-	Dataset         artifact.ID           `json:"dataset"`
-	Observations    []sequenceObservation `json:"observations"`
-	TokensScored    uint64                `json:"tokens_scored"`
-	MeanNLLPerToken float64               `json:"mean_nll_per_token"`
-	Perplexity      float64               `json:"perplexity"`
+	caseReport[sequenceObservation]
+	TokensScored    uint64  `json:"tokens_scored"`
+	MeanNLLPerToken float64 `json:"mean_nll_per_token"`
+	Perplexity      float64 `json:"perplexity"`
 }
 
 // compileSequenceScoring validates and identifies the suite.
@@ -101,11 +92,7 @@ func compileSequenceScoring(suite sequenceScoringSuite) (sequenceScoringPlan, er
 		}
 		names[testCase.Name] = struct{}{}
 	}
-	identity, dataset, split, err := suiteIdentities(suite, suite.Cases)
-	if err != nil {
-		return sequenceScoringPlan{}, err
-	}
-	return sequenceScoringPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
+	return identifyKind(suite, suite.Cases)
 }
 
 // bindSequenceScoring binds the compiled suite to its authorities.
@@ -125,39 +112,37 @@ func evaluateSequenceScoring(
 	if ctx == nil || repository == nil || scorer == nil || compiled.identity != plan.body.CaseProfile {
 		return sequenceScoringReport{}, errors.New("evaluation: sequence-scoring authority differs")
 	}
-	contents, err := compiled.contents()
+	err := publishSuiteDataset(ctx, repository, plan, compiled.dataset, compiled.split, compiled.suite.Cases, sequenceScoringDatasetContract, sequenceScoringSplitContract)
 	if err != nil {
 		return sequenceScoringReport{}, err
 	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
-		return sequenceScoringReport{}, err
-	}
-	report := sequenceScoringReport{
-		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset,
-	}
+	var report sequenceScoringReport
 	// The model's declared scoring prefix shapes pure-sequence input --
 	// a hybrid DNA tokenizer scores inside its declared region, exactly
 	// the trained format; models without a declaration score from the
 	// empty context.
 	prefix := runtimeScoringPrefix(scorer)
 	var totalNLL float64
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
-	for _, testCase := range compiled.suite.Cases {
-		scores, err := scorer.ScoreContinuations(ctx, prefix, []string{testCase.Text})
-		if err != nil {
-			return sequenceScoringReport{}, err
-		}
-		progress.advance()
-		if len(scores) != 1 || scores[0].Tokens == 0 || scores[0].LogProbability > 0 ||
-			math.IsNaN(scores[0].LogProbability) || math.IsInf(scores[0].LogProbability, 0) {
-			return sequenceScoringReport{}, errors.New("evaluation: sequence score is not a finite likelihood")
-		}
-		report.Observations = append(report.Observations, sequenceObservation{
-			Name: testCase.Name, Group: testCase.Group,
-			LogProbability: scores[0].LogProbability, Tokens: scores[0].Tokens,
+	report.caseReport, err = observeCases(ctx, plan, artifact.InitialDocumentVersion, compiled.suite.Source, compiled.suite.Cases,
+		func(testCase sequenceScoringCase) (sequenceObservation, error) {
+			scores, err := scorer.ScoreContinuations(ctx, prefix, []string{testCase.Text})
+			if err != nil {
+				return sequenceObservation{}, err
+			}
+			if len(scores) != 1 || scores[0].Tokens == 0 || scores[0].LogProbability > 0 ||
+				math.IsNaN(scores[0].LogProbability) || math.IsInf(scores[0].LogProbability, 0) {
+				return sequenceObservation{}, errors.New("evaluation: sequence score is not a finite likelihood")
+			}
+			observation := sequenceObservation{
+				Name: testCase.Name, Group: testCase.Group,
+				LogProbability: scores[0].LogProbability, Tokens: scores[0].Tokens,
+			}
+			totalNLL -= scores[0].LogProbability
+			report.TokensScored += scores[0].Tokens
+			return observation, nil
 		})
-		totalNLL -= scores[0].LogProbability
-		report.TokensScored += scores[0].Tokens
+	if err != nil {
+		return sequenceScoringReport{}, err
 	}
 	report.MeanNLLPerToken = totalNLL / float64(report.TokensScored)
 	report.Perplexity = math.Exp(report.MeanNLLPerToken)
@@ -168,12 +153,6 @@ func evaluateSequenceScoring(
 		return sequenceScoringReport{}, err
 	}
 	return report, nil
-}
-
-func (p sequenceScoringPlan) contents() ([]artifact.Content, error) {
-	return datasetContents(
-		p.dataset, p.split, p.suite.Cases, sequenceScoringDatasetContract, sequenceScoringSplitContract,
-	)
 }
 
 // sequenceScoringMetrics report likelihood quality: lower is better

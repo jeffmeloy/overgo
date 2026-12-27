@@ -53,6 +53,36 @@ func publishSuiteDataset(
 	return publishPlanAuthorities(ctx, repository, plan, contents)
 }
 
+// caseReport is the common prefix of the stored reports for suites with
+// one observation per case. Each suite appends its own totals and metrics.
+type caseReport[O any] struct {
+	ID           artifact.ID `json:"-"`
+	Version      uint16      `json:"version"`
+	Plan         artifact.ID `json:"plan"`
+	Dataset      artifact.ID `json:"dataset"`
+	Observations []O         `json:"observations"`
+}
+
+// observeCases runs suites whose score is computed over the completed
+// observations. Each task owns its denominator and the request it sends.
+// Check between requests even when the runtime itself takes no context.
+func observeCases[C, O any](ctx context.Context, plan Plan, version uint16, source string, cases []C, observe func(C) (O, error)) (caseReport[O], error) {
+	progress := trackProgress(ctx, source, len(cases))
+	observations := make([]O, len(cases))
+	for i, c := range cases {
+		if err := ctx.Err(); err != nil {
+			return caseReport[O]{}, err
+		}
+		observation, err := observe(c)
+		if err != nil {
+			return caseReport[O]{}, err
+		}
+		observations[i] = observation
+		progress.advance()
+	}
+	return caseReport[O]{Version: version, Plan: plan.Identity(), Dataset: plan.Dataset(), Observations: observations}, ctx.Err()
+}
+
 // publishReport identifies a suite's report, publishes it through the campaign ledger and returns its identity.
 func publishReport[T any](
 	ctx context.Context, repository artifact.Repository, plan, dataset artifact.ID,

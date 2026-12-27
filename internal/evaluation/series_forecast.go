@@ -66,13 +66,9 @@ type seriesForecastObservation struct {
 }
 
 type seriesForecastReport struct {
-	ID                artifact.ID                 `json:"-"`
-	Version           uint16                      `json:"version"`
-	Plan              artifact.ID                 `json:"plan"`
-	Dataset           artifact.ID                 `json:"dataset"`
-	Observations      []seriesForecastObservation `json:"observations"`
-	Steps             uint64                      `json:"steps"`
-	MeanAbsoluteError float64                     `json:"mean_absolute_error"`
+	caseReport[seriesForecastObservation]
+	Steps             uint64  `json:"steps"`
+	MeanAbsoluteError float64 `json:"mean_absolute_error"`
 }
 
 // compileSeriesForecast validates and identifies the suite.
@@ -117,25 +113,28 @@ func evaluateSeriesForecast(
 	if err != nil {
 		return seriesForecastReport{}, err
 	}
-	report := seriesForecastReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
+	var report seriesForecastReport
 	var total float64
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
-	for _, testCase := range compiled.suite.Cases {
-		forecast, err := forecaster.Forecast(testCase.Context, len(testCase.Target))
-		if err != nil {
-			return seriesForecastReport{}, fmt.Errorf("evaluation: series-forecast case %q: %w", testCase.Name, err)
-		}
-		if len(forecast) != len(testCase.Target) || !checked.AllFinite32(forecast) {
-			return seriesForecastReport{}, fmt.Errorf("evaluation: series-forecast case %q: the forecast holds %d finite steps of the %d asked", testCase.Name, len(forecast), len(testCase.Target))
-		}
-		var errorSum float64
-		for step, value := range testCase.Target {
-			errorSum += math.Abs(float64(forecast[step]) - float64(value))
-		}
-		report.Observations = append(report.Observations, seriesForecastObservation{Name: testCase.Name, MeanAbsoluteError: errorSum / float64(len(testCase.Target))})
-		total += errorSum
-		report.Steps += uint64(len(testCase.Target))
-		progress.advance()
+	report.caseReport, err = observeCases(ctx, plan, artifact.InitialDocumentVersion, compiled.suite.Source, compiled.suite.Cases,
+		func(testCase SeriesForecastCase) (seriesForecastObservation, error) {
+			forecast, err := forecaster.Forecast(testCase.Context, len(testCase.Target))
+			if err != nil {
+				return seriesForecastObservation{}, fmt.Errorf("evaluation: series-forecast case %q: %w", testCase.Name, err)
+			}
+			if len(forecast) != len(testCase.Target) || !checked.AllFinite32(forecast) {
+				return seriesForecastObservation{}, fmt.Errorf("evaluation: series-forecast case %q: the forecast holds %d finite steps of the %d asked", testCase.Name, len(forecast), len(testCase.Target))
+			}
+			var errorSum float64
+			for step, value := range testCase.Target {
+				errorSum += math.Abs(float64(forecast[step]) - float64(value))
+			}
+			observation := seriesForecastObservation{Name: testCase.Name, MeanAbsoluteError: errorSum / float64(len(testCase.Target))}
+			total += errorSum
+			report.Steps += uint64(len(testCase.Target))
+			return observation, nil
+		})
+	if err != nil {
+		return seriesForecastReport{}, err
 	}
 	report.MeanAbsoluteError = total / float64(report.Steps)
 	if report.ID, err = publishReport(ctx, repository, report.Plan, report.Dataset, seriesForecastReportContract, report); err != nil {

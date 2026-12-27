@@ -86,7 +86,7 @@ type readings struct {
 const (
 	readingsRecords  = "records.txt"
 	readingsVerdicts = "verdicts.txt"
-	// evaluatedLine opens the line a judged suite prints with the record it committed (evaluateSuiteFile).
+	// evaluatedLine opens the line a judged suite prints with the record it committed (campaignSession.Evaluate).
 	evaluatedLine = "evaluation "
 	evaluatedOf   = " of "
 )

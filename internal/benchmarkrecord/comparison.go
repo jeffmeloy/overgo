@@ -73,6 +73,19 @@ func (identity BenchmarkIdentity) Comparison(configuration BenchmarkConfiguratio
 	}{identity, configuration, protocol})
 }
 
+// DeviceOperations counts copies and fills within the device and work
+// submitted through graphs. Both run and comparison records carry these
+// counters in this order, separate from transfers to and from the host.
+type DeviceOperations struct {
+	DeviceToDeviceCopies uint64 `json:"device_to_device_copies"`
+	DeviceToDeviceBytes  uint64 `json:"device_to_device_bytes"`
+	DeviceMemsets        uint64 `json:"device_memsets"`
+	DeviceMemsetBytes    uint64 `json:"device_memset_bytes"`
+	GraphInstantiations  uint64 `json:"graph_instantiations"`
+	GraphUpdates         uint64 `json:"graph_updates"`
+	GraphLaunches        uint64 `json:"graph_launches"`
+}
+
 // BenchmarkObservation is a raw measured run, not a summary or an estimate.
 type BenchmarkObservation struct {
 	PromptDigest            string   `json:"prompt_digest"`
@@ -89,20 +102,14 @@ type BenchmarkObservation struct {
 	DecodeTokensPerSecond   float64  `json:"decode_tokens_per_second"`
 	HostToDeviceCopies      uint64   `json:"host_to_device_copies"`
 	DeviceToHostCopies      uint64   `json:"device_to_host_copies"`
-	DeviceToDeviceCopies    uint64   `json:"device_to_device_copies"`
-	DeviceToDeviceBytes     uint64   `json:"device_to_device_bytes"`
-	DeviceMemsets           uint64   `json:"device_memsets"`
-	DeviceMemsetBytes       uint64   `json:"device_memset_bytes"`
-	GraphInstantiations     uint64   `json:"graph_instantiations"`
-	GraphUpdates            uint64   `json:"graph_updates"`
-	GraphLaunches           uint64   `json:"graph_launches"`
-	TotalMilliseconds       float64  `json:"total_ms"`
-	TTFTMilliseconds        float64  `json:"ttft_ms"`
-	DecodeMilliseconds      float64  `json:"decode_ms"`
-	KernelLaunches          uint64   `json:"kernel_launches"`
-	StreamSynchronizations  uint64   `json:"stream_synchronizations"`
-	HostToDeviceBytes       uint64   `json:"host_to_device_bytes"`
-	DeviceToHostBytes       uint64   `json:"device_to_host_bytes"`
+	DeviceOperations
+	TotalMilliseconds      float64 `json:"total_ms"`
+	TTFTMilliseconds       float64 `json:"ttft_ms"`
+	DecodeMilliseconds     float64 `json:"decode_ms"`
+	KernelLaunches         uint64  `json:"kernel_launches"`
+	StreamSynchronizations uint64  `json:"stream_synchronizations"`
+	HostToDeviceBytes      uint64  `json:"host_to_device_bytes"`
+	DeviceToHostBytes      uint64  `json:"device_to_host_bytes"`
 }
 
 // BenchmarkPair retains one alternating-order pair of raw observations.

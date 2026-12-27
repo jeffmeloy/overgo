@@ -36,33 +36,50 @@ func executeModel(ctx context.Context, value manifest, request modelRequest, ope
 	if ctx == nil || open == nil || len(request.Suites) == 0 && request.Family == "" {
 		return errors.New("evaluate: incomplete model worker")
 	}
+	return runSession(ctx, value, request, open)
+}
+
+// runSession also serves -all, where a request without suites or a family
+// asks for all derived suites. Manifest requests are checked by executeModel.
+func runSession(ctx context.Context, value manifest, request modelRequest, open sessionOpener) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	session, err := open(ctx, value, request)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, session.Close()) }()
 	for _, suite := range request.Suites {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := session.Evaluate(ctx, suite); err != nil {
-			return errors.Join(err, session.Close())
+			return err
 		}
 	}
-	if request.Family != "" {
-		derived, ok := session.(derivedEvaluator)
-		if !ok {
-			return errors.Join(errors.New("evaluate: this model's session campaigns no derived suites"), session.Close())
-		}
-		if err := derived.EvaluateDerived(ctx, request.Family); err != nil {
-			return errors.Join(err, session.Close())
-		}
+	if len(request.Suites) > 0 && request.Family == "" {
+		return nil
 	}
-	return session.Close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	derived, ok := session.(derivedEvaluator)
+	if !ok {
+		return errors.New("evaluate: this model's session campaigns no derived suites")
+	}
+	return derived.EvaluateDerived(ctx, request.Family)
+}
+
+type campaignSession struct {
+	store    *overgodb.Store
+	campaign *evaluation.Campaign
+	model    artifact.ID
 }
 
 type nativeSession struct {
-	store    *overgodb.Store
-	runner   *inference.Runner
-	campaign *evaluation.Campaign
-	model    artifact.ID
-	commit   string
+	campaignSession
+	runner *inference.Runner
 }
 
 func openEvaluationSession(ctx context.Context, value manifest, request modelRequest) (evaluationSession, error) {
@@ -73,60 +90,44 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 	if err != nil {
 		return nil, err
 	}
-	fail := func(cause error) (evaluationSession, error) {
-		return nil, errors.Join(cause, store.Close())
-	}
-	if remoteprovider.IsRemoteLocation(request.Path) {
-		session, err := openHostedSession(ctx, store, value, request.Path)
-		if err != nil {
-			return fail(err)
-		}
-		return session, nil
-	}
-	session, thoughtBank, err := openThoughtBankSession(ctx, store, value, request.Path)
+	session, err := openModelSession(ctx, store, value, request)
 	if err != nil {
-		return fail(err)
+		return nil, errors.Join(err, store.Close())
 	}
-	if thoughtBank {
-		return session, nil
+	return session, nil
+}
+
+func openModelSession(ctx context.Context, store *overgodb.Store, value manifest, request modelRequest) (evaluationSession, error) {
+	if remoteprovider.IsRemoteLocation(request.Path) {
+		return openHostedSession(ctx, store, value, request.Path)
 	}
-	if request.Task != "" {
+	if session, thoughtBank, err := openThoughtBankSession(ctx, store, value, request.Path); err != nil || thoughtBank {
+		return session, err
+	}
+	switch {
+	case request.Task != "":
 		open, known := capabilitySessions()[request.Task]
 		if !known {
-			return fail(fmt.Errorf("evaluate: task %q has no capability session", request.Task))
+			return nil, fmt.Errorf("evaluate: task %q has no capability session", request.Task)
 		}
-		session, err := open(ctx, store, value, request)
-		if err != nil {
-			return fail(err)
-		}
-		return session, nil
-	}
-	if request.Encoder != "" {
-		session, err := openCompositionSession(ctx, store, value, request)
-		if err != nil {
-			return fail(err)
-		}
-		return session, nil
-	}
-	if request.Projector != "" {
-		session, err := openProjectionInto(ctx, store, store, value, request)
-		if err != nil {
-			return fail(err)
-		}
-		return session, nil
+		return open(ctx, store, value, request)
+	case request.Encoder != "":
+		return openCompositionSession(ctx, store, value, request)
+	case request.Projector != "":
+		return openProjectionInto(ctx, store, store, value, request)
 	}
 	runner, err := modelcli.OpenRunner(ctx, value.Repository, request.Path, inference.OpenOptions{DeviceOrdinal: value.Device})
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil {
-		return fail(errors.Join(err, runner.Close()))
+		return nil, errors.Join(err, runner.Close())
 	}
 	identity := description.Identity
 	environment, err := processReading().onCard(value.Device)
 	if err != nil {
-		return fail(errors.Join(err, runner.Close()))
+		return nil, errors.Join(err, runner.Close())
 	}
 	campaign, err := nativeCampaign(store, identity, value, environment, func(chatShaped bool) evaluation.Runtime {
 		if chatShaped {
@@ -135,9 +136,9 @@ func openEvaluationSession(ctx context.Context, value manifest, request modelReq
 		return runner
 	})
 	if err != nil {
-		return fail(errors.Join(err, runner.Close()))
+		return nil, errors.Join(err, runner.Close())
 	}
-	return &nativeSession{store: store, runner: runner, campaign: campaign, model: identity.Model, commit: value.CodeCommit}, nil
+	return &nativeSession{campaignSession: campaignSession{store, campaign, identity.Model}, runner: runner}, nil
 }
 
 // nativeCampaign is the campaign a local model's session answers under: environment, the prompting the manifest
@@ -233,24 +234,20 @@ func (r chatShapedRuntime) ScoreContinuations(
 	return r.Runner.ScoreContinuations(ctx, prompt, candidates)
 }
 
-func (s *nativeSession) Evaluate(ctx context.Context, path string) error {
-	return evaluateSuiteFile(ctx, s.campaign, path)
-}
-
-// evaluateSuiteFile compiles the suite file under the campaign's
+// Evaluate compiles the suite file under the campaign's
 // authorities and campaigns it; every session evaluates named suites
 // this way. It prints the evaluation record it committed for the suite,
 // which a readings campaign reads (evaluatedRecord).
-func evaluateSuiteFile(ctx context.Context, campaign *evaluation.Campaign, path string) error {
+func (s *campaignSession) Evaluate(ctx context.Context, path string) error {
 	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}
-	compiled, err := campaign.CompileSuite(ctx, data)
+	compiled, err := s.campaign.CompileSuite(ctx, data)
 	if err != nil {
 		return fmt.Errorf("evaluate: compile suite %q: %w", path, err)
 	}
-	result, err := campaign.Evaluate(evaluation.WithProgress(ctx, printProgress), compiled)
+	result, err := s.campaign.Evaluate(evaluation.WithProgress(ctx, printProgress), compiled)
 	if err != nil {
 		return err
 	}

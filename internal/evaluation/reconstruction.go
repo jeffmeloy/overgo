@@ -111,13 +111,9 @@ type reconstructionObservation struct {
 }
 
 type reconstructionReport struct {
-	ID           artifact.ID                 `json:"-"`
-	Version      uint16                      `json:"version"`
-	Plan         artifact.ID                 `json:"plan"`
-	Dataset      artifact.ID                 `json:"dataset"`
-	Observations []reconstructionObservation `json:"observations"`
-	LevelError   float64                     `json:"mean_squared_level_error"`
-	LatentShare  float64                     `json:"latent_share"`
+	caseReport[reconstructionObservation]
+	LevelError  float64 `json:"mean_squared_level_error"`
+	LatentShare float64 `json:"latent_share"`
 }
 
 // compileReconstruction validates and identifies the suite.
@@ -183,23 +179,26 @@ func evaluateReconstruction(
 	if err != nil {
 		return reconstructionReport{}, err
 	}
-	report := reconstructionReport{Version: artifact.SecondDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
+	var report reconstructionReport
 	var total, sourceValues, latentValues float64
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
-	for _, testCase := range compiled.suite.Cases {
-		trip, err := reconstructor.Reconstruct(ctx, testCase, compiled.suite.Cut)
-		if err != nil {
-			return reconstructionReport{}, fmt.Errorf("evaluation: reconstruction case %q: %w", testCase.Name, err)
-		}
-		levelError, err := MeanSquaredLevelError(trip.Source, trip.Output)
-		if err != nil || trip.LatentValues <= 0 {
-			return reconstructionReport{}, fmt.Errorf("evaluation: reconstruction case %q: a latent of %d values: %w", testCase.Name, trip.LatentValues, err)
-		}
-		report.Observations = append(report.Observations, reconstructionObservation{Name: testCase.Name, LevelError: levelError})
-		total += levelError
-		sourceValues += float64(len(trip.Source))
-		latentValues += float64(trip.LatentValues)
-		progress.advance()
+	report.caseReport, err = observeCases(ctx, plan, artifact.SecondDocumentVersion, compiled.suite.Source, compiled.suite.Cases,
+		func(testCase ReconstructionCase) (reconstructionObservation, error) {
+			trip, err := reconstructor.Reconstruct(ctx, testCase, compiled.suite.Cut)
+			if err != nil {
+				return reconstructionObservation{}, fmt.Errorf("evaluation: reconstruction case %q: %w", testCase.Name, err)
+			}
+			levelError, err := MeanSquaredLevelError(trip.Source, trip.Output)
+			if err != nil || trip.LatentValues <= 0 {
+				return reconstructionObservation{}, fmt.Errorf("evaluation: reconstruction case %q: a latent of %d values: %w", testCase.Name, trip.LatentValues, err)
+			}
+			observation := reconstructionObservation{Name: testCase.Name, LevelError: levelError}
+			total += levelError
+			sourceValues += float64(len(trip.Source))
+			latentValues += float64(trip.LatentValues)
+			return observation, nil
+		})
+	if err != nil {
+		return reconstructionReport{}, err
 	}
 	report.LevelError = total / float64(len(report.Observations))
 	report.LatentShare = latentValues / sourceValues

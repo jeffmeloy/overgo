@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
@@ -94,9 +96,26 @@ func TestSubtractExecutionStats(t *testing.T) {
 	after.StreamSynchronizations += want.StreamSynchronizations
 	after.HostToDeviceBytes += want.HostToDeviceBytes
 	after.DeviceToDeviceBytes += want.DeviceToDeviceBytes
-	got := subtractExecutionStats(after, before)
-	if got != want {
-		t.Fatalf("delta = %+v, want %+v", got, want)
+	for _, tc := range []struct {
+		digests                []string
+		prompt                 modelapi.PromptEvaluation
+		promptRate, decodeRate float64
+	}{
+		{[]string{"one"}, modelapi.PromptEvaluation{Tokens: 8, Cached: 5, Duration: 125 * time.Millisecond}, 24, 4},
+		{[]string{"one", "two"}, modelapi.PromptEvaluation{Tokens: 8, Duration: 250 * time.Millisecond}, 32, 2 / 0.75},
+	} {
+		run := runMetrics{PromptTokens: 8, OutputTokens: 4, HostLogitTokens: 4, OutputDigests: tc.digests}
+		run = run.measured(tc.prompt, time.Second, 250*time.Millisecond, 750*time.Millisecond, before, after)
+		got := benchmarkObservation(run)
+		if got.KernelLaunches != want.KernelLaunches || got.StreamSynchronizations != want.StreamSynchronizations ||
+			got.HostToDeviceBytes != want.HostToDeviceBytes || got.DeviceToDeviceBytes != want.DeviceToDeviceBytes ||
+			run.KernelLaunchesPerToken != 1.75 || run.SynchronizationsPerToken != 0.5 ||
+			got.PromptTokens != 8 || got.CachedPromptTokens != tc.prompt.Cached || got.PromptMilliseconds != float64(tc.prompt.Duration.Milliseconds()) ||
+			got.TotalMilliseconds != 1000 || got.TTFTMilliseconds != 250 || got.DecodeMilliseconds != 750 ||
+			got.PromptTokensPerSecond != tc.promptRate || got.DecodeTokensPerSecond != tc.decodeRate || got.EndToEndTokensPerSecond != 4 ||
+			!slices.Equal(got.TokenDigests, tc.digests) {
+			t.Fatalf("run %+v yielded observation %+v", run, got)
+		}
 	}
 }
 

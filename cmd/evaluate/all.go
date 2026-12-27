@@ -201,18 +201,7 @@ func runAllWorkerPass(ctx context.Context, repository string, device int, family
 	if err := clioptions.Ready(); err != nil {
 		return err
 	}
-	session, err := openEvaluationSession(ctx, shared, modelRequest{Path: modelPath, Suites: []string{"derived"}})
-	if err != nil {
-		return err
-	}
-	derived, ok := session.(derivedEvaluator)
-	if !ok {
-		return errors.Join(errors.New("evaluate: derived evaluation needs a session over the store's suites"), session.Close())
-	}
-	if err := derived.EvaluateDerived(ctx, family); err != nil {
-		return errors.Join(err, session.Close())
-	}
-	return session.Close()
+	return runSession(ctx, shared, modelRequest{Path: modelPath, Family: family}, openEvaluationSession)
 }
 
 // derivedEvaluator: a session that campaigns the store's derived suites.
@@ -273,6 +262,10 @@ func (s *nativeSession) EvaluateDerived(ctx context.Context, family string) erro
 			fmt.Printf("published prompt template: scoring prefix %q\n", prefix)
 		}
 	}
+	return s.evaluateDerived(ctx, family, nil)
+}
+
+func (s *campaignSession) evaluateDerived(ctx context.Context, family string, admit func(evaluation.SuiteDescriptor) string) error {
 	suites, skipped, domains, declared, err := derivedSuites(ctx, s.store, s.campaign, s.model, family)
 	if err != nil {
 		return err
@@ -283,7 +276,7 @@ func (s *nativeSession) EvaluateDerived(ctx context.Context, family string) erro
 	}
 	// Quality runs retain their own budget and acceptance. Performance
 	// qualification remains the long-form owner's separate obligation.
-	selected, err := campaignDerivedSuites(ctx, s.campaign, suites, skipped, family, nil)
+	selected, err := campaignDerivedSuites(ctx, s.campaign, suites, skipped, family, admit)
 	if err != nil {
 		return err
 	}

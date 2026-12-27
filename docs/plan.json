@@ -127,18 +127,6 @@
       "title": "Reduce repeated runtime and result mapping across evaluation, projection and inference.",
       "steps": [
         {
-          "id": "evaluate-runtime-and-reports",
-          "title": "Share evaluated-task execution and benchmark observation fields.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestEvaluationRuntimeReports$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "cmd/benchmark",
-            "internal/benchmarkrecord"
-          ],
-          "rationale": "Consolidate duplicated session setup, execution, cancellation and result construction. Preserve typed task differences, benchmark schema, metric units, exclusions and denominators. Compare reports and requests with existing fixtures."
-        },
-        {
           "id": "projector-runner-table",
           "title": "Use one projector dispatch table for shared specification and runner behavior.",
           "verify": "go test -count=1 ./internal/projector -run '^TestProjectorRunnerContracts$'",

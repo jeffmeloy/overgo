@@ -71,10 +71,7 @@ func validateBenchmarkResult(result benchmarkResult) error {
 			return errors.New("benchmark: adapter identity is unbound")
 		}
 	}
-	optionsDigest, err := benchmarkOptionsDigest(options{Tokens: result.TokensPerSequence, Runs: result.RequestedRuns,
-		Warmup: result.RequestedWarmup, CachePrompt: result.CachePrompt, BatchSequences: result.BatchSequences,
-		ContextShift: result.ContextShift, Speculative: result.Speculative, Temperature: result.Temperature,
-		TopK: result.TopK, DeviceTopK: result.DeviceTopK}, result.AdapterIDs)
+	optionsDigest, err := benchmarkResultConfiguration(result).Digest()
 	if err != nil || result.OptionsDigest != optionsDigest {
 		return errors.Join(err, errors.New("benchmark: options digest differs from measured configuration"))
 	}

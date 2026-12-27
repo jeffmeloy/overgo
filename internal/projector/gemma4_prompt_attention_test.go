@@ -43,7 +43,7 @@ func TestGemma4TowerCausalMediaPrompts(t *testing.T) {
 			program := compileGemma4ImageProgram(source)
 			images := testcheck.Must(executeImagePromptPlan(t.Context(), gemma4PromptTokenizer{}, []image.Image{picture, picture}, []string{"", "", "Count."}, program.Default, program.Encode))(t)
 			media := compileGemma4MediaProgram(source)
-			mixed := testcheck.Must(media.History(t.Context(), gemma4PromptTokenizer{}, []modelapi.MediaInput{{Kind: modelapi.MediaImage, Image: picture}, {Kind: modelapi.MediaAudio, Audio: []float32{1}}}, []string{"before", "between", "after"}))(t)
+			mixed := testcheck.Must(dispatchPrograms(program, media).media(t.Context(), gemma4PromptTokenizer{}, []modelapi.MediaInput{{Kind: modelapi.MediaImage, Image: picture}, {Kind: modelapi.MediaAudio, Audio: []float32{1}}}, []string{"before", "between", "after"}))(t)
 			video := testcheck.Must(media.Video(t.Context(), gemma4PromptTokenizer{}, []image.Image{picture, picture}, "", "Describe.", 1, false))(t)
 			for name, prompt := range map[string]modelapi.MultimodalPrompt{"images": images, "mixed": mixed, "video": video} {
 				if len(prompt.Embeddings) == 0 || len(prompt.TokenIDs) == 0 {

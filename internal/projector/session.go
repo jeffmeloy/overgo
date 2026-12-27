@@ -19,6 +19,7 @@ type audioPromptFunc func(context.Context, modelapi.ImageTokenizer, []float32, s
 type mediaHistoryPromptFunc func(context.Context, modelapi.ImageTokenizer, []modelapi.MediaInput, []string) (modelapi.MultimodalPrompt, error)
 
 type promptDispatch struct {
+	memory          *imageMemory
 	images          imagesPromptFunc
 	video           videoPromptFunc
 	audio           audioPromptFunc
@@ -100,7 +101,10 @@ func OpenActiveSession(
 
 func (s *compiledSession) Capabilities() modelapi.ProjectorCapabilities { return s.capabilities }
 
-func (s *compiledSession) Close() error { return s.source.Close() }
+func (s *compiledSession) Close() error {
+	s.ImageMemory(true)
+	return s.source.Close()
+}
 
 // DeviceMemoryStats observes the session's own allocations. With resetPeak,
 // the returned observation ends the preceding window and a new window starts

@@ -11,6 +11,7 @@ import (
 
 	"fmt"
 
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 
@@ -64,8 +65,8 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 	}
 	if len(body.Messages) != 1 ||
 		body.Messages[0].Role != modelapi.ChatRoleUser ||
-		len(body.Messages[0].Media) == 0 || len(body.Messages[0].Media) > 8 {
-		return nativePrompt{}, errors.New("multimodal chat requires one user message with one to eight media items")
+		len(body.Messages[0].Media) == 0 || len(body.Messages[0].Media) > media.MaxPromptItems {
+		return nativePrompt{}, fmt.Errorf("multimodal chat requires one user message with 1 to %d media items", media.MaxPromptItems)
 	}
 	if len(body.Tools) != 0 || strictjson.HasValue(body.ToolChoice) || body.ParallelTools != nil {
 		return nativePrompt{}, errors.New("multimodal chat cannot use tools")
@@ -184,8 +185,8 @@ func (h *Handler) parseChatMultimodalPrompt(
 		return nativePrompt{}, errors.New("multimodal chat requires n=1")
 	}
 	mediaCount := chatMediaCount(body.Messages)
-	if len(body.Messages) == 0 || mediaCount == 0 || mediaCount > 8 {
-		return nativePrompt{}, errors.New("multimodal chat requires one to eight media items")
+	if len(body.Messages) == 0 || mediaCount == 0 || mediaCount > media.MaxPromptItems {
+		return nativePrompt{}, fmt.Errorf("multimodal chat requires 1 to %d media items", media.MaxPromptItems)
 	}
 	if body.AddPrompt != nil && !*body.AddPrompt {
 		return nativePrompt{}, errors.New("multimodal chat requires add_generation_prompt")

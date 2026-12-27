@@ -91,8 +91,8 @@ func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawM
 	if document.PromptString == "" {
 		return nativePrompt{}, errors.New("prompt_string must not be empty")
 	}
-	if len(document.MultimodalData) == 0 || len(document.MultimodalData) > 8 {
-		return nativePrompt{}, errors.New("multimodal prompt requires one to eight media items")
+	if len(document.MultimodalData) == 0 || len(document.MultimodalData) > media.MaxPromptItems {
+		return nativePrompt{}, fmt.Errorf("multimodal prompt requires 1 to %d media items", media.MaxPromptItems)
 	}
 	if strings.Count(document.PromptString, nativeMediaMarker) != len(document.MultimodalData) {
 		return nativePrompt{}, errors.New("prompt_string media marker count must match multimodal_data")
@@ -349,7 +349,7 @@ func validateMultimodalImages(data [][]byte) error {
 			return fmt.Errorf("multimodal_data image %d pixel count exceeds limit", index)
 		}
 		totalPixels += pixels
-		if totalPixels > maxRequestImagePixels {
+		if totalPixels > media.MaxPromptImagePixels {
 			return errors.New("multimodal images exceed aggregate pixel limit")
 		}
 	}
@@ -527,7 +527,7 @@ func validateVideoFrames(frames []image.Image) error {
 			return fmt.Errorf("server: video frame %d pixel count exceeds limit", index)
 		}
 		totalPixels += pixels
-		if totalPixels > maxRequestImagePixels {
+		if totalPixels > media.MaxPromptImagePixels {
 			return errors.New("server: video frames exceed aggregate pixel limit")
 		}
 	}

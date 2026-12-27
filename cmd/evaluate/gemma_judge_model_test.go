@@ -17,6 +17,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
+	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -102,42 +103,99 @@ func TestGemmaTwelveReadsPicturesAsTheHostPathDid(t *testing.T) {
 	t.Logf("gemma-4-12B-it: a text prompt of %d tokens read in %s", textTokens, (read / 4).Round(time.Millisecond))
 }
 
-// Rebuild every prompt through the real tower, including the repeats. Only
-// the language model's prefill can be credited as a cache hit.
+// TestProjectedTurnAgainstCold compares greedy answers on one open model.
+// A cold request releases picture rows and bypasses prompt reuse. Clips and
+// audio always run their towers. These single observations are diagnostics.
 func TestProjectedTurnAgainstCold(t *testing.T) {
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	gemma := roots.ResolveModelPath("gemma-4-E4B-it")
-	converted := filepath.Join(roots.Checkpoints, "overgo-hfconvert")
+	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
 	opened := openJudge(t, ctx, gemma, t.TempDir(), filepath.Join(converted, "gemma-4-E4B-it-bf16.gguf"), filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf"))
 	m := testcheck.Must(opened.session.projected.answering())(t).(projectedModel)
-	picture := image.NewRGBA(image.Rect(0, 0, 64, 64))
-	for y := range picture.Rect.Dy() {
-		for x := range picture.Rect.Dx() {
-			picture.SetRGBA(x, y, color.RGBA{R: uint8(x * 4), G: uint8(y * 4), A: 255})
+	memory := m.vision.(interface{ ImageMemory(bool) (uint64, uint64) })
+	a := opened.session.campaign.Authorities()
+	projection := testcheck.Must(recipe.RequireDefinition(ctx, opened.session.store, a.RuntimeRecipe))(t)
+	model, _ := projection.PrimaryDependency(recipe.DependencyModel)
+	towerID, towerBound := projection.PrimaryDependency(recipe.DependencyProjector)
+	profile, profileBound := projection.PrimaryDependency(recipe.DependencyProcessorProfile)
+	if model != opened.session.model || !towerBound || !profileBound {
+		t.Fatalf("incomplete projection binding for %s: %v", opened.session.model, projection.Dependencies)
+	}
+	t.Logf("model %s projector %s preprocessing %s recipe %s code %s environment %s (%s, %s)",
+		model, towerID, profile, a.RuntimeRecipe, a.CodeCommit, a.Environment.ID, a.Environment.Device, a.Environment.Driver)
+
+	// Replace just the last picture, the last frame or the pulse position.
+	var pictures [media.MaxPromptItems + 1]image.Image
+	for i := range pictures {
+		p := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		for y := range p.Rect.Dy() {
+			for x := range p.Rect.Dx() {
+				p.SetRGBA(x, y, color.RGBA{R: uint8(x * 4), G: uint8(y * 4), B: uint8(i * 255 / media.MaxPromptItems), A: 255})
+			}
 		}
+		pictures[i] = p
 	}
 	samples := make([]float32, 16000)
 	samples[len(samples)/2] = 1
-	for _, kind := range []string{"image", "clip", "audio"} {
+	const first, changed = "Describe this briefly.", "What is happening here?"
+	const tokens = 4
+	type turn struct {
+		answer     []tokenizer.TokenID
+		rows       string
+		total, end int
+	}
+	for _, kind := range []string{"image", "images", "clip", "audio"} {
 		t.Run(kind, func(t *testing.T) {
-			run := func(question string, keep bool, want int) ([]tokenizer.TokenID, int, int) {
+			memory.ImageMemory(true)
+			count := 0
+			switch kind {
+			case "image":
+				count = 1
+			case "images":
+				count = media.MaxPromptItems
+			}
+			frames := pictures
+			run := func(label, question string, keep bool, wantCached, wantHits int) turn {
 				t.Helper()
+				text := make([]string, count+1)
+				text[count] = question
+				_, before := memory.ImageMemory(!keep)
+				testcheck.Must(m.vision.DeviceMemoryStats(true))(t)
 				start := time.Now()
 				var built modelapi.MultimodalPrompt
 				var err error
 				switch kind {
-				case "image":
-					built, err = m.vision.BuildImagePrompt(ctx, m.runner, picture, "", question, false)
+				case "image", "images":
+					built, err = m.vision.BuildImagesPrompt(ctx, m.runner, frames[:count], text, modelapi.PromptOptions{})
 				case "clip":
-					built, err = m.vision.BuildVideoPrompt(ctx, m.runner, []image.Image{picture, image.NewRGBA(picture.Rect)}, "", question, 1, false)
+					built, err = m.vision.BuildVideoPrompt(ctx, m.runner, frames[:2], "", question, 1, false)
 				case "audio":
 					built, err = m.vision.BuildAudioPrompt(ctx, m.runner, samples, "", question)
 				}
-				testcheck.NoError(t, err)
 				tower := time.Since(start)
+				testcheck.NoError(t, err)
 				ids, inputs, err := modelapi.CompileProjectedInputs(built, m.runner.Spec().EmbeddingLength)
 				testcheck.NoError(t, err)
+				var prefill modelapi.PromptEvaluation
+				var decode time.Time
+				out, _, err := m.runner.Generate(ctx, "", modelapi.GenerateOptions{PromptTokenIDs: ids, ProjectedInputs: &inputs,
+					Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t), MaxNewTokens: tokens, ContinueAfterEOG: true, CachePrompt: keep, DeviceGreedy: true,
+					OnPromptEvaluated: func(p modelapi.PromptEvaluation) { prefill = p; decode = time.Now() },
+				})
+				finish := time.Now()
+				testcheck.NoError(t, err)
+				held, after := memory.ImageMemory(false)
+				projector := testcheck.Must(m.vision.DeviceMemoryStats(false))(t)
+				runner := testcheck.Must(m.runner.DeviceMemoryStats())(t)
+				t.Logf("%s total %v, tower+assembly %v, prefill %v (%d/%d rows read), decode %v (%d tokens), picture hits %d, retained host rows %d bytes, projector device live/peak %d/%d, runner device live/lifetime peak %d/%d bytes",
+					label, finish.Sub(start), tower, prefill.Duration, len(ids)-prefill.Cached, len(ids), finish.Sub(decode), len(out)-len(ids), after-before, held, projector.CurrentBytes, projector.PeakBytes, runner.CurrentBytes, runner.PeakBytes)
+				if after-before != uint64(wantHits) || (held > 0) != (count > 0) {
+					t.Fatalf("%s: %d picture hits (want %d), %d retained bytes", label, after-before, wantHits, held)
+				}
+				if prefill.Tokens != len(ids) || prefill.Cached != wantCached || len(out) != len(ids)+tokens {
+					t.Fatalf("%s: prompt %+v, want %d cached and %d new tokens", label, prefill, wantCached, tokens)
+				}
 				end := 0
 				for _, row := range inputs.EmbeddingOverrides {
 					end = max(end, int(row.TokenIndex)+1)
@@ -148,33 +206,35 @@ func TestProjectedTurnAgainstCold(t *testing.T) {
 				if end == 0 || end >= len(ids) {
 					t.Fatalf("missing media or suffix at %d/%d", end, len(ids))
 				}
-				var prefill modelapi.PromptEvaluation
-				var decode time.Time
-				out, _, err := m.runner.Generate(ctx, "", modelapi.GenerateOptions{PromptTokenIDs: ids, ProjectedInputs: &inputs,
-					Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t), MaxNewTokens: 4, CachePrompt: keep, DeviceGreedy: true,
-					OnPromptEvaluated: func(p modelapi.PromptEvaluation) { prefill = p; decode = time.Now() },
-				})
-				testcheck.NoError(t, err)
-				t.Logf("tower %v, prefill %v (%d/%d rows read), decode %v", tower, prefill.Duration, len(ids)-prefill.Cached, len(ids), time.Since(decode))
-				if prefill.Tokens != len(ids) || prefill.Cached != want || len(out) <= len(ids) {
-					t.Fatalf("prompt %+v, want %d cached and a continuation", prefill, want)
-				}
-				return out[len(ids):], len(ids), end
+				return turn{out[len(ids):], media.SamplesSHA256(built.Embeddings), len(ids), end}
 			}
-			const first = "Describe this briefly."
-			cold, total, end := run(first, false, 0)
-			for _, want := range []int{0, total} {
-				got, _, _ := run(first, true, want)
-				if !slices.Equal(got, cold) {
-					t.Fatalf("repeat %v, cold %v", got, cold)
+			check := func(label string, cold turn, turns ...turn) {
+				t.Helper()
+				for _, got := range turns {
+					if got.rows != cold.rows || !slices.Equal(got.answer, cold.answer) {
+						t.Fatalf("%s: rows %s answer %v, cold rows %s answer %v", label, got.rows, got.answer, cold.rows, cold.answer)
+					}
 				}
 			}
-			const changed = "What is happening here?"
-			cold, _, _ = run(changed, false, 0)
-			got, _, _ := run(changed, true, end)
-			if !slices.Equal(got, cold) {
-				t.Fatalf("changed suffix %v, cold %v", got, cold)
+			seed := run("seed", first, true, 0, 0)
+			repeat := run("repeat", first, true, seed.total, count)
+			check("repeat", run("cold", first, false, 0, 0), seed, repeat)
+			suffix := run("changed suffix", changed, true, seed.end, count)
+			check("changed suffix", run("cold suffix", changed, false, 0, 0), suffix)
+			switch kind {
+			case "image", "images":
+				frames[count-1] = pictures[media.MaxPromptItems]
+			case "clip":
+				frames[1] = pictures[media.MaxPromptItems]
+			case "audio":
+				samples[len(samples)/2], samples[len(samples)/4] = 0, 1
 			}
+			other := run("changed media", changed, true, 0, max(0, count-1))
+			if other.rows == suffix.rows {
+				t.Fatal("changed media produced the original rows")
+			}
+			again := run("changed media repeat", changed, true, other.total, count)
+			check("changed media", run("cold changed media", changed, false, 0, 0), other, again)
 		})
 	}
 }

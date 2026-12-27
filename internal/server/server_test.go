@@ -27,6 +27,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/devicestats"
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 
 	"overgo/internal/libraryintake"
@@ -1786,6 +1787,37 @@ func TestNativeCompletionMultipleImagesPreservesOrder(t *testing.T) {
 	if generator.projectedInputs == nil || len(generator.projectedInputs.EmbeddingOverrides) != 4 ||
 		generator.projectedInputs.MultiAxisPositions == nil {
 		t.Fatalf("projected = %+v", generator.projectedInputs)
+	}
+}
+
+func TestPromptMediaLimitAcrossTurns(t *testing.T) {
+	h := testcheck.Must(New(Config{
+		ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
+		ImageProjector: &fakeQwen3VLProjector{},
+	}, &historyGenerator{&fakeGenerator{}}))(t)
+	imageData := base64.StdEncoding.EncodeToString(tinyPNG(t).Data)
+	for _, n := range []int{media.MaxPromptItems, media.MaxPromptItems + 1} {
+		check := func(p nativePrompt, err error) {
+			t.Helper()
+			if n == media.MaxPromptItems {
+				if err != nil || len(p.Images) != n {
+					t.Fatalf("accepted %d of %d pictures: %v", len(p.Images), n, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "media items") {
+				t.Fatalf("expected a media count refusal for %d pictures, got %v", n, err)
+			}
+		}
+		data := slices.Repeat([]string{imageData}, n)
+		check(h.parseNativeMultimodalPrompt(t.Context(), testcheck.Must(json.Marshal(map[string]any{
+			"prompt_string": strings.Repeat(nativeMediaMarker, n), "multimodal_data": data,
+		}))(t)))
+		parts := slices.Repeat([]modelapi.ChatMediaPart{{Type: modelapi.ChatMediaImage, Data: imageData}}, n)
+		for _, messages := range [][]modelapi.ChatMessage{
+			{{Role: modelapi.ChatRoleUser, Media: parts}},
+			{{Role: modelapi.ChatRoleUser, Media: parts[:1]}, {Role: modelapi.ChatRoleUser, Media: parts[1:]}},
+		} {
+			check(h.parseChatMultimodalPrompt(t.Context(), chatCompletionRequest{Messages: messages}, nil))
+		}
 	}
 }
 

@@ -479,11 +479,7 @@ func compileGemma4ImageProgram(r gemmaPromptSource) compiledImagePromptProgram {
 	}
 }
 
-func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
-	var attentionBlocks func([]int, int) []modelapi.AttentionBlock
-	if r.bidirectionalImages {
-		attentionBlocks = mediaPromptAttentionBlocks
-	}
+func compileGemma4History(r gemmaPromptSource, encode imagePromptEncoder) mediaHistoryPromptFunc {
 	history := mixedMediaPromptPlan{
 		Family: "Gemma 4", AddSpecial: true, EmbeddingWidth: r.width, PromptLabel: "Gemma 4 media history",
 		Render: renderMixedMediaHistory,
@@ -492,11 +488,7 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 				Placeholder: "<|image|>", PlaceholderLabel: "Gemma 4 image placeholder",
 				Open: "<|image>", Close: "<image|>", Attention: r.bidirectionalImages,
 				Encode: func(ctx context.Context, input modelapi.MediaInput) (imagePromptItem, error) {
-					if r.policyErr != nil {
-						return imagePromptItem{}, r.policyErr
-					}
-					output, err := r.image(ctx, input.Image)
-					return promptEmbedding(output.Embeddings, err)
+					return encode(ctx, input.Image)
 				},
 			},
 			modelapi.MediaAudio: {
@@ -508,6 +500,19 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 				},
 			},
 		},
+	}
+	return func(ctx context.Context, tokenizer modelapi.ImageTokenizer, media []modelapi.MediaInput, text []string) (modelapi.MultimodalPrompt, error) {
+		if r.policyErr != nil {
+			return modelapi.MultimodalPrompt{}, r.policyErr
+		}
+		return executeMixedMediaPromptPlan(ctx, tokenizer, media, text, history)
+	}
+}
+
+func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
+	var attentionBlocks func([]int, int) []modelapi.AttentionBlock
+	if r.bidirectionalImages {
+		attentionBlocks = mediaPromptAttentionBlocks
 	}
 	video := func(
 		ctx context.Context,
@@ -545,11 +550,8 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 	}
 	return compiledMediaPromptProgram{
 		Video: video,
-		History: func(ctx context.Context, tokenizer modelapi.ImageTokenizer, media []modelapi.MediaInput, text []string) (modelapi.MultimodalPrompt, error) {
-			if r.policyErr != nil {
-				return modelapi.MultimodalPrompt{}, r.policyErr
-			}
-			return executeMixedMediaPromptPlan(ctx, tokenizer, media, text, history)
+		History: func(encode imagePromptEncoder) mediaHistoryPromptFunc {
+			return compileGemma4History(r, encode)
 		},
 		Audio: func(
 			ctx context.Context,

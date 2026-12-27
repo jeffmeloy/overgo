@@ -14,8 +14,9 @@
         {
           "id": "vsr-rollout",
           "title": "Verify Kandinsky VSR sampling and tile reconstruction against all three captured scales.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRFlow$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestKandinskyVideoSRFlow$'",
           "files": [
+            "cmd/validate",
             "internal/latentvideo"
           ],
           "rationale": "Isolate numerical errors before running the full model. Replay both Q8_0 predictions through the shared Go sampling loop, require both BF16 updates to match and reconstruct every captured frame from decoder tiles at 2×, 9/4× and 4×. Keep the actual weight execution, saved-clip comparison and UI in vsr."

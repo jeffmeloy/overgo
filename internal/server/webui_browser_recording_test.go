@@ -326,7 +326,7 @@ func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
 	personal, shared := pulse(rate/2), pulse(rate)
 	create := fmt.Sprintf(`{"title":"Compare","production":{"mode":"avatar-audio","avatar":%q,
   "presenter":"Reader","presenters":[{"id":"Reader","framing":"bust","layout":"full","portrait":%q,"likeness_consent":true}],
-  "recording":%q,"stem":[{"parts":[%q]}],"guide_offset":128,"guides":[{"speaker":"Reader","sources":[{"parts":[%q]}]}]}}`,
+  "recording":%q,"stem":[{"parts":[%q]}],"guide_offset":4410,"guides":[{"speaker":"Reader","sources":[{"parts":[%q]}]}]}}`,
 		ws.capabilities[len(ws.capabilities)-1].Recipe, portrait, mix, shared, personal)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
 	server := httptest.NewServer(h)
@@ -349,6 +349,23 @@ func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
   return !player.hidden && bytes.length===expected.length && bytes.every((v,i) => v===expected[i]);
  };
  window.settings = () => [...panel.querySelectorAll("details")].find(d => d.firstChild.textContent === "Project Settings");
+ const source = get("Waveform source"), wave = get("Recording waveform"), player = get("Source recording");
+ if (!source || source.value !== "mix" || !laneShown(source)) return false;
+ choose(get("Start sample"),"11025");
+ choose(get("End sample"),"66150");
+ press("Zoom to range");
+ const ctx = wave.getContext("2d"), mix = wave.toDataURL();
+ function peak(key, seconds) {
+  choose(source,key);
+  const row = new Uint32Array(ctx.getImageData(0,36,wave.width,1).data.buffer);
+  const center = (seconds-.25)/1.25*wave.width;
+  const x = row.findIndex((pixel,i)=>i>10 && pixel!==row[10]);
+  return Math.abs(x-center)<12 && !row.some((pixel,i)=>i>10 && pixel!==row[10] && Math.abs(i-center)>12);
+ }
+ if (!peak("speaker:Reader",.5) || !peak("stem",1.1)) return false;
+ choose(source,"mix");
+ if (wave.toDataURL()!==mix || player!==get("Source recording") || +get("Start handle").min!==11025 || +get("End handle").max!==66150) return false;
+ press("Full recording");
  press("Audition range");return true;
  })()`)
 	settle(`get("Preview audio")?.readyState>0 && get("Preview audio").paused`)
@@ -382,7 +399,7 @@ func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
 	}
 	check(`(get("Guide presenter").closest("details").open=true,press("Remove guide"),true)`)
 	var guide artifact.ID
-	for _, offset := range []int{128, -64} {
+	for _, offset := range []int{4410, -64} {
 		if offset < 0 {
 			check(`(settings().open=true,inputOf(settings(),"Guide offset in samples").value=-64,press("Save settings"),true)`)
 		}
@@ -417,5 +434,5 @@ func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
 	}
 	check(`(settings().open=true,inputOf(settings(),"Remove speech stem").click(),press("Save settings"),true)`)
 	settle(`!get("Preview take") && get("Preview audio")?.readyState>0`)
-	check(`(async()=>!btn("Prepare guide") && !btn("Listen to guide") && !overgo.errors.length && await playsFile("Preview audio","` + mix.String() + `"))()`)
+	check(`(async()=>!get("Waveform source") && !btn("Prepare guide") && !btn("Listen to guide") && !overgo.errors.length && await playsFile("Preview audio","` + mix.String() + `"))()`)
 }

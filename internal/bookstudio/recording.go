@@ -240,8 +240,8 @@ func (s *State) recordingCuts() []PictureCut {
 // The guide follows the already chosen clock of the mix.
 func (st *Studio) soundtrack(ctx context.Context, sources []AudioSource, rate int) (*Soundtrack, error) {
 	track := &Soundtrack{Rate: rate}
-	waveform := rate == 0
-	if waveform && len(sources) == 1 && len(sources[0].Parts) == 1 {
+	isMix := rate == 0
+	if isMix && len(sources) == 1 && len(sources[0].Parts) == 1 {
 		id := sources[0].Parts[0]
 		info, found, err := st.Store.Artifact(ctx, id)
 		if err != nil {
@@ -256,7 +256,7 @@ func (st *Studio) soundtrack(ctx context.Context, sources []AudioSource, rate in
 				return nil, err
 			}
 			track.Chapters = []AudioChapter{{0, cmp.Or(sources[0].Title, "Recording")}}
-			return track, st.appendWAV(ctx, track, id, data, waveform)
+			return track, st.appendWAV(ctx, track, id, data)
 		}
 	}
 	err := st.stored(ctx, nil, func(dir string) error {
@@ -267,17 +267,17 @@ func (st *Studio) soundtrack(ctx context.Context, sources []AudioSource, rate in
 			if err := source.prepare(ctx, st, in); err != nil {
 				return fmt.Errorf("file %d: %w", i+1, err)
 			}
-			if waveform {
+			if isMix {
 				track.Rate = max(track.Rate, in.Streams[0].Rate)
 			}
 		}
 		for i, in := range inputs {
 			track.Chapters = append(track.Chapters, AudioChapter{track.Samples, cmp.Or(sources[i].Title, "Recording")})
 			first := len(track.Mix)
-			if err := st.importAudio(ctx, in, track, waveform); err != nil {
+			if err := st.importAudio(ctx, in, track); err != nil {
 				return fmt.Errorf("file %d: %w", i+1, err)
 			}
-			if parts := sources[i].Parts; waveform && len(parts) == 1 && parts[0] != track.Mix[first].File && (in.wav.Valid() || in.Streams[0].Codec == "flac") {
+			if parts := sources[i].Parts; isMix && len(parts) == 1 && parts[0] != track.Mix[first].File && (in.wav.Valid() || in.Streams[0].Codec == "flac") {
 				for j := first; j < len(track.Mix); j++ {
 					track.Mix[j].Native = parts[0]
 				}
@@ -291,7 +291,7 @@ func (st *Studio) soundtrack(ctx context.Context, sources []AudioSource, rate in
 	return track, err
 }
 
-func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifact.ID, data []byte, waveform bool) error {
+func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifact.ID, data []byte) error {
 	audio, _, err := media.DecodeAudio(ctx, data, artifact.MaxContentBytes)
 	if err != nil {
 		return err
@@ -306,18 +306,14 @@ func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifac
 		return errors.New("the recording is empty")
 	}
 	piece := AudioPiece{SourceRate: rate, SourceStart: track.Samples, Channels: channels, File: file, From: track.Samples, To: track.Samples + n}
-	if waveform {
-		// One peak per output pixel, across channels so opposite phases never cancel.
-		piece.Peaks = make([]int, min(n, limitsNow().Width.count()))
-	}
+	// One peak per output pixel, across channels so opposite phases never cancel.
+	piece.Peaks = make([]int, min(n, limitsNow().Width.count()))
 	for i, x := range audio.Samples {
 		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
 			return errors.New("the recording contains a non-finite sample")
 		}
-		if waveform {
-			bin := i / channels * len(piece.Peaks) / n
-			piece.Peaks[bin] = max(piece.Peaks[bin], int(math.Round(100*min(1, math.Abs(float64(x))))))
-		}
+		bin := i / channels * len(piece.Peaks) / n
+		piece.Peaks[bin] = max(piece.Peaks[bin], int(math.Round(100*min(1, math.Abs(float64(x))))))
 	}
 	// Published speech is an output. The video client needs a file even
 	// for a complete selection. Production keeps the original output ID.
@@ -402,14 +398,14 @@ func (source AudioSource) prepare(ctx context.Context, st *Studio, in *recording
 	return nil
 }
 
-func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Soundtrack, waveform bool) error {
+func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Soundtrack) error {
 	start, stream := track.Samples, in.Streams[0]
 	if in.wav.Valid() && stream.Rate == track.Rate {
 		data, err := artifact.ReadContentFile(filepath.Join(in.dir, "source"))
 		if err != nil {
 			return err
 		}
-		return st.appendWAV(ctx, track, in.wav, data, waveform)
+		return st.appendWAV(ctx, track, in.wav, data)
 	}
 	// First PTS is relative to the container, so delayed audio in a clip
 	// gains silence but a standalone MP3's encoder delay is not replayed.
@@ -447,7 +443,7 @@ func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Sou
 		if err != nil {
 			return err
 		}
-		if err := st.appendWAV(ctx, track, artifact.ID{}, data, waveform); err != nil {
+		if err := st.appendWAV(ctx, track, artifact.ID{}, data); err != nil {
 			return err
 		}
 		piece := &track.Mix[len(track.Mix)-1]
@@ -819,7 +815,7 @@ func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio arti
 		return Take{}, err
 	}
 	track := new(Soundtrack)
-	if err := st.appendWAV(ctx, track, audio, data, true); err != nil {
+	if err := st.appendWAV(ctx, track, audio, data); err != nil {
 		return Take{}, err
 	}
 	line := *f

@@ -620,6 +620,11 @@ aligned voice guide drives the performance while the original mix stays in
 the export. Preview a phrase and the silence on both sides before rendering
 a long track. Check singing separately from speech.
 
+With a newly imported guide, use **Waveform source** to see the speech
+stem or a presenter's voice against the same timeline. The stem includes
+your timing offset. Switching the display keeps the zoom and selection
+and leaves the original mix playing.
+
 For a pause, select the speaker's range and open **Listener and cues**.
 Move the timeline playhead to the start of the pause and choose **Add pause
 cue**. Adjust the end time and expression, then **Save performance**. This

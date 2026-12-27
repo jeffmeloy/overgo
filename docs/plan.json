@@ -12,18 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "guide-waveform",
-          "title": "Show the aligned speech stem or a presenter guide on the Lip sync waveform while listening to the original mix.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGuideAudition$'",
-          "files": [
-            "internal/bookstudio/recording.go",
-            "internal/server/webui/mod/bookstudio.js",
-            "internal/server/webui_browser_recording_test.go",
-            "README.md"
-          ],
-          "rationale": "A busy soundtrack masks the start of a voice. Measure guide peaks on import using the mix clock. Switch the visible waveform without changing zoom, range, playback, approvals or render inputs. Keep the mix as the default and omit guides without measured peaks on old projects."
-        },
-        {
           "id": "guide-joins",
           "title": "Select long performance joins in quiet parts of the active voice guides.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",

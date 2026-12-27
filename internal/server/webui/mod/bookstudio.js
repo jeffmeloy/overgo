@@ -588,6 +588,19 @@ export const studio = (function () {
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
+        // The guide's sample offsets already include its delay. Only the
+        // display changes here. The player stays on the original mix.
+        const waves = new Map([["mix", mix]]);
+        const choices = [["mix", "Original mix"]];
+        function offer(key, title, parts) {
+          if (!parts?.length || !parts.every(p => p.peaks?.length)) return;
+          waves.set(key, parts);
+          choices.push([key, title]);
+        }
+        offer("stem", "Speech stem", track.guide);
+        for (const [id, parts] of Object.entries(track.guides || {})) offer("speaker:" + id, "Guide · " + id, parts);
+        const sourceMenu = studioMenu(overgo, "Waveform source", choices, "mix");
+        sourceMenu.onchange = () => zoom(left, right);
         let left = 0, right = samples;
         const context = canvas.getContext("2d"), pixel = at => canvas.width * (at - left) / (right - left);
         const caption = el("p", { class: "note", "aria-label": "Current transcript" });
@@ -606,8 +619,9 @@ export const studio = (function () {
             slider.value = value();
           }
           peaks.fill(0);
-          for (let p = firstAfter(mix, left, p => p.to); p < mix.length && mix[p].from < right; p++) {
-            const part = mix[p], bins = part.peaks || [];
+          const parts = waves.get(sourceMenu.value);
+          for (let p = firstAfter(parts, left, p => p.to); p < parts.length && parts[p].from < right; p++) {
+            const part = parts[p], bins = part.peaks || [];
             const scale = bins.length / (part.to - part.from);
             const width = (pixel(part.to) - pixel(part.from)) / bins.length;
             const start = Math.max(0, Math.floor((left - part.from) * scale));
@@ -668,6 +682,8 @@ export const studio = (function () {
             }
           }
         });
+        if (choices.length > 1) canvas.before(el("div", { class: "performance-row" },
+          overgo.field("Waveform source", sourceMenu), el("span", { class: "note", text: "Playback uses the original mix." })));
         // Cue times are local to the speaker's turn. Keep the same samples
         // of the mix under each direction when a boundary moves.
         function portion(r, start, end) {

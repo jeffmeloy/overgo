@@ -33,30 +33,14 @@ type deepSeekOCR2Runner struct {
 	dynamicTiles bool
 }
 
-func openDeepSeekOCR2(ctx context.Context, file *gguf.File, options OpenOptions) (*deepSeekOCR2Runner, error) {
-	spec, err := readDeepSeekOCR2Spec(file)
+func prepareDeepSeekOCR2(ctx context.Context, resources projectorResources, spec deepSeekOCR2Spec, options OpenOptions) (*deepSeekOCR2Runner, []string, error) {
+	var err error
+	runner := &deepSeekOCR2Runner{projectorResources: resources, spec: spec, dynamicTiles: !options.DisableDynamicTiles}
+	runner.samPosition, runner.separator, err = runner.loadPair(ctx, "v.sam.pos_embd.weight", visionViewSeparatorTensor)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	runner := &deepSeekOCR2Runner{projectorResources: projectorResources{file: file}, spec: spec, dynamicTiles: !options.DisableDynamicTiles}
-	runner.samPosition, err = loadProjectorHostTensor(ctx, file, "v.sam.pos_embd.weight")
-	if err != nil {
-		return nil, err
-	}
-	runner.separator, err = loadProjectorHostTensor(ctx, file, visionViewSeparatorTensor)
-	if err != nil {
-		return nil, err
-	}
-	if err := runner.validateGraphs(); err != nil {
-		return nil, err
-	}
-	if options.CUDA {
-		runner.cuda, err = openProjectorCUDA(ctx, file, spec.TensorNames, nil, options, nil)
-		if err != nil {
-			return nil, fmt.Errorf("projector: initialize DeepSeek-OCR-2 CUDA: %w", err)
-		}
-	}
-	return runner, nil
+	return runner, spec.TensorNames, runner.validateGraphs()
 }
 
 func readDeepSeekOCR2Spec(file *gguf.File) (deepSeekOCR2Spec, error) {

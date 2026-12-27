@@ -15,12 +15,16 @@ func DescribesProjection(path string) (bool, error) {
 		return false, err
 	}
 	defer file.Close()
+	return declaredProjectorType(file) != "", nil
+}
+
+func declaredProjectorType(file *gguf.File) string {
 	for _, key := range []string{visionProjectorTypeKey, visionTowerTypeKey, audioProjectorTypeKey} {
 		if value, ok := file.MetadataValue(key); ok && value.Type == gguf.ValueTypeString {
 			if projectorType, _ := value.Data.(string); projectorType != "" {
-				return true, nil
+				return projectorType
 			}
 		}
 	}
-	return false, nil
+	return ""
 }

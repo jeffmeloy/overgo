@@ -56,10 +56,6 @@ func TestCogVLMPromptMarksVisualExpertBlock(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesCogVLM(t *testing.T) {
-	requireOpensAs[*cogVLMVisionRunner](t, writeTinyCogVLM(t, false))
-}
-
 func writeTinyCogVLM(t *testing.T, patterned bool) string {
 	return writeProjectorFixture(t, "cogvlm-mmproj.gguf", tinyCogVLMMetadata(), tinyCogVLMTensors(patterned))
 }

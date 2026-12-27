@@ -78,27 +78,10 @@ func readLlama4VisionSpec(file *gguf.File) (llama4VisionSpec, error) {
 	spec.AdapterHidden = adapterHidden
 	spec.MergeSize = int(merge)
 	spec.MaxGridSide = int(maxGridSide)
-	spec.PreLayerNorm = hasTensor(file, visionPreNormWeightTensor)
-	spec.PostLayerNorm = hasTensor(file, visionPostNormWeightTensor)
-	spec.FusedQKV = make([]bool, spec.Layers)
-	for layer := range spec.FusedQKV {
-		spec.FusedQKV[layer] = hasTensor(file, fmt.Sprintf("v.blk.%d.attn_qkv.weight", layer))
-	}
-	useGELU, err := optionalMetadataBool(file, visionUseGELUKey)
+	spec.PreLayerNorm, spec.PostLayerNorm, spec.FusedQKV = spec.layerOptions(file)
+	spec.Activation, err = readVisionActivationFlags(file, "projector: Llama-4 GELU and SiLU flags conflict")
 	if err != nil {
 		return llama4VisionSpec{}, err
-	}
-	useSiLU, err := optionalMetadataBool(file, visionUseSiLUKey)
-	if err != nil {
-		return llama4VisionSpec{}, err
-	}
-	if useGELU && useSiLU {
-		return llama4VisionSpec{}, errors.New("projector: Llama-4 GELU and SiLU flags conflict")
-	}
-	if useGELU {
-		spec.Activation = visionGELU
-	} else if useSiLU {
-		spec.Activation = visionSiLU
 	}
 	if err := spec.validate(); err != nil {
 		return llama4VisionSpec{}, err
@@ -123,7 +106,6 @@ func (s llama4VisionSpec) validate() error {
 }
 
 func validateLlama4VisionCatalog(file *gguf.File, spec llama4VisionSpec) ([]string, error) {
-	patches := spec.ImageSize / spec.PatchSize
 	shuffleWidth := spec.Hidden * spec.MergeSize * spec.MergeSize
 	required := map[string][]uint64{
 		visionClassEmbeddingTensor: {uint64(spec.Hidden)},
@@ -131,12 +113,9 @@ func validateLlama4VisionCatalog(file *gguf.File, spec llama4VisionSpec) ([]stri
 		"mm.model.mlp.2.weight":    {uint64(spec.AdapterIntermediate), uint64(spec.AdapterHidden)},
 		multimodalProjectionWeight: {uint64(spec.AdapterHidden), uint64(spec.OutputHidden)},
 	}
-	addSpatialVisionEmbeddingCatalog(file, required, spec.visionBackboneSpec,
-		patches*patches+tensor.SingletonExtent, tensorOptional)
-	if err := addOptionalVisionNormCatalog(file, required, spec.Hidden); err != nil {
+	if err := spec.addSpatialLayers(file, required, spec.FusedQKV, tensor.SingletonExtent); err != nil {
 		return nil, err
 	}
-	addStandardVisionLayerCatalog(file, required, spec.Layers, spec.Hidden, spec.Intermediate, spec.FusedQKV, false, tensorOptional)
 	return validateProjectorTensorCatalog(file, required)
 }
 

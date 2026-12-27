@@ -29,10 +29,6 @@ func TestGranite4VisionRunnerTinyFixture(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesGranite4Vision(t *testing.T) {
-	requireOpensAs[*granite4VisionRunner](t, writeTinyGranite4Vision(t, tinyGranite4VisionTensors()))
-}
-
 func TestPreprocessGranite4VisionOverviewAndTileNewlines(t *testing.T) {
 	input := image.NewRGBA(image.Rect(0, 0, 8, 4))
 	for y := range 4 {

@@ -12,35 +12,19 @@ import (
 const hunyuanVLProjectorType = "hunyuanvl"
 
 type hunyuanVLSpec struct {
-	visionBackboneSpec
-	OutputHidden     int
-	MergeSize        int
-	MinPixels        int
-	MaxPixels        int
+	rasterVisionSpec
 	ConvIntermediate int
 	ProjectorInput   int
-	PreLayerNorm     bool
-	PostLayerNorm    bool
-	FusedQKV         []bool
 }
 
 type hunyuanVLRunner struct {
-	projectorResources
 	rasterPatchEncoder
-	spec      hunyuanVLSpec
-	attention visionAttentionPlan
+	spec hunyuanVLSpec
 }
 
 func readHunyuanVLSpec(file *gguf.File) (hunyuanVLSpec, error) {
 	spec := hunyuanVLSpec{}
 	if err := readVisionBackbone(file, hunyuanVLProjectorType, &spec.OutputHidden, &spec.visionBackboneSpec); err != nil {
-		return hunyuanVLSpec{}, err
-	}
-	if err := readMetadataIntFields(file,
-		metadataIntField{visionSpatialMergeKey, &spec.MergeSize},
-		metadataIntField{visionMinPixelsKey, &spec.MinPixels},
-		metadataIntField{visionMaxPixelsKey, &spec.MaxPixels},
-	); err != nil {
 		return hunyuanVLSpec{}, err
 	}
 	conv0, ok := file.Tensor(projectionFirstWeightTensor)
@@ -55,11 +39,8 @@ func readHunyuanVLSpec(file *gguf.File) (hunyuanVLSpec, error) {
 	}
 	spec.ConvIntermediate = convIntermediate
 	spec.ProjectorInput = projectorInput
-	spec.PreLayerNorm = hasTensor(file, visionPreNormWeightTensor)
-	spec.PostLayerNorm = hasTensor(file, visionPostNormWeightTensor)
-	spec.FusedQKV = make([]bool, spec.Layers)
-	for layer := range spec.FusedQKV {
-		spec.FusedQKV[layer] = hasTensor(file, fmt.Sprintf("v.blk.%d.attn_qkv.weight", layer))
+	if err := spec.readRasterFields(file); err != nil {
+		return hunyuanVLSpec{}, err
 	}
 	if err := spec.validate(); err != nil {
 		return hunyuanVLSpec{}, err
@@ -79,7 +60,6 @@ func (s hunyuanVLSpec) validate() error {
 }
 
 func validateHunyuanVLCatalog(file *gguf.File, spec hunyuanVLSpec) ([]string, error) {
-	positionSide := spec.ImageSize / spec.PatchSize
 	required := map[string][]uint64{
 		"mm.pre_norm.weight":         {uint64(spec.Hidden)},
 		projectionFirstWeightTensor:  {uint64(spec.MergeSize), uint64(spec.MergeSize), uint64(spec.Hidden), uint64(spec.ConvIntermediate)},
@@ -92,10 +72,8 @@ func validateHunyuanVLCatalog(file *gguf.File, spec hunyuanVLSpec) ([]string, er
 		"mm.image_begin":             {uint64(spec.OutputHidden)}, "mm.image_end": {uint64(spec.OutputHidden)},
 		"mm.post_norm.weight": {uint64(spec.OutputHidden)},
 	}
-	addSpatialVisionEmbeddingCatalog(file, required, spec.visionBackboneSpec, positionSide*positionSide, tensorOptional)
-	if err := addOptionalVisionNormCatalog(file, required, spec.Hidden); err != nil {
+	if err := spec.addSpatialLayers(file, required, spec.FusedQKV, 0); err != nil {
 		return nil, err
 	}
-	addStandardVisionLayerCatalog(file, required, spec.Layers, spec.Hidden, spec.Intermediate, spec.FusedQKV, false, tensorOptional)
 	return validateProjectorTensorCatalog(file, required, projectionFirstWeightTensor)
 }

@@ -61,11 +61,3 @@ func bindGemmaPromptAttention(source gemmaPromptSource, profile MediaPreprocessP
 	source.bidirectionalImages = profile.ImageAttention == "vision"
 	return source
 }
-
-func compileGemma4TowerImagePrompt(r *Gemma4TowerRunner) compiledImagePromptProgram {
-	return compileGemma4ImageProgram(gemma4TowerPromptSource(r))
-}
-
-func compileGemma4TowerMediaPrompt(r *Gemma4TowerRunner) compiledMediaPromptProgram {
-	return compileGemma4MediaProgram(gemma4TowerPromptSource(r))
-}

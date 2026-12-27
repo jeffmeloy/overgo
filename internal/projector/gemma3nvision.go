@@ -55,22 +55,9 @@ type gemma3nVisionRunner struct {
 	spec gemma3nVisionSpec
 }
 
-func openGemma3nVision(ctx context.Context, file *gguf.File, options OpenOptions) (*gemma3nVisionRunner, error) {
-	spec, err := readGemma3nVisionSpec(file)
-	if err != nil {
-		return nil, err
-	}
-	runner := &gemma3nVisionRunner{projectorResources: projectorResources{file: file}, spec: spec}
-	if err := runner.validateGraph(); err != nil {
-		return nil, err
-	}
-	if options.CUDA {
-		runner.cuda, err = openProjectorCUDA(ctx, file, spec.TensorNames, nil, options, nil)
-		if err != nil {
-			return nil, fmt.Errorf("projector: initialize Gemma 3n CUDA: %w", err)
-		}
-	}
-	return runner, nil
+func prepareGemma3nVision(_ context.Context, resources projectorResources, spec gemma3nVisionSpec, _ OpenOptions) (*gemma3nVisionRunner, []string, error) {
+	runner := &gemma3nVisionRunner{projectorResources: resources, spec: spec}
+	return runner, spec.TensorNames, runner.validateGraph()
 }
 
 func readGemma3nVisionSpec(file *gguf.File) (gemma3nVisionSpec, error) {

@@ -47,39 +47,23 @@ type DeepSeekOCRRunner struct {
 	dynamicTiles              bool
 }
 
-func openDeepSeekOCR(ctx context.Context, file *gguf.File, options OpenOptions) (*DeepSeekOCRRunner, error) {
-	spec, err := ReadDeepSeekOCRSpec(file)
-	if err != nil {
-		return nil, err
-	}
+func prepareDeepSeekOCR(ctx context.Context, resources projectorResources, spec deepSeekOCRSpec, options OpenOptions) (*DeepSeekOCRRunner, []string, error) {
+	var err error
 	runner := &DeepSeekOCRRunner{
-		projectorResources: projectorResources{file: file}, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads),
+		projectorResources: resources, spec: spec, attention: compileVisionAttention(spec.Hidden, spec.Heads),
 		dynamicTiles: !options.DisableDynamicTiles,
 	}
-	runner.samPosition, err = loadProjectorHostTensor(ctx, file, "v.sam.pos_embd.weight")
+	runner.samPosition, runner.clipPosition, err = runner.loadPair(ctx, "v.sam.pos_embd.weight", visionPositionWeightTensor)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	runner.clipPosition, err = loadProjectorHostTensor(ctx, file, visionPositionWeightTensor)
-	if err != nil {
-		return nil, err
-	}
-	runner.newline, runner.separator, err = loadProjectorHostTensorPair(
-		ctx, file, visionImageNewlineTensor, visionViewSeparatorTensor,
+	runner.newline, runner.separator, err = runner.loadPair(
+		ctx, visionImageNewlineTensor, visionViewSeparatorTensor,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := runner.validateGraph(); err != nil {
-		return nil, err
-	}
-	if options.CUDA {
-		runner.cuda, err = openProjectorCUDA(ctx, file, spec.TensorNames, nil, options, nil)
-		if err != nil {
-			return nil, fmt.Errorf("projector: initialize DeepSeek-OCR CUDA: %w", err)
-		}
-	}
-	return runner, nil
+	return runner, spec.TensorNames, runner.validateGraph()
 }
 
 func ReadDeepSeekOCRSpec(file *gguf.File) (deepSeekOCRSpec, error) {

@@ -69,10 +69,6 @@ func TestDeepSeekOCRPromptContract(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesDeepSeekOCR(t *testing.T) {
-	requireOpensAs[*DeepSeekOCRRunner](t, writeTinyDeepSeekOCR(t, false))
-}
-
 func writeTinyDeepSeekOCR(t *testing.T, patterned bool) string {
 	return writeProjectorFixture(t, "deepseekocr-mmproj.gguf", tinyDeepSeekOCRMetadata(), tinyDeepSeekOCRTensors(patterned))
 }

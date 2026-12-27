@@ -16,19 +16,6 @@ import (
 // (TestProjectorSessionOwnsNoPromptWrappers): a projector test that parsed
 // Go made every projector test run a source reader of all roots.
 
-func TestPromptRecipeProgramsCoverCatalog(t *testing.T) {
-	seen := make(map[string]struct{}, len(projectorCatalog()))
-	for _, descriptor := range projectorCatalog() {
-		if _, duplicate := seen[descriptor.kind]; duplicate {
-			t.Fatalf("duplicate projector recipe %q", descriptor.kind)
-		}
-		seen[descriptor.kind] = struct{}{}
-		if len(descriptor.media) > 0 && descriptor.prompt == nil {
-			t.Fatalf("media projector %q has no prompt recipe", descriptor.kind)
-		}
-	}
-}
-
 // TestCompiledSessionOwnsPromptDispatch checks session-only prompt entry points.
 func TestCompiledSessionOwnsPromptDispatch(t *testing.T) {
 	t.Run("nil source", func(t *testing.T) {

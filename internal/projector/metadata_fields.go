@@ -143,14 +143,6 @@ func (s visionBackboneSpec) validateRotary() error {
 	return nil
 }
 
-func (s visionBackboneSpec) rasterPlan(mergeSize, minPixels, maxPixels int, interpolation rasterInterpolation) rasterPatchPlan {
-	return rasterPatchPlan{
-		patchSize: s.PatchSize, mergeSize: mergeSize,
-		defaultBudget: pixelBudget{MinPixels: minPixels, MaxPixels: maxPixels},
-		mean:          s.ImageMean, std: s.ImageStd, interpolation: interpolation,
-	}
-}
-
 type metadataIntField struct {
 	key    string
 	target *int
@@ -238,3 +230,72 @@ func readRotaryVisionBackbone(file *gguf.File, projectorType string, projection 
 // defaultVisionRopeFrequency is the reference runtime's rotary base for
 // vision towers whose converter omitted the declaration.
 const defaultVisionRopeFrequency = 10000
+
+type rasterVisionSpec struct {
+	visionBackboneSpec
+	OutputHidden, MergeSize     int
+	MinPixels, MaxPixels        int
+	PreLayerNorm, PostLayerNorm bool
+	FusedQKV                    []bool
+}
+
+func (s *rasterVisionSpec) readRasterFields(file *gguf.File) error {
+	if err := readMetadataIntFields(file,
+		metadataIntField{visionSpatialMergeKey, &s.MergeSize},
+		metadataIntField{visionMinPixelsKey, &s.MinPixels},
+		metadataIntField{visionMaxPixelsKey, &s.MaxPixels},
+	); err != nil {
+		return err
+	}
+	s.PreLayerNorm, s.PostLayerNorm, s.FusedQKV = s.layerOptions(file)
+	return nil
+}
+
+func (s visionBackboneSpec) layerOptions(file *gguf.File) (bool, bool, []bool) {
+	fused := make([]bool, s.Layers)
+	for layer := range fused {
+		fused[layer] = hasTensor(file, fmt.Sprintf("v.blk.%d.attn_qkv.weight", layer))
+	}
+	return hasTensor(file, visionPreNormWeightTensor), hasTensor(file, visionPostNormWeightTensor), fused
+}
+
+func readVisionActivationFlags(file *gguf.File, conflict string) (visionActivation, error) {
+	useGELU, err := optionalMetadataBool(file, visionUseGELUKey)
+	if err != nil {
+		return visionQuickGELU, err
+	}
+	useSiLU, err := optionalMetadataBool(file, visionUseSiLUKey)
+	if err != nil {
+		return visionQuickGELU, err
+	}
+	if useGELU && useSiLU {
+		return visionQuickGELU, errors.New(conflict)
+	}
+	if useGELU {
+		return visionGELU, nil
+	}
+	if useSiLU {
+		return visionSiLU, nil
+	}
+	return visionQuickGELU, nil
+}
+
+func optionalMetadataBool(file *gguf.File, key string) (bool, error) {
+	value, ok := file.MetadataValue(key)
+	if !ok {
+		return false, nil
+	}
+	if value.Type != gguf.ValueTypeBool {
+		return false, fmt.Errorf("projector: metadata %q must be bool", key)
+	}
+	result, ok := value.Data.(bool)
+	if !ok {
+		return false, fmt.Errorf("projector: metadata %q has invalid storage", key)
+	}
+	return result, nil
+}
+
+func hasTensor(file *gguf.File, name string) bool {
+	_, ok := file.Tensor(name)
+	return ok
+}

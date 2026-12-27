@@ -127,15 +127,6 @@
       "title": "Reduce repeated runtime and result mapping across evaluation, projection and inference.",
       "steps": [
         {
-          "id": "projector-runner-table",
-          "title": "Use one projector dispatch table for shared specification and runner behavior.",
-          "verify": "go test -count=1 ./internal/projector -run '^TestProjectorRunnerContracts$'",
-          "files": [
-            "internal/projector"
-          ],
-          "rationale": "Consolidate shared spec, runner and plan construction under the existing descriptor catalog. Preserve distinct preprocessing and geometry. Test every registered route, refusal and shape against independent fixture calculations."
-        },
-        {
           "id": "inference-model-and-without-cancel",
           "title": "Share model options, metadata and release semantics across inference and validation.",
           "verify": "go test -count=1 ./internal/inference -run '^TestInferenceSessionContracts$'",

@@ -12,23 +12,14 @@ import (
 const paddleOCRProjectorType = "paddleocr"
 
 type paddleOCRSpec struct {
-	visionBackboneSpec
+	rasterVisionSpec
 	ProjectorIntermediate int
-	OutputHidden          int
-	MergeSize             int
-	MinPixels             int
-	MaxPixels             int
 	Activation            visionActivation
-	PreLayerNorm          bool
-	PostLayerNorm         bool
-	FusedQKV              []bool
 }
 
 type paddleOCRRunner struct {
-	projectorResources
 	rasterPatchEncoder
-	spec      paddleOCRSpec
-	attention visionAttentionPlan
+	spec paddleOCRSpec
 }
 
 func readPaddleOCRSpec(file *gguf.File) (paddleOCRSpec, error) {
@@ -39,14 +30,7 @@ func readPaddleOCRSpec(file *gguf.File) (paddleOCRSpec, error) {
 	if err := readProjectionNorm(file, &spec.ProjectionNormEpsilon); err != nil {
 		return paddleOCRSpec{}, err
 	}
-	if err := readMetadataIntFields(file,
-		metadataIntField{visionMinPixelsKey, &spec.MinPixels},
-		metadataIntField{visionMaxPixelsKey, &spec.MaxPixels},
-		metadataIntField{visionSpatialMergeKey, &spec.MergeSize},
-	); err != nil {
-		return paddleOCRSpec{}, err
-	}
-	activation, err := readVisionActivationFlags(file)
+	activation, err := readVisionActivationFlags(file, "projector: GELU and SiLU are both enabled")
 	if err != nil {
 		return paddleOCRSpec{}, err
 	}
@@ -56,57 +40,13 @@ func readPaddleOCRSpec(file *gguf.File) (paddleOCRSpec, error) {
 		return paddleOCRSpec{}, errors.New("projector: PaddleOCR merger tensor is unavailable or invalid")
 	}
 	spec.Activation = activation
-	spec.PreLayerNorm = hasTensor(file, visionPreNormWeightTensor)
-	spec.PostLayerNorm = hasTensor(file, visionPostNormWeightTensor)
-	spec.FusedQKV = make([]bool, spec.Layers)
-	for layer := range spec.FusedQKV {
-		spec.FusedQKV[layer] = hasTensor(file, fmt.Sprintf("v.blk.%d.attn_qkv.weight", layer))
+	if err := spec.readRasterFields(file); err != nil {
+		return paddleOCRSpec{}, err
 	}
 	if err := spec.validate(); err != nil {
 		return paddleOCRSpec{}, err
 	}
 	return spec, nil
-}
-
-func readVisionActivationFlags(file *gguf.File) (visionActivation, error) {
-	useGELU, err := optionalMetadataBool(file, visionUseGELUKey)
-	if err != nil {
-		return visionQuickGELU, err
-	}
-	useSiLU, err := optionalMetadataBool(file, visionUseSiLUKey)
-	if err != nil {
-		return visionQuickGELU, err
-	}
-	if useGELU && useSiLU {
-		return visionQuickGELU, errors.New("projector: GELU and SiLU are both enabled")
-	}
-	if useGELU {
-		return visionGELU, nil
-	}
-	if useSiLU {
-		return visionSiLU, nil
-	}
-	return visionQuickGELU, nil
-}
-
-func optionalMetadataBool(file *gguf.File, key string) (bool, error) {
-	value, ok := file.MetadataValue(key)
-	if !ok {
-		return false, nil
-	}
-	if value.Type != gguf.ValueTypeBool {
-		return false, fmt.Errorf("projector: metadata %q must be bool", key)
-	}
-	result, ok := value.Data.(bool)
-	if !ok {
-		return false, fmt.Errorf("projector: metadata %q has invalid storage", key)
-	}
-	return result, nil
-}
-
-func hasTensor(file *gguf.File, name string) bool {
-	_, ok := file.Tensor(name)
-	return ok
 }
 
 func (s paddleOCRSpec) validate() error {
@@ -131,11 +71,8 @@ func validatePaddleOCRCatalog(file *gguf.File, spec paddleOCRSpec) ([]string, er
 		projectionSecondWeightTensor: {uint64(spec.ProjectorIntermediate), uint64(spec.OutputHidden)},
 		projectionSecondBiasTensor:   {uint64(spec.OutputHidden)},
 	}
-	positionSide := spec.ImageSize / spec.PatchSize
-	addSpatialVisionEmbeddingCatalog(file, required, spec.visionBackboneSpec, positionSide*positionSide, tensorOptional)
-	if err := addOptionalVisionNormCatalog(file, required, spec.Hidden); err != nil {
+	if err := spec.addSpatialLayers(file, required, spec.FusedQKV, 0); err != nil {
 		return nil, err
 	}
-	addStandardVisionLayerCatalog(file, required, spec.Layers, spec.Hidden, spec.Intermediate, spec.FusedQKV, false, tensorOptional)
 	return validateProjectorTensorCatalog(file, required)
 }

@@ -34,8 +34,6 @@ func NewEncodedImageSession(
 		return nil, errors.New("projector: an encoded image session needs a family, a placeholder, a width and an encoder")
 	}
 	source := &encodedProjector{}
-	source.setPrompt(promptPrograms(func(*encodedProjector) compiledImagePromptProgram {
-		return compileDelimitedImagePromptProgram(family, placeholder, width, referenceImageEncoder(encode))
-	}, nil)(source))
+	source.setPrompt(dispatchPrograms(compileDelimitedImagePromptProgram(family, placeholder, width, referenceImageEncoder(encode)), compiledMediaPromptProgram{}))
 	return NewSession(source)
 }

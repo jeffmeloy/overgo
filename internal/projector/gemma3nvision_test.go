@@ -37,10 +37,6 @@ func TestGemma3nVisionPromptContract(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesGemma3nVision(t *testing.T) {
-	requireOpensAs[*gemma3nVisionRunner](t, writeTinyGemma3nVision(t, false))
-}
-
 func TestGemma3nAveragePool(t *testing.T) {
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, mustShape(1, 4, 4))

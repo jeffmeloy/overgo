@@ -184,3 +184,13 @@ func addStandardVisionLayerCatalog(
 		addProjectorTensor(file, required, prefix+"ffn_down.bias", hiddenShape, bias)
 	}
 }
+
+func (s visionBackboneSpec) addSpatialLayers(file *gguf.File, required map[string][]uint64, fused []bool, extraPositions int) error {
+	side := s.ImageSize / s.PatchSize
+	addSpatialVisionEmbeddingCatalog(file, required, s, side*side+extraPositions, tensorOptional)
+	if err := addOptionalVisionNormCatalog(file, required, s.Hidden); err != nil {
+		return err
+	}
+	addStandardVisionLayerCatalog(file, required, s.Layers, s.Hidden, s.Intermediate, fused, false, tensorOptional)
+	return nil
+}

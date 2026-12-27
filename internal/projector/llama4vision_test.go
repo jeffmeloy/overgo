@@ -29,10 +29,6 @@ func TestLlama4VisionRunnerTinyFixture(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesLlama4(t *testing.T) {
-	requireOpensAs[*llama4VisionRunner](t, writeTinyLlama4Vision(t, tinyLlama4VisionTensors()))
-}
-
 func TestPreprocessLlama4VisionUHDOrder(t *testing.T) {
 	input := image.NewRGBA(image.Rect(0, 0, 8, 4))
 	for y := range 4 {

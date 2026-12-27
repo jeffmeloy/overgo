@@ -74,16 +74,6 @@ func (recorder *recordingPromptTokenizer) TokenizeText(text string, _, _ bool) (
 	return ids, nil
 }
 
-// requireOpensAs opens the projector written at path and requires it to be a Runner.
-func requireOpensAs[Runner any](t *testing.T, path string) {
-	t.Helper()
-	projector := testcheck.Must(OpenAs[Projector](t.Context(), path, OpenOptions{}))(t)
-	defer projector.Close()
-	if _, ok := projector.(Runner); !ok {
-		t.Fatalf("projector type = %T", projector)
-	}
-}
-
 // imagePromptTokenizer preserves each fixture's image marker and token ID.
 type imagePromptTokenizer struct {
 	marker string

@@ -24,6 +24,8 @@ type projectorResources struct {
 	prompt promptDispatch
 }
 
+func (r *projectorResources) setCUDA(cuda *projectorCUDA) { r.cuda = cuda }
+
 func (r *projectorResources) setPrompt(dispatch promptDispatch) { r.prompt = dispatch }
 
 func (r *projectorResources) compiledPrompt() promptDispatch { return r.prompt }
@@ -48,19 +50,38 @@ func (r *projectorResources) deviceMemoryStats(resetPeak bool) (devicestats.Memo
 }
 
 type rasterPatchEncoder struct {
-	resources *projectorResources
+	projectorResources
+	attention visionAttentionPlan
 	plan      rasterPatchPlan
 	execute   func(context.Context, rasterPatchImage) (gridOutput, error)
 }
 
+func (p *rasterPatchEncoder) setRaster(encoder rasterPatchEncoder) { *p = encoder }
+
+// bindRaster gives a raster runner its shared front end and its own graph.
+func bindRaster[T interface {
+	setRaster(rasterPatchEncoder)
+	encodeGraph(context.Context, rasterPatchImage) (gridOutput, error)
+}](runner T, resources projectorResources, s rasterVisionSpec, interpolation rasterInterpolation) T {
+	runner.setRaster(rasterPatchEncoder{
+		projectorResources: resources, attention: compileVisionAttention(s.Hidden, s.Heads), execute: runner.encodeGraph,
+		plan: rasterPatchPlan{
+			patchSize: s.PatchSize, mergeSize: s.MergeSize,
+			defaultBudget: pixelBudget{MinPixels: s.MinPixels, MaxPixels: s.MaxPixels},
+			mean:          s.ImageMean, std: s.ImageStd, interpolation: interpolation,
+		},
+	})
+	return runner
+}
+
 // EncodeImage executes the compiled raster projection.
-func (program rasterPatchEncoder) EncodeImage(
+func (program *rasterPatchEncoder) EncodeImage(
 	ctx context.Context,
 	source image.Image,
 	options rasterPatchOptions,
 ) (gridOutput, error) {
 	return executePreparedProjector(
-		ctx, program.resources != nil && program.resources.file != nil,
+		ctx, program.file != nil,
 		source, program.plan, options, preprocessRasterPatches, program.execute,
 	)
 }
@@ -124,42 +145,6 @@ func buildProjectorResource[R any](file *gguf.File, build func(*gguf.File) (R, e
 		return zero, errors.Join(err, file.Close())
 	}
 	return result, nil
-}
-
-func buildCatalogProjector[S, R any](
-	ctx context.Context,
-	file *gguf.File,
-	options OpenOptions,
-	label string,
-	excluded []string,
-	readSpec func(*gguf.File) (S, error),
-	validateCatalog func(*gguf.File, S) ([]string, error),
-	build func(*gguf.File, S, *projectorCUDA) R,
-) (R, error) {
-	var zero R
-	if err := ctx.Err(); err != nil {
-		return zero, err
-	}
-	spec, err := readSpec(file)
-	if err != nil {
-		return zero, err
-	}
-	catalog, err := validateCatalog(file, spec)
-	if err != nil {
-		return zero, err
-	}
-	var cuda *projectorCUDA
-	if options.CUDA {
-		var matrices []string
-		if declared, ok := any(spec).(matrixTensors); ok {
-			matrices = declared.matrixTensors()
-		}
-		cuda, err = openProjectorCUDA(ctx, file, catalog, excluded, options, matrices)
-		if err != nil {
-			return zero, fmt.Errorf("projector: initialize %s CUDA: %w", label, err)
-		}
-	}
-	return build(file, spec, cuda), nil
 }
 
 func loadProjectorHostTensor(ctx context.Context, file *gguf.File, name string) (reference.Value, error) {

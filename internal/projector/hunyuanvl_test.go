@@ -31,10 +31,6 @@ func TestHunyuanVLRunnerTinyFixture(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesHunyuanVL(t *testing.T) {
-	requireOpensAs[*hunyuanVLRunner](t, writeTinyHunyuanVL(t, tinyHunyuanVLTensors()))
-}
-
 func TestHunyuanVLMultipleImagePromptAndPositions(t *testing.T) {
 	runner := testcheck.Must(openImageProjectorAs[*hunyuanVLRunner](writeTinyHunyuanVL(t, tinyHunyuanVLTensors()), OpenOptions{}))(t)
 	defer runner.Close()
@@ -145,11 +141,12 @@ func tinyHunyuanVLMetadata() []gguf.Metadata {
 }
 
 func tinyHunyuanVLSpec() hunyuanVLSpec {
-	return hunyuanVLSpec{
-		visionBackboneSpec: fixtureVisionBackbone(4, 2, 4, 8, 1, 1), OutputHidden: 6,
-		MergeSize: fixtureSpatialMerge, MinPixels: fixtureSmallPixelBudget, MaxPixels: fixtureLargePixelBudget,
-		ConvIntermediate: 8, ProjectorInput: 5, FusedQKV: []bool{true},
-	}
+	spec := hunyuanVLSpec{ConvIntermediate: 8, ProjectorInput: 5}
+	spec.visionBackboneSpec = fixtureVisionBackbone(4, 2, 4, 8, 1, 1)
+	spec.OutputHidden, spec.MergeSize = 6, fixtureSpatialMerge
+	spec.MinPixels, spec.MaxPixels = fixtureSmallPixelBudget, fixtureLargePixelBudget
+	spec.FusedQKV = []bool{true}
+	return spec
 }
 
 func tinyHunyuanVLTensors() []gguf.TensorData {

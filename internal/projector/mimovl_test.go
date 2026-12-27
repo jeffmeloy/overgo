@@ -23,10 +23,6 @@ func TestMiMoVLRunnerTinyFixture(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesMiMoVL(t *testing.T) {
-	requireOpensAs[*miMoVLRunner](t, writeTinyMiMoVL(t, tinyMiMoVLTensors(false)))
-}
-
 func TestMiMoVLPromptContract(t *testing.T) {
 	runner := testcheck.Must(openImageProjectorAs[*miMoVLRunner](writeTinyMiMoVL(t, tinyMiMoVLTensors(false)), OpenOptions{}))(t)
 	defer runner.Close()

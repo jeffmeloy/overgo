@@ -32,10 +32,6 @@ func TestPaddleOCRRunnerTinyFixture(t *testing.T) {
 	}
 }
 
-func TestOpenImageProjectorDispatchesPaddleOCR(t *testing.T) {
-	requireOpensAs[*paddleOCRRunner](t, writeTinyPaddleOCR(t, tinyPaddleOCRTensors()))
-}
-
 func TestPaddleOCRMultipleImagePromptAndPositions(t *testing.T) {
 	runner := testcheck.Must(openImageProjectorAs[*paddleOCRRunner](writeTinyPaddleOCR(t, tinyPaddleOCRTensors()), OpenOptions{}))(t)
 	defer runner.Close()

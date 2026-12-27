@@ -12,6 +12,20 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "channel-guide",
+          "title": "Use a separate microphone channel from the original recording as a presenter guide.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server/webui/mod/bookstudio.js",
+            "internal/server/webui/performance.js",
+            "internal/server/webui_browser_speaker_turns_test.go",
+            "README.md",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "When a source already records each voice on its own channel, requiring a separate upload of every voice duplicates the audio preparation. Select a channel per presenter on the decoded project clock, retain the complete original mix and existing file guides, reject missing channels and identical overlapping guides. Keep automatic separation of mixed voices under guide and held sync qualification under sync."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

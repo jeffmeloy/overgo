@@ -465,6 +465,15 @@ func requireSourceAudio(t *testing.T, wave func(string) []float32, clip, line st
 	return got
 }
 
+func inesAudio(t *testing.T, dir string) (string, func(string) []float32) {
+	t.Helper()
+	early := filepath.Join(dir, "early.wav")
+	pinShotFixtures(t, map[string]string{early: "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85"})
+	return early, func(path string) []float32 {
+		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, path, "-vn", "-f", "f32le")))(t)
+	}
+}
+
 // TestStudioSpeechTimingControls calibrates only the pinned frontal
 // Ines crops. A mouth held open can pass the adjacent-motion check.
 // A delayed phrase has to move its closure AND keep the added pause.
@@ -472,14 +481,11 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
 	_, lateWave, first, _ := inesFixtures(t, dir)
-	earlyWave, late := filepath.Join(dir, "early.wav"), filepath.Join(dir, "late", "clip.mp4")
+	earlyWave, wave := inesAudio(t, dir)
+	late := filepath.Join(dir, "late", "clip.mp4")
 	pinShotFixtures(t, map[string]string{
-		earlyWave: "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85",
-		late:      "f6e4c89914d113bac30d20a62e66ed4316a4cf4a70bd89fb039324879d892302",
+		late: "f6e4c89914d113bac30d20a62e66ed4316a4cf4a70bd89fb039324879d892302",
 	})
-	wave := func(path string) []float32 {
-		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, path, "-vn", "-f", "f32le")))(t)
-	}
 	const shift, frames = 30, 56
 	const samples = shift * inesRate / inesFPS
 	a, b := wave(earlyWave), wave(lateWave)
@@ -576,13 +582,23 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	if before != 7 || quiet != 37 {
 		t.Fatal("the fixed controls must expose both early opening and movement without speech")
 	}
+}
 
-	base := filepath.Dir(dir)
+// TestStudioPortraitSyncAcrossWindows replays the development recordings.
+// A passing replay includes known timing failures. It cannot qualify held speech.
+func TestStudioPortraitSyncAcrossWindows(t *testing.T) {
+	const shift, frames = 30, 56
+	const samples = shift * inesRate / inesFPS
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	base := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video")
+	dir := filepath.Join(base, "avatar-ines")
+	_, lateWave, _, _ := inesFixtures(t, dir)
+	earlyWave, wave := inesAudio(t, dir)
 	span, count := inesMouthControls(t, base)
 	const neutral = "studio-neutral-5b8dbf9ac/"
 	requireSourceAudio(t, wave, filepath.Join(base, neutral, "early/clip.mp4"), earlyWave)
 	requireSourceAudio(t, wave, filepath.Join(base, neutral, "late/clip.mp4"), lateWave)
-	if !slices.Equal(wave(filepath.Join(base, neutral, "silent/clip.mp4")), make([]float32, len(a))) {
+	if !slices.Equal(wave(filepath.Join(base, neutral, "silent/clip.mp4")), make([]float32, frames*inesRate/inesFPS)) {
 		t.Fatal("neutral direction changed silent audio")
 	}
 	contact := func(values []float64) int {
@@ -630,7 +646,7 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 		filepath.Join(base, onset, "short-framed/shot.json"): "4e0a64be226c849fddb7321a3f74a21c020ef337d9c296ceda66732d4d8793f5",
 		filepath.Join(base, onset, "whisper/shot.json"):      "5e5b3b17226359e8c8cb6c39781f8078397a9b94a0ac21795abef5e8291d882a",
 	})
-	exports, _ := inesFaceTraces(t, base, onset, "c217ee6148b6bcdf9966a3badd761effa2e160b839ab44cd9ecde053140045f8", frames, 8*inesFPS)
+	exports, _ := inesFaceTraces(t, base, onset+"/landmarks.json", "c217ee6148b6bcdf9966a3badd761effa2e160b839ab44cd9ecde053140045f8", frames, 8*inesFPS)
 	// Final exports deliver the mix in stereo even for mono sources.
 	stereo := func(path string) []float32 {
 		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, path, "-vn", "-ac", "2", "-f", "f32le")))(t)
@@ -661,7 +677,7 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 // fail when the face zooms. Keep this calibration fixed on new takes.
 func inesMouthControls(t *testing.T, base string) (map[string][]float64, func([]float64) int) {
 	t.Helper()
-	span, _ := inesFaceTraces(t, base, "studio-neutral-5b8dbf9ac", "a8320fa15108aecbb5c01f12ca0f78e8f94a9d85fb1b6259ac3a73fdd9a696d1", 56)
+	span, _ := inesFaceTraces(t, base, "studio-neutral-5b8dbf9ac/landmarks.json", "a8320fa15108aecbb5c01f12ca0f78e8f94a9d85fb1b6259ac3a73fdd9a696d1", 56)
 	ref := span["avatar-ines/first/clip.mp4"]
 	if len(ref) != 56 {
 		t.Fatal("missing annotated calibration take")
@@ -687,9 +703,9 @@ func inesMouthControls(t *testing.T, base string) (map[string][]float64, func([]
 // The offline recorder reads each frame independently, without audio.
 // Normalize inner lip separation by outer eye width on these frontal
 // views so a change of scale or roll does not move the measuring region.
-func inesFaceTraces(t *testing.T, base, dir, digest string, frames ...int) (lips, movement map[string][]float64) {
+func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lips, movement map[string][]float64) {
 	t.Helper()
-	path := filepath.Join(base, dir, "landmarks.json")
+	path := filepath.Join(base, file)
 	pinShotFixtures(t, map[string]string{path: digest})
 	var marks struct {
 		Indices []int
@@ -754,33 +770,49 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 		requireSourceAudio(t, wave, filepath.Join(base, dir, name, "clip.mp4"), guide)
 		mix = append(mix, want...)
 	}
-	traces, _ := inesFaceTraces(t, base, dir, "496255a667625cf7c5dbaf033585292bd97ab7681fee0afdbc12552d8b8516c9", frames)
+	traces, _ := inesFaceTraces(t, base, dir+"/landmarks.json", "496255a667625cf7c5dbaf033585292bd97ab7681fee0afdbc12552d8b8516c9", frames)
 	a, late := traces[dir+"/early/clip.mp4"], traces[dir+"/late/clip.mp4"]
+	// A single best lag can conceal drift. Search the same offsets on
+	// both halves separately, with no padding or extra freedom at the ends.
+	alignment := func(a, b []float64) (lags [3]int, aligned, unshifted float64) {
+		cost := make([]float64, frames-n+1)
+		for part, span := range [3][2]int{{0, n}, {0, n / 2}, {n / 2, n}} {
+			clear(cost)
+			for lag := range cost {
+				for i := span[0]; i < span[1]; i++ {
+					cost[lag] += math.Abs(a[i] - b[i+lag])
+				}
+			}
+			lags[part] = slices.Index(cost, slices.Min(cost))
+			if part == 0 {
+				aligned, unshifted = cost[shift]/float64(n), cost[0]/float64(n)
+			}
+		}
+		return lags, aligned, unshifted
+	}
+	withinFrame := func(lags [3]int) bool {
+		return slices.Min(lags[:]) >= shift-1 && slices.Max(lags[:]) <= shift+1
+	}
 	check := func(name string, a, b []float64, wantLead, wantTail int) int {
 		t.Helper()
 		if len(a) != frames || len(b) != frames {
 			t.Fatal("incomplete whisper", name)
 		}
-		errorsByLag := make([]float64, frames-n+1)
-		for lag := range errorsByLag {
-			for i, v := range a[:n] {
-				errorsByLag[lag] += math.Abs(v - b[i+lag])
-			}
-		}
-		best := slices.Index(errorsByLag, slices.Min(errorsByLag))
+		lags, aligned, unshifted := alignment(a, b)
+		onTime := withinFrame(lags) && aligned < unshifted
 		for _, speech := range [][]float64{a[:n], b[shift : shift+n]} {
 			if count(speech[:n/2]) == 0 || count(speech[n/2:]) == 0 {
 				t.Fatal("missing visible speech in one half of the whisper")
 			}
 		}
 		lead, tail, delayedTail := count(b[:shift]), count(a[n:]), count(b[shift+n:])
-		timed := best >= shift-1 && best <= shift+1 && lead+tail+delayedTail == 0
-		t.Logf("%s timing=%t, best shift %d frames, mean separation error aligned %.5f vs unshifted %.5f, openings before %d/%d and after %d/%d, %d/%d",
-			name, timed, best, errorsByLag[shift]/float64(n), errorsByLag[0]/float64(n), lead, shift, tail, frames-n, delayedTail, frames-shift-n)
-		if lead != wantLead || delayedTail != wantTail || tail != 0 || best < shift-1 || best > shift+1 || errorsByLag[shift] >= errorsByLag[0] {
+		timed := onTime && lead+tail+delayedTail == 0
+		t.Logf("%s timing=%t, lag [whole first second] %v frames, mean separation error aligned %.5f vs unshifted %.5f, openings before %d/%d and after %d/%d, %d/%d",
+			name, timed, lags, aligned, unshifted, lead, shift, tail, frames-n, delayedTail, frames-shift-n)
+		if lead != wantLead || delayedTail != wantTail || tail != 0 || !onTime {
 			t.Fatal("unexpected timing or silent interval", name)
 		}
-		return best
+		return lags[0]
 	}
 	// The phrase tracks the delay but the mouth opens half a second early.
 	if check("full", a, late, 12, 0) != 29 || count(late[:18]) != 0 {
@@ -792,7 +824,7 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	// 22 frames of the first. Only the original mix reaches the final MP4.
 	const join = "studio-join-9cce403f5/"
 	const overlap = 22
-	joined, motion := inesFaceTraces(t, base, join+"paired", "537256e0094d6803825db2e15098d2adc86f1ac39656dfe795eadef48fb8df89", 2*frames, frames+overlap, frames+overlap-shift)
+	joined, motion := inesFaceTraces(t, base, join+"paired/landmarks.json", "537256e0094d6803825db2e15098d2adc86f1ac39656dfe795eadef48fb8df89", 2*frames, frames+overlap, frames+overlap-shift)
 	pinShotFixtures(t, map[string]string{
 		filepath.Join(base, join, "late/shot.json"): "51831cac93899c46e0e46fd0e45869aa5ba9d80c273fd255a7e88b11c2fcc3b3",
 		filepath.Join(base, join, "trim/shot.json"): "356d2f5d83bc3addefb555d392a9ccd5c0a3ec5cf7fdd1d67043c90c1b9cbabc",
@@ -814,21 +846,39 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 		t.Fatal("expected the shorter draw to miss the closing pause")
 	}
 	sound := requireSourceAudio(t, stereo, filepath.Join(base, join, "original-bt709.mp4"), mixFile)
+	region, movement := inesFaceTraces(t, base, join+"region-export-marks.json", "bebb479aca262c1fd7549be4660fd58f62a2b8293b91c0bf7597715e9e7a02a5", 2*frames)
+	maps.Copy(joined, region)
+	maps.Copy(motion, movement)
 	var peak float64
-	for i, name := range []string{"original", "held-frame", "matched-frame"} {
+	for i, name := range []string{"original", "held-frame", "matched-frame", "region"} {
 		clip := join + name + "-bt709.mp4"
 		span, jumps := joined[clip], motion[clip]
 		if len(span) != 2*frames {
 			t.Fatal("missing paired export", name)
 		}
 		if i == 0 {
+			// Repeat two frames at the midpoint of the delayed phrase.
+			// The global lag still passes despite a two-frame late ending.
+			slipped := slices.Clone(span[frames:])
+			mid := shift + n/2
+			copy(slipped[mid:], slipped[mid-2:])
+			lags, _, _ := alignment(span[:frames], slipped)
+			if withinFrame(lags) || lags != [3]int{shift, shift, shift + 2} {
+				t.Fatal("did not detect second-half drift", lags)
+			}
 			peak = slices.Max(jumps)
 			check(name, span[:frames], span[frames:], 4, 1)
 		} else {
 			if !slices.Equal(sound, stereo(filepath.Join(base, clip))) {
 				t.Fatal("picture edit changed the mix", name)
 			}
-			check(name, span[:frames], span[frames:], 0, 0)
+			if name == "region" {
+				// Frame 220 looks closed on inspection but crosses the same
+				// landmark cutoff. Keep that disagreement and the trailing hit.
+				check(name, span[:frames], span[frames:], 1, 1)
+			} else {
+				check(name, span[:frames], span[frames:], 0, 0)
+			}
 		}
 		// The held picture hides the early opening but shifts the head
 		// farther at release than any step of the unedited performance.

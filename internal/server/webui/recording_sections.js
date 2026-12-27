@@ -1,4 +1,4 @@
-import { studioMenu } from "./studio_navigation.js";
+import { studioMenu, studioPages } from "./studio_navigation.js";
 
 // A section uses the recording editor's handles. Timed lines and repeats
 // become ordinary editable turns, without inserting any sound in the mix.
@@ -115,4 +115,97 @@ export function sectionDirection(overgo, { button, grid, pick }, production, rat
   return el("div", {}, grid(field("Direct section", menu), field("Section camera", camera)),
     el("p", { class: "note", text: "Choose a cutaway source above. Use a synchronized second camera for Angle B. Applying replaces picture cuts across the selected source section." }),
     preview, el("div", { class: "row" }, suggest, save));
+}
+
+// One monitor for the original recording. Section cards operate the same
+// sample handles as the detailed editor, including for repeated titles.
+export function recordingStage(overgo, production, track, { title, portrait, screen, canvas, player, playhead, button, choose }) {
+  const { el, action, contentURL } = overgo;
+  const { rate, samples, chapters } = track;
+  const sections = production.sections?.length ? production.sections : chapters.map((c, i) =>
+    ({ title: c.title, from: c.at, to: chapters[i + 1]?.at ?? samples }));
+  const clock = sample => {
+    const n = Math.floor(sample / rate), two = value => String(value).padStart(2, "0");
+    return (n >= 3600 ? Math.floor(n / 3600) + ":" : "") + two(Math.floor(n / 60) % 60) + ":" + two(n % 60);
+  };
+  const stamp = el("span", { class: "performance-stamp" });
+  const reference = el("div", { "aria-label": "Portrait reference", hidden: true });
+  const empty = el("span", { class: "note", text: "Choose a presenter portrait to preview this recording." });
+  const compare = action("secondary", { text: "Compare portrait", hidden: true, onclick: () => {
+    screen.hidden = !screen.hidden;
+    reference.hidden = !screen.hidden;
+    compare.textContent = screen.hidden ? "Show performance" : "Compare portrait";
+    compare.setAttribute("aria-pressed", String(screen.hidden));
+  } });
+  const advice = el("div");
+  const facts = el("div");
+  const strip = el("div", { class: "performance-sections", role: "group", "aria-label": "Recording sections" });
+  const time = el("span", { class: "mono" });
+  const pages = el("div");
+  const byStart = new Map(sections.map((s, i) => [s.from, i]));
+  let selected = -1, first = -1, lastTurn, lastShot, lastStamp, image;
+  function cards(page, start) {
+    first = start;
+    strip.replaceChildren(...page.map((s, i) =>
+      action("secondary", { "aria-pressed": String(start + i === selected), onclick: () => choose(s, start + i) },
+        el("span", { text: s.title }), el("small", { text: clock(s.from) }))));
+    return strip;
+  }
+  const heading = el("strong");
+  const stage = el("section", { class: "performance-stage", "aria-label": "Lip sync preview" },
+    el("div", { class: "performance-row" }, overgo.heading("section", title), compare),
+    el("div", { class: "performance-layout" },
+      el("div", { class: "performance-monitor" }, screen, reference, empty, stamp),
+      el("div", { class: "performance-direction" }, el("strong", { text: "Portrait to audio" }), facts,
+        el("div", { class: "performance-note" }, el("strong", { text: "Direction" }), advice))),
+    el("div", { class: "performance-row" }, heading, el("span", { class: "note", text: "Select a section to direct it" })),
+    pages, canvas, playhead, el("div", { class: "performance-row" }, player, time));
+  heading.textContent = production.sections?.length ? "Recording sections" : "Chapters";
+  // Keep the visible set bounded for a book with hundreds of chapters.
+  function range(start, end) {
+    const i = byStart.get(start);
+    const next = sections[i]?.to === end ? i : -1;
+    if (first >= 0 && next === selected) return;
+    selected = next;
+    if (first < 0 || selected >= 0 && (selected < first || selected >= first + 5)) {
+      pages.replaceChildren(studioPages(overgo, button, sections, 5, cards, Math.max(0, selected)));
+    } else {
+      for (const [i, b] of [...strip.children].entries()) b.setAttribute("aria-pressed", String(i + first === selected));
+    }
+  }
+  function show(at, turn, shot) {
+    const second = Math.floor(at / rate);
+    if (lastStamp !== second) {
+      const section = sections.find(s => s.from <= at && at < s.to);
+      const now = clock(at);
+      stamp.textContent = section ? section.title + " · " + now : now;
+      time.textContent = now + " / " + clock(samples);
+      lastStamp = second;
+    } else if (lastTurn === turn && lastShot === shot) return;
+    lastTurn = turn;
+    lastShot = shot;
+    const who = turn?.speaker || production.presenter;
+    const performer = production.presenters?.find(p => p.id === who);
+    const source = performer?.portrait || (who === production.presenter && portrait);
+    if (source !== image) {
+      image = source;
+      reference.replaceChildren(...(source ? [el("img", { alt: "Source portrait", src: contentURL(source) })] : []));
+      screen.hidden = false;
+      compare.textContent = "Compare portrait";
+      compare.setAttribute("aria-pressed", "false");
+    }
+    compare.hidden = !source || !shot;
+    empty.hidden = !!source || !!shot;
+    reference.hidden = !source || !!shot && !screen.hidden;
+    const active = [who, turn?.overlap].filter(Boolean);
+    const names = active.join(" + ");
+    const timing = active.length && active.every(id => track.guides?.[id]?.length) ?
+      (active.length > 1 ? "Separate guides" : "Presenter guide") : track.guide?.length ? "Voice guide" : "Original mix";
+    facts.replaceChildren(overgo.stat("Soundtrack", production.locks?.sound ? "Full mix · locked" : "Full mix"),
+      overgo.stat("Mouth timing", timing), overgo.stat("Performer", names || "Unassigned"));
+    advice.textContent = !turn?.speaker ? "Picture held. Assign a performer to this range to animate a voice." :
+      turn.overlap ? "Preview both voices together and check each entrance before rendering the overlap." :
+      "Preview a phrase and the pause that follows before rendering the whole recording.";
+  }
+  return { stage, range, show };
 }

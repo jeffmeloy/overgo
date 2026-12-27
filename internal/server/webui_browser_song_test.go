@@ -83,6 +83,41 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
 	settle(`get("Sequence tracks")?.textContent.split("Insert").length===3`)
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
+	check(`(() => {
+  const nav=get("Studio workspaces"), stage=get("Lip sync preview");
+  if (!nav || !stage || !laneShown(stage)) return false;
+  const tabs=[...nav.querySelectorAll("button")];
+  if (tabs.map(t=>t.textContent).join("/")!=="Image/Video/Lip sync/BookStudio" ||
+      tabs[2].getAttribute("aria-pressed")!=="true" || !stage.textContent.includes("Full mix · locked")) return false;
+  window.tabs=tabs;
+  tabs[0].click();
+  return !laneShown(stage) && laneShown(get("Image variations"));
+})()`)
+	settle(`!!get("Image variations")?.querySelector(".workflow-columns")`)
+	check(`(tabs[1].click(), !laneShown(get("Image variations")) && laneShown(get("Video generation")))`)
+	settle(`!!get("Video generation")?.querySelector(".workflow-columns")`)
+	check(`(() => {
+  const stage=get("Lip sync preview"), audio=get("Source recording");
+  tabs[3].click();
+  if (laneShown(get("Video generation"))) return false;
+  if (laneShown(stage)) return false;
+  tabs[2].click();
+  if (!laneShown(stage) || get("Source recording")!==audio) return false;
+  window.cards=[...get("Recording sections").querySelectorAll("button")];
+  if(cards.length!==5 || !cards[3].textContent.includes("02:00")) return false;
+  cards[3].focus();
+  return true;
+})()`)
+	pressKey(t, ctx, browser, "Enter", 13)
+	settle(`get("Recording section").value==="3" && get("Start sample").valueAsNumber===120*16000 &&
+  get("End sample").valueAsNumber===150*16000 && get("Direct section").value==="3" &&
+  cards[3].getAttribute("aria-pressed")==="true" && get("Source recording").currentTime===120 &&
+  get("Lip sync preview").textContent.includes("Ember + Slate")`)
+	for _, viewport := range webuilane.ScreenViewports {
+		testcheck.NoError(t, webuilane.SettleViewport(ctx, browser, viewport))
+		check(`[get("Studio workspaces"),get("Lip sync preview")].every(n=>n.scrollWidth<=n.clientWidth) &&
+  cards.every(b=>b.getBoundingClientRect().height>=44) && laneShown(get("Recording waveform"))`)
+	}
 	check(`(set("Recording section","3"),get("Beat offsets").value==="0, 10, 20" && !!btn("Unlock sound") &&
   [...get("Recording section").options].map(o => o.text.split(" · ")[0]).join("/") === "New section/Solo/Chorus/Instrumental/Chorus/Outro")`)
 	settle(`get("Current transcript")?.textContent==="Shared beacon" && get("Source recording")?.duration===180`)

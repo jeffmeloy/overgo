@@ -13,8 +13,10 @@ import (
 var accentMarks = map[string]string{
 	".btn": "the action: a view's one primary action is filled with it",
 
-	".tab.active":                          "chosen: the open tab's mark in the rail",
-	`.conversations [aria-pressed="true"]`: "chosen: the conversation that is open",
+	".tab.active":       "chosen: the open tab's mark in the rail",
+	".performance-note": "live: direction for the voice or hold under the playhead",
+	".performance-sections .btn.alt[aria-pressed=true]": "chosen: the recording interval selected for direction",
+	`.conversations [aria-pressed="true"]`:              "chosen: the conversation that is open",
 
 	":focus-visible":         "focus: the ring round what the keyboard is on",
 	"input, textarea":        "focus: the caret",

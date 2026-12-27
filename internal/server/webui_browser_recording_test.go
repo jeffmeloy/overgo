@@ -55,6 +55,8 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	open()
 	check(`(() => {
   const form = [...panel.querySelectorAll('details')].find(d => d.firstChild.textContent === 'New Project');
+  press('Lip sync');
+  if (!form.open || modeOf(form).value !== 'avatar-audio') return false;
   choose(modeOf(form), 'avatar-audio');
   inputOf(form, 'Title').value = 'Crossing';
   const bytes = data => Uint8Array.from(atob(data), c => c.charCodeAt(0));
@@ -119,6 +121,14 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	open()
 	settle(`has('reader · 28.000 s – 30.250 s') && get('Recorded performance')?.readyState > 0`)
 	check(`get('Recorded performance').paused && get('Recorded performance').currentTime === 0`)
+	check(`(() => {
+  const stage=get("Lip sync preview"), clip=get("Recorded performance"), audio=get("Source recording");
+  if(!stage?.textContent.includes("Voice guide") || !stage.textContent.includes("reader") || !stage.textContent.includes("Picture held")) return false;
+  press("Compare portrait");
+  if(!laneShown(get("Portrait reference")) || laneShown(clip)) return false;
+  press("Show performance");
+  return laneShown(clip) && clip===get("Recorded performance") && audio===get("Source recording") && clip.muted;
+})()`)
 	check(`(selectRange(),get('Start sample').valueAsNumber===1234802 && get('Range speaker').value==='reader' && get('Range transcript').value==='A crossing.')`)
 	settle(`get('Source recording')?.readyState > 0 && get('Source recording').duration < 3`)
 	testcheck.NoError(t, browser.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `press('Play range')`, "userGesture": true}, nil))

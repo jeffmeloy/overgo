@@ -63,6 +63,11 @@
           "ratio": 6.72
         },
         {
+          "foreground": "bg0",
+          "background": "ink",
+          "ratio": 15.08
+        },
+        {
           "foreground": "dim",
           "background": "bg0",
           "ratio": 8.54
@@ -236,6 +241,11 @@
           "ratio": 4.73
         },
         {
+          "foreground": "bg0",
+          "background": "ink",
+          "ratio": 14.12
+        },
+        {
           "foreground": "dim",
           "background": "bg0",
           "ratio": 6.02
@@ -387,6 +397,8 @@
     ".operation-chip.running, .operation-chip.preparing, .operation-chip.publishing",
     ".pbar-fill",
     ".pbar-fill.hi",
+    ".performance-note",
+    ".performance-sections .btn.alt[aria-pressed=true]",
     ".picture-chooser.dropping",
     ".read-aloud[aria-pressed=\"true\"]",
     ".tab.active",

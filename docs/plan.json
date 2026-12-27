@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-workspaces",
-      "title": "Put the performance and its source recording first in Studio.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Give Image, Video, Lip sync and BookStudio a common workspace selector and direct the performance from its waveform.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowser(StudioSongArrangement|BookStudioRecordedPerformance)$' \u0026\u0026 go test -count=1 ./internal/webuilane -run '^Test(TheAccentMarksOnlyThePrimaryActionAndLiveState|DesignDocumentMatchesStylesheet)$'",
-          "files": [
-            "internal/server/webui",
-            "internal/server/webui_browser_song_test.go",
-            "internal/server/webui_browser_recording_test.go",
-            "internal/webuilane/accent.go",
-            "docs/workbench_design.json"
-          ],
-          "rationale": "Use the supplied layout with a large performance monitor, portrait comparison, current performer, guide, mix lock, direction and section timecodes. Draw measured peaks. Link section selection to the existing source clock and editor without extra renders or audio players. Reuse the same player for speech, books, mixed recordings and songs. Support keyboard use and narrow screens. Keep the original source and guide distinct."
-        }
-      ]
-    },
-    {
       "id": "studio-render",
       "title": "Keep the editor responsive and make the cost of each change visible.",
       "steps": [

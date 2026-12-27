@@ -20,7 +20,7 @@ export const studio = (function () {
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
         { performanceEditor, onCamera, speakerTurns }, { mixedTimeline }, { studioCanvas }, { scriptReader },
-        { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections }] = await Promise.all([
+        { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
         import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js"),
@@ -398,11 +398,11 @@ export const studio = (function () {
       const projectTitle = part(() => field("Title", ["script", "title"]));
       const settings = part(projectForm);
       const presenter = part(presenterForm);
-      const sources = part((production, id, track, shots, revision) => {
+      const performance = part(audioReader);
+      const sources = part((production, id, track, revision) => {
         const { mode, reading, recording, footage } = production;
         return [
           mode === "avatar-script" && card("Reading script", el("pre", { class: "preview-text", text: reading })),
-          mode === "avatar-audio" && track && audioReader(id, production, track, shots),
           mode === "movie" && recording && card("Recording", el("audio", { controls: true, "aria-label": "Source recording", src: contentURL(track?.mix[0].file || recording) })),
           footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) })),
           footage && mode === "movie" && extend(id, revision, "", {}, null, -1)];
@@ -431,7 +431,10 @@ export const studio = (function () {
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
         trouble.replaceChildren();
-        if (film && (film.id !== now?.id || film.production.mode !== now.production.mode)) {
+        const changed = film?.id !== now?.id || film?.production.mode !== now?.production.mode;
+        if (film && changed) {
+          for (const player of performance.host.querySelectorAll("audio, video")) player.pause();
+          performance.clear();
           rehearsal.reset();
           selection.reset();
           for (const player of view.querySelectorAll("video, audio")) player.pause();
@@ -456,7 +459,10 @@ export const studio = (function () {
         needed.show(film.needs || []);
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
-        sources.show(film.production, film.id, film.soundtrack, film.recorded, film.production.mode === "movie" && film.production.footage && film.revision);
+        const recorded = film.production.mode === "avatar-audio" && film.soundtrack;
+        if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait);
+        if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
+        sources.show(film.production, film.id, film.soundtrack, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length && !film.sequence_error;
         if (timeline.host.hidden) timeline.clear();
         selection.show(film);
@@ -574,7 +580,7 @@ export const studio = (function () {
 
       // A single audio element plays the mix in file order. The picture follows
       // its clock and holds through gaps. Guide comparison is confined to the audition below.
-      function audioReader(id, production, track, shots = []) {
+      function audioReader(id, production, track, shots = [], title, portrait) {
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
@@ -657,6 +663,16 @@ export const studio = (function () {
           return { update, value: () => number.valueAsNumber, field: overgo.field(label + " sample", number), slider };
         }
         const from = boundary("Start"), to = boundary("End");
+        const sections = recordingSections(overgo, { button, grid, edit, importText }, production,
+          { rate, seconds, from, to, select, speaker, overlap, pause: () => audio.pause(), playhead: () => playhead.value });
+        const monitor = recordingStage(overgo, production, track, { title, portrait, screen, canvas, player, playhead, button,
+          choose(section, i) {
+            if (!production.sections?.length) return select(section.from, section.to);
+            for (const menu of [sections.querySelector('[aria-label="Recording section"]'), timeline.host.querySelector('[aria-label="Direct section"]')]) {
+              if (menu?.reveal(String(i))) menu.dispatchEvent(new Event("change"));
+            }
+          }
+        });
         // Cue times are local to the speaker's turn. Keep the same samples
         // of the mix under each direction when a boundary moves.
         function portion(r, start, end) {
@@ -771,15 +787,20 @@ export const studio = (function () {
         function draw() {
           rangeActions();
           const start = from.value(), end = to.value();
+          monitor.range(start, end);
           const style = getComputedStyle(panel);
           context.clearRect(0, 0, canvas.width, canvas.height);
           context.fillStyle = style.getPropertyValue("--acc-soft");
           context.fillRect(pixel(start), 0, pixel(end) - pixel(start), canvas.height);
-          context.fillStyle = style.getPropertyValue("--acc");
-          peaks.forEach((peak, x) => {
+          const bright = style.getPropertyValue("--acc"), a = pixel(start), b = pixel(end);
+          context.fillStyle = bright;
+          for (let x = 0; x < canvas.width; x += 6) {
+            const peak = Math.max(...peaks.subarray(x, x + 6));
             const h = Math.max(1, Math.round(peak * canvas.height / 100));
-            context.fillRect(x, (canvas.height - h) / 2, 1, h);
-          });
+            context.globalAlpha = x >= a && x < b ? 1 : 0.5;
+            context.fillRect(x, (canvas.height - h) / 2, 4, h);
+          }
+          context.globalAlpha = 1;
           context.fillStyle = style.getPropertyValue("--ink");
           for (const x of markers) context.fillRect(x, 0, 2, canvas.height);
         }
@@ -807,6 +828,7 @@ export const studio = (function () {
             if (video) { video.muted = true; video.onloadedmetadata = sync; }
             screen.replaceChildren(...(video ? [video] : []));
           }
+          monitor.show(at, turn, shot);
           if (!video?.readyState) return;
           const hold = audio.paused || at < shot.from || at >= shot.to;
           const time = Math.max(0, (Math.min(at, shot.to) - shot.from + (shot.skip || 0)) / rate);
@@ -891,9 +913,10 @@ export const studio = (function () {
           last = r.to;
         });
         gap(samples);
-        return card("Recorded performance",
+        monitor.show(from.value(), ranges.find(r => r.from <= from.value() && from.value() < r.to), first);
+        return [monitor.stage, card("Recorded performance",
           el("p", { class: "note", text: rate + " Hz · " + samples + " samples · " + seconds(samples) + (track.guide ? " · Speech stem drives lips" : "") }),
-          screen, cast, caption, player, canvas, playhead,
+          cast, caption,
           ready.length > 0 && el("div", { class: "row" }, overgo.field("Recorded take", take),
             button("Review take", () => { const s = ready[Number(take.value)]; seek(s.from, true, s.to); }), approve),
           studioPages(overgo, button, chapters, 10, (page, start) =>
@@ -906,10 +929,9 @@ export const studio = (function () {
             button("Send range to output", () => output.select(from.value(), to.value())), save,
             el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           tools,
-          recordingSections(overgo, { button, grid, edit, importText }, production,
-            { rate, seconds, from, to, select, speaker, overlap, pause: () => audio.pause(), playhead: () => playhead.value }),
+          sections,
           el("p", { class: "note", text: "Only assigned speakers animate. Select a range and move a handle to trim it. Split keeps both sides and leaves the transcript on the first part." }),
-          studioPages(overgo, button, intervals, 12, page => el("div", { class: "row" }, ...page.map(draw => draw()))));
+          studioPages(overgo, button, intervals, 12, page => el("div", { class: "row" }, ...page.map(draw => draw()))))];
       }
 
       function speechControls(saved) {
@@ -1232,7 +1254,40 @@ export const studio = (function () {
         return el("div", { class: "row my-s2" }, book, button("Add a book", () => book.click()));
       });
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
-      panel.append(incoming, chosen.host, canvas.host, trouble, view, said);
+      const modes = ["Image", "Video", "Lip sync", "BookStudio"];
+      const navigation = el("nav", { class: "studio-workspaces", "aria-label": "Studio workspaces" },
+        ...modes.map(name => button(name, () => workspace(name), "quiet")));
+      const videos = el("div", { hidden: true, role: "region", "aria-label": "Video generation" });
+      let createProject;
+      function workspace(name) {
+        for (const tab of navigation.children) tab.setAttribute("aria-pressed", String(tab.textContent === name));
+        if (name !== "Lip sync") {
+          for (const player of performance.host.querySelectorAll("audio, video")) player.pause();
+        }
+        performance.host.hidden = name !== "Lip sync";
+        videos.hidden = name !== "Video";
+        if (videos.hidden) for (const player of videos.querySelectorAll("audio, video")) player.pause();
+        if (name === "Video" && !videos.firstChild && !videos.workspace) {
+          const capabilities = (Array.isArray(media) ? media : []).filter(c => c.task === "video-gen");
+          if (!capabilities.some(c => !c.refusal)) videos.append(overgo.refused("No active video recipe is available."));
+          else Promise.resolve(overgo.embed("generation", videos, { id: "studio-video", capabilities,
+            contact: detail => el("span", { text: "Clip · " + overgo.fmt.shortID(detail.id) })
+          })).catch(err => videos.replaceChildren(overgo.failure(err))).finally(overgo.awaited());
+        }
+        if (name === "Image") {
+          canvas.host.hidden = false;
+          if (!canvas.host.firstChild) canvas.show("");
+          canvas.host.firstChild.open = true;
+        } else if (canvas.host.firstChild) canvas.host.firstChild.open = false;
+        if (name === "Lip sync" && !performance.host.firstChild && createProject) {
+          createProject.open = true;
+          const mode = createProject.querySelector('[aria-label="Production mode"]');
+          mode.value = "avatar-audio";
+          mode.dispatchEvent(new Event("change"));
+        }
+      }
+      panel.append(navigation, performance.host, videos, canvas.host, incoming, chosen.host, trouble, view, said);
+      workspace("BookStudio");
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
       let cutaway = "", sourceView;
       const narrow = matchMedia("(max-width: 1050px)");
@@ -1278,6 +1333,7 @@ export const studio = (function () {
       }, { loading: null });
       function selectFilm(id, source = "", picture = "") {
         clearSource();
+        if (!id) workspace("BookStudio");
         asset = source;
         cutaway = picture;
         open = id;
@@ -1341,7 +1397,10 @@ export const studio = (function () {
       await list();
       if (!open && !asset) canvas.show("");
       overgo.listen(window, "hashchange", followAddress);
-      if (listing.choices.modes) view.before(overgo.fold("New Project", !listing.films.length && !asset, projectForm()));
+      if (listing.choices.modes) {
+        createProject = overgo.fold("New Project", !listing.films.length && !asset, projectForm());
+        view.before(createProject);
+      }
     },
   };
 })();

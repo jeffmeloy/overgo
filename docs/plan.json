@@ -12,6 +12,73 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
+          "id": "native-draft",
+          "title": "Allow an explicit H3 draft to deliver its first pass at native size for a true one-pass control.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestOnlyAnExplicitDraftDecodesTheFirstPass$'",
+          "files": [
+            "internal/latentvideo/ref2va_shot.go",
+            "internal/latentvideo/ref2va_shot_test.go",
+            "internal/latentvideo/ref2va_video.go",
+            "internal/latentvideo/mp4.go",
+            "internal/mediacapability/video_form.go",
+            "README.md"
+          ],
+          "rationale": "The draft currently requires a larger second canvas and applies bicubic scaling before delivery. Accept equal canvases only for explicit drafts, omit the resize and keep the two-pass, grid and tail restrictions. Keep the larger draft preview available. Verify served pictures and sound under delivery."
+        },
+        {
+          "id": "finish-admission",
+          "title": "Share cancellable device admission across Studio image and video finishing.",
+          "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishesShareAdmission$'",
+          "files": [
+            "internal/server/bookstudio.go",
+            "internal/server/bookstudio_test.go"
+          ],
+          "rationale": "SQA-1055. Bind both render callbacks to one served session slot, respecting parking, shutdown and bounded waits. Return idle media allocations before rendering. Keep preparation and cached clip lookups outside the lease. Check simultaneous still and clip requests, cancellation and error release without a GPU."
+        },
+        {
+          "id": "finish-fit",
+          "title": "Weigh device finishing against free memory before starting a render.",
+          "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishFit$'",
+          "files": [
+            "internal/server",
+            "internal/mediacapability",
+            "internal/media",
+            "internal/latentimage",
+            "internal/latentvideo"
+          ],
+          "rationale": "SQA-1055. Measure active allocations for each supported scale and method. Share residentFit and the served model parking path for measured peaks, with no lease held across parking. Recheck after queueing. Preserve host-only service and truthful unknowns. Test insufficient, parkable, occupied and unreadable devices. Never use file size as working memory."
+        },
+        {
+          "id": "study-cost",
+          "title": "Keep full delivery measurements available on demand and quick restoration checks in routine retests.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioRestorationAtMatchedSize$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-1054. Keep the full eight-clip panel with exact paired repeat controls and measured losses reproducible on explicit request. Keep a real held-clip comparison in the routine suite and verify case identity, coverage, time cost and repeat bytes. Run the new full generation study explicitly. Preserve earlier evidence and prevent coverage loss."
+        },
+        {
+          "id": "image-reuse",
+          "title": "Reuse ImageSR weights across matching Gallery requests while the device is idle.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestKandinskyImageSRReference$'",
+          "files": [
+            "internal/mediacapability",
+            "internal/latentimage",
+            "internal/server"
+          ],
+          "rationale": "SQA-1055. Use a bounded lease keyed by verified model, graph configuration and device. Compare first and subsequent image costs and peak memory. Check exact repeat output, scale changes, cancellation, release on pressure or shutdown and refusal of changed weights."
+        },
+        {
+          "id": "video-residency",
+          "title": "Measure and reduce simultaneous VSR session memory without losing temporal or pixel parity.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/graphruntime"
+          ],
+          "rationale": "SQA-1055. Compare shared session or staged allocation with the existing encoder, upscaler, denoiser and decoder sessions on the same clips. Retain only measured improvements with no new failures, worse latency or precision loss. Keep preview, cut isolation and cleanup checks."
+        },
+        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

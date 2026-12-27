@@ -184,13 +184,19 @@ func (g *controlFixture) Generate(ctx context.Context, s string, opts modelapi.G
 	return g.fakeGenerator.Generate(ctx, s, opts)
 }
 
-func TestControlVectorServeAndExtract(t *testing.T) {
-	t.Parallel()
-	g := &controlFixture{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{})}
-	store := overgodbtest.Open(t, t.TempDir())
+func controlServer(t *testing.T) (*Handler, *controlFixture) {
+	t.Helper()
+	g := &controlFixture{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{pieces: []string{"A quiet harbour."}})}
+	root := t.TempDir()
+	store := overgodbtest.Open(t, root)
 	_, err := store.Commit(t.Context(), artifact.Batch{Key: "controls/model", Artifacts: []artifact.Descriptor{{ID: g.ModelID()}}})
 	testcheck.NoError(t, err)
-	h := newTestHandlerForRepository(t, store, g)
+	return newTestHandlerForRepository(t, store, g, func(c *Config) { c.OvergoDBPath = root }), g
+}
+
+func TestControlVectorServeAndExtract(t *testing.T) {
+	t.Parallel()
+	h, g := controlServer(t)
 	const source = `{"name":"tone","first":1,"last":2,"examples":[{"positive":"wide","negative":"a"}],"preserve":[{"positive":"ab","negative":"a"}]}`
 	extract := func(body string) string {
 		t.Helper()
@@ -201,6 +207,14 @@ func TestControlVectorServeAndExtract(t *testing.T) {
 		return answer.ID
 	}
 	id := extract(source)
+	list := func() string {
+		resp := serveTestRequest(h, http.MethodGet, "/analyze/control-vector", "")
+		requireStatus(t, resp, http.StatusOK)
+		return resp.Body.String()
+	}
+	if body := list(); !strings.Contains(body, id) || !strings.Contains(body, "tone") || strings.Contains(body, "directions") || strings.Contains(body, "wide") {
+		t.Fatal("picker needs only compatible map metadata", body)
+	}
 	if id == "" || id != extract(source) {
 		t.Fatal("source did not reproduce a durable map")
 	}
@@ -232,6 +246,16 @@ func TestControlVectorServeAndExtract(t *testing.T) {
 	if g.selected.Signature() != c.Signature() {
 		t.Fatal("completion protocols resolved different maps")
 	}
+	enhanced := serveTestRequest(h, http.MethodPost, "/generation/enhance", strings.Replace(chosen, `"n_predict":1,`, "", 1))
+	requireStatus(t, enhanced, http.StatusOK)
+	var answer struct {
+		Original string            `json:"original"`
+		Control  *controlSelection `json:"control_vector"`
+	}
+	testcheck.NoError(t, json.Unmarshal(enhanced.Body.Bytes(), &answer))
+	if g.selected.Signature() != c.Signature() || answer.Control == nil || answer.Control.ID != id || answer.Original != "hello" {
+		t.Fatal("enhancement lost the original or used a different vector", answer)
+	}
 	zero := strings.Replace(chosen, "0.5", "0", 1)
 	invoke(zero, http.StatusOK)
 	if g.selected != nil {
@@ -239,10 +263,14 @@ func TestControlVectorServeAndExtract(t *testing.T) {
 	}
 	invoke(strings.Replace(zero, "project-pos", "invalid", 1), http.StatusBadRequest)
 	invoke(strings.Replace(request, "ID", "/tmp/local.gguf", 1), http.StatusBadRequest)
+	invoke(strings.Replace(request, "ID", testutil.ArtifactID(t, artifact.KindOutput, "missing-vector").String(), 1), http.StatusBadRequest)
 	invoke(strings.Replace(chosen, "project-pos", "invalid", 1), http.StatusBadRequest)
 	for _, bad := range []string{strings.Replace(source, "wide", "a", 1), strings.Replace(source, `"last":2`, `"last":3`, 1)} {
 		requireStatus(t, serveTestRequest(h, http.MethodPost, "/analyze/control-vector", bad), http.StatusBadRequest)
 	}
 	g.description.Identity.Model = testutil.ArtifactID(t, artifact.KindModel, "different")
+	if strings.Contains(list(), id) {
+		t.Fatal("another model's vector reached the picker")
+	}
 	invoke(chosen, http.StatusBadRequest)
 }

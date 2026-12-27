@@ -51,6 +51,7 @@ func (served servedModel) Close() error {
 type servedHost struct {
 	// Model features are fixed at load, before the served model can be parked.
 	refusesText, embeds, ranks, hiddenStates, attention bool
+	controlVectors                                      bool
 	// draftTokens and speculatesByDefault are the draft head the model declared at load (speculativeDraftAPI), which
 	// a park does not change; read live, a parked runner would declare none.
 	draftTokens         int
@@ -176,8 +177,9 @@ func heldOnCard[T any](sessions residentReader, read func() (T, error)) func() (
 }
 
 // newServedHost takes the host view of model once, with its device readings held on the card by sessions.
-func newServedHost(model modelapi.Generator, sessions residentReader) servedHost {
+func newServedHost(model, generation modelapi.Generator, sessions residentReader) servedHost {
 	var host servedHost
+	host.controlVectors = acceptsControl(generation)
 	_, host.refusesText = model.(interface{ textGenerationRefused() })
 	_, host.ranks = model.(modelapi.Ranker)
 	if capability, ok := model.(modelapi.RankCapability); ok && host.ranks {

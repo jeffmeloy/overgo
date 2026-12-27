@@ -94,7 +94,7 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/analyze/model", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AnalyzeModel},
 		{Path: "/analyze/vocab", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AnalyzeVocab},
 		{Path: "/analyze/states", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AnalyzeStates},
-		{Path: "/analyze/control-vector", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.ExtractControl},
+		{Path: "/analyze/control-vector", Authentication: Bearer, Methods: []string{http.MethodGet, http.MethodPost}, Handler: h.ExtractControl},
 		{Path: "/analyze/attention", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.AnalyzeAttention},
 		{Path: "/analyze/tensors", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AnalyzeTensors},
 		{Path: "/analyze/tensors/similar", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.AnalyzeTensorsSimilar},

@@ -1274,6 +1274,7 @@ export const studio = (function () {
           const capabilities = (Array.isArray(media) ? media : []).filter(c => c.task === "video-gen");
           if (!capabilities.some(c => !c.refusal)) videos.append(overgo.refused("No active video recipe is available."));
           else Promise.resolve(overgo.embed("generation", videos, { id: "studio-video", capabilities,
+            assist: (_, fields) => { const prompt = fields.get("prompt"); if (prompt) prompt.input.dataset.draftTarget = "video prompt"; },
             contact: detail => el("span", { text: "Clip · " + overgo.fmt.shortID(detail.id) })
           })).catch(err => videos.replaceChildren(overgo.failure(err))).finally(overgo.awaited());
         }
@@ -1289,6 +1290,15 @@ export const studio = (function () {
         }
       }
       panel.append(navigation, performance.host, videos, canvas.host, incoming, chosen.host, trouble, view, said);
+      const vectors = overgo.capabilities()?.control_vectors && await import("/control_vector.js");
+      const drafts = el("div");
+      function newDraft() {
+        if (vectors) drafts.replaceChildren(vectors.controlVector(overgo, { studio: panel }).host);
+      }
+      if (vectors) {
+        navigation.after(drafts);
+        newDraft();
+      }
       workspace("BookStudio");
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
       let cutaway = "", sourceView;
@@ -1335,6 +1345,7 @@ export const studio = (function () {
       }, { loading: null });
       function selectFilm(id, source = "", picture = "") {
         clearSource();
+        if (id !== open || source !== asset) newDraft();
         if (!id) workspace(source ? "" : "BookStudio");
         asset = source;
         cutaway = picture;

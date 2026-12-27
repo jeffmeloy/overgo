@@ -12,6 +12,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/controlvector"
 	"overgo/internal/modelapi"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
 )
@@ -44,14 +45,72 @@ type extractedControl struct {
 
 var controlDocument = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: "application/json", Schema: "overgo.control-vector.v1"}
 
-func acceptsControl(session *requestSession) bool {
-	api, ok := session.Model().Generator.(interface{ SupportsControlVectors() bool })
+func acceptsControl(generator modelapi.Generator) bool {
+	api, ok := generator.(interface{ SupportsControlVectors() bool })
 	return ok && api.SupportsControlVectors()
+}
+
+// Read names only on demand. The workspace manifest must not load direction
+// tensors, and generation still checks the full record against its live lease.
+func (h *Handler) listControls(w http.ResponseWriter, req *http.Request, model, program artifact.ID) {
+	cursor, err := parsePageCursor(req.URL.Query().Get("cursor"))
+	if err != nil {
+		writeInvalidRequest(w, err)
+		return
+	}
+	ctx := req.Context()
+	read, err := h.repository.ReadAtCursor(ctx, cursor)
+	if err != nil {
+		writeReadError(w, err)
+		return
+	}
+	type entry struct {
+		ID    artifact.ID `json:"id"`
+		Name  string      `json:"name"`
+		First int         `json:"first"`
+		Last  int         `json:"last"`
+	}
+	items := []entry{}
+	page, err := read.VisitDocuments(ctx, overgodb.DocumentQuery{
+		Contracts: []artifact.DocumentContract{controlDocument}, Order: overgodb.DocumentNewestFirst,
+		MaxResults: h.config.MaxStoredResponses, Cursor: cursor,
+	}, func(d overgodb.DocumentView) error {
+		var metadata struct {
+			entry
+			Model, Recipe artifact.ID
+		}
+		if err := json.Unmarshal(d.Content.Data, &metadata); err != nil {
+			return err
+		}
+		if metadata.Model == model && metadata.Recipe == program {
+			metadata.ID = d.Content.Descriptor.ID
+			items = append(items, metadata.entry)
+		}
+		return nil
+	})
+	if err != nil {
+		writeReadError(w, err)
+		return
+	}
+	next, err := encodeNextCursor(page.Next)
+	if err != nil {
+		writeReadError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"maps": items, "next": next})
 }
 
 func (h *Handler) extractControl(w http.ResponseWriter, req *http.Request) {
 	model, program, ok := h.servingIdentity(recipe.TaskInference)
-	if !ok || !h.host.hiddenStates || h.host.tokenization == nil || h.config.Analysis.StatePositions < 1 {
+	if !ok || !h.host.controlVectors {
+		writeError(w, http.StatusNotImplemented, errorCodeUnsupportedOperation, "control vectors need a compatible stored inference model")
+		return
+	}
+	if req.Method == http.MethodGet {
+		h.listControls(w, req, model, program)
+		return
+	}
+	if !h.host.hiddenStates || h.host.tokenization == nil || h.config.Analysis.StatePositions < 1 {
 		writeError(w, http.StatusNotImplemented, errorCodeUnsupportedOperation, "control extraction needs stored inference and state capture")
 		return
 	}
@@ -70,7 +129,7 @@ func (h *Handler) extractControl(w http.ResponseWriter, req *http.Request) {
 	}
 	defer h.releaseSession(lease)
 	capture, ok := lease.Model().model.(modelapi.HiddenStateCapture)
-	if !ok || !acceptsControl(lease) {
+	if !ok || !acceptsControl(lease.Model().Generator) {
 		writeError(w, http.StatusNotImplemented, errorCodeUnsupportedOperation, "this serving session cannot bind a control vector")
 		return
 	}
@@ -136,7 +195,7 @@ func (h *Handler) resolveControl(ctx context.Context, lease *requestSession, cho
 		return nil, nil
 	}
 	model, program, ok := h.servingIdentity(recipe.TaskInference)
-	if !ok || speculative || !acceptsControl(lease) {
+	if !ok || speculative || !acceptsControl(lease.Model().Generator) {
 		return nil, errors.New("this generation session cannot apply a control vector")
 	}
 	id, err := artifact.ParseID(choice.ID)

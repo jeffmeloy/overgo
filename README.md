@@ -606,6 +606,23 @@ go run ./cmd/bookstudio make film=crossing
 go run ./cmd/bookstudio save film=crossing part=film to=crossing.mp4
 ```
 
+### Experimental control vectors
+
+On a compatible local text model with a repository, open **Control vector**
+in **Chat → Settings → Conversation** or below the Media Studio workspace
+selector. Pick a saved map or create one from two contrasting examples.
+Choose a mode and strength, then check **Enable control vector**. Adding a
+direction steers toward the positive example. Projection removes the component
+along the direction, optionally only on the positive side. Zero strength leaves
+the model unchanged. Steering can reduce accuracy.
+
+Chat uses the selection for replies and prompt enhancement. In Media Studio,
+preview a draft before applying it to an open prompt or story field. You can
+undo the draft while the field still holds it. **Reset vector** switches
+steering off. Reloading clears the selection. Maps stay in the repository
+and are listed only for their original model and recipe. Model weights,
+saved shots and locked dialogue stay unchanged.
+
 ## Agent tools
 
 A [tool manual](internal/agenttool/manual.go) declares a tool's arguments,

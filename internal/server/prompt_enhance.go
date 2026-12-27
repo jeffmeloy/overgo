@@ -23,15 +23,17 @@ const promptEnhancementSchema = runrecord.PromptEnhancementSchema
 
 // promptEnhancement is the stored record and the route's answer.
 type promptEnhancement struct {
-	Version     uint16 `json:"version"`
-	Instruction string `json:"instruction"`
-	Original    string `json:"original"`
-	Enhanced    string `json:"enhanced"`
-	Model       string `json:"model"`
+	Version     uint16            `json:"version"`
+	Instruction string            `json:"instruction"`
+	Original    string            `json:"original"`
+	Enhanced    string            `json:"enhanced"`
+	Model       string            `json:"model"`
+	Control     *controlSelection `json:"control_vector,omitempty"`
 }
 
 type promptEnhanceRequest struct {
-	Prompt string `json:"prompt"`
+	Prompt  string            `json:"prompt"`
+	Control *controlSelection `json:"control_vector,omitempty"`
 }
 
 type promptEnhanceResponse struct {
@@ -73,7 +75,7 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		writeInvalidRequest(response, err)
 		return
 	}
-	plan, ok := h.prepareProtocolGenerationPlan(response, request, prompt, samplingParameters{}, maxTokens, nil)
+	plan, ok := h.prepareProtocolGenerationPlan(response, request, prompt, samplingParameters{Control: body.Control}, maxTokens, nil)
 	if !ok {
 		return
 	}
@@ -89,7 +91,7 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	answer := promptEnhanceResponse{promptEnhancement: promptEnhancement{
-		Version: artifact.InitialDocumentVersion, Instruction: promptEnhanceInstruction, Original: original, Enhanced: enhanced, Model: h.config.ModelID,
+		Version: artifact.InitialDocumentVersion, Instruction: promptEnhanceInstruction, Original: original, Enhanced: enhanced, Model: h.config.ModelID, Control: body.Control,
 	}}
 	if h.repository != nil {
 		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, promptEnhancementSchema), answer.promptEnhancement)

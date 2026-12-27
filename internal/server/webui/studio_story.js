@@ -1,5 +1,6 @@
 export function ideaForm({ el, controlInput, field }) {
   const idea = controlInput({ type: "prose", label: "Story idea", placeholder: "What happens in the opening shot?" });
+  idea.dataset.draftTarget = "story idea";
   const setting = controlInput({ type: "string", label: "Setting", placeholder: "Where does it happen?" });
   return {
     host: el("div", {}, field("Story idea", idea), field("Setting", setting)),
@@ -25,7 +26,9 @@ export function storyEditor(overgo, { part, grid, pick, button, ask }) {
     const note = el("p", { class: "note" });
     const fields = ["action", "camera", "sound"].map(key => {
       const label = "Proposed " + key;
-      return { key, label, input: controlInput({ type: "prose", label, rows: 2 }) };
+      const input = controlInput({ type: "prose", label, rows: 2 });
+      input.dataset.draftTarget = "proposed " + key;
+      return { key, label, input };
     });
     const lines = (shot.beats || []).filter(b => b.line).map((b, i) => {
       const label = "Line " + (i + 1) + " · " + (b.voice || b.who);

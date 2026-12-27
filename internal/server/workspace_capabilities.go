@@ -38,10 +38,16 @@ type workspaceModelCapabilities struct {
 	Adapters []workspaceAdapter `json:"adapters"`
 	// Speculative: the served model's draft head, when it declares one; a
 	// chat turn may then draft its tokens and verify them greedily.
-	Speculative *workspaceSpeculative `json:"speculative,omitempty"`
+	Speculative    *workspaceSpeculative `json:"speculative,omitempty"`
+	ControlVectors *workspaceControls    `json:"control_vectors,omitempty"`
 	// Reasoning: the reasoning control the chat template honours, when it
 	// reads one.
 	Reasoning *workspaceReasoning `json:"reasoning,omitempty"`
+}
+
+type workspaceControls struct {
+	Modes []string `json:"modes"`
+	Last  uint32   `json:"last,omitempty"`
 }
 
 // workspaceReasoning is the reasoning control the served model's chat
@@ -182,6 +188,12 @@ func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing worksp
 	}
 	if modelID, recipeID, ok := h.servingIdentity(recipe.TaskInference); ok {
 		document.Model, document.Recipe = modelID.String(), recipeID.String()
+		if h.host.controlVectors && model.BlockCount > 1 {
+			document.ControlVectors = &workspaceControls{Modes: []string{"add", "project", "project-pos"}}
+			if h.host.hiddenStates && h.host.tokenization != nil && h.config.Analysis.StatePositions > 0 {
+				document.ControlVectors.Last = model.BlockCount - 1
+			}
+		}
 	}
 	document.Generation.MaxTokens = min(document.Generation.MaxTokens, document.MaxOutputTokens)
 	document.Generation.NPredict = min(document.Generation.NPredict, document.MaxOutputTokens)

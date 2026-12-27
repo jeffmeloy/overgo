@@ -15,6 +15,7 @@ export function studioCanvas(overgo, { media, looks, button, pick, id, picture, 
     const message = note("");
     const prompt = fields.get("prompt");
     if (prompt) {
+      prompt.input.dataset.draftTarget = "image prompt";
       const styles = new Map(looks.map(style => [style.name, style]));
       if (look?.medium) styles.set("Project look", look);
       const saved = menu("Saved look", [...styles.keys()].map(key => [key, key.replaceAll("_", " ")]));

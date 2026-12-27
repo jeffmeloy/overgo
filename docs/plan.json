@@ -12,18 +12,6 @@
       "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
       "steps": [
         {
-          "id": "studio-and-chat",
-          "title": "Offer experimental control vectors in Chat and Media Studio, off by default.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^Test(WebUIBrowserStudioControlVector|ControlVectorServeAndExtract)$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest/routes.go",
-            "docs/api_manifest.json",
-            "README.md"
-          ],
-          "rationale": "Share one optional control in Chat and Media Studio for prompts, story and lyric drafts. Use the served model’s supported modes and ranges. Preserve the original text, locked dialogue and unrelated sessions. Test reload, undo, model changes and missing maps. A disabled control must leave existing requests unchanged. Warn about unqualified maps. Clear on reload. Check request binding and recipe rejection."
-        },
-        {
           "id": "capability-preservation-check",
           "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",

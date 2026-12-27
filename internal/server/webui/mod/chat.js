@@ -188,6 +188,8 @@
       // It starts as the model speculates by default, on for a model served with a draft.
       const speculative = capabilities.speculative ? overgo.controlInput({ type: "check", label: "speculative decoding", attrs: { type: "checkbox", "data-draft-setting": "speculative" } }) : null;
       if (speculative) speculative.checked = typeof draft.speculative === "boolean" ? draft.speculative : capabilities.speculative.default === true;
+      const vector = capabilities.control_vectors && (await import("/control_vector.js")).controlVector(overgo, { speculative });
+      if (overgo.signal.aborted) return;
       // A reasoning level is offered only when the chat template reads one, with the settings that change its prompt.
       function reasoningChoices(declared) {
         if (!declared) return [];
@@ -206,7 +208,7 @@
         el("div", { class: "settings-fields" }, el("label", { class: "setting-field" }, "Temperature", temperature), el("label", { class: "setting-field" }, "Top-p", topP), el("label", { class: "setting-field" }, "Maximum output tokens", maxTokens)),
         reasoning ? el("label", { class: "setting-field" }, "Reasoning level", reasoning) : null,
         speculative ? el("label", { class: "setting-check" }, speculative, "Speculative decoding: draft " + capabilities.speculative.draft_tokens + " tokens a step from the model's draft head, decoding greedily (temperature 0)") : null,
-        el("details", {}, el("summary", { text: "Last response usage" }), facts)));
+        vector?.host, el("details", {}, el("summary", { text: "Last response usage" }), facts)));
       const exportStatus = el('div', { class: 'note', role: 'status', hidden: true });
       settings.firstChild.append(el('details', {}, el('summary', { text: 'Copy or export conversation' }),
         el('div', { class: 'row' }, overgo.action("quiet", { class: 'conversation-read-action', text: 'Copy conversation', onclick: () => exportConversation(true) }),
@@ -650,7 +652,7 @@
         if (!prompt) { thread.errorRow("type a prompt to enhance"); return; }
         enhanceHost.replaceChildren(el("span", { class: "note", text: "rewriting through " + modelID }));
         try {
-          const answer = await overgo.api.post("/generation/enhance", { prompt });
+          const answer = await overgo.api.post("/generation/enhance", vector ? vector.bind({ prompt }) : { prompt });
           const accept = overgo.action("primary", { text: "accept", onclick: () => {
             composer.input.value = answer.enhanced; enhancement.record = answer.record || ""; enhancement.enhanced = answer.enhanced; enhanceHost.replaceChildren(); composer.input.focus(); } });
           const keep = overgo.action("secondary", { text: "keep original", onclick: () => { enhanceHost.replaceChildren(); composer.input.focus(); } });
@@ -923,6 +925,7 @@
         if (temperature.value !== "") request.temperature = Number(temperature.value);
         if (topP.value !== "") request.top_p = Number(topP.value);
         if (maxTokens.value !== "") request.max_output_tokens = Number(maxTokens.value);
+        vector?.bind(request);
         return request;
       }
 
@@ -1059,9 +1062,10 @@
       }
 
       function validateSettings() {
-        const invalid = [temperature, maxTokens, topP].find(field => !field.checkValidity());
+        const invalid = [temperature, maxTokens, topP].find(field => !field.checkValidity()) || vector?.invalid();
         if (!invalid) return true;
         if (!document.getElementById('settings-dialog').open) document.getElementById('settings-toggle').click();
+        if (vector?.host.contains(invalid)) vector.host.open = true;
         invalid.focus(); invalid.reportValidity(); return false;
       }
       async function submit(text, attachments, mode, branch) {

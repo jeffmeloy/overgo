@@ -645,7 +645,7 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 		repository:  repository,
 		environment: environment,
 		servingWorkspace: servingWorkspace{
-			host:                newServedHost(generator, sessions),
+			host:                newServedHost(generator, generation, sessions),
 			sessions:            sessions,
 			defaultSampling:     defaultSampler.Config(),
 			thinkingOffSampling: thinkingOffSampling,

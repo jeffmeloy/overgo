@@ -39,3 +39,23 @@ type DeviceMemoryOwner struct {
 	Name  string `json:"name"`
 	Bytes uint64 `json:"bytes"`
 }
+
+// Fits checks a complete load budget, including its margin and reserve,
+// before and after parking the served model. A live free reading suffices
+// for the first decision. Reject impossible sums before offering to park.
+func (memory DeviceMemory) Fits(need uint64) (beside, alone bool) {
+	if memory.FreeBytes > memory.TotalBytes || need > memory.TotalBytes {
+		return false, false
+	}
+	if need <= memory.FreeBytes {
+		return true, true
+	}
+	released := memory.FreeBytes
+	for _, owner := range memory.Owners {
+		if owner.Bytes > memory.TotalBytes-released {
+			return false, false
+		}
+		released += owner.Bytes
+	}
+	return false, need <= released
+}

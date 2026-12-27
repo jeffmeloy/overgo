@@ -71,7 +71,6 @@ type ModelSessionDirector[Input, Model, Output any] struct {
 	read func(context.Context, artifact.Repository, string, Input) (Input, error)
 
 	mu      sync.Mutex
-	tick    uint64
 	entries map[sessionKey]*sessionEntry[Model]
 	changed chan struct{}
 	closed  bool
@@ -869,7 +868,6 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			c.mu.Unlock()
 			return nil, false, errors.New("capability runtime: model session director is closed")
 		}
-		c.tick++
 		retired := c.supersedeLocked(scope, key)
 		if len(retired) > 0 {
 			c.notify()
@@ -881,7 +879,6 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 		}
 		if entry, ok := c.entries[key]; ok {
 			entry.scope = scope
-			entry.used = c.tick
 			select {
 			case <-entry.ready:
 				if entry.mu.TryLock() {
@@ -890,6 +887,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 						c.mu.Unlock()
 						continue
 					}
+					entry.used = sessionUse.Add(1)
 					entry.borrowers++
 					c.reuses++
 					c.mu.Unlock()
@@ -920,12 +918,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 				continue
 			}
 			// An evicted model keeps its place in the capacity until its Close returns: it is retiring, like a superseded one.
-			oldest.dead = true
-			oldest.closing = true
-			oldest.retiring = true
-			delete(c.entries, oldestKey)
-			c.evictions++
-			c.retiring++
+			c.evictLocked(oldestKey, oldest)
 			c.notify()
 			c.mu.Unlock()
 			if err := c.finishRetirement(oldest); err != nil {
@@ -934,7 +927,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) leaseEntry(
 			continue
 		}
 		entry := &sessionEntry[Model]{
-			ready: make(chan struct{}), scope: scope, used: c.tick, borrowers: 1,
+			ready: make(chan struct{}), scope: scope, used: sessionUse.Add(1), borrowers: 1,
 		}
 		c.entries[key] = entry
 		c.notify()

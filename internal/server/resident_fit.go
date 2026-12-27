@@ -36,13 +36,10 @@ func residentFit(required uint64, memory devicestats.DeviceMemory) (need uint64,
 	// A hundredth of any count and the reserve sum without overflow.
 	need = scaled/fitPercent + fitReserveBytes
 	if !counted {
-		need = math.MaxUint64
+		return math.MaxUint64, false, false
 	}
-	released := memory.FreeBytes
-	for _, owner := range memory.Owners {
-		released += owner.Bytes
-	}
-	return need, need <= memory.FreeBytes, need <= released
+	beside, alone = memory.Fits(need)
+	return need, beside, alone
 }
 
 // measuredTrainingPeak is the largest device peak a training session that

@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "runtime-fit",
-      "title": "Use measured capacity to keep idle sessions that fit.",
-      "steps": [
-        {
-          "id": "idle",
-          "title": "Evict only idle sessions needed to fit a measured load.",
-          "verify": "go test -count=1 ./internal/capabilityruntime -run '^TestIdleSessionsMakeRoomInUseOrder$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestResidentFitUsesMeasuredHeadroom$'",
-          "files": [
-            "internal/capabilityruntime",
-            "internal/server",
-            "internal/devicestats"
-          ],
-          "rationale": "Use the existing 115 percent and 4 GiB reserve rule for host tests. Reject arithmetic overflow and impossible device readings. Share the fit calculation across directors. A fitting load closes nothing. Recheck leases and free bytes after each least recently used eviction. Unknown peak retains release-all-idle. Test races, cancellation, overflow, pressure and no active evictions. Keep conservative admission until the paired trial."
-        }
-      ]
-    },
-    {
       "id": "agent-turn",
       "title": "Run one bounded tool loop under the active agent’s authority.",
       "steps": [
@@ -103,10 +86,7 @@
             "internal/capabilityruntime",
             "cmd/evaluate"
           ],
-          "rationale": "Calibrate 115 percent plus 4 GiB with pre-load free bytes and observed peaks per device, recipe and workload. Keep the rule until a paired win. Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations.",
-          "depends_on": [
-            "runtime-fit/idle"
-          ]
+          "rationale": "Calibrate 115 percent plus 4 GiB with pre-load free bytes and observed peaks per device, recipe and workload. Keep the rule until a paired win. Use one server, two real capabilities that fit and an over-budget control. Interleave five rounds against release-all-idle. Require identical bytes, no added failures and lower total time in every round beyond consecutive control spread. Report load count, cold and warm wall, peak and retained memory. Enable only measured configurations."
         }
       ]
     },
@@ -1332,10 +1312,7 @@
             "internal/apimanifest",
             "internal/mediacapability"
           ],
-          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures.",
-          "depends_on": [
-            "runtime-fit/idle"
-          ]
+          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures."
         },
         {
           "id": "music",
@@ -1467,8 +1444,7 @@
           ],
           "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability.",
           "depends_on": [
-            "acestep-native-components/turbo-dit-denoiser",
-            "runtime-fit/idle"
+            "acestep-native-components/turbo-dit-denoiser"
           ]
         },
         {

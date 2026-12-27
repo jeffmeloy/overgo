@@ -717,3 +717,21 @@ func TestARunSubmittedWhileTheModelIsParkedIsRefused(t *testing.T) {
 		t.Fatalf("a request after the parked run: status=%d body=%s, want it answered", response.Code, response.Body.String())
 	}
 }
+
+func TestResidentFitUsesMeasuredHeadroom(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name   string
+		peak   uint64
+		memory devicestats.DeviceMemory
+	}{
+		{"peak exceeds multiplication range", math.MaxUint64, devicestats.DeviceMemory{TotalBytes: math.MaxUint64, FreeBytes: math.MaxUint64}},
+		{"free exceeds device", residentFitPeak, devicestats.DeviceMemory{TotalBytes: residentFitNeed - 1, FreeBytes: residentFitNeed}},
+		{"owners exceed physical memory", residentFitPeak, devicestats.DeviceMemory{TotalBytes: residentFitNeed - 1, FreeBytes: residentFitNeed - 1, Owners: []devicestats.DeviceMemoryOwner{{Bytes: 1}}}},
+		{"owner sum wraps", residentFitPeak, devicestats.DeviceMemory{TotalBytes: math.MaxUint64, FreeBytes: 1, Owners: []devicestats.DeviceMemoryOwner{{Bytes: math.MaxUint64}, {Bytes: residentFitNeed}}}},
+	} {
+		if need, beside, alone := residentFit(row.peak, row.memory); beside || alone {
+			t.Errorf("%s: need %d, admitted beside %t or alone %t", row.name, need, beside, alone)
+		}
+	}
+}

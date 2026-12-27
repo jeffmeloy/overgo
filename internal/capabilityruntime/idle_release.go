@@ -1,9 +1,14 @@
 package capabilityruntime
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"sync"
+	"sync/atomic"
+
+	"overgo/internal/devicestats"
 )
 
 // idleReleaser is a session director that can give back the memory its idle sessions hold.
@@ -54,6 +59,25 @@ func ReleasesIdle(release func(context.Context) (int, error)) {
 // projector found 10 MB of the card free for a 72 MB encode); each session loads again on its next request, and a
 // session in use is left as it is.
 func ReleaseIdleSessions(ctx context.Context) (int, error) {
+	return MakeRoom(ctx, "", 0, nil)
+}
+
+// sessionUse orders successful leases across model families.
+var sessionUse atomic.Uint64
+
+type idleCandidate struct {
+	used  uint64
+	evict func(context.Context) (int, error)
+}
+
+type idleCollector interface {
+	idleFor(string, []idleCandidate) []idleCandidate
+}
+
+// MakeRoom takes the complete admission budget (peak, margin and reserve).
+// Unmeasured loads and explicit handovers release all idle state. Measured
+// callers must supply the device reading again after each retirement.
+func MakeRoom(ctx context.Context, device string, need uint64, read func(context.Context) (devicestats.DeviceMemory, error)) (int, error) {
 	idleSessions.Lock()
 	directors := make([]idleReleaser, 0, len(idleSessions.directors))
 	for director := range idleSessions.directors {
@@ -61,6 +85,42 @@ func ReleaseIdleSessions(ctx context.Context) (int, error) {
 	}
 	idleSessions.Unlock()
 	released := 0
+	if need != 0 {
+		if read == nil || device == "" {
+			return 0, errors.New("capability runtime: missing device memory reader")
+		}
+		var candidates []idleCandidate
+		for _, director := range directors {
+			if source, ok := director.(idleCollector); ok {
+				candidates = source.idleFor(device, candidates)
+			}
+		}
+		slices.SortFunc(candidates, func(a, b idleCandidate) int { return cmp.Compare(a.used, b.used) })
+		for {
+			if err := ctx.Err(); err != nil {
+				return released, err
+			}
+			memory, err := read(ctx)
+			if err != nil {
+				return released, err
+			}
+			if err := ctx.Err(); err != nil {
+				return released, err
+			}
+			if fits, _ := memory.Fits(need); fits {
+				return released, nil
+			}
+			if len(candidates) == 0 || need > memory.TotalBytes || memory.FreeBytes > memory.TotalBytes {
+				return released, errors.New("capability runtime: insufficient measured device memory")
+			}
+			n, err := candidates[0].evict(ctx)
+			released += n
+			if err != nil {
+				return released, err
+			}
+			candidates = candidates[1:]
+		}
+	}
 	var result error
 	for _, director := range directors {
 		closed, err := director.releaseIdle(ctx)
@@ -84,10 +144,7 @@ func (c *ModelSessionDirector[Input, Model, Output]) releaseIdle(ctx context.Con
 		if entry.borrowers != 0 || entry.dead {
 			continue
 		}
-		entry.dead, entry.closing, entry.retiring = true, true, true
-		delete(c.entries, key)
-		c.evictions++
-		c.retiring++
+		c.evictLocked(key, entry)
 		idle = append(idle, entry)
 	}
 	if len(idle) != 0 {
@@ -99,4 +156,49 @@ func (c *ModelSessionDirector[Input, Model, Output]) releaseIdle(ctx context.Con
 		result = errors.Join(result, c.finishRetirement(entry))
 	}
 	return len(idle), result
+}
+
+func (c *ModelSessionDirector[Input, Model, Output]) evictLocked(key sessionKey, entry *sessionEntry[Model]) {
+	entry.dead, entry.closing, entry.retiring = true, true, true
+	delete(c.entries, key)
+	c.evictions++
+	c.retiring++
+}
+
+// Collect once so concurrent arrivals cannot extend a reclamation pass.
+// Recheck the lease and its generation after reading the driver, without
+// holding a director lock during a device call or a model close.
+func (c *ModelSessionDirector[Input, Model, Output]) idleFor(device string, candidates []idleCandidate) []idleCandidate {
+	if c.device != device {
+		return candidates
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, entry := range c.entries {
+		if entry.borrowers != 0 || entry.dead {
+			continue
+		}
+		select {
+		case <-entry.ready:
+		default:
+			continue
+		}
+		used := entry.used
+		candidates = append(candidates, idleCandidate{used, func(ctx context.Context) (int, error) {
+			c.mu.Lock()
+			if err := ctx.Err(); err != nil {
+				c.mu.Unlock()
+				return 0, err
+			}
+			if c.closed || c.entries[key] != entry || entry.borrowers != 0 || entry.dead || entry.used != used {
+				c.mu.Unlock()
+				return 0, nil
+			}
+			c.evictLocked(key, entry)
+			c.notify()
+			c.mu.Unlock()
+			return 1, c.finishRetirement(entry)
+		}})
+	}
+	return candidates
 }

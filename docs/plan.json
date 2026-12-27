@@ -12,18 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "sync",
-          "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/bookstudio"
-          ],
-          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing. Check framing and reject false openings on the Ines controls (f7a19bfb8) before held trials."
-        },
-        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
@@ -35,7 +23,19 @@
             "internal/mediacapability",
             "internal/server"
           ],
-          "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights."
+          "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights. Compare the installed stereo dialogue filter on known centered and off-center voices first. Measure its delay and test the recovered tail. Reject a guide that follows a competing speaker."
+        },
+        {
+          "id": "sync",
+          "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/bookstudio"
+          ],
+          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing. Check framing and reject false openings on the Ines controls (f7a19bfb8) before held trials. The paired timing replay at 1fb53fe7a still detects openings in silent frames. Keep the one-frame bound on each half of a phrase."
         },
         {
           "id": "dub",

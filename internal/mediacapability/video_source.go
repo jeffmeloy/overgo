@@ -109,7 +109,7 @@ func fl2vaSource(ctx context.Context, path string, packed latentimage.PackedFile
 	if err := checkFL2VABoundaries(inventory.TensorInventory, encoder, hasAudio); err != nil {
 		return Source{}, err
 	}
-	bindings, manifests, err := latentStageBindings(inventory)
+	bindings, manifests, err := stageBindings(inventory, latentStages)
 	if err != nil {
 		return Source{}, err
 	}

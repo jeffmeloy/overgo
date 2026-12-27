@@ -60,3 +60,22 @@ func PrepareSource(ctx context.Context, store artifact.Repository, task recipe.T
 	}
 	return modelID, definition, nil
 }
+
+// ACEStepSource supplies library intake only. The catalog has no music
+// executor until the native stages and reference comparison qualify.
+func ACEStepSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
+	inventory, err := modelrecipe.ACEStepInventory(ctx, path, identify)
+	if err != nil {
+		return Source{}, err
+	}
+	bindings, manifests, err := stageBindings(inventory, []stageGroup{
+		{"plan", "acestep-5Hz-lm-1.7B"}, {"encode", "Qwen3-Embedding-0.6B"}, {"denoise", "acestep-v15-turbo"}, {"decode", "vae"},
+	})
+	if err != nil {
+		return Source{}, err
+	}
+	return Source{Inventory: inventory, Manifests: manifests, Define: func(modelID artifact.ID) (recipe.Definition, []artifact.Content, error) {
+		def, err := modelrecipe.GenerationDefinitionWithComponents(modelrecipe.ModuleACEStepPlan, modelID, artifact.ID{}, bindings)
+		return def, nil, err
+	}}, nil
+}

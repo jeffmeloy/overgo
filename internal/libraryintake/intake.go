@@ -182,7 +182,11 @@ func Register(ctx context.Context, repository *overgodb.Store, path, projectorPa
 			return nil, refusal{err}
 		}
 		if err == nil {
-			modelID, definition, err := prepareGenerationCandidate(ctx, repository, path, source.Task, mediacapability.Catalog()[source.Task])
+			capability := mediacapability.Catalog()[source.Task]
+			if source.Prepare == modelrecipe.ModuleACEStepPlan {
+				capability.Resolve = mediacapability.ACEStepSource
+			}
+			modelID, definition, err := prepareGenerationCandidate(ctx, repository, path, source.Task, capability)
 			if err != nil {
 				return nil, refusal{err}
 			}

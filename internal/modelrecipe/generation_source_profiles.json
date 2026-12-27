@@ -55,6 +55,16 @@
         "pipeline": "MOSSImagePipeline"
       },
       "task": "image-gen"
+    },
+    {
+      "inventory": "hf",
+      "prepare": "model.ace-step-plan",
+      "profile": "",
+      "selector": {
+        "architecture": "AceStepConditionGenerationModel",
+        "model_type": "acestep"
+      },
+      "task": "audio-generation"
     }
   ]
 }

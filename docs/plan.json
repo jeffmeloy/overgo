@@ -165,18 +165,6 @@
       "title": "Pin ACE-Step inputs and reference outputs before building the native path.",
       "steps": [
         {
-          "id": "weights-and-recipe",
-          "title": "Register ACE-Step 1.5 Turbo weights, digests, licenses and multi-component recipe in Overgo.",
-          "verify": "go test -count=1 ./internal/modelrecipe -run '^TestACEStepRecipeAndInventory$'",
-          "files": [
-            "internal/modelrecipe",
-            "internal/recipe",
-            "internal/hfhub",
-            "internal/modelintake"
-          ],
-          "rationale": "Resolve a pinned 1.5 Turbo release and its actual component configs, licenses and digests. Check the 5 Hz planner, caption encoder, conditioning and tokenizer assets, DiT, silence latents and stereo codec against a local inventory. Exercise missing and incompatible assets on host fixtures. Keep the recipe inactive without authorized staged weights. Do not download from an ordinary test."
-        },
-        {
           "id": "reference-capture",
           "title": "Capture pinned fixed-seed upstream reference tensors and stereo audio for one vocal song and one instrumental track.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestACEStepReferenceCapturePresent$'",
@@ -184,10 +172,7 @@
             "cmd/evaluate",
             "internal/parity"
           ],
-          "rationale": "Use a pinned reference build and two original, authorized 30 s fixtures, one vocal and one instrumental. Freeze seeds, prompts, input noise, schedule, tolerances, hardware and numerical precision. Bind the blueprint, 5 Hz codes, conditioning, step zero and final latents, decoded 48 kHz stereo PCM, wall time and peak VRAM to the actual inputs. Compare independently before enabling a runtime. No external worker in serving.",
-          "depends_on": [
-            "acestep-intake-and-reference/weights-and-recipe"
-          ]
+          "rationale": "Use a pinned reference build and two original, authorized 30 s fixtures, one vocal and one instrumental. Freeze seeds, prompts, input noise, schedule, tolerances, hardware and numerical precision. Bind the blueprint, 5 Hz codes, conditioning, step zero and final latents, decoded 48 kHz stereo PCM, wall time and peak VRAM to the actual inputs. Compare independently before enabling a runtime. No external worker in serving."
         }
       ]
     },

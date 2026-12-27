@@ -266,19 +266,22 @@ func latentImageComponentBindings(
 	if source.Prepare != modelrecipe.ModuleLatentImagePrepare {
 		return nil, nil, nil
 	}
-	return latentStageBindings(inventory)
+	return stageBindings(inventory, latentStages)
 }
 
-// latentStageBindings binds the three stages shared by packed images and video.
-func latentStageBindings(inventory modelartifact.Inventory) ([]modelrecipe.ComponentBinding, []artifact.Manifest, error) {
-	groups := []struct {
-		node      recipe.NodeID
-		directory string
-	}{
-		{"prepare", "text_encoder"},
-		{"integrate", "transformer"},
-		{"decode", "vae"},
-	}
+// The three stages shared by packed image and video recipes.
+var latentStages = []stageGroup{
+	{"prepare", "text_encoder"},
+	{"integrate", "transformer"},
+	{"decode", "vae"},
+}
+
+type stageGroup struct {
+	node      recipe.NodeID
+	directory string
+}
+
+func stageBindings(inventory modelartifact.Inventory, groups []stageGroup) ([]modelrecipe.ComponentBinding, []artifact.Manifest, error) {
 	bindings := make([]modelrecipe.ComponentBinding, 0, len(groups))
 	manifests := make([]artifact.Manifest, 0, len(groups))
 	for _, group := range groups {

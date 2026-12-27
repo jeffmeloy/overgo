@@ -93,6 +93,9 @@ func GenerationDefinitionWithComponents(
 	if !ok {
 		return recipe.Definition{}, fmt.Errorf("model recipe: unknown generation module %q", prepare)
 	}
+	if prepare == ModuleACEStepPlan && len(bindings) != len(capability.topology.stages) {
+		return recipe.Definition{}, errors.New("model recipe: ACE-Step needs every component bound")
+	}
 	if capability.profile == "" {
 		if profileID.Valid() {
 			return recipe.Definition{}, errors.New("model recipe: profile-free source has a profile")
@@ -121,6 +124,7 @@ type generationSourceBinding struct {
 }
 
 var generationCapabilities = map[recipe.ModuleID]generationSourceBinding{
+	ModuleACEStepPlan:            {recipe.TaskAudioGeneration, aceStepCapability, ""},
 	ModuleRoutedImagePrepare:     {recipe.TaskImageGen, routedImageCapability, recipe.DependencyFlowProfile},
 	ModuleLatentImagePrepare:     {recipe.TaskImageGen, latentImageCapability, recipe.DependencyProfile},
 	ModuleDiffusionImagePrepare:  {recipe.TaskImageGen, diffusionImageCapability, ""},

@@ -248,7 +248,7 @@ func TestDownloadWithoutDigestRestartsValidPrefix(t *testing.T) {
 			file.SHA256 = ""
 			partial := seedDownloadPrefix(t, client, request, file, weights[:len(weights)/2])
 			testcheck.NoError(t, os.WriteFile(partial+".etag", []byte(etag), 0o600))
-			testcheck.NoError(t, client.downloadFile(t.Context(), request, "commit1", file))
+			testcheck.NoError(t, client.downloadFile(t.Context(), request, "commit1", &file))
 			got, err := os.ReadFile(filepath.Join(request.Destination, file.Path))
 			if err != nil || !bytes.Equal(got, weights) {
 				t.Fatalf("bytes=%q: %v", got, err)
@@ -314,7 +314,7 @@ func TestDownloadSameTargetSerializationAndWaitCancellation(t *testing.T) {
 	// Cancellation must retain the proven contention and start no content GET.
 	waiting, stop := context.WithCancelCause(t.Context())
 	blocked := make(chan error, 1)
-	go func() { blocked <- client.downloadFile(waiting, request, "commit1", file) }()
+	go func() { blocked <- client.downloadFile(waiting, request, "commit1", &file) }()
 	stop(context.Canceled)
 	err = <-blocked
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, processlock.ErrBusy) || transfers.Load() != 0 {

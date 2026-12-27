@@ -2,6 +2,7 @@ package hfhub
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -39,7 +40,8 @@ type DownloadRequest struct {
 
 // Download fetches a repository revision into the destination directory.
 // Every file downloads to an identity-bound partial sibling and is renamed into
-// place only after its declared size and, for LFS files, its sha256 match.
+// place only after its declared size and digest match. For ordinary Git
+// blobs, return the SHA-256 of the verified bytes for source receipts.
 // Retained bytes are reused only with a declared digest; an ETag alone cannot
 // validate local content. Existing final files use the declared size and digest
 // when available, or size alone when no digest is declared.
@@ -58,7 +60,8 @@ func (c *Client) Download(ctx context.Context, request DownloadRequest) (RepoRev
 	if err := os.MkdirAll(request.Destination, 0o755); err != nil {
 		return RepoRevision{}, err
 	}
-	for _, file := range resolved.Files {
+	for i := range resolved.Files {
+		file := &resolved.Files[i]
 		if len(wanted) > 0 && !wanted[file.Path] {
 			continue
 		}
@@ -69,7 +72,7 @@ func (c *Client) Download(ctx context.Context, request DownloadRequest) (RepoRev
 	return resolved, nil
 }
 
-func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revision string, file RepoFile) error {
+func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revision string, file *RepoFile) error {
 	local, err := secureJoin(request.Destination, file.Path)
 	if err != nil {
 		return err
@@ -96,7 +99,7 @@ func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	partial, err := c.openPartial(ctx, book, request, revision, file)
+	partial, err := c.openPartial(ctx, book, request, revision, *file)
 	if err != nil {
 		return err
 	}
@@ -122,11 +125,11 @@ func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revi
 			return err
 		}
 		defer response.Body.Close()
-		if err := partial.acceptResponse(response, &file); err != nil {
+		if err := partial.acceptResponse(response, file); err != nil {
 			return err
 		}
 		if response.StatusCode != http.StatusRequestedRangeNotSatisfiable {
-			received, copyErr := observedCopy(ctx, io.MultiWriter(partial.file, partial.digest), response.Body, file, partial.received, request.Observe)
+			received, copyErr := observedCopy(ctx, io.MultiWriter(partial.file, partial.digest), response.Body, *file, partial.received, request.Observe)
 			partial.received = received
 			if copyErr != nil {
 				if errors.Is(copyErr, errDownloadOversize) {
@@ -144,6 +147,11 @@ func (c *Client) downloadFile(ctx context.Context, request DownloadRequest, revi
 	}
 	if file.SHA256 != "" && !strings.EqualFold(hex.EncodeToString(partial.digest.Sum(nil)), file.SHA256) {
 		return errors.Join(errors.New("sha256 differs from the hub's declared digest"), partial.discard())
+	}
+	if file.blobID != "" {
+		if ok, err := alreadyComplete(ctx, partial.file.Name(), file); err != nil || !ok {
+			return errors.Join(err, errors.New("download differs from the hub's declared Git blob ID"), partial.discard())
+		}
 	}
 	if err := partial.file.Sync(); err != nil {
 		return err
@@ -195,7 +203,7 @@ func observedCopy(ctx context.Context, destination io.Writer, source io.Reader, 
 // declaration; without a declared digest, matching size is the best claim
 // available and re-download is skipped on it. A file there that cannot be read
 // or digested is an error, never one to download over.
-func alreadyComplete(ctx context.Context, local string, file RepoFile) (bool, error) {
+func alreadyComplete(ctx context.Context, local string, file *RepoFile) (bool, error) {
 	info, err := os.Stat(local)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -206,7 +214,7 @@ func alreadyComplete(ctx context.Context, local string, file RepoFile) (bool, er
 	if info.IsDir() || file.Size > 0 && info.Size() != file.Size {
 		return false, nil
 	}
-	if file.SHA256 == "" {
+	if file.SHA256 == "" && file.blobID == "" {
 		return file.Size > 0, nil
 	}
 	handle, err := os.Open(local)
@@ -215,8 +223,26 @@ func alreadyComplete(ctx context.Context, local string, file RepoFile) (bool, er
 	}
 	defer handle.Close()
 	digest := sha256.New()
-	if _, err := observedCopy(ctx, digest, handle, file, 0, nil); err != nil {
+	var sink io.Writer = digest
+	// Git identifies a blob by hashing its typed header and raw bytes.
+	// Use that protocol only for non-LFS files. A pointer has a different ID.
+	blob := sha1.New()
+	if file.blobID != "" {
+		if _, err := fmt.Fprintf(blob, "blob %d\x00", info.Size()); err != nil {
+			return false, err
+		}
+		sink = io.MultiWriter(digest, blob)
+	}
+	n, err := observedCopy(ctx, sink, handle, *file, 0, nil)
+	if err != nil {
 		return false, fmt.Errorf("the file already at %s cannot be digested: %w", local, err)
+	}
+	if file.blobID != "" {
+		if n != info.Size() || !strings.EqualFold(hex.EncodeToString(blob.Sum(nil)), file.blobID) {
+			return false, nil
+		}
+		file.SHA256, file.Size = hex.EncodeToString(digest.Sum(nil)), n
+		return true, nil
 	}
 	return strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), file.SHA256), nil
 }

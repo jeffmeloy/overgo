@@ -12,16 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "source-receipts",
-          "title": "Verify the Git files beside the LFS weights in both Kandinsky downloads.",
-          "verify": "go test -count=1 ./cmd/hf-hub -run '^TestMixedHubReceipt$'",
-          "files": [
-            "internal/hfhub",
-            "cmd/hf-hub"
-          ],
-          "rationale": "The two model downloads failed receipt publication on ordinary Git files. Check blob IDs before reuse or publication, keep LFS SHA-256 authoritative and produce complete SHA-256 receipts. Refuse altered bytes, including same-size changes, and reuse verified downloads."
-        },
-        {
           "id": "transformer-config",
           "title": "Check the embedded Kandinsky transformer configuration against its companion before accepting either bundle.",
           "verify": "go test -count=1 ./internal/modelartifact -run '^TestKandinskySuperResolutionBundles$'",

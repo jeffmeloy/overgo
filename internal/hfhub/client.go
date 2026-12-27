@@ -120,6 +120,7 @@ type RepoFile struct {
 	Path   string `json:"rfilename"`
 	Size   int64  `json:"size,omitzero"`
 	SHA256 string `json:"-"`
+	blobID string
 }
 
 type siblingLFS struct {
@@ -128,9 +129,10 @@ type siblingLFS struct {
 }
 
 type sibling struct {
-	Path string      `json:"rfilename"`
-	Size int64       `json:"size,omitzero"`
-	LFS  *siblingLFS `json:"lfs,omitempty"`
+	BlobID string      `json:"blobId,omitzero"`
+	Path   string      `json:"rfilename"`
+	Size   int64       `json:"size,omitzero"`
+	LFS    *siblingLFS `json:"lfs,omitempty"`
 }
 
 type repoInfo struct {
@@ -177,6 +179,8 @@ func (c *Client) Resolve(ctx context.Context, kind RepoKind, repository, revisio
 			if entry.LFS.Size > 0 {
 				file.Size = entry.LFS.Size
 			}
+		} else {
+			file.blobID = entry.BlobID
 		}
 		resolved.Files = append(resolved.Files, file)
 	}

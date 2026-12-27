@@ -25,6 +25,7 @@ type layer struct {
 type pictureRange struct {
 	base, speaker layer
 	inset, frames int
+	intensity     int
 }
 
 // Each boundary belongs to the first output frame at or after that sample.
@@ -74,6 +75,7 @@ func (r *rendition) place(screens []Screen) []Screen {
 				p.speaker, p.inset = p.base, cut.Inset
 			}
 			p.base = source(cut.Picture, cut.Offset)
+			p.intensity = cut.Intensity
 		}
 		r.pictures = append(r.pictures, p)
 	}
@@ -119,6 +121,12 @@ func (p pictureRange) command(r *rendition) ([]artifact.ID, []string) {
 	}
 	out := "base"
 	add(p.base, out, w, h)
+	if p.intensity > 0 && p.intensity < 100 {
+		// Scale each YUV sample once around video black. Drawing a
+		// translucent box blends the shared 4:2:0 chroma repeatedly.
+		graph = append(graph, fmt.Sprintf("[base]lut=y=(val-16)*%.2[1]f+16:u=(val-128)*%.2[1]f+128:v=(val-128)*%.2[1]f+128[dim]", float64(p.intensity)/100))
+		out = "dim"
+	}
 	if p.inset > 0 {
 		add(p.speaker, "speaker", max(2, w*p.inset/200*2), max(2, h*p.inset/200*2))
 		graph = append(graph, "[base][speaker]overlay=W-w:H-h[out]")

@@ -740,7 +740,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 		}
 	}
 	if len(shots) == 0 && len(steps) == 0 {
-		steps = append(steps, Step{Stage: Filming, Name: f.Script.Title, Waits: "Assign a speaker to a range to animate the recording."})
+		steps = append(steps, Step{Stage: Filming, Name: f.Script.Title, Waits: "Use sound cues on the timeline for cutaways, or assign a speaker to animate a voice."})
 	}
 	return shots, steps, nil
 }

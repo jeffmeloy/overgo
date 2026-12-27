@@ -49,7 +49,7 @@ func (p Production) checkLocks(next Production) error {
 // Include the unassigned parts of a recording in the first edit. Those
 // samples belong to the mix even when no presenter was assigned to them.
 func (s *State) includeGaps() {
-	if s.Production.Mode != followAudio {
+	if s.Production.Mode != followAudio || len(s.Production.Ranges) == 0 {
 		return
 	}
 	var ranges []AudioRange
@@ -216,6 +216,9 @@ func (st *Studio) editSequence(ctx context.Context, edit Edit) (*Film, error) {
 		}
 		order, err = request.apply(f, s.Screens, order, index)
 		if err != nil {
+			return err
+		}
+		if err := keepLockedCues(f.Production.Cuts, s.Production.Cuts); err != nil {
 			return err
 		}
 		if f.Sequences == nil {

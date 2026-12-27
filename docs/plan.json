@@ -171,17 +171,6 @@
             "studio-directions/song",
             "studio-production/export"
           ]
-        },
-        {
-          "id": "react",
-          "title": "Turn sound without words into camera, gesture, lighting or visual cues.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSoundCues$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/audiodsp"
-          ],
-          "rationale": "Offer opt-in cue suggestions from transients or energy for ambience, sound effects, instrumental tracks and silence. Preview, reduce intensity, move and lock cues. Use cutaways and idle behavior when there is no vocal. Test a drum hit, a quiet room and a silent tail. No automatic speech, invented words or lip motion on a nonvocal track."
         }
       ]
     },

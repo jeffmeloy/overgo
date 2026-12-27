@@ -36,7 +36,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       strip.append(el("strong", { text: "Tracks" }), ...tracks.map(lock));
       const left = Math.max(0, Math.min(index - 2, screens.length - 5));
       for (const [i, r] of screens.slice(left, left + 5).entries()) {
-        const picture = r.pictures?.length ? r.pictures.map(c => c.inset ? "Inset " + c.inset + "%" : "Insert").join(" · ") :
+        const picture = r.pictures?.length ? r.pictures.map(c => c.intensity ? "Cue " + c.intensity + "%" + (c.locked ? " · Locked" : "") :
+          c.inset ? "Inset " + c.inset + "%" : "Insert").join(" · ") :
           r.clip ? r.scene || r.shot : "Hold";
         for (const text of [(r.at / r.rate).toFixed(3) + " s", picture, r.speaker || "Mix", r.caption || "—"]) {
           strip.append(overgo.action("chip", { text, title: rows[left + i][1], "aria-pressed": String(r === s),
@@ -91,12 +92,13 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         if (sound.paused) video.pause();
         else if (video.paused && !video.ended) overgo.quiet(video.play(), "A scrub or new shot can interrupt muted playback.");
       }
+      let pictures = s.pictures || [];
       function show() {
         const sample = Math.max(0, Math.round(sound.currentTime * s.rate) - start);
         if (sample >= s.samples) sound.pause();
         seek.value = sample;
         position.textContent = ((s.at + Number(seek.value)) / s.rate).toFixed(3) + " s";
-        const c = s.pictures?.find(p => p.from <= sample && sample < p.to);
+        const c = pictures.find(p => p.from <= sample && sample < p.to);
         base.hidden = !s.clip || !!c && !c.inset;
         base.style.width = (c?.inset || 100) + "%";
         sync(base, (sample + (s.offset || 0)) / s.rate);
@@ -116,6 +118,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
               movie.hidden = false;
             };
           }
+          still.style.filter = movie.style.filter = c.intensity ? "brightness(" + c.intensity + "%)" : "";
           if (!movie.hidden) sync(movie, (sample - c.from + (c.offset || 0)) / s.rate);
         } else {
           still.dataset.id = "";
@@ -202,6 +205,22 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
       for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
       const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...new Map(choices)], cutaway);
+      let uploaded, file;
+      async function cutawayID(signal) {
+        if (take.value) return take.value;
+        if (!source.files.length) throw new Error("Choose a cutaway first.");
+        const selected = source.files[0];
+        if (selected !== file) {
+          uploaded = (await api.upload("/artifacts/intake", selected, { signal })).id;
+          file = selected;
+        }
+        return uploaded;
+      }
+      function saveCuts(next, signal) {
+        sound.pause();
+        next.sort((a, b) => a.from - b.from);
+        return api.post("/bookstudio/edit", { film: id, revision, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
+      }
       function change(remove) {
         return act(async signal => {
           const all = scope.value === "Timeline";
@@ -211,8 +230,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           const end = ranged ? absolute(to) : selected.at(-1).at + selected.at(-1).samples;
           if (!(begin >= selected[0].at && end <= selected.at(-1).at + selected.at(-1).samples && begin < end) ||
             !offset.checkValidity() || !width.checkValidity()) throw new Error("Check the range, source offset and presenter width.");
-          if (!remove && !take.value && !source.files.length) throw new Error("Choose a cutaway first.");
-          const picture = remove || take.value || (await api.upload("/artifacts/intake", source.files[0], { signal })).id;
+          const picture = remove || await cutawayID(signal);
           const spans = new Map(), next = [];
           for (const r of selected) {
             const start = Math.max(begin, r.at), stop = Math.min(end, r.at + r.samples);
@@ -228,12 +246,20 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
             if (c.from < span.from) next.push({ ...c, to: span.from });
             if (c.to > span.to) next.push({ ...c, from: span.to, offset: (c.offset || 0) + span.to - c.from });
           }
-          next.sort((a, b) => a.from - b.from);
-          await api.post("/bookstudio/edit", { film: id, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
+          await saveCuts(next, signal);
         });
       }
       const place = button("Place picture", () => change(false)), restore = button("Restore original picture", () => change(true));
       place.disabled = restore.disabled = !!locks.picture;
+      const cues = saved.mode === "avatar-audio" && soundCueEditor(overgo, {
+        id, revision, s, cuts, button, grid, act, cutawayID, saveCuts, locked: locks.picture,
+        preview(next, sample) {
+          pictures = next;
+          sound.pause();
+          if (sample != null) jump(sample);
+          else show();
+        }
+      });
       editor.replaceChildren(strip, display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound,
         grid(field("Snap to", snap), field("Apply picture to", scope), field("In (s)", from), field("Out (s)", to)),
         el("div", { class: "row" }, button("Set in", () => mark(from, 0)), button("Set out", () => mark(to, 1)),
@@ -245,7 +271,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),
         field("Shot caption", caption), command("Save caption", "caption", () => ({ caption: caption.value }), !!locks.captions),
         grid(field("Cutaway source", take), field("Cutaway file", source), field("Source offset (s)", offset), field("Presenter width (%)", width)),
-        el("div", { class: "row" }, place, restore), el("div", {}, direction()));
+        el("div", { class: "row" }, place, restore), el("div", {}, cues, direction()));
       show();
     }
     async function waveform(canvas, s, blob) {
@@ -278,4 +304,66 @@ function paintWave(canvas, s, audio) {
     for (const values of channels) for (let j = start; j < end; j++) peak = Math.max(peak, Math.abs(values[j]));
     brush.fillRect(i, (1 - peak) * canvas.height / 2, 1, Math.max(1, peak * canvas.height));
   }
+}
+
+// A preview substitutes just this cutaway in the monitor. The selection's
+// audio, assignments and transcript never enter the edit.
+function soundCueEditor(overgo, { id, revision, s, cuts, button, grid, act, cutawayID, saveCuts, locked, preview }) {
+  const { api, el, field } = overgo;
+  const hold = !s.speaker && !s.clip;
+  if (!hold && !s.pictures?.some(c => c.intensity)) return null;
+  const saved = cuts.filter(c => c.shot === s.shot && c.intensity);
+  const status = el("p", { role: "status", class: "note", "aria-label": "Sound cue status",
+    text: hold ? "Find sharp rises in this shot. Quiet passages hold the picture. Choose a cutaway above to preview a suggestion." :
+      "Select a hold without a presenter to suggest new cues." });
+  const form = el("div");
+  const suggest = button("Suggest sound cues", () => act(async signal => {
+    const query = new URLSearchParams({ film: id, sound_cues: JSON.stringify({ revision, shot: s.shot }) });
+    const found = await api.get("/bookstudio/film?" + query, { signal });
+    status.textContent = found.length + " new · " + saved.length + " saved. " +
+      (found.length ? "Preview a cutaway before saving it." : "The picture holds between existing cuts.");
+    draw(found);
+  }));
+  function draw(found) {
+    const all = [...found, ...saved];
+    if (!all.length) return;
+    const menu = studioMenu(overgo, "Sound cue", all.map((c, i) => [String(i),
+      (c.locked ? "Locked" : c.picture ? "Saved" : "Suggested") + " · " + (c.from / s.rate).toFixed(3) + " s"]));
+    const tools = el("div");
+    function select() {
+      preview(s.pictures || []);
+      const cue = all[Number(menu.value)], length = cue.to - cue.from;
+      const rest = cuts.filter(c => c !== cue);
+      const time = overgo.controlInput({ label: "Cue time", attrs: { class: "text", type: "number", min: 0, max: (s.samples - length) / s.rate, step: "any",
+        value: cue.from / s.rate, required: true } });
+      const level = overgo.controlInput({ label: "Cue intensity", attrs: { class: "text", type: "number", min: 1, max: 100, value: cue.intensity, required: true } });
+      function apply(save) {
+        return act(async signal => {
+          if (!time.reportValidity() || !level.reportValidity()) return;
+          const from = Math.round(time.valueAsNumber * s.rate), to = from + length;
+          if (rest.some(c => c.shot === s.shot && c.from < to && from < c.to)) throw new Error("Move the cue clear of other cutaways.");
+          const picture = cue.picture || await cutawayID(signal);
+          const changed = { ...cue, shot: s.shot, from, to, intensity: level.valueAsNumber, picture };
+          if (save) return saveCuts([...rest, changed], signal);
+          const original = cue.picture && s.pictures?.find(p => p.from === cue.from);
+          const retained = (s.pictures || []).filter(p => p !== original);
+          preview([...retained, { ...changed, picture: original?.picture || picture }], from);
+        });
+      }
+      const save = button("Save cue", () => apply(true));
+      const remove = button("Remove cue", () => act(signal => saveCuts(rest, signal)), "quiet");
+      const lock = button(cue.locked ? "Unlock cue" : "Lock cue", () =>
+        act(signal => saveCuts([...rest, { ...cue, locked: !cue.locked }], signal)));
+      time.disabled = level.disabled = save.disabled = remove.disabled = !!(locked || cue.locked);
+      lock.disabled = !!locked;
+      tools.replaceChildren(grid(field("Time in shot (s)", time), field("Brightness (%)", level)),
+        el("div", { class: "row" }, button("Preview cue", () => apply(false)), save, cue.picture && lock,
+          cue.picture && remove, button("Reset preview", select, "quiet")));
+    }
+    menu.onchange = select;
+    form.replaceChildren(field("Sound cue", menu), tools);
+    select();
+  }
+  if (saved.length) draw([]);
+  return el("div", {}, hold && suggest, status, form);
 }

@@ -24,10 +24,11 @@ var ErrChanged = errors.New("someone changed it meanwhile, and that change stays
 // Edit is a change of one part of a film, made from what that part was: a person who looked at it before another changed
 // it does not take that change back.
 type Edit struct {
-	Film string          `json:"film"`
-	At   []string        `json:"at" says:"Names leading to the part, like script, scenes, sc1, shots, sc1-sh02, action. For sequence, shot ID, send the reviewed revision as was and an action as to. Trim takes from and to, split takes from, slip takes offset (all in samples). Move, scene and insert take before (shot ID, empty for end). Caption takes caption."`
-	Was  json.RawMessage `json:"was" says:"What the part was when the change was made, null for nothing."`
-	To   json.RawMessage `json:"to" says:"What it becomes, null to take it away."`
+	Revision int             `json:"revision,omitzero" says:"Require the entire reviewed revision when a field edit depends on other tracks."`
+	Film     string          `json:"film"`
+	At       []string        `json:"at" says:"Names leading to the part, like script, scenes, sc1, shots, sc1-sh02, action. For sequence, shot ID, send the reviewed revision as was and an action as to. Trim takes from and to, split takes from, slip takes offset (all in samples). Move, scene and insert take before (shot ID, empty for end). Caption takes caption."`
+	Was      json.RawMessage `json:"was" says:"What the part was when the change was made, null for nothing."`
+	To       json.RawMessage `json:"to" says:"What it becomes, null to take it away."`
 }
 
 // editable are the parts of a film that a person changes. Everything else follows from them.
@@ -39,6 +40,9 @@ func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
 		return st.editSequence(ctx, edit)
 	}
 	return st.Change(ctx, edit.Film, func(film *Film) error {
+		if edit.Revision != 0 && edit.Revision != film.Revision {
+			return ErrChanged
+		}
 		if len(edit.At) == 0 || !slices.Contains(editable, edit.At[0]) {
 			return fmt.Errorf("a change is made at one of %s", strings.Join(editable, ", "))
 		}

@@ -15,18 +15,44 @@ import (
 // PictureCut replaces only the picture. Bounds are sample offsets in the
 // original take, so moving a sentence leaves its inserts on the same words.
 type PictureCut struct {
-	Shot     string      `json:"shot"`
-	From     int         `json:"from"`
-	To       int         `json:"to"`
-	Offset   int         `json:"offset,omitzero"`
-	Picture  artifact.ID `json:"picture"`
-	Original artifact.ID `json:"original,omitzero"`
-	Inset    int         `json:"inset,omitzero" says:"Width of the original speaker over the new picture, as a percentage. Zero hides the speaker."`
+	Shot      string      `json:"shot"`
+	From      int         `json:"from"`
+	To        int         `json:"to"`
+	Offset    int         `json:"offset,omitzero"`
+	Picture   artifact.ID `json:"picture"`
+	Original  artifact.ID `json:"original,omitzero"`
+	Inset     int         `json:"inset,omitzero" says:"Width of the original speaker over the new picture, as a percentage. Zero hides the speaker."`
+	Intensity int         `json:"intensity,omitzero" says:"For a sound cue, cutaway brightness from 1 to 100 percent."`
+	Locked    bool        `json:"locked,omitzero" says:"Unlock a sound cue before changing or removing it."`
+}
+
+func keepLockedCues(cuts, before []PictureCut) error {
+	locked := map[PictureCut]bool{}
+	for _, c := range before {
+		if c.Locked {
+			c.Locked = false
+			locked[c] = true
+		}
+	}
+	if len(locked) == 0 {
+		return nil
+	}
+	for _, c := range cuts {
+		c.Locked = false
+		delete(locked, c)
+	}
+	if len(locked) != 0 {
+		return errors.New("unlock the sound cue before changing its cutaway")
+	}
+	return nil
 }
 
 func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) error {
 	if slices.Equal(cuts, before) {
 		return nil
+	}
+	if err := keepLockedCues(cuts, before); err != nil {
+		return err
 	}
 	ends := make(map[string]int)
 	seen := make(map[artifact.ID]bool)
@@ -34,6 +60,9 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 		seen[old.Picture] = true
 	}
 	for _, c := range cuts {
+		if c.Intensity < 0 || c.Intensity > 100 || c.Locked && c.Intensity == 0 || c.Intensity != 0 && c.Inset != 0 {
+			return errors.New("choose a full cutaway and a sound cue intensity from 1 to 100 percent")
+		}
 		if c.Shot == "" || c.Offset < 0 || c.From < ends[c.Shot] || c.To <= c.From || c.Inset < 0 || c.Inset > 100 {
 			return errors.New("choose ordered, non-overlapping picture ranges and an inset width from 0 to 100 percent")
 		}
@@ -161,7 +190,13 @@ func (s *State) readerScreens() {
 		return
 	}
 	chapter, piece, shot := 0, 0, 0
-	for _, r := range s.Production.Ranges {
+	ranges := s.Production.Ranges
+	if len(ranges) == 0 {
+		// A recording without any assignment is a hold. Let the director
+		// work on its picture without first creating a speaker or caption.
+		ranges = []AudioRange{{To: track.Samples}}
+	}
+	for _, r := range ranges {
 		for at := r.From; at < r.To; {
 			for piece < len(track.Mix) && at >= track.Mix[piece].To {
 				piece++

@@ -627,6 +627,13 @@ only directs the picture. Select an interval within that speaker's range,
 choose **Use for preview** and audition it with the same presenter to see
 the timed cues and silent listener.
 
+For a completely still face, assign the gap to **Hold picture**, then
+choose **Edit cutaway**. Pick a saved portrait with closed lips in
+**Cutaway source**, leave **Presenter width** at zero and choose **Place
+picture**. The gap plays the original audio without generating another
+take. A hold on its own repeats the previous frame, even if the mouth
+was open.
+
 On one generated portrait at 24 fps, we rendered the same phrase twice
 with H3, then repeated both takes with a closed-lips cue during silence.
 With the phrase delayed by 30 frames, the cue reduced visible mouth

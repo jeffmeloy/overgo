@@ -54,7 +54,7 @@ export function pictureMonitor(overgo, base, refresh, alt, label) {
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
   let current = "", project = "", jumpTo, snapping;
-  const view = part((id, screens, saved, lines, cutaway, evidence, initial, revision, problem) => {
+  const view = part((id, screens, saved, lines, cutaway, evidence, initial, revision, problem, portrait) => {
     if (id !== project) { project = id; current = initial; snapping = saved.mode === "movie" ? "Frame" : "Sample"; }
     const locks = saved.locks || {};
     const linked = Object.values(locks).some(Boolean);
@@ -214,12 +214,18 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const offset = label("input", "Insert offset", { type: "number", class: "text", step: "any", min: 0, value: 0 });
       const width = label("input", "Presenter width (%)", { class: "text", type: "number", min: 0, max: 100, value: 0 });
       const source = label("input", "Cutaway file", { class: "text", type: "file", accept: "image/png,image/jpeg,video/mp4" });
-      const choices = screens.filter(row => row.clip).map(row => [row.original_clip || row.clip, row.caption || row.shot]);
-      if (cutaway) choices.unshift([cutaway, "Studio selection · " + overgo.fmt.shortID(cutaway)]);
-      if (saved.still) choices.unshift([saved.still, "Project image"]);
-      if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
-      for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
-      const available = new Map(choices);
+      const available = new Map();
+      if (saved.footage) available.set(saved.footage, "Project footage");
+      if (saved.still) available.set(saved.still, "Project image");
+      if (cutaway) available.set(cutaway, "Studio selection · " + overgo.fmt.shortID(cutaway));
+      // Keep still portraits within reach even on a long timeline. The
+      // preview also resolves a generated portrait or a saved cast picture.
+      for (const p of saved.presenters || []) {
+        if (p.portrait && p.likeness_consent) available.set(p.portrait, "Portrait · " + p.id);
+      }
+      if (portrait && !available.has(portrait)) available.set(portrait, "Preview portrait");
+      for (const r of screens) if (r.clip) available.set(r.original_clip || r.clip, r.caption || r.shot);
+      for (const a of saved.alternates || []) available.set(a.picture, a.name + " · " + a.kind);
       for (const c of cuts) if (!available.has(c.picture)) available.set(c.picture, "Insert · " + overgo.fmt.shortID(c.picture));
       const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...available], cutaway);
       let uploaded, file;

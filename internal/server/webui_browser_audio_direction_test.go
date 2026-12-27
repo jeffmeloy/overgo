@@ -89,6 +89,24 @@ func TestWebUIBrowserStudioAudioDirection(t *testing.T) {
 	// Give the instrumental break a picture without driving either face.
 	check(`(press("Unassigned · 1.000 s – 1.250 s"), !get("Range speaker").value && (press("Save range"),true))`)
 	settle(`has("Hold · 1.000 s – 1.250 s")`)
+	check(`(() => {
+  press("Hold · 1.000 s – 1.250 s");
+  press("Edit cutaway");
+  const menu = get("Cutaway source");
+  const portrait = [...menu.options].find(o => o.text === "Portrait · Red");
+  if (!portrait || portrait.value !== "` + red.String() + `" || get("Cutaway file").files.length) return false;
+  choose(menu, portrait.value);
+  press("Place picture");
+  return true;
+})()`)
+	settle(`has("Cutaway · 1.000 s – 1.250 s") && panel.querySelector('img[alt="Cutaway"]')?.naturalWidth>0`)
+	still := testcheck.Must(h.studio.State(ctx, "duet"))(t)
+	if cuts := still.Production.Cuts; len(cuts) != 1 || cuts[0].Picture != red || cuts[0].Inset != 0 || cuts[0].From != 0 || cuts[0].To != rate/4 ||
+		len(still.Recorded) != 2 || len(still.Screens) != 3 || still.Screens[1].Sound != mix || still.Screens[1].SoundOffset != rate || len(ws.inputs) != 0 {
+		t.Fatalf("portrait changed the recording or drove another take: %+v", cuts)
+	}
+	check(`(press("Undo the last change"),true)`)
+	settle(`has("Hold · 1.000 s – 1.250 s")`)
 	check(`(press("Hold · 1.000 s – 1.250 s"),press("Edit cutaway"),
   attachStudio(panel,"Cutaway file","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),press("Place picture"),true)`)
 	settle(`panel.querySelector('img[alt="Cutaway"]')?.naturalWidth>0`)

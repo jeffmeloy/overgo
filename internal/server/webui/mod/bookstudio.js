@@ -473,7 +473,7 @@ export const studio = (function () {
         if (!timeline.host.hidden) timeline.show(film.id, film.screens || [], film.production, film.lines, cutaway, (film.screens || []).map(s => {
           const t = film.takes?.[s.source || s.shot]?.find(t => t.clip === (s.original_clip || s.clip));
           if (t) return { tail: t.to && t.to !== t.frames ? null : t.tail, from: t.inputs?.continuation_latent_id, mode: t.inputs?.mode, checked: t.checked, found: t.found };
-        }), film.production.mode === "movie" && shot, film.revision, film.sequence_error);
+        }), film.production.mode === "movie" && shot, film.revision, film.sequence_error, film.preview?.portrait);
         if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
         canvas.show(film.id, film.production.still, script.look, !timeline.host.hidden, storyboard.hidden);

@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "audio-analysis",
-      "title": "Share timing and sound detection across footage checks, research and Media Studio.",
-      "steps": [
-        {
-          "id": "word-times",
-          "title": "Return aligned timed words for recordings and provided text.",
-          "verify": "go test -count=1 ./internal/speechrecognition -run '^TestTimedWordsRetainRecordingOffsets$'",
-          "files": [
-            "internal/speechrecognition",
-            "internal/agenttool",
-            "internal/mediacapability",
-            "internal/evaluation"
-          ],
-          "rationale": "One Go operation for activity, optional anonymous diarization, transcription and alignment of heard or supplied text. Preserve sample clocks and deduplicate window overlaps, including recordings beyond the 600 s transcription window. Surface CC-BY-NC-4.0 diarizer terms and four-speaker limit. Treat 30 aligned words as limited evidence. No singing claim. Share with listen and Studio."
-        }
-      ]
-    },
-    {
       "id": "media-turns",
       "title": "Reuse safe prefixes on repeated media turns.",
       "steps": [
@@ -373,7 +355,6 @@
           ],
           "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export.",
           "depends_on": [
-            "audio-analysis/word-times",
             "research-agent/tools"
           ]
         }
@@ -614,7 +595,6 @@
           "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
           "depends_on": [
             "research-agent/retriever",
-            "audio-analysis/word-times",
             "media-turns/projected",
             "research-agent/locators"
           ]

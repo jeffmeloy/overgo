@@ -193,6 +193,35 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	}
 	t.Logf("native evaluate command: %d/%d inputs rescored from fresh inference, exact library scores; report=%s", receipt.Inputs-receipt.Failed, receipt.Inputs, receipt.Report)
 	testcheck.NoError(t, reader.Close())
+	// A caller without annotations can still request timed words. That
+	// output is a separate unscored report and cannot replace a score.
+	timed := commandInputs[0]["request"].(speechrecognition.AlignmentRequest)
+	timed.Timing = speechrecognition.WordTiming{WindowSamples: int(policy.MaximumSamples)}
+	inputs := []map[string]any{{"audio": commandInputs[0]["audio"], "request": timed}}
+	manifest = testcheck.Must(json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": inputs, "timing_only": true}))(t)
+	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
+	output = commandInDataRoot(t, sourceDirectory, filepath.Dir(storePath), "go", "run", "./cmd/evaluate", "-alignment-manifest", manifestPath)
+	lines = strings.Split(strings.TrimSpace(output), "\n")
+	testcheck.NoError(t, json.Unmarshal([]byte(lines[len(lines)-1]), &receipt))
+	check := testcheck.Must(overgodb.OpenReadOnly(storePath))(t)
+	defer check.Close()
+	doc := testcheck.Must(artifact.RequireTypedContent(t.Context(), check, receipt.Report))(t)
+	var timings []struct {
+		Run         artifact.ID                `json:"run"`
+		Attribution artifact.ID                `json:"attribution"`
+		Score       *evaluation.AlignmentScore `json:"score"`
+	}
+	testcheck.NoError(t, json.Unmarshal(doc.Data, &timings))
+	if len(timings) != 1 || timings[0].Score != nil || doc.Descriptor.Schema != "overgo/word-timing-evaluation-report/v1" {
+		t.Fatalf("unexpected timing report: %s", doc.Data)
+	}
+	run := testcheck.Must(runrecord.RequireExactRun(t.Context(), check, timings[0].Run))(t)
+	wordsReport, reportID, err := speechrecognition.ReadTimedWords(t.Context(), check, run)
+	testcheck.NoError(t, err)
+	if timings[0].Attribution != reportID || len(wordsReport.Words) != expectedScores[0].Words || wordsReport.TextSource != "stored" {
+		t.Fatalf("unexpected timed words: %+v", wordsReport)
+	}
+	testcheck.NoError(t, check.Close())
 	// One invalid interval alongside one valid input must retain both attempts
 	// and exit nonzero, without treating the surviving score as a complete pass.
 	badRequest := commandInputs[0]["request"].(speechrecognition.AlignmentRequest)

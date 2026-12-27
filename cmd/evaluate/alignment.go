@@ -18,6 +18,7 @@ import (
 )
 
 type alignmentManifest struct {
+	TimingOnly  bool                               `json:"timing_only,omitzero"`
 	BaseRecipe  artifact.ID                        `json:"base_recipe"`
 	Profile     speechrecognition.AlignmentProfile `json:"profile"`
 	MemoryBytes uint64                             `json:"memory_bytes"`
@@ -25,7 +26,7 @@ type alignmentManifest struct {
 	Inputs      []struct {
 		Audio     dataset.AudioPayloadReference      `json:"audio"`
 		Request   speechrecognition.AlignmentRequest `json:"request"`
-		Reference artifact.ID                        `json:"reference"`
+		Reference artifact.ID                        `json:"reference,omitzero"`
 	} `json:"inputs"`
 }
 
@@ -40,6 +41,15 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 	}
 	if len(manifest.Inputs) == 0 {
 		return errors.New("alignment evaluation: empty input denominator")
+	}
+	kind := "alignment"
+	if manifest.TimingOnly {
+		kind = "word-timing"
+		for _, input := range manifest.Inputs {
+			if input.Reference.Valid() || input.Request.Timing.WindowSamples <= 0 {
+				return errors.New("word timing: unscored inputs require a timing window and no reference")
+			}
+		}
 	}
 	profile, err := speechrecognition.NewAlignmentProfile(manifest.Profile)
 	if err != nil {
@@ -71,15 +81,20 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 			return err
 		}
 	}
-	return executeSpeechInputs(ctx, execution, "alignment", manifest, definition.ID, len(manifest.Inputs),
+	return executeSpeechInputs(ctx, execution, kind, manifest, definition.ID, len(manifest.Inputs),
 		func(lease *speechrecognition.SpeechLease, index int, binding recipecontract.SpeechRunBinding) (speechObservation[evaluation.AlignmentScore], []artifact.ID, error) {
 			input := manifest.Inputs[index]
 			result := speechObservation[evaluation.AlignmentScore]{Reference: input.Reference}
-			reference, err := speechrecognition.RequireAlignment(ctx, execution.store, input.Reference)
-			if err != nil {
-				return result, nil, err
+			var parents []artifact.ID
+			var reference recipecontract.TimestampedAlignment
+			if !manifest.TimingOnly {
+				var err error
+				reference, err = speechrecognition.RequireAlignment(ctx, execution.store, input.Reference)
+				if err != nil {
+					return result, nil, err
+				}
+				parents = append(parents, input.Reference)
 			}
-			parents := []artifact.ID{input.Reference}
 			input.Audio.Path = resolveEvaluationPath(filepath.Dir(path), input.Audio.Path)
 			payload, err := execution.reader.Read(ctx, input.Audio, manifest.Inspection.MaximumEncodedBytes)
 			if err != nil {
@@ -91,6 +106,16 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 				return result, parents, err
 			}
 			result.Output = run.Outputs[0]
+			if input.Request.Timing != (speechrecognition.WordTiming{}) {
+				report, id, err := speechrecognition.ReadTimedWords(ctx, execution.store, run)
+				if err != nil {
+					return result, parents, err
+				}
+				result.Output, result.Attribution = report.Alignment, id
+			}
+			if manifest.TimingOnly {
+				return result, parents, nil
+			}
 			score, err := evaluation.ScoreAlignment(reference, predicted)
 			if err != nil {
 				return result, parents, err

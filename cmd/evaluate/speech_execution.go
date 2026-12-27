@@ -71,7 +71,7 @@ func (e *speechEvaluation) publish(ctx context.Context, batch artifact.Batch, er
 }
 
 type speechObservation[S any] struct {
-	Reference   artifact.ID `json:"reference"`
+	Reference   artifact.ID `json:"reference,omitzero"`
 	Run         artifact.ID `json:"run,omitzero"`
 	Output      artifact.ID `json:"output,omitzero"`
 	Attribution artifact.ID `json:"attribution,omitzero"`

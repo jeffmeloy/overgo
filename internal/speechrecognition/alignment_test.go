@@ -70,6 +70,41 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 		}
 	}
 	assertRequest(run, request)
+	for _, mode := range []string{"heard", "provided", "stored"} {
+		t.Run(mode, func(t *testing.T) {
+			q := AlignmentRequest{Span: request.Span, Timing: WordTiming{WindowSamples: 48, OverlapSamples: 16}}
+			switch mode {
+			case "provided":
+				q.Timing.Text = "b"
+			case "stored":
+				q.Transcription = request.Transcription
+			}
+			key := binding
+			key.Key = "fixture/timed/" + mode
+			got, record, err := lease.Align(t.Context(), wave, origin, policy, q, key)
+			testcheck.NoError(t, err)
+			if len(record.Outputs) != 2 || len(got.Items) == 0 || got.Source != source {
+				t.Fatalf("missing timing: %+v %+v", got, record)
+			}
+			condition := testcheck.Must(recipecontract.RequireTranscription(t.Context(), store, got.Transcription))(t)
+			if condition.Source != source || mode != "heard" && condition.Text != "b" {
+				t.Fatalf("conditioning: %+v", condition)
+			}
+			exact := testcheck.Must(runrecord.RequireExactRun(t.Context(), store, record.ID))(t)
+			report, _, err := ReadTimedWords(t.Context(), store, exact)
+			testcheck.NoError(t, err)
+			persisted := testcheck.Must(RequireAlignment(t.Context(), store, report.Alignment))(t)
+			if !reflect.DeepEqual(persisted, got) || report.Source != source || len(report.Words) != len(got.Items) || report.TextSource != mode || report.Evidence == "" {
+				t.Fatalf("report: %+v", report)
+			}
+			for i, w := range report.Words {
+				if w.Word != got.Items[i] || w.Word.Span.Start < q.Span.Start || w.Word.Span.End > q.Span.End || len(w.Speakers) != 0 {
+					t.Fatalf("word %d: %+v", i, w)
+				}
+			}
+			assertRequest(record, q)
+		})
+	}
 	bad := request
 	bad.Span.End = 129
 	binding.Key = "fixture/alignment/failed"
@@ -169,5 +204,57 @@ func TestAlignedWordSampleCells(t *testing.T) {
 	}
 	if _, err := alignedWords(CTCAlignment{States: []int{0}}, emissions, []int{1}, []int{0}, []string{"one"}, 3, 4, 0, 19); err == nil {
 		t.Fatal("unsupported word admitted")
+	}
+}
+
+// A word straddling ten minutes must stay on the recording clock. A
+// second occurrence after a blank survives, despite identical text.
+func TestTimedWordsRetainRecordingOffsets(t *testing.T) {
+	t.Parallel()
+	const rate = 16000
+	const hop = rate / 50
+	const window = 600 * rate
+	const overlap = 2 * rate
+	const seam = (window - overlap/2) / hop
+	const samples = window + 3*rate + hop/2
+	const frames = samples / hop
+	const width = 2
+	logits := make([]float32, frames*width)
+	calls := 0
+	err := joinEmissions(t.Context(), logits, width, samples, hop, window, overlap, func(left, right int) ([]float32, error) {
+		calls++
+		if right-left > window || left%hop != 0 {
+			t.Fatalf("bad extent %d %d", left, right)
+		}
+		rows := make([]float32, (right-left)/hop*width)
+		for i := range len(rows) / width {
+			frame := left/hop + i
+			// Deliberately disagree in the discarded half of each overlap.
+			active := frame == seam-1 || frame == seam || frame == seam+2
+			if (left == 0) != (frame < seam) {
+				active = !active
+			}
+			if active {
+				rows[i*width] = -1
+			} else {
+				rows[i*width+1] = -1
+			}
+		}
+		return rows, nil
+	})
+	testcheck.NoError(t, err)
+	tokens := testcheck.Must(GreedyCTC(t.Context(), make([]int, frames), make([]int, frames), logits, frames, width, 0))(t)
+	if calls != 2 || !reflect.DeepEqual(tokens, []int{1, 1}) {
+		t.Fatalf("window calls=%d tokens=%v", calls, tokens)
+	}
+	var work CTCAlignmentWorkspace
+	_, _, budget, err := alignmentStorage(frames, len(tokens))
+	testcheck.NoError(t, err)
+	path := testcheck.Must(work.Align(t.Context(), logits, tokens, frames, width, 0, budget))(t)
+	const offset = rate + 7
+	words := testcheck.Must(alignedWords(path, logits, tokens, []int{0, 1}, []string{"go", "go"}, width, hop, offset, samples))(t)
+	want := []recipecontract.SampleSpan{{Start: offset + (seam-1)*hop, End: offset + (seam+1)*hop}, {Start: offset + (seam+2)*hop, End: offset + (seam+3)*hop}}
+	if len(words) != len(want) || words[0].Span != want[0] || words[1].Span != want[1] {
+		t.Fatalf("words=%v want %v", words, want)
 	}
 }

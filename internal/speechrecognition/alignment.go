@@ -20,16 +20,19 @@ import (
 var alignmentContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}
 var alignmentRequestContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment-request/v1"}
 
-// AlignmentRequest names the conditioning transcript and the exact half-open
-// source interval to align. Text is neither recognized nor normalized here.
+// AlignmentRequest selects a half-open interval on the recording clock.
+// Without Timing an exact stored transcript is required. Timing can also
+// align pasted text or recognize the target using the same acoustic pass.
 type AlignmentRequest struct {
-	Transcription artifact.ID               `json:"transcription"`
+	Transcription artifact.ID               `json:"transcription,omitzero"`
+	Timing        WordTiming                `json:"timing,omitzero"`
 	Span          recipecontract.SampleSpan `json:"span"`
 }
 
 // Align executes forced alignment through this recipe's existing component
 // lease. It records the conditioning transcript, source interval, inspection,
-// execution recipe and code/environment binding. It is not ASR prediction.
+// execution recipe and code/environment binding. A timed run also records
+// whether text was recognized, supplied or loaded from the store.
 func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding recipecontract.SpeechRunBinding) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
 	if lease == nil || ctx == nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: incomplete lease invocation")
@@ -56,9 +59,20 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err := request.Span.Validate(); err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
-	transcript, err := recipecontract.RequireTranscription(ctx, transcriber.repository, request.Transcription)
-	if err != nil {
-		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
+	timed := request.Timing != (WordTiming{})
+	if timed && (request.Timing.WindowSamples <= 0 || request.Timing.OverlapSamples < 0 || request.Timing.OverlapSamples >= request.Timing.WindowSamples) {
+		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: require a positive window larger than its nonnegative overlap")
+	}
+	var transcript recipecontract.Transcription
+	if !timed || request.Transcription.Valid() {
+		if request.Timing.Text != "" {
+			return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: choose either stored or provided text")
+		}
+		var err error
+		transcript, err = recipecontract.RequireTranscription(ctx, transcriber.repository, request.Transcription)
+		if err != nil {
+			return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
+		}
 	}
 	var walls processmeasure.Walls
 	started := processmeasure.NewStopwatch()
@@ -78,21 +92,41 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 		return fail("alignment-request-invalid", err)
 	}
 	if _, err := artifact.Publish(ctx, transcriber.repository, artifact.Batch{Key: "alignment/request/" + requestContent.Descriptor.ID.String(),
-		Contents: []artifact.Content{requestContent}, Lineage: artifact.DependencyLineage(requestContent.Descriptor.ID, request.Transcription)}); err != nil {
+		Contents: []artifact.Content{requestContent}, Lineage: artifact.DependencyLineage(requestContent.Descriptor.ID, uniqueIDs(request.Transcription, request.Timing.Activity, request.Timing.Diarization)...)}); err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
 	inputs = uniqueIDs(append(inputs, requestContent.Descriptor.ID)...)
 	if inspection.Decision.Outcome != recipecontract.AudioAdmissionAccepted {
 		return fail(recipecontract.AudioAdmissionFailure, ErrAudioAdmissionRefused)
 	}
-	if inspection.Signal.Format != transcriber.contract.Format || transcript.Source != inspection.Signal.Source || request.Span.End > uint64(len(inspection.Samples)) {
+	if inspection.Signal.Format != transcriber.contract.Format || request.Transcription.Valid() && transcript.Source != inspection.Signal.Source || request.Span.End > uint64(len(inspection.Samples)) {
 		return fail("alignment-source-mismatch", errors.New("alignment: transcript, format or interval differs from admitted audio"))
 	}
-	items, err := transcriber.alignWords(ctx, inspection.Samples[request.Span.Start:request.Span.End], int(inspection.Signal.Format.SampleRate), transcript.Text, request.Span.Start, component, &walls, phases)
+	samples := inspection.Samples[request.Span.Start:request.Span.End]
+	rate := int(inspection.Signal.Format.SampleRate)
+	if !request.Transcription.Valid() {
+		transcript = recipecontract.Transcription{Source: inspection.Signal.Source, Language: transcriber.profile.Language, Text: strings.Join(strings.Fields(request.Timing.Text), " ")}
+		if request.Timing.Text != "" && transcript.Text == "" {
+			return fail("alignment-request-invalid", errors.New("alignment: empty provided text"))
+		}
+	}
+	items, err := transcriber.alignWords(ctx, samples, rate, &transcript, request, component, &walls, phases)
 	if err != nil {
 		return fail("alignment-execution-failed", err)
 	}
-	result := recipecontract.TimestampedAlignment{Source: transcript.Source, Transcription: request.Transcription, Items: items}
+	var contents []artifact.Content
+	var dependencies []artifact.Lineage
+	transcription := request.Transcription
+	if !transcription.Valid() {
+		text, err := artifact.JSONContent(recipecontract.TranscriptionContract(), transcript)
+		if err != nil {
+			return fail("alignment-output-invalid", err)
+		}
+		transcription = text.Descriptor.ID
+		contents = append(contents, text)
+		dependencies = artifact.DependencyLineage(transcription, requestContent.Descriptor.ID, transcript.Source.Audio, transcript.Source.Profile, transcriber.recipe.ID)
+	}
+	result := recipecontract.TimestampedAlignment{Source: transcript.Source, Transcription: transcription, Items: items}
 	if err := result.Validate(); err != nil {
 		return fail("alignment-output-invalid", err)
 	}
@@ -100,11 +134,28 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err != nil {
 		return fail("alignment-output-invalid", err)
 	}
+	contents = append(contents, output)
+	outputs := []artifact.ID{output.Descriptor.ID}
+	if timed {
+		report, err := transcriber.timedWords(ctx, request, inspection, data, origin, policy, binding, result, output.Descriptor.ID)
+		if err != nil {
+			return fail("word-timing-failed", err)
+		}
+		content, err := artifact.JSONContent(timedWordsContract, report)
+		if err != nil {
+			return fail("word-timing-invalid", err)
+		}
+		contents = append(contents, content)
+		outputs = append(outputs, content.Descriptor.ID)
+		parents := uniqueIDs(output.Descriptor.ID, report.Activity, report.Speakers)
+		dependencies = append(dependencies, artifact.DependencyLineage(content.Descriptor.ID, parents...)...)
+		inputs = uniqueIDs(append(inputs, report.Activity, report.Speakers)...)
+	}
 	measured := walls.Elapsed(started)
 	if err := walls.Err; err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
-	run, err := runrecord.NewBoundRun(transcriber.recipe.ID, runrecord.OutcomeSucceeded, inputs, []artifact.ID{output.Descriptor.ID}, "", binding.CodeCommit, binding.Environment, measured, phases)
+	run, err := runrecord.NewBoundRun(transcriber.recipe.ID, runrecord.OutcomeSucceeded, inputs, outputs, "", binding.CodeCommit, binding.Environment, measured, phases)
 	if err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
@@ -112,8 +163,9 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
-	lineage := append(run.Lineage(), artifact.DependencyLineage(output.Descriptor.ID, transcriber.recipe.ID, requestContent.Descriptor.ID, transcript.Source.Audio, transcript.Source.Profile)...)
-	batch, err := artifact.NewDocumentBatch(binding.Key, []artifact.Content{output, runContent}, lineage, nil)
+	lineage := append(run.Lineage(), dependencies...)
+	lineage = append(lineage, artifact.DependencyLineage(output.Descriptor.ID, transcription, transcriber.recipe.ID, requestContent.Descriptor.ID, transcript.Source.Audio, transcript.Source.Profile)...)
+	batch, err := artifact.NewDocumentBatch(binding.Key, append(contents, runContent), lineage, nil)
 	if err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
@@ -153,30 +205,10 @@ func alignmentTargets(tokenizer *hfbpe.Tokenizer, text string) (words []string, 
 	return words, targets, owners, nil
 }
 
-func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples []float32, rate int, text string, offset uint64, component *transcriptionComponent, walls *processmeasure.Walls, phases []runrecord.PhaseMetric) ([]recipecontract.AlignedText, error) {
+func (transcriber *transcriptionModel) alignmentLogits(ctx context.Context, samples []float32, rate int, component *transcriptionComponent, walls *processmeasure.Walls, phases []runrecord.PhaseMetric) ([]float32, error) {
 	prepareStart := processmeasure.NewStopwatch()
-	words, targets, owners, err := alignmentTargets(transcriber.tokenizer, text)
-	if err != nil {
-		return nil, err
-	}
-	frames, err := transcriber.frontend.GroupedFrames(uint64(len(samples)), transcriber.profile.Grouping)
-	if err != nil {
-		return nil, err
-	}
-	outputFrames := transcriber.encoder.outputFrames(frames)
-	_, _, budget, err := alignmentStorage(outputFrames, len(targets))
-	if err != nil {
-		return nil, err
-	}
-	// Drop a previous larger path before executing the encoder under this
-	// request's smaller reservation; trimming only inside Align is too late.
-	component.alignment.discardExcess(budget)
-	// The encoder's existing admission includes the CTC dynamic-programming
-	// workspace. Tokenization, output objects and allocator overhead are not RSS
-	// measurements and are not represented by this scratch reservation.
-	component.text.Encoder.reservedBytes = budget
 	features, frames, _, err := transcriber.frontend.ProcessGrouped(ctx, samples, rate, &component.text.Frontend, transcriber.profile.Grouping)
-	phases[1].DurationNS = walls.Elapsed(prepareStart)
+	phases[1].DurationNS += walls.Elapsed(prepareStart)
 	if err != nil {
 		return nil, err
 	}
@@ -186,9 +218,72 @@ func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples [
 		return nil, err
 	}
 	logits, err := transcriber.encoder.Project(ctx, hidden, frames, &component.text.Encoder)
-	phases[2].DurationNS = walls.Elapsed(inferStart)
+	phases[2].DurationNS += walls.Elapsed(inferStart)
 	if err != nil {
 		return nil, err
+	}
+	return logits, nil
+}
+
+func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples []float32, rate int, transcript *recipecontract.Transcription, request AlignmentRequest, component *transcriptionComponent, walls *processmeasure.Walls, phases []runrecord.PhaseMetric) ([]recipecontract.AlignedText, error) {
+	hop, ok := checked.Mul64(transcriber.profile.Frontend.Geometry.HopSamples, uint64(transcriber.profile.Grouping.StackFrames))
+	for _, block := range transcriber.encoder.blocks {
+		if !ok {
+			break
+		}
+		hop, ok = checked.Mul64(hop, uint64(block.convolution.stride))
+	}
+	if !ok || hop == 0 {
+		return nil, errors.New("alignment: frame/sample mapping overflows")
+	}
+	var logits []float32
+	var err error
+	timed := request.Timing != (WordTiming{})
+	if timed {
+		step, ok := checked.Int(hop)
+		if !ok {
+			return nil, errors.New("alignment: hop outside host extent")
+		}
+		logits, err = transcriber.timingLogits(ctx, samples, rate, step, request.Timing, component, walls, phases)
+		if err != nil {
+			return nil, err
+		}
+		if !request.Transcription.Valid() && transcript.Text == "" {
+			transcript.Text, err = transcriber.heard(ctx, logits, component)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	words, targets, owners, err := alignmentTargets(transcriber.tokenizer, transcript.Text)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := transcriber.frontend.GroupedFrames(uint64(len(samples)), transcriber.profile.Grouping)
+	if err != nil {
+		return nil, err
+	}
+	frames := transcriber.encoder.outputFrames(groups)
+	_, _, budget, err := alignmentStorage(frames, len(targets))
+	if err != nil {
+		return nil, err
+	}
+	component.alignment.discardExcess(budget)
+	work := &component.text.Encoder
+	if timed {
+		work.reservedBytes, ok = checked.Add64(work.reservedBytes, budget)
+		if !ok {
+			return nil, errors.New("alignment: combined workspace overflows")
+		}
+		if err := transcriber.encoder.workspace(work, 1); err != nil {
+			return nil, err
+		}
+	} else {
+		work.reservedBytes = budget
+		logits, err = transcriber.alignmentLogits(ctx, samples, rate, component, walls, phases)
+		if err != nil {
+			return nil, err
+		}
 	}
 	postStart := processmeasure.NewStopwatch()
 	defer func() { phases[3].DurationNS = walls.Elapsed(postStart) }()
@@ -212,17 +307,7 @@ func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples [
 	if err != nil {
 		return nil, err
 	}
-	hop, ok := checked.Mul64(transcriber.profile.Frontend.Geometry.HopSamples, uint64(transcriber.profile.Grouping.StackFrames))
-	for _, block := range transcriber.encoder.blocks {
-		if !ok {
-			break
-		}
-		hop, ok = checked.Mul64(hop, uint64(block.convolution.stride))
-	}
-	if !ok || hop == 0 {
-		return nil, errors.New("alignment: frame/sample mapping overflows")
-	}
-	return alignedWords(path, logits, targets, owners, words, vocabulary, hop, offset, uint64(len(samples)))
+	return alignedWords(path, logits, targets, owners, words, vocabulary, hop, request.Span.Start, uint64(len(samples)))
 }
 
 func alignedWords(path CTCAlignment, emissions []float32, targets, owners []int, words []string, vocabulary int, hop, offset, samples uint64) ([]recipecontract.AlignedText, error) {

@@ -647,6 +647,12 @@ that frame over the lead-in, including in the exported MP4. This keeps
 the original audio and avoids animating the pause. If the first frame
 already shows an open mouth, use a cutaway instead.
 
+In two H3 tests with the same portrait, a short spoken line and an
+eight-second whisper, this edit kept the lips closed for all 30 opening
+frames. The speech timing was within one frame of the intended delay.
+Check the whole picture too. The short take showed an unexpected hand
+even when the gesture cue asked for hands to stay below the frame.
+
 For a completely still face, assign the gap to **Hold picture**, then
 choose **Edit cutaway**. Pick a saved portrait with closed lips in
 **Cutaway source**, leave **Presenter width** at zero and choose **Place

@@ -12,6 +12,16 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
+          "id": "panel-prompts",
+          "title": "Run distinct prompts in the benchmark batch and finish surviving sequences.",
+          "verify": "go test -count=1 ./cmd/benchmark -run '^TestBatchPromptSequences$'",
+          "files": [
+            "cmd/benchmark",
+            "internal/benchmarkrecord"
+          ],
+          "rationale": "A repeated prompt hides differing sequence lengths. Bind each run to its ordered prompt group and each output to its slot. Finish peers after a failure without accepting the degraded measurement. Measure the separate speed requirement in concurrent-panel."
+        },
+        {
           "id": "concurrent-panel",
           "title": "Measure concurrent sequences against one at a time.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestConcurrentSequencesAgainstSequential$'",

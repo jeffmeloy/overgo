@@ -43,7 +43,13 @@ func Open(ctx context.Context, store artifact.Reader, directory string, config s
 	if err != nil {
 		return nil, nil, err
 	}
-	chat = func(ctx context.Context, system, request string, maxTokens int) (string, error) {
+	return Bind(runner, config, trim), runner.Close, nil
+}
+
+// Bind uses an open runner with a fresh sampler for each answer.
+// The caller retains ownership of the runner.
+func Bind(runner *inference.Runner, config sampling.Config, trim func(rune) bool) Chat {
+	return func(ctx context.Context, system, request string, maxTokens int) (string, error) {
 		text, err := runner.FormatChatWithOptions([]modelapi.ChatMessage{
 			{Role: modelapi.ChatRoleSystem, Content: system}, {Role: modelapi.ChatRoleUser, Content: request},
 		}, modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false})
@@ -68,5 +74,4 @@ func Open(ctx context.Context, store artifact.Reader, directory string, config s
 		}
 		return strings.TrimFunc(answer, trim), nil
 	}
-	return chat, runner.Close, nil
 }

@@ -30,7 +30,7 @@ const enhancerNearTie = 0.5
 // took the lower ID) and all 50 of the negative's.
 const enhancerHeld = 12
 
-// TestTheEnhancersGreedyTextHoldsComfyUIs holds prompt mode 2's enhancer chat (moss-ultra-sections/enhancer-chat) to
+// checkGreedyEnhancer holds prompt mode 2's enhancer chat (moss-ultra-sections/enhancer-chat) to
 // ComfyUI's TextGenerate on the same file, recorded by scripts/python_golden_references/comfy_enhancer_greedy_golden.py
 // into fixtures/comfy/moss-ultra/enhancer_greedy.json: the Ultra encoder file with its head, beside Qwen3.5-9B's own
 // config for generation (fixtures/comfy/moss-ultra/enhancer/config.json, Qwen/Qwen3.5-9B's config.json, sha256
@@ -39,7 +39,7 @@ const enhancerHeld = 12
 // the repository reads them. Each recorded request, set in the chat template with thinking off, tokenizes to ComfyUI's
 // prompt IDs exactly, and overgo's greedy decode from them emits ComfyUI's tokens one for one to the end or to where the
 // two part, which is a step where either side's two highest logits lie within enhancerNearTie; the parting is reported.
-func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
+func checkGreedyEnhancer(t *testing.T, directory string, runner *inference.Runner) {
 	ctx := t.Context()
 	repo := testcheck.RepoRoot(t)
 	var golden struct {
@@ -67,10 +67,14 @@ func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
 	systems := map[string]string{"positive_system": enhancer.PositiveSystem, "negative_system_photo": enhancer.NegativeSystemPhoto,
 		"negative_system_protected": enhancer.NegativeSystemProtected}
 
-	directory := ultraEnhancer(t, ultraModelRoot(t))
+	// Resolve the published fixture independently. Reuse the real prompt
+	// enhancer only if it runs the same checkpoint, recipe and execution policy.
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, directory, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
-	runner := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
-	t.Cleanup(func() { testcheck.NoError(t, runner.Close()) })
+	wantProgram := testcheck.Must(loaded.Identity())(t)
+	testcheck.NoError(t, loaded.Close())
+	if got := testcheck.Must(runner.RecipeRuntimeDescription(recipe.TaskInference))(t).Identity; got != wantProgram {
+		t.Fatalf("enhancer program %+v differs from active fixture %+v", got, wantProgram)
+	}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 
 	for _, recorded := range golden.Cases {

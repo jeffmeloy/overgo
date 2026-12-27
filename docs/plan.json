@@ -12,17 +12,6 @@
       "title": "Reduce repeated work in the model tests while retaining independent inputs, measurements and failures.",
       "steps": [
         {
-          "id": "enhancer",
-          "title": "Use one Ultra Qwen3.5-9B load for both greedy reference parity and sampled prompt modes.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestUltraEnhancerPromptModes$'",
-          "files": [
-            "internal/enhancerchat/open_gpu.go",
-            "internal/latentimage/enhancer_chat_model_test.go",
-            "internal/latentimage/prompt_modes_model_test.go"
-          ],
-          "rationale": "SQA-1054. Confirm the active and unpublished Ultra enhancer identities agree. Retain recorded prompts, exact tokenization, prefix and near-tie limits, sampled positive and negative checks, and normal release. Compare with 77.82 + 97.73 seconds. The served SFT enhancer uses a separate GGUF and stays independent."
-        },
-        {
           "id": "wan-inp",
           "title": "Share the official InP denoiser and projections across live conditioning and recorded guidance ablations.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanInPAndGuidanceFloors$'",

@@ -463,3 +463,71 @@ func requireSourceAudio(t *testing.T, wave func(string) []float32, clip, line st
 		t.Fatalf("source audio lost: error %g, signal %g", noise, signal)
 	}
 }
+
+// TestStudioSpeechTimingControls calibrates only the pinned 480×576
+// Ines crops. A mouth held open can pass the adjacent-motion check.
+// A delayed phrase has to move its closure AND keep the added pause.
+func TestStudioSpeechTimingControls(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
+	_, lateWave, first, _ := inesFixtures(t, dir)
+	earlyWave, late := filepath.Join(dir, "early.wav"), filepath.Join(dir, "late", "clip.mp4")
+	pinShotFixtures(t, map[string]string{
+		earlyWave: "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85",
+		late:      "f6e4c89914d113bac30d20a62e66ed4316a4cf4a70bd89fb039324879d892302",
+	})
+	wave := func(path string) []float32 {
+		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, path, "-vn", "-f", "f32le")))(t)
+	}
+	const shift, frames = 30, 56
+	const samples = shift * inesRate / inesFPS
+	a, b := wave(earlyWave), wave(lateWave)
+	if len(a) != frames*inesRate/inesFPS || len(b) != len(a) || !slices.Equal(a[:len(a)-samples], b[samples:]) ||
+		!slices.Equal(b[:samples], make([]float32, samples)) || !slices.Equal(a[len(a)-samples:], b[:samples]) {
+		t.Fatal("expected the same phrase moved by 30 frames into silence")
+	}
+	requireSourceAudio(t, wave, first, earlyWave)
+	requireSourceAudio(t, wave, late, lateWave)
+	// On these two registered crops the dark oral cavity is visible
+	// below the nose. Use the fourth percentile (about 430 pixels):
+	// the closed lip line also contains isolated black pixels.
+	aperture := func(path string) []byte {
+		const plane = 128 * 84
+		crop := chainDecode(t, path, "-an", "-vf", "crop=128:84:172:272", "-pix_fmt", "gray", "-f", "rawvideo")
+		if len(crop) != frames*plane {
+			t.Fatal("short mouth trace", path)
+		}
+		trace := make([]byte, 0, frames)
+		for f := range slices.Chunk(crop, plane) {
+			slices.Sort(f)
+			trace = append(trace, f[plane/25])
+		}
+		return trace
+	}
+	early, delayed := aperture(first), aperture(late)
+	// Frame-by-frame annotations of the early clip: first vowel 0–7,
+	// closure 9–11, lips at rest 28–55. Fit only on this clip.
+	open, closed := slices.Max(early[:8]), slices.Min(early[28:])
+	if open >= closed || slices.Min(early[9:12]) < closed {
+		t.Fatal("early annotations no longer separate")
+	}
+	cut := open + (closed-open)/2
+	closure := func(trace []byte) int { return slices.Index(trace, slices.Max(trace)) }
+	from, to := closure(early), closure(delayed)
+	if from < 9 || from > 11 || to-from < shift-1 || to-from > shift+1 {
+		t.Fatalf("closure at frames %d and %d, expected a %d frame shift within one frame", from, to, shift)
+	}
+	// The delayed control is an observed failure. It gets the closure
+	// right but opens in digital silence. A quiet pose must not pass
+	// just because consecutive open-mouth frames hardly change.
+	falseOpen := 0
+	for _, v := range delayed[:shift] {
+		if v <= cut {
+			falseOpen++
+		}
+	}
+	t.Logf("closure %d to %d, mouth open in %d of %d added silent frames", from, to, falseOpen, shift)
+	if falseOpen != 24 || slices.Min(delayed[:6]) <= cut || slices.Max(delayed[6:shift]) > cut {
+		t.Fatal("the control must detect the annotated early opening on frames 6–29")
+	}
+}

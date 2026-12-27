@@ -28,15 +28,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "timing-controls",
-          "title": "Distinguish a shifted lip closure from an open mouth held in silence on the saved Ines controls.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioSpeechTimingControls$'",
-          "files": [
-            "cmd/evaluate/h3_shot_model_test.go"
-          ],
-          "rationale": "Calibrate on the pinned 480×576 portrait only. Verify the exact 30-frame audio shift, check closure timing within one frame and detect the annotated false opening in leading silence missed by adjacent movement alone. Preserve both observations as controls for sync. A single calibration does not qualify speech, other crops or singing."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

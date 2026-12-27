@@ -12,6 +12,15 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
+          "id": "restoration",
+          "title": "Compare RTX, Kandinsky VSR and Lanczos on the eight pinned 24 fps clips at 512×512.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioRestorationAtMatchedSize$'",
+          "files": [
+            "cmd/evaluate/studio_delivery_model_test.go"
+          ],
+          "rationale": "Before device work, freeze ff515071e sources and the same compressed 256×256 input, 25 frames at 24 fps, AVC preview codec, RTX clean-high, VSR seed 42 and full-window overlap. Report per-clip VMAF, PSNR, temporal error, first and repeat time, tracked peak memory and failures. Alternate method order. Require zero regressions versus Lanczos on each metric and time for eligibility. No automatic selection. Require separate randomized blind review with ties and unrevealed labels scored on texture, lettering, color, identity and flicker, then assess generation cost and audio sync under delivery."
+        },
+        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

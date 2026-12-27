@@ -1405,7 +1405,7 @@ export const studio = (function () {
             const w = controls.width.bounds, h = controls.height.bounds;
             if (accepts("prompt", "width", "height", "seed", "reference_1") && slot("reference_1", "image") &&
                 w?.default > 0 && h?.default > 0 && w.step > 0 && w.step === h.step) {
-              editors.still.push({ choice, replacement: slot("reference_2", "image"), pixels: w.default * h.default });
+              editors.still.push({ choice, replacement: slot("reference_2", "image"), pixels: w.default * h.default, step: w.step });
             }
           }
         } else if (each.task !== "speech" || has("text", "seed")) offer(each.task);

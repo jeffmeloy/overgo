@@ -12,17 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "image-workflow",
-          "title": "Reuse enhancement in Image, Gallery, character references and opening frames.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Share the project menu with standalone results and imports. Offer export, comparison at 100%, promotion and bounded cancellable batches. Keep originals and settings by digest. Distinguish preserve, creative redraw and optional hybrid refinement. Show prompts only for methods that accept them. Preserve reference identity, refuse incompatible chained geometry and compare against a single pass."
-        },
-        {
           "id": "production",
           "title": "Finish selected takes, chapters or a complete BookStudio production at export.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioFinishProduction$'",

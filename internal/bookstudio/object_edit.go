@@ -24,7 +24,7 @@ import (
 )
 
 type objectEdit struct {
-	Finish      string                 `json:"finish,omitzero" says:"Restyle the entire project image at its original size (restyle) or keep a larger reference editor canvas (upscale)."`
+	Finish      string                 `json:"finish,omitzero" says:"Restyle the project image (restyle), keep a larger editor canvas (upscale) or refine an approved enhancement at exactly its size (refine)."`
 	Extend      *media.CanvasExtension `json:"extend,omitzero" says:"Add pixels outside the project image, protecting the whole original instead of using its selection."`
 	Remove      bool                   `json:"remove,omitzero" says:"Clear the selection to the surrounding surface color before generation."`
 	ColorOnly   bool                   `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
@@ -84,7 +84,8 @@ func pngPicture(pic image.Image) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, selection *TrackedSelection, edit *objectEdit) (artifact.ID, error) {
+func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, selection *TrackedSelection, ask askAlternate) (artifact.ID, error) {
+	edit := ask.Object
 	before, err := editImage(original)
 	if err != nil {
 		return artifact.ID{}, err
@@ -94,7 +95,7 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 	if edit != nil {
 		extend = edit.Extend
 		if edit.Finish != "" {
-			out, err := st.editPicture(ctx, *edit, before)
+			out, err := st.editPicture(ctx, *edit, before, ask.Source)
 			if err != nil {
 				return artifact.ID{}, err
 			}
@@ -122,7 +123,7 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 			}
 			reference = guide
 		}
-		return st.editPicture(ctx, *edit, reference)
+		return st.editPicture(ctx, *edit, reference, artifact.ID{})
 	})
 	if err != nil {
 		return artifact.ID{}, err
@@ -138,7 +139,7 @@ func (st *Studio) keepPicture(ctx context.Context, out image.Image) (artifact.ID
 	return st.keepFile(ctx, data, media.PNGMediaType)
 }
 
-func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image) (image.Image, error) {
+func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image, original artifact.ID) (image.Image, error) {
 	slots, err := st.editor(ctx, e, recipe.TaskImageGen)
 	if err != nil {
 		return nil, err
@@ -174,11 +175,18 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 		req.From = append(req.From, reference{Role: "identity_ref", Label: label, SHA256: id.DigestHex()})
 		return nil
 	}
-	if size != image.Pt(width, height) {
-		source = media.ResizeBicubic(source, width, height)
-	}
-	if err := add(source, "source"); err != nil {
-		return nil, err
+	if e.Finish == "refine" {
+		if size != image.Pt(width, height) || !original.Valid() {
+			return nil, errors.New("choose a refinement editor that matches the enhanced image dimensions")
+		}
+		req.From = append(req.From, reference{Role: "identity_ref", Label: "source", SHA256: original.DigestHex()})
+	} else {
+		if size != image.Pt(width, height) {
+			source = media.ResizeBicubic(source, width, height)
+		}
+		if err := add(source, "source"); err != nil {
+			return nil, err
+		}
 	}
 	if e.Replacement.Valid() {
 		data, _, err := st.file(ctx, e.Replacement)
@@ -253,7 +261,7 @@ func (st *Studio) clipHue(ctx context.Context, e objectEdit, dir string, s *Trac
 	if err != nil {
 		return "", err
 	}
-	after, err := st.editPicture(ctx, e, before)
+	after, err := st.editPicture(ctx, e, before, artifact.ID{})
 	if err != nil {
 		return "", err
 	}

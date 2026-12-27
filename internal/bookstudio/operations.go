@@ -383,7 +383,10 @@ var Operations = sync.OnceValue(func() []Operation {
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
 			return saved(st.Create(ctx, film, asked.Book))
 		}),
-		operation("finish-clip", "Preview a silent frame range or export a separate RTX-enhanced MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
+		operation("finish-still", "Save a separate PNG from a picture using Lanczos, RTX or Kandinsky ImageSR. Keep the source and settings.", false, func(ctx context.Context, st *Studio, asked askStillFinish) (any, error) {
+			return st.finishStill(ctx, asked)
+		}),
+		operation("finish-clip", "Preview a silent frame range or export a separate RTX or Kandinsky VSR MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
 			return st.finishClip(ctx, asked)
 		}),
 		operation("alternate", "Fits a garment, transfers a character performance, edits an object or background, or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {

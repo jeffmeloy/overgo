@@ -1,5 +1,5 @@
 import { performanceEdit } from "./performance_edit.js";
-import { compareStills } from "./still_finish.js";
+import { compareStills, stillControls, stillMethods } from "./still_finish.js";
 
 // A person or wardrobe take may itself be an aligned upload. Describe
 // the operation recorded with the result, independent of the open form.
@@ -17,6 +17,7 @@ function editMethod(request) {
   const edit = request?.object;
   if (!edit) return "Saved alternate";
   if (edit.color_only) return "Recoloring · Hue transfer";
+  if (edit.finish === "refine") return "Generative refinement · Second pass";
   if (edit.finish) return "Generated image";
   if (edit.extend) return "Generated extension";
   return edit.remove ? "Generative removal" : "Generative replacement";
@@ -36,35 +37,23 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const kinds = canvas ? [] :
     [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]];
   if (canvas && (selection.keys || editors.still.length)) kinds.push(["object", selection.keys ? "Selection or edges" : "Extend canvas"]);
-  if (canvas) kinds.push(["enhance", "Upscale · Lanczos"], ["rtx", "Clean up or upscale · NVIDIA RTX"],
-    ["imagesr", "Enhance or upscale · Kandinsky ImageSR"]);
+  if (canvas) kinds.push(...stillMethods);
   if (!still) kinds.push(["background", "Background"]);
   const background = note("Protect the subject marked in teal and change the background outside it. Foreground strokes and hidden frames stay unchanged.");
   const canEnlarge = r => r.pixels > picture.naturalWidth * picture.naturalHeight;
+  const canRefine = r => r.pixels === picture.naturalWidth * picture.naturalHeight &&
+    picture.naturalWidth % r.step === 0 && picture.naturalHeight % r.step === 0;
   if (canvas && editors.still.length) {
     kinds.push(["restyle", "Restyle whole image"]);
     if (editors.still.some(canEnlarge)) kinds.push(["upscale", "Upscale · Generative redraw"]);
+    if (editors.still.some(canRefine) && alternates.some(a => a.kind === "still" && a.picture === source && a.inputs?.request?.enhance)) {
+      kinds.push(["refine", "Refine enhanced image"]);
+    }
   }
   if (canvas && selection.keys) kinds.push(["person", "Person"], ["wardrobe", "Wardrobe"]);
   const kind = menu("Alternate kind", kinds);
-  const scale = canvas && menu("Image scale", [2, 3, 4, 1].map(n =>
-    [String(n), (n === 1 ? "Original" : n + "×") + " · " + n * picture.naturalWidth + " × " + n * picture.naturalHeight]));
-  const quality = canvas && menu("Image upscale quality", overgo.rtxQualities);
-  const strength = label => canvas && menu(label, [1, 2, 3, 4].map(n => [String(n), String(n)]), "Off");
-  const noise = strength("Image noise reduction"), blur = strength("Image deblur");
-  const sharp = canvas && controlInput({ label: "Sharpen image", attrs: { type: "checkbox" } });
-  const qualityField = canvas && field("Upscale quality", quality);
-  const effects = canvas && el("div", {}, grid(field("Noise reduction", noise), field("Deblur", blur), qualityField, field("Sharpen after effects", sharp)),
-    note("RTX processes opaque images only. Choose Original to clean up without changing size. For transparency, use Lanczos."));
-  const preserve = note("Enlarge the whole image without redrawing it. Transparency is preserved. Compare at actual pixels before applying.");
-  const creativity = canvas && menu("ImageSR creativity", Array.from({ length: 9 }, (_, i) =>
-    [String(i), i === 4 ? "4 · Default" : String(i)]));
-  if (canvas) creativity.value = "4";
-  const detail = canvas && el("div", {}, field("Creativity", creativity),
-    note("ImageSR 2.0 can invent texture and change faces or lettering. Inspect actual pixels before applying. Requires the local Q8_0 model and an opaque image."));
-  const enhancement = canvas && el("div", {}, field("Image scale", scale), preserve, effects, detail);
-  if (enhancement) enhancement.onchange = showMethod;
-  const finish = () => kind.value === "restyle" || kind.value === "upscale" ? kind.value : undefined;
+  const enhancement = canvas && stillControls(overgo, { menu, grid, note }, picture, kind, showMethod);
+  const finish = () => ["restyle", "upscale", "refine"].includes(kind.value) ? kind.value : undefined;
   const name = controlInput({ label: "Alternate name", type: "string", placeholder: "Name this edit" });
   const recipes = still ? editors.still : [...editors.clip, ...editors.still.map(r => ({
     ...r, color: true, choice: [r.choice[0], "Transfer hue · " + r.choice[1]]
@@ -200,13 +189,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     if (canvas && applied.enhance) {
       comparison.append(button("Use saved edit inputs", () => {
         const e = applied.enhance;
-        kind.value = e.method === "lanczos" ? "enhance" : e.method;
-        creativity.value = String(e.creativity ?? 4);
-        scale.value = String(e.scale);
-        quality.value = e.upscale_level || "clean-high";
-        noise.value = String(e.denoise || "");
-        blur.value = String(e.deblur || "");
-        sharp.checked = !!e.sharpen;
+        enhancement.restore(e);
         showMethod();
       }));
     } else if (mask && JSON.stringify(mask) !== JSON.stringify(selection)) {
@@ -246,16 +229,9 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       status.textContent = "Enter a nonnegative whole number for the seed."; seed.focus(); return;
     }
     const ask = { film, revision, source, background: kind.value === "background" || undefined };
-    if (kind.value === "enhance") ask.enhance = { method: "lanczos", scale: Number(scale.value) };
-    if (kind.value === "imagesr") ask.enhance = { method: "imagesr", scale: Number(scale.value), creativity: Number(creativity.value) };
-    if (kind.value === "rtx") {
-      const factor = Number(scale.value);
-      if (factor === 1 && !noise.value && !blur.value) {
-        status.textContent = "Choose noise reduction or deblur to keep the original size.";
-        return;
-      }
-      ask.enhance = { method: "rtx", scale: factor, upscale_level: factor > 1 ? quality.value : undefined,
-        denoise: Number(noise.value) || undefined, deblur: Number(blur.value) || undefined, sharpen: sharp.checked || undefined };
+    if (canvas) {
+      try { ask.enhance = enhancement.read(); }
+      catch (err) { status.textContent = err.message; return; }
     }
     let extend;
     if (canvas && recipe && !finish() && region.value === "extend") {
@@ -305,7 +281,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     if (canvas) {
       for (const option of editor.options) {
         const recipe = recipes.find(r => r.choice[0] === option.value);
-        option.disabled = !!finish() && (!recipe || kind.value === "upscale" && !canEnlarge(recipe));
+        option.disabled = !!finish() && (!recipe || kind.value === "upscale" && !canEnlarge(recipe) ||
+          kind.value === "refine" && !canRefine(recipe));
       }
       if (!method.hidden && !editor.selectedOptions[0]?.matches(":enabled")) {
         editor.value = [...editor.options].find(o => !o.disabled)?.value || "";
@@ -313,18 +290,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const selected = recipes.find(r => r.choice[0] === editor.value);
     const native = performance?.show(kind.value);
-    const rtx = kind.value === "rtx", sr = kind.value === "imagesr", enhancing = kind.value === "enhance" || rtx || sr;
-    if (enhancement) {
-      enhancement.hidden = !enhancing;
-      effects.hidden = !rtx;
-      detail.hidden = !sr;
-      preserve.hidden = rtx || sr;
-      for (const option of scale.options) {
-        option.disabled = option.hidden = option.value === "1" && !rtx && !sr || option.value === "3" && sr;
-      }
-      if (scale.selectedOptions[0]?.disabled) scale.value = "2";
-      qualityField.hidden = scale.value === "1";
-    }
+    const enhancing = canvas && enhancement.show();
     manual.hidden = enhancing || !!selected || !!native;
     local.hidden = !selected;
     destinations.hidden = enhancing;
@@ -334,6 +300,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       if (finish()) {
         margins.hidden = destinations.hidden = replacement.fields.hidden = true;
         guidance.textContent = kind.value === "upscale" ? "Redraw on the editor’s larger canvas. Fine details may change." :
+          kind.value === "refine" ? "Refine the approved enhancement at the same size. Compare the result against the first pass before saving." :
           "Redraw the full image at its original size. The saved mask stays with the original.";
         return;
       }
@@ -361,7 +328,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card(canvas ? "Canvas · Edit image" : "Timeline · Alternate takes",
     note(label + " · " + range + " · Preview before applying."),
-    grid(field("Edit", kind), field("Name", name), method, performance?.methods), enhancement, background, manual, local, performance?.host,
+    grid(field("Edit", kind), field("Name", name), method, performance?.methods), enhancement?.host, background, manual, local, performance?.host,
     destinations, row(preview, cancel), status, comparison,
     saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.kind === "still" ? "Version" : a.shot || "Library"), () => compare(a.picture, a.name, a)))));
   return { host, clear };

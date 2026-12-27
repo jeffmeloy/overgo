@@ -105,6 +105,11 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 			if c.Recipe != big.Recipe || q.Source != enlargedInput || q.Reference.Valid() || q.Width != 160 || q.Height != 120 {
 				t.Errorf("wrong upscale %s", raw)
 			}
+		case "refine ink":
+			out = enlargedInput
+			if c.Recipe != big.Recipe || q.Reference.Valid() || q.Width != 160 || q.Height != 120 {
+				t.Errorf("wrong refinement %s", raw)
+			}
 		default:
 			t.Errorf("unexpected generation %s", raw)
 		}
@@ -207,6 +212,62 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	if testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t) != approved || current().Cut != nil || len(ws.executed) != 3 {
 		t.Fatal("export changed the still or rendered a movie")
 	}
+	check(`![...get("Alternate kind").options].some(o=>o.value==="refine") &&
+	  (set("Alternate kind","enhance"),set("Image scale","2"),press("Preview alternate"),true)`)
+	settle(`get("Upscaled image")?.naturalWidth===160`)
+	check(`(press("Use as project image"),true)`)
+	settle(`get("Selection picture")?.naturalWidth===160 && [...get("Alternate kind").options].some(o=>o.value==="refine")`)
+	pass := current().Production.Still
+	check(`(set("Alternate kind","refine"),[...get("Object editor").options].filter(o=>!o.disabled).map(o=>o.value).join()==="` + big.Recipe.String() + `" &&
+	  (set("Edit instruction","refine ink"),press("Preview alternate"),true))`)
+	settle(`panel.querySelector(".ab-b")?.naturalWidth===160 && get("Edit method").textContent.includes("Second pass")`)
+	check(`(press("Actual pixels"),true)`)
+	settle(`["Before","After"].every(label=>get(label)?.naturalWidth===160)`)
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[3], &restyled))
+	if restyled.Source != pass || current().Production.Still != pass {
+		t.Fatal("refinement changed the approved source or used a different reference")
+	}
+	check(`(press("Discard alternate"),set("Image version","` + approved.String() + `"),press("Restore image"),true)`)
+	settle(`selected()==="` + approved.String() + `" && !!get("Selection mask")`)
 	check(`(press("Use as first frame"),true)`)
 	settle(webuilane.TabBuilt("generation") + ` && [...document.querySelectorAll('#panel-generation label.control')].some(l=>l.querySelector("span")?.textContent==="Opening still" && l.querySelector("input")?.value==="` + approved.String() + `")`)
+	check(`(overgo.openArtifact("` + approved.String() + `"),true)`)
+	settle(webuilane.TabBuilt("artifacts") + ` && !!document.querySelector(".artifact-gallery details")`)
+	check(`(window.finishPanel=document.querySelector(".artifact-gallery details"),finishPanel.open=true,true)`)
+	settle(`!!finishPanel.querySelector('[aria-label="Image scale"]') && !finishPanel.querySelector("button").disabled`)
+	check(`(() => {
+    window.finishButton = text => [...finishPanel.querySelectorAll("button")].find(b=>b.textContent===text);
+    const pick = finishPanel.querySelector('[aria-label="Finish method"]');
+    if ([...pick.options].map(o=>o.value).join()!=="enhance,rtx,imagesr") return false;
+    finishButton("Finish image").click();
+    return true;
+  })()`)
+	settle(`finishPanel.querySelector('[aria-label="Finished image"]')?.naturalWidth===160 && !!finishPanel.querySelector("a[download]")`)
+	check(`(finishButton("Actual pixels").click(),true)`)
+	settle(`finishPanel.querySelector('[aria-label="Before"]')?.naturalWidth===80 && finishPanel.querySelector('[aria-label="After"]')?.naturalWidth===160`)
+	check(`(finishButton("Finish image").click(),true)`)
+	settle(`finishPanel.querySelector('[aria-label="Finished image"]')?.naturalWidth===160 &&
+	  finishPanel.querySelector("a[download]").href.includes("` + pass.DigestHex() + `")`)
+	check(`(document.querySelector('[aria-label="Artifact kind"]').value="file",overgo.openArtifact(null),true)`)
+	settle(`[...document.querySelectorAll("#panel-artifacts summary")].some(s=>s.textContent==="Finish images")`)
+	check(`(window.finishPanel=[...document.querySelectorAll("#panel-artifacts summary")].find(s=>s.textContent==="Finish images").parentElement,
+	  finishPanel.open=true,true)`)
+	settle(`!!finishButton("Finish image") && !finishButton("Finish image").disabled`)
+	check(`(() => {
+	  const choose = finishPanel.querySelector('[aria-label="Image to finish"]');
+	  finishPanel.querySelector('[aria-label="Finish all images"]').click();
+	  if (!choose.disabled || !finishPanel.querySelector('[aria-label="Image scale"]').selectedOptions[0].text.includes("each image")) return false;
+	  const stop = new MutationObserver(() => {
+	    if (!finishPanel.querySelector("a[download]")) return;
+	    stop.disconnect();
+	    finishButton("Cancel finish").click();
+	  });
+	  stop.observe(finishPanel,{childList:true,subtree:true});
+	  finishButton("Finish "+choose.options.length+" images").click();
+	  return true;
+	})()`)
+	settle(`finishPanel.textContent.includes("Cancelled") && finishPanel.querySelectorAll("a[download]").length===1`)
+	if current().Production.Still != approved || len(ws.executed) != 4 {
+		t.Fatal("standalone finish changed the film or ran a generative editor")
+	}
 }

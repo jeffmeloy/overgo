@@ -44,28 +44,10 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		}
 	}
 	if e := ask.Enhance; e != nil {
-		if choices != 1 || ask.Background || !ask.Source.Valid() || ask.Source != p.Still || e.Scale < 1 || e.Scale > 4 {
+		if choices != 1 || ask.Background || !ask.Source.Valid() || ask.Source != p.Still {
 			return nil, errors.New("choose a supported finish on the current project image alone")
 		}
-		switch e.Method {
-		case "lanczos":
-			if e.Scale == 1 || *e != (media.StillEnhancement{Method: "lanczos", Scale: e.Scale}) {
-				return nil, errors.New("choose Lanczos at 2×, 3× or 4× without RTX effects")
-			}
-		case "rtx":
-			if e.Creativity != nil {
-				return nil, errors.New("creativity applies only to ImageSR")
-			}
-			if e.Scale == 1 && (e.UpscaleLevel != "" || e.Denoise == 0 && e.Deblur == 0) {
-				return nil, errors.New("at original size choose noise reduction or deblur without an upscale quality")
-			}
-		case "imagesr":
-			_, err := e.ImageSRLevel()
-			return nil, err
-		default:
-			return nil, errors.New("choose Lanczos, NVIDIA RTX or Kandinsky ImageSR")
-		}
-		return nil, nil
+		return nil, validateEnhancement(*e)
 	}
 	whole := ask.Object.wholeImage()
 	if ask.Background && (whole || ask.Character != nil || ask.Wardrobe != nil) {
@@ -77,8 +59,13 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 	if whole {
 		e := ask.Object
 		if ask.Source != p.Still || e.Remove || e.Replacement.Valid() || e.ColorOnly ||
-			e.Finish != "" && (e.Extend != nil || e.Finish != "restyle" && e.Finish != "upscale") {
-			return nil, errors.New("choose one of extend, restyle or upscale for the project image")
+			e.Finish != "" && (e.Extend != nil || !slices.Contains([]string{"restyle", "upscale", "refine"}, e.Finish)) {
+			return nil, errors.New("choose one of extend, restyle, upscale or refine for the project image")
+		}
+		if e.Finish == "refine" && !slices.ContainsFunc(p.Alternates, func(a Alternate) bool {
+			return a.Kind == "still" && a.Picture == ask.Source && a.Inputs != nil && a.Inputs.Request.Enhance != nil
+		}) {
+			return nil, errors.New("approve an enhanced project image before refining it")
 		}
 	} else if err := s.check(); err != nil {
 		return nil, err
@@ -95,6 +82,96 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		}
 	}
 	return s, nil
+}
+
+func validateEnhancement(e media.StillEnhancement) error {
+	if e.Scale < 1 || e.Scale > 4 {
+		return errors.New("choose an image scale between 1× and 4×")
+	}
+	switch e.Method {
+	case "lanczos":
+		if e.Scale == 1 || e != (media.StillEnhancement{Method: "lanczos", Scale: e.Scale}) {
+			return errors.New("choose Lanczos at 2×, 3× or 4× without RTX effects")
+		}
+	case "rtx":
+		if e.Creativity != nil {
+			return errors.New("creativity applies only to ImageSR")
+		}
+		if e.Scale == 1 && (e.UpscaleLevel != "" || e.Denoise == 0 && e.Deblur == 0) {
+			return errors.New("at original size choose noise reduction or deblur without an upscale quality")
+		}
+	case "imagesr":
+		_, err := e.ImageSRLevel()
+		return err
+	default:
+		return errors.New("choose Lanczos, NVIDIA RTX or Kandinsky ImageSR")
+	}
+	return nil
+}
+
+// A standalone finish uses the same validated operation as a project
+// alternate. Record the settings beside the output without promoting it.
+type askStillFinish struct {
+	Source  artifact.ID            `json:"source"`
+	Enhance media.StillEnhancement `json:"enhance"`
+}
+
+func (st *Studio) finishStill(ctx context.Context, ask askStillFinish) (artifact.ID, error) {
+	id := ask.Source
+	if !id.Valid() || id.Kind() != artifact.KindFile && id.Kind() != artifact.KindOutput {
+		return artifact.ID{}, errors.New("choose a saved picture")
+	}
+	if err := validateEnhancement(ask.Enhance); err != nil {
+		return artifact.ID{}, err
+	}
+	data, kind, err := st.file(ctx, id)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if kind != media.PNGMediaType && kind != "image/jpeg" {
+		return artifact.ID{}, errors.New("choose a PNG or JPEG picture")
+	}
+	result, err := st.enhancedPicture(ctx, data, &ask.Enhance)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return artifact.ID{}, err
+	}
+	file, err := st.attachment(ctx, result, media.PNGMediaType)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	picture := file.Descriptor.ID
+	record, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/still-finish/v1"}, struct {
+		Request askStillFinish `json:"request"`
+		Picture artifact.ID    `json:"picture"`
+	}{ask, picture})
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	return picture, st.publishFinish(ctx, "bookstudio/still-finish/"+record.Descriptor.ID.String(), id, file, record)
+}
+
+func (st *Studio) enhancedPicture(ctx context.Context, original []byte, e *media.StillEnhancement) ([]byte, error) {
+	source, err := editImage(original)
+	if err != nil {
+		return nil, err
+	}
+	if e.Method != "lanczos" {
+		if st.FinishStill == nil {
+			if e.Method == "imagesr" {
+				return nil, errors.New("the local Kandinsky ImageSR is unavailable on this server. Choose Lanczos to enlarge the image")
+			}
+			return nil, errors.New("NVIDIA RTX image effects are unavailable on this server. Choose Lanczos to enlarge the image")
+		}
+		return st.FinishStill(ctx, source, *e)
+	}
+	out, err := media.EnlargeLanczos(ctx, source, e.Scale)
+	if err != nil {
+		return nil, err
+	}
+	return pngPicture(out)
 }
 
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
@@ -116,33 +193,12 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		background.Inverted = !s.Inverted
 		s = &background
 	}
+	if ask.Enhance != nil {
+		return st.finishStill(ctx, askStillFinish{ask.Source, *ask.Enhance})
+	}
 	original, _, err := st.file(ctx, ask.Source)
 	if err != nil {
 		return artifact.ID{}, err
-	}
-	if e := ask.Enhance; e != nil {
-		source, err := editImage(original)
-		if err != nil {
-			return artifact.ID{}, err
-		}
-		if e.Method != "lanczos" {
-			if st.FinishStill == nil {
-				if e.Method == "imagesr" {
-					return artifact.ID{}, errors.New("the local Kandinsky ImageSR is unavailable on this server. Choose Lanczos to enlarge the image")
-				}
-				return artifact.ID{}, errors.New("NVIDIA RTX image effects are unavailable on this server. Choose Lanczos to enlarge the image")
-			}
-			data, err := st.FinishStill(ctx, source, *e)
-			if err != nil {
-				return artifact.ID{}, err
-			}
-			return st.keepFile(ctx, data, media.PNGMediaType)
-		}
-		out, err := media.EnlargeLanczos(ctx, source, e.Scale)
-		if err != nil {
-			return artifact.ID{}, err
-		}
-		return st.keepPicture(ctx, out)
 	}
 	var edited []byte
 	var kind string
@@ -153,7 +209,7 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		}
 	}
 	if ask.Object.wholeImage() || s.Still {
-		return st.stillAlternate(ctx, original, edited, s, ask.Object)
+		return st.stillAlternate(ctx, original, edited, s, ask)
 	}
 	shape, err := media.MP4FrameGrid(original)
 	if err != nil {

@@ -97,15 +97,19 @@ func (st *Studio) finishClip(ctx context.Context, ask media.ClipEnhancement) (cl
 	if err != nil {
 		return result, err
 	}
-	id := record.Descriptor.ID
-	links := artifact.UniqueDependencyLineage(id, clip, ask.Source)
-	if clip != ask.Source {
-		links = append(links, artifact.Lineage{Child: clip, Parent: ask.Source, Relation: artifact.RelationDerivedFrom})
+	return result, st.publishFinish(ctx, alias, ask.Source, file, record)
+}
+
+func (st *Studio) publishFinish(ctx context.Context, alias string, source artifact.ID, file, record artifact.Content) error {
+	id, output := record.Descriptor.ID, file.Descriptor.ID
+	links := artifact.UniqueDependencyLineage(id, output, source)
+	if output != source {
+		links = append(links, artifact.Lineage{Child: output, Parent: source, Relation: artifact.RelationDerivedFrom})
 	}
 	batch, err := artifact.NewDocumentBatch(alias, []artifact.Content{file, record}, links, []artifact.AliasBinding{artifact.AliasMove(alias, id, artifact.ID{})})
 	if err != nil {
-		return result, err
+		return err
 	}
 	_, err = artifact.Publish(ctx, st.Store, batch)
-	return result, err
+	return err
 }

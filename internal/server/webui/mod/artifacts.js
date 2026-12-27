@@ -10,9 +10,10 @@
       const next = overgo.action("secondary", { text: "Next" });
       const status = el("span", { class: "note" });
       const gallery = el("div", { class: "artifact-gallery" });
+      const batch = el("div");
       panel.append(
         el("div", { class: "row" }, kind, loadButton, previous, next, status),
-        gallery);
+        batch, gallery);
       // shown is the page the gallery shows, asked the page the newest load reads: a page moves (cursor, back stack)
       // only when its answer arrives, so a failed or superseded read leaves the shown page's place as it was.
       const top = { cursor: "", prior: [] };
@@ -75,8 +76,12 @@
         status.textContent = focus ? "showing " + fmt.shortID(focus) + "; Load lists every item" : result.artifacts.length + " of " + fmt.grouped(result.count) + " items";
         previous.disabled = !!focus || shown.prior.length === 0;
         next.disabled = !!focus || !result.truncated;
+        const pictures = result.artifacts.filter(item => item.payload &&
+          ["image/png", "image/jpeg"].includes(item.descriptor.media_type)).map(item => item.descriptor.id);
+        batch.replaceChildren(...(pictures.length > 1 ? [overgo.finishPictures(pictures)] : []));
         gallery.replaceChildren(...result.artifacts.map((item) => el("article", { class: "artifact" + (item.payload ? "" : " bare") },
           media(item), item.payload ? overgo.studioLink(item.descriptor) : null,
+          pictures.includes(item.descriptor.id) && overgo.finishPictures([item.descriptor.id]),
           el("div", { class: "artifact-what", title: item.descriptor.media_type || "", text: what(item) }),
           el("div", { class: "note", text: fmt.bytes(item.descriptor.size) }),
           el("div", { class: "note mono", title: item.descriptor.id, text: fmt.shortID(item.descriptor.id) }),

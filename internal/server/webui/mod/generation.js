@@ -190,6 +190,23 @@
     "high", "ultra", "medium", "low", "bicubic"].map(q => [q, q === "bicubic" ? "Bicubic" :
       q.startsWith("clean-") ? "Clean · " + q.slice(6) : "Compressed · " + q]);
 
+  // Defer both the editor module and source metadata until a user
+  // expands a finish panel. Gallery pages can contain many thumbnails.
+  window.overgo.finishPictures = function (ids) {
+    const panel = this.fold(ids.length > 1 ? "Finish images" : "Finish image", false);
+    panel.addEventListener("toggle", async () => {
+      if (!panel.open || panel.childElementCount > 1) return;
+      const loading = this.el("p", { class: "note", text: "Loading image controls…" });
+      panel.append(loading);
+      try {
+        const { finishPictures } = await import("/still_finish.js");
+        loading.remove();
+        finishPictures(this, panel, ids);
+      } catch (err) { loading.replaceWith(this.failure(err)); }
+    });
+    return panel;
+  };
+
   // A gallery can hold many clips. Create the controls on first open and
   // bind every action to this exact take, independent of the current draft.
   window.overgo.finishClip = function (source, frames) {
@@ -962,6 +979,7 @@
     const heldPics = heldPicturesSection(overgo, workbench);
     host.replaceChildren(
       el("div", { class: "workbench-outputs" }, ...outputs.map((id) => picture(overgo, id, "Generated picture"))),
+      ...(outputs.length ? [overgo.finishPictures(outputs)] : []),
       ...(outputs.length && workbench.studio ? [workbench.studio.imageActions(outputs, recorded, capability, completed.picture)] : []),
       ...(outputs.length ? [resultActions(overgo, workbench, capability, "image", outputs.at(-1), recorded)] : []),
       ...(used ? [promptsUsed(workbench.controls, used, overgo)] : []),

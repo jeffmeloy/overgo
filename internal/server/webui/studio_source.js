@@ -39,6 +39,7 @@ export function studioSource(overgo, { item, library }, { button, pick, models, 
   const edit = button("Start editing", () => create(edit, project(), kind === "audio" ?
     { mode: "avatar-audio", recording: id } : { mode: "movie", [kind === "image" ? "still" : "footage"]: id }), "primary");
   const tools = el("div", { class: "studio-tools" }, field("Project name", title), edit);
+  if (kind === "image") tools.append(overgo.finishPictures([id]));
   const slots = overgo.mediaSlots(Array.isArray(media) ? media : [], kind)
     .filter(s => s.parent === s.control && s.capability.task === "video-gen" && ["reference_1", "start_image", "end_image", "source_clip", "source_artifact", "reference_video"].includes(s.control.name));
   if (kind !== "audio") {

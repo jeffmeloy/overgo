@@ -622,12 +622,25 @@ and full-song singing quality still need separate evaluation.
 
 ### Image enhancement
 
+Open **Finish image** on an imported picture, a generated result or a PNG
+or JPEG in Gallery. **Finish images** can process the current page or
+result set one image at a time. Cancel to stop the batch and keep the
+completed pictures. Compare at **Actual pixels**, export a PNG or open
+the result in Media Studio. Each finish saves the source and settings
+with the result. It leaves the project image unchanged.
+
 On the project image, choose **Canvas → Edit image → Upscale · Lanczos**.
 Pick 2×, 3× or 4×, then **Preview alternate**. Use **Actual pixels** to
 inspect edges before choosing **Use as project image**. Lanczos preserves
 transparency and needs no model, prompt or mask. The original stays in
 **Image version**. **Upscale · Generative redraw** is available when an
 image editor has a larger canvas and may change fine details.
+
+After accepting an enhancement, choose **Refine enhanced image** for an
+optional second pass. This requires a reference editor that matches the
+enhanced dimensions exactly. Describe the change, then compare it with the
+first pass before saving. Use the approved version as a character picture
+or opening frame without running the editor again.
 
 For an opaque image, **Clean up or upscale · NVIDIA RTX** runs NVIDIA Video
 Effects on a single frame. Choose **Original** with noise reduction or deblur

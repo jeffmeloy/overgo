@@ -8,6 +8,22 @@
   },
   "items": [
     {
+      "id": "model-test-reuse",
+      "title": "Remove redundant model verification work while preserving independent draws.",
+      "steps": [
+        {
+          "id": "moss-repeat",
+          "title": "Check every MOSS generation boundary on both draws and reuse exact comparisons.",
+          "verify": "go test -count=1 ./internal/latentimage -run '^TestMOSSVerifierFailsExactBoundaries$'",
+          "files": [
+            "internal/latentimage/generation_verify_gpu.go",
+            "internal/latentimage/refinement_verify_test.go"
+          ],
+          "rationale": "SQA-1054. Both passes write the same map, so missing second observations pass. For 623 boundaries the repeat reads another 299373021 reference values. Match the actual digest on both draws, reuse the first comparison only on exact matches, reject missing and duplicate observations, and keep all cases, tolerances, repeat PNG checks and reports. Check a missing repeat and compare the full checkpoint replay."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

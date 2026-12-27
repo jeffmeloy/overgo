@@ -575,4 +575,104 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	if before != 7 || quiet != 37 {
 		t.Fatal("the fixed controls must expose both early opening and movement without speech")
 	}
+
+	base := filepath.Dir(dir)
+	span := inesLipSeparation(t, base)
+	const neutral = "studio-neutral-5b8dbf9ac/"
+	requireSourceAudio(t, wave, filepath.Join(base, neutral, "early/clip.mp4"), earlyWave)
+	requireSourceAudio(t, wave, filepath.Join(base, neutral, "late/clip.mp4"), lateWave)
+	if !slices.Equal(wave(filepath.Join(base, neutral, "silent/clip.mp4")), make([]float32, len(a))) {
+		t.Fatal("neutral direction changed silent audio")
+	}
+	// Fit only on the first annotated H3 performance, before looking
+	// at shifted clips. The darkest pixels fail when the face zooms.
+	ref := span["avatar-ines/first/clip.mp4"]
+	if len(ref) != frames {
+		t.Fatal("missing annotated calibration take")
+	}
+	low := slices.Min(ref[:8])
+	high := max(slices.Max(ref[9:12]), slices.Max(ref[28:]))
+	if high >= low {
+		t.Fatal("inner lips no longer separate the annotated vowels and rest")
+	}
+	boundary := (high + low) / 2
+	count := func(values []float64) int {
+		n := 0
+		for _, v := range values {
+			if v > boundary {
+				n++
+			}
+		}
+		return n
+	}
+	contact := func(values []float64) int {
+		if count(values[4:8]) == 0 || count(values[12:18]) == 0 || count(values[9:12]) == 3 {
+			t.Fatalf("expected contact between two vowels, got %v", values)
+		}
+		return 8 + slices.Index(values[8:13], slices.Min(values[8:13]))
+	}
+	for _, pair := range []struct {
+		prefix, early, late string
+		leading             int
+	}{
+		{"avatar-ines/", "first", "late", 24},
+		{"studio-cue-e4ee4e5d5/plain-", "early", "late", 21},
+		{"studio-cue-e4ee4e5d5/cue-", "early", "late", 10},
+		{"studio-realita-77aa7a697/", "early", "late", 8},
+		{neutral, "early", "late", 0},
+	} {
+		left := span[pair.prefix+pair.early+"/clip.mp4"]
+		right := span[pair.prefix+pair.late+"/clip.mp4"]
+		if len(left) != frames || len(right) != frames {
+			t.Fatal("missing performance pair", pair.prefix)
+		}
+		f, g := contact(left), shift+contact(right[shift:])
+		gaps := count(right[:shift])
+		t.Logf("%s lip contact %d to %d, visible opening in %d/%d leading and %d/%d trailing frames", pair.prefix, f, g, gaps, shift, count(left[28:]), frames-28)
+		if f < 9 || f > 11 || g-f < shift-1 || g-f > shift+1 || gaps != pair.leading || count(left[28:]) != 0 {
+			t.Fatal("unexpected shifted speech or pause", pair.prefix)
+		}
+	}
+	if count(span["studio-realita-77aa7a697/silent/clip.mp4"]) != 30 || count(span["avatar-ines/control/clip.mp4"]) != 40 {
+		t.Fatal("failed to identify open lips during silence or free speech")
+	}
+	if quiet := span[neutral+"silent/clip.mp4"]; len(quiet) != frames || count(quiet) != 0 {
+		t.Fatal("expected a closed mouth throughout the neutral silent take")
+	}
+}
+
+// MediaPipe Face Landmarker float16 v1, 0.10.32 CPU IMAGE mode.
+// The offline recorder reads each frame independently, without audio.
+// Normalize inner lip separation by outer eye width on these frontal
+// views so a change of scale or roll does not move the measuring region.
+func inesLipSeparation(t *testing.T, base string) map[string][]float64 {
+	t.Helper()
+	path := filepath.Join(base, "studio-neutral-5b8dbf9ac", "landmarks.json")
+	pinShotFixtures(t, map[string]string{path: "a8320fa15108aecbb5c01f12ca0f78e8f94a9d85fb1b6259ac3a73fdd9a696d1"})
+	var marks struct {
+		Indices []int
+		Clips   []struct {
+			File, SHA256 string
+			Frames       [][][2]float64
+		}
+	}
+	testcheck.NoError(t, jsonfile.Decode(path, &marks))
+	if !slices.Equal(marks.Indices, []int{13, 14, 61, 291, 33, 263}) {
+		t.Fatal("unexpected landmark order")
+	}
+	traces := make(map[string][]float64)
+	for _, c := range marks.Clips {
+		pinShotFixtures(t, map[string]string{filepath.Join(base, c.File): c.SHA256})
+		if len(c.Frames) != 56 || traces[c.File] != nil {
+			t.Fatal("incomplete or duplicate take", c.File)
+		}
+		for i, p := range c.Frames {
+			if len(p) != len(marks.Indices) || p[4] == p[5] {
+				t.Fatalf("%s frame %d has no unique measurable face", c.File, i)
+			}
+			dist := func(a, b int) float64 { return math.Hypot(p[a][0]-p[b][0], p[a][1]-p[b][1]) }
+			traces[c.File] = append(traces[c.File], dist(0, 1)/dist(4, 5))
+		}
+	}
+	return traces
 }

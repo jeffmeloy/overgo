@@ -640,6 +640,13 @@ Any voice shared by both channels also cancels. Use **Listen to guide**
 to check a phrase and a pause before animating. If the wrong voice
 remains, choose a single channel or upload an isolated track.
 
+When the same backing plays at different levels on the two sides,
+select a passage where the presenter is silent and the backing is audible.
+Choose **Match background from selection** and **Save guide**. Studio
+checks the balance across both halves of the selection, then applies it
+to the whole guide. Listen again near the end. Moving sounds can leak
+through, and a voice with the same balance as the backing can disappear.
+
 With a newly imported guide, use **Waveform source** to see the speech
 stem or a presenter's voice against the same timeline. The stem includes
 your timing offset. Switching the display keeps the zoom and selection

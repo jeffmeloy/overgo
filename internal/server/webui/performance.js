@@ -114,7 +114,7 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
 // Suggestions are a read-only view over gaps. Selecting one only moves the
 // handles. The same range editor saves manual and suggested intervals.
 export function speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
-  { id, production, track, select, seconds, current }) {
+  { id, production, track, select, seconds, current, selection }) {
   const { el, field, controlInput, api } = overgo;
   const suggestions = el("div", { "aria-label": "Turn suggestions", role: "status" });
   const suggest = button("Suggest turns", async () => {
@@ -148,9 +148,9 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
   const stereo = count === 2 && track.mix.every(piece => piece.channels === 2);
   const choices = Array.from({ length: count }, (_, i) =>
     [String(i + 1), "Channel " + (i + 1) + (stereo ? (i ? " · Right" : " · Left") : "")]);
-  if (stereo) choices.push(["difference", "Stereo difference · Left minus right"]);
+  if (stereo) choices.push(["difference", "Stereo difference · Left minus right"], ["balance", "Match background from selection"]);
   const channel = controlInput({ label: "Guide source", ...pick(choices, "Upload files") });
-  const warning = el("p", { class: "note", text: "Use this when the voice is on one side and the same backing plays on both. Shared voices cancel too. Listen to the guide before animating." });
+  const warning = el("p", { class: "note" });
   guide.input.multiple = true;
   const without = who => guides.filter(g => g.speaker !== who);
   const remove = button("Remove guide", () => edit(["production", "guides"], without(presenter.value), guides), "quiet");
@@ -158,7 +158,8 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
     const speaker = presenter.value, files = [...guide.input.files];
     save.disabled = true;
     return act(async signal => {
-      const input = channel.value === "difference" ? { stereo_difference: true } :
+      const input = channel.value === "balance" ? { stereo_difference: true, background: selection() } :
+        channel.value === "difference" ? { stereo_difference: true } :
         channel.value ? { channel: Number(channel.value) } : { sources: await uploadRecording(files, signal) };
       return api.post("/bookstudio/edit", { film: id, at: ["production"], was: production,
         to: { ...production, guides: [...without(speaker), { speaker, ...input }] } }, { signal });
@@ -166,14 +167,17 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
   });
   function update() {
     guide.host.hidden = !!channel.value;
-    warning.hidden = channel.value !== "difference";
+    warning.hidden = channel.value !== "difference" && channel.value !== "balance";
+    warning.textContent = channel.value === "balance" ?
+      "Select steady backing without this speaker. Save guide uses the current range to balance the whole track. Moving sounds may remain. Listen to the guide before animating." :
+      "Use this when the voice is on one side and the same backing plays on both. Shared voices cancel too. Listen to the guide before animating.";
     save.disabled = !channel.value && !guide.input.files.length;
     remove.hidden = !guides.some(g => g.speaker === presenter.value);
   }
   presenter.onchange = () => {
     guide.input.value = ""; guide.name.textContent = "";
     const saved = guides.find(g => g.speaker === presenter.value);
-    channel.value = saved?.stereo_difference ? "difference" : saved?.channel || "";
+    channel.value = saved?.background ? "balance" : saved?.stereo_difference ? "difference" : saved?.channel || "";
     update();
   };
   channel.onchange = update;
@@ -184,6 +188,7 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
     count > 1 && el("p", { class: "note", text: "If each microphone has its own channel, choose that channel instead. Voices mixed together on one channel stay together." }),
     grid(field("Guide presenter", presenter), count > 1 && field("Guide source", channel), guide.host), warning, el("div", { class: "row" }, save, remove)),
     ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " +
-      (g.stereo_difference ? "Stereo difference" : g.channel ? "Channel " + g.channel : g.sources.map(s => s.title).join(" → ")) })));
+      (g.background ? "Background " + seconds(g.background.start) + " – " + seconds(g.background.end) :
+        g.stereo_difference ? "Stereo difference" : g.channel ? "Channel " + g.channel : g.sources.map(s => s.title).join(" → ")) })));
   return host;
 }

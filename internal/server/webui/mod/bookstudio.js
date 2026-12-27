@@ -655,7 +655,8 @@ export const studio = (function () {
         const speaker = overgo.controlInput({ label: "Range speaker", ...pick(presenters, "Hold picture") });
         const overlap = overgo.controlInput({ label: "Overlap speaker", ...pick(presenters, "No overlap") });
         const turns = speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
-          { id, production, track, seconds, select: (start, end) => select(start, end, -1, true), current: revision => film?.id === id && film.revision === revision });
+          { id, production, track, seconds, selection: () => ({ start: from.value(), end: to.value() }),
+            select: (start, end) => select(start, end, -1, true), current: revision => film?.id === id && film.revision === revision });
         const words = overgo.controlInput({ label: "Range transcript", ...prose });
         const status = el("p", { class: "note", role: "status", "aria-label": "Selected range" });
         function boundary(label) {

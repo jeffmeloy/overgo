@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/processcontrol"
+	"overgo/internal/recipecontract"
 )
 
 // AudioSource is one original file, in upload order. A book can be larger than
@@ -28,10 +29,11 @@ type AudioSource struct {
 }
 
 type SpeakerGuide struct {
-	Speaker          string        `json:"speaker"`
-	Sources          []AudioSource `json:"sources,omitzero"`
-	Channel          int           `json:"channel,omitzero" says:"One-based microphone channel from the original mix instead of separate guide files."`
-	StereoDifference bool          `json:"stereo_difference,omitzero" says:"Use half the left channel minus half the right as a mono guide."`
+	Speaker          string                     `json:"speaker"`
+	Sources          []AudioSource              `json:"sources,omitzero"`
+	Channel          int                        `json:"channel,omitzero" says:"One-based microphone channel from the original mix instead of separate guide files."`
+	StereoDifference bool                       `json:"stereo_difference,omitzero" says:"Subtract right from left with equal weights unless a background interval sets the balance."`
+	Background       *recipecontract.SampleSpan `json:"background,omitzero" says:"An interval of stereo backing without this presenter, in project samples."`
 }
 
 // Every position counts sample frames from the start of the complete mix.
@@ -150,6 +152,9 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		guides = make(map[string][]AudioPiece, len(p.Guides))
 	}
 	for _, g := range p.Guides {
+		if g.Background != nil && !g.StereoDifference {
+			return errors.New("select stereo subtraction to match a background")
+		}
 		fromMix := g.Channel != 0 || g.StereoDifference
 		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || (len(g.Sources) > 0) == fromMix || g.Channel != 0 && g.StereoDifference {
 			return errors.New("choose one guide source per saved presenter")
@@ -470,6 +475,71 @@ func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Sou
 	return nil
 }
 
+// Learn one relative level from a pause, never from the words to preserve.
+// Each half must predict the other better than equal subtraction or keeping
+// the quieter channel. This checks the pause, not the rest of the recording.
+func (st *Studio) backgroundBalance(ctx context.Context, track *Soundtrack, span recipecontract.SampleSpan) (float64, error) {
+	if span.Validate() != nil || span.End > uint64(track.Samples) {
+		return 0, errors.New("select a background interval within the recording")
+	}
+	start, end := int(span.Start), int(span.End)
+	mid := start + (end-start)/2
+	type power struct{ left, right, cross float64 }
+	var halves [2]power
+	for _, p := range track.pieces(start, end, false) {
+		data, _, err := st.file(ctx, p.File)
+		if err != nil {
+			return 0, err
+		}
+		audio, _, err := media.DecodeAudio(ctx, data, artifact.MaxContentBytes)
+		if err != nil {
+			return 0, err
+		}
+		if audio.Format.Channels != 2 || len(audio.Samples)/2 != p.To-p.From {
+			return 0, errors.New("background no longer matches the stereo recording")
+		}
+		for i := max(start, p.From); i < min(end, p.To); i++ {
+			j := 2 * (i - p.From)
+			l, r := float64(audio.Samples[j]), float64(audio.Samples[j+1])
+			h := &halves[0]
+			if i >= mid {
+				h = &halves[1]
+			}
+			h.left += l * l
+			h.right += r * r
+			h.cross += l * r
+		}
+	}
+	leftLouder := halves[0].left > halves[0].right
+	if leftLouder {
+		for i := range halves {
+			h := &halves[i]
+			h.left, h.right = h.right, h.left
+		}
+	}
+	var loud, cross float64
+	for i, h := range halves {
+		other := halves[1-i]
+		if h.left == 0 || h.right == 0 {
+			return 0, errors.New("select backing audible on both channels throughout the pause")
+		}
+		// Fit left = gain * right by least squares after putting the
+		// louder channel on the right. Preserve the original polarity.
+		gain := h.cross / h.right
+		residual := other.left - 2*gain*other.cross + gain*gain*other.right
+		if !(gain > 0 && gain < 1 && residual < min(other.left, other.left+other.right-2*other.cross)) {
+			return 0, errors.New("select steady backing at different levels on both sides or use plain stereo difference")
+		}
+		cross += h.cross
+		loud += h.right
+	}
+	// The absolute weights sum to one, even on opposite full-scale inputs.
+	if leftLouder {
+		return cross / (loud + cross), nil
+	}
+	return loud / (loud + cross), nil
+}
+
 // Extract a mono guide from each decoded piece. These are already on
 // the project clock, including container delay and resampling.
 func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, source SpeakerGuide) ([]AudioPiece, error) {
@@ -478,8 +548,15 @@ func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, source Sp
 		if slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels != 2 }) {
 			return nil, errors.New("stereo difference needs two channels throughout the recording")
 		}
-		// Keep the peak bounded even for opposite full-scale inputs.
-		filter = "pan=mono|c0=0.5*c0-0.5*c1"
+		left := 0.5
+		if source.Background != nil {
+			var err error
+			left, err = st.backgroundBalance(ctx, track, *source.Background)
+			if err != nil {
+				return nil, err
+			}
+		}
+		filter = fmt.Sprintf("pan=mono|c0=%.17f*c0-%.17f*c1", left, 1-left)
 	} else {
 		if source.Channel < 1 || slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels < max(2, source.Channel) }) {
 			return nil, errors.New("choose a channel present throughout the multichannel recording")

@@ -12,20 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "balance-guide",
-          "title": "Use a selected pause to balance stereo subtraction for a presenter guide.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioSoundtrackSources$'",
-          "files": [
-            "README.md",
-            "internal/bookstudio/recording.go",
-            "internal/bookstudio/recording_test.go",
-            "internal/server/webui/performance.js",
-            "internal/server/webui_browser_speaker_turns_test.go",
-            "internal/server/webui/mod/bookstudio.js"
-          ],
-          "rationale": "On the whisper control, shared speech 3 dB quieter on the right leaks through equal subtraction. Estimate the balance on a user-selected background interval, check each half on the other and reuse it on the original sample clock. Refuse silence, unstable estimates and total cancellation. Save the span and let the editor audition and discard. A moving or co-located speaker defeats this assumption. Keep automatic separation and held performance unqualified."
-        },
-        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",

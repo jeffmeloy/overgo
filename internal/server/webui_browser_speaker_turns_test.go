@@ -178,4 +178,34 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 			t.Fatalf("performer %d got %+v", i, in)
 		}
 	}
+
+	// With louder backing on the right, measure the balance on a pause
+	// that excludes a left-only pulse. Restore the saved span on reload.
+	path = filepath.Join(t.TempDir(), "backing.wav")
+	testcheck.Must(processcontrol.CombinedOutput(ctx, processcontrol.Command{
+		Path: testcheck.Must(media.FFmpeg())(t),
+		Args: []string{"-f", "lavfi", "-i", fmt.Sprintf("aevalsrc=0.25+if(eq(n\\,44100)\\,0.375\\,0)|0.5:s=44100,atrim=end_sample=%d", end), "-c:a", "pcm_f32le", path},
+	}))(t)
+	backing := shotAttachment(t, h, media.WAVMediaType, testcheck.Must(os.ReadFile(path))(t))
+	next := state.Production
+	next.Recording, next.Guides = backing, nil
+	body := testcheck.Must(json.Marshal(map[string]any{"film": "podcast", "at": []string{"production"}, "was": state.Production, "to": next}))(t)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/edit", string(body)), http.StatusOK)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`(boundary("Start",11025),boundary("End",33075),get("Guide presenter").closest("details").open=true,
+ set("Guide presenter","Red"),set("Guide source","balance"),press("Save guide"),true)`)
+	settle(`panel.textContent.includes("Red · Guide saved · Background 0.250 s – 0.750 s")`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`(set("Guide presenter","Red"),get("Guide source").value==="balance" && panel.textContent.includes("Background 0.250 s – 0.750 s"))`)
+	matched := testcheck.Must(h.studio.State(ctx, "podcast"))(t).Soundtrack
+	file := testcheck.Must(artifact.RequireTypedContent(ctx, h.repository.ReadAtHead(), matched.Guides["Red"][0].File))(t)
+	voice, _, err := media.DecodeAudio(ctx, file.Data, artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	want := make([]float32, end)
+	want[rate] = .25
+	if !slices.Equal(voice.Samples, want) || matched.Mix[0].File != backing || len(ws.inputs) != 2 {
+		t.Fatal("the balanced guide moved the pulse, changed the mix or ran the model")
+	}
 }

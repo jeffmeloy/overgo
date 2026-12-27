@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/recipecontract"
 	"overgo/internal/speechsynth"
 	"overgo/internal/testcheck"
 )
@@ -70,6 +71,9 @@ func TestStudioSoundtrackSources(t *testing.T) {
 	if _, err := m.channelGuide(ctx, centered, side); err == nil || !strings.Contains(err.Error(), "cancel") {
 		t.Fatalf("accepted complete cancellation: %v", err)
 	}
+	if _, err := m.backgroundBalance(ctx, centered, recipecontract.SampleSpan{End: 960}); err == nil {
+		t.Fatal("estimated the stereo balance from silence")
+	}
 	oneSide := save("left.mov", "-f", "lavfi", "-i", "aevalsrc=0.25+if(eq(n\\,4799)\\,0.5\\,0)|0.25:s=48000:d=0.1", "-c:a", "pcm_f32le")
 	pair := testcheck.Must(m.soundtrack(ctx, []AudioSource{{Parts: []artifact.ID{common}}, {Parts: []artifact.ID{oneSide}}}, 0))(t)
 	diff := testcheck.Must(m.channelGuide(ctx, pair, side))(t)
@@ -78,6 +82,37 @@ func TestStudioSoundtrackSources(t *testing.T) {
 	}
 	if tail := decode(diff[1].File).Samples; len(tail) != 4800 || tail[4799] != .25 || slices.Max(tail[:4799]) != 0 || slices.Min(tail) != 0 {
 		t.Fatal("wrong difference, gain or tail")
+	}
+	// The background is twice as loud on the left. Estimate it across
+	// the file boundary, outside both the leading and trailing voices.
+	stereo := func(name, expression string) AudioSource {
+		return AudioSource{Parts: []artifact.ID{save(name+".mov", "-f", "lavfi", "-i", "aevalsrc="+expression+":s=48000:d=0.1", "-c:a", "pcm_f32le")}}
+	}
+	first := stereo("first", "0.5|0.25+if(eq(n\\,0)\\,0.375\\,0)")
+	last := stereo("last", "0.5|0.25+if(eq(n\\,4799)\\,0.375\\,0)")
+	balanced := project(first.Parts[0])
+	balanced.Production.Sources = []AudioSource{first, last}
+	balanced.Production.Presenters = dialogueCast(m)
+	id := m.create(balanced).ID
+	setGuide := func(start, end int) error {
+		return m.edit(id, []string{"production", "guides"}, "null", fmt.Sprintf(`[{"speaker":"red","stereo_difference":true,"background":{"start":%d,"end":%d}}]`, start, end))
+	}
+	for _, span := range [][2]int{{0, 0}, {1, 9601}, {0, 2}} {
+		if err := setGuide(span[0], span[1]); err == nil {
+			t.Fatal("accepted invalid or inconsistent background", span)
+		}
+	}
+	testcheck.NoError(t, setGuide(1, 9599))
+	savedGuide := m.film(id).Soundtrack.Guides["red"]
+	if len(savedGuide) != 2 {
+		t.Fatalf("expected two guide pieces, got %d", len(savedGuide))
+	}
+	for i, piece := range savedGuide {
+		want := make([]float32, 4800)
+		want[i*4799] = -.25
+		if !slices.Equal(decode(piece.File).Samples, want) {
+			t.Fatalf("wrong background balance, sample or gain in piece %d", i)
+		}
 	}
 	compressed := save("aac.mp4", "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", pulse, "-c:a", "aac")
 	aac := m.create(project(compressed)).Soundtrack

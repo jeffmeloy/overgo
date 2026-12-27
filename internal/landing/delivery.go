@@ -71,10 +71,11 @@ type Delivery struct {
 	LaneWalls     map[string]time.Duration `json:"lane_walls,omitempty"`
 	// CPUHours is the processor time the window's runs recorded (spent.CPU), CPUUnrecorded how many of them kept none,
 	// whose time is unknown, and GPUHours the time their checks held the graphics card (spent.modelDuration).
-	CPUHours      float64 `json:"cpu_hours,omitempty"`
-	CPUUnrecorded int     `json:"cpu_unrecorded_runs,omitempty"`
-	GPUHours      float64 `json:"gpu_hours,omitempty"`
-	// IdleHours are the hours of the window to its end nothing was in flight (idleHours), and until the end it is read
+	CPUHours      float64     `json:"cpu_hours,omitempty"`
+	CPUUnrecorded int         `json:"cpu_unrecorded_runs,omitempty"`
+	GPUHours      float64     `json:"gpu_hours,omitempty"`
+	DeviceHolds   DeviceHolds `json:"device_holds"`
+	// IdleHours are the hours of the window to its end nothing was in flight (inFlight), and until the end it is read
 	// to, the moment DayDelivery reads it at, the moment its runs are read where none was given.
 	IdleHours float64 `json:"idle_hours,omitempty"`
 	until     time.Time
@@ -261,7 +262,7 @@ func windowDelivery(ctx context.Context, root string, trunk processlock.Trunk, d
 
 // readRuns counts the gate's runs that started in the window, from the trunk's run records, and reads the window's
 // history from them, the refusals recorded and the re-test runners' log beside them (History.classify), and the hours
-// nothing was in flight in it, the newest measurement run among what was (idleHours), each read and never created.
+// nothing was in flight in it, the newest measurement run among what was (inFlight), each read and never created.
 func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 	var runs []spent
 	var refusals []Refusal
@@ -299,7 +300,9 @@ func (delivery *Delivery) readRuns(trunk processlock.Trunk) error {
 		delivery.History.certify(measured.Started, runs, refusals, retests, delivery.commits)
 	}
 	runs = settled(runs)
-	delivery.IdleHours = idleHours(delivery.Since, until, runs, retests, measured, recorded).Hours()
+	busy := inFlight(until, runs, retests, measured, recorded)
+	delivery.IdleHours = uncovered(delivery.Since, until, busy).Hours()
+	delivery.DeviceHolds = deviceHolds(delivery.Since, until, busy, retests)
 	slices.SortStableFunc(runs, func(a, b spent) int { return a.Started.Compare(b.Started) })
 	// A landing's attempts are the refused commit attempts of the row of it most attempted, since that row last landed,
 	// and itself: rows, not the reference's text, so a batch landed again with a row more is no first pass (sharesRow).

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"overgo/internal/envsetting"
@@ -93,8 +94,9 @@ type cardHold struct {
 	err      error
 	capacity uint64
 	// memory orders the takings of parts for the process's memory and the giving up of its place.
-	memory sync.Mutex
-	gone   bool
+	memory   sync.Mutex
+	gone     bool
+	released func()
 	cardPlace
 }
 
@@ -109,6 +111,9 @@ func (hold *cardHold) giveUp() error {
 	}
 	if hold.give != nil {
 		result = errors.Join(result, hold.give())
+	}
+	if result == nil && hold.released != nil {
+		hold.released()
 	}
 	return result
 }
@@ -230,7 +235,7 @@ func (r TurnRequest) TakeCard(name string, capacity uint64) (func() error, error
 	if err != nil {
 		return nil, err
 	}
-	release, _, err := r.holdCard(name, capacity, cardNeed(claim, capacity), false)
+	release, _, err := r.holdCard(name, capacity, cardNeed(claim, capacity), false, cardRecord())
 	return release, err
 }
 
@@ -251,7 +256,14 @@ func (r TurnRequest) TakeCardShare(name string) (release func() error, shared bo
 		release, err := r.takeTurn(name)
 		return release, false, err
 	}
-	return r.holdCard(name, 0, leastParts, true)
+	return r.holdCard(name, 0, leastParts, true, cardRecord())
+}
+
+func cardRecord() string {
+	if testing.Testing() {
+		return ""
+	}
+	return cardUsePath()
 }
 
 // heldCard is this process's hold of the card named once it is taken, nil where it holds none.
@@ -307,7 +319,7 @@ func NoteCardRefusal(name string) error {
 
 // holdCard takes this process's place on the card named, need of its parts where the place is its own, and says
 // whether the place is a share of its own.
-func (r TurnRequest) holdCard(name string, capacity uint64, need int, carry bool) (release func() error, shared bool, err error) {
+func (r TurnRequest) holdCard(name string, capacity uint64, need int, carry bool, record string) (release func() error, shared bool, err error) {
 	cardMu.Lock()
 	hold, placed := cardHolds[name]
 	if !placed {
@@ -319,6 +331,11 @@ func (r TurnRequest) holdCard(name string, capacity uint64, need int, carry bool
 	if !placed {
 		hold.capacity = capacity
 		hold.cardPlace, hold.err = r.takeCardPlace(name, need, carry)
+		// One interval per owner, after queueing and acquiring all requested parts.
+		// A child riding that place has no give, and nested takes share the last release.
+		if hold.err == nil && hold.give != nil && !r.Check && record != "" {
+			hold.released = recordCardUse(record, name)
+		}
 		close(hold.taken)
 	}
 	<-hold.taken

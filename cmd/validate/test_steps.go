@@ -10,16 +10,30 @@ import (
 )
 
 // laneStep is one go test run of a lane: its arguments, the package it runs and its place among the lane's packages,
-// the one test it runs, none where it runs its package whole, and why its lane's package reach owed it where what its
-// last run executed could not judge it (landing.ReachFallback).
+// the one test it runs, none where it runs its package whole, why it is due and whether package reach judged it.
 type laneStep struct {
 	arguments []string
 	path      string
 	pkg       int
 	test      string
+	due       string
 	fallback  landing.ReachFallback
 	// unlisted is why the package's tests could not be listed, so the step runs it whole.
 	unlisted error
+}
+
+func dueReason(standing landing.Standing) string {
+	why := standing.Due
+	if why == "" {
+		why = "unknown"
+	}
+	if standing.Fallback != "" && !strings.Contains(why, string(standing.Fallback)) {
+		why += " (package fallback because " + string(standing.Fallback) + ")"
+	}
+	if standing.Failed {
+		why += " after a previous failure"
+	}
+	return why
 }
 
 // testSteps are the steps a lane takes (lanes-yield): each of its packages' tests one at a time, as the lane lists and
@@ -36,11 +50,11 @@ func testSteps(root string, lane landing.CycleLane, standing func(pkg, test stri
 	for index, pkg := range lane.Packages {
 		names, err := lane.Tests(root, pkg)
 		if err != nil {
-			steps = append(steps, laneStep{arguments: lane.Run(pkg, ""), path: pkg, pkg: index, unlisted: err})
+			steps = append(steps, laneStep{arguments: lane.Run(pkg, ""), path: pkg, pkg: index, due: "unknown, package tests unlisted", unlisted: err})
 			continue
 		}
 		for _, name := range names {
-			var stands landing.Standing
+			stands := landing.Standing{Due: "full lane requested"}
 			if standing != nil {
 				stands = standing(pkg, name)
 			}
@@ -50,7 +64,7 @@ func testSteps(root string, lane landing.CycleLane, standing func(pkg, test stri
 			case stands.Holds:
 				left[index]++
 			default:
-				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name, fallback: stands.Fallback})
+				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name, due: dueReason(stands), fallback: stands.Fallback})
 			}
 		}
 	}

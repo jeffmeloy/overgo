@@ -51,9 +51,10 @@ func TestPublicationRequiresEveryAffectedCell(t *testing.T) {
 	}
 	passed := runTestGit(t, cycle.repo, "rev-parse", "HEAD")
 	testcheck.NoError(t, plan.RecordEachTestResult(testcheck.Must(processlock.TrunkOf(t.Context(), cycle.repo))(t), map[string]plan.TestResult{
-		plan.PassedTest(modulePrefix+"internal/lane", "TestLane"): {Commit: passed, Lane: lanes[0].Name, Ended: time.Now()}}))
+		plan.PassedTest(modulePrefix+"internal/lane", "TestLane"): {Commit: passed, Lane: lanes[0].Name, Ended: time.Now(), Reads: map[string]string{}}}))
 	cycle.commit(t, "internal/lane/lane.go", "package lane\n\n// Value is read by the lane's test.\nfunc Value() int { return 2 }\n")
-	if tests := ordinary().Tests; len(tests) != 1 || tests[0].Cell != "internal/lane TestLane" || !strings.Contains(tests[0].Why, passed[:12]) {
+	if tests := ordinary().Tests; len(tests) != 1 || tests[0].Cell != "internal/lane TestLane" || !strings.Contains(tests[0].Why, passed[:12]) ||
+		!strings.Contains(tests[0].Why, "package reached by internal/lane/lane.go") {
 		t.Fatalf("after a change to the code a lane test runs the tests due are %v; want it alone, with the commit it last passed at", tests)
 	}
 }

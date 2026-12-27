@@ -94,7 +94,7 @@ func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
 		{Name: "second", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./beta"}},
 	}, SharesMachine: func(_ string, work func() error) error {
 		before = append(before, testcheck.Must(plan.ReadTestResults(trunk))(t))
-		progress = append(progress, testcheck.Must(plan.ReadLanesOwed(trunk))(t)["second"])
+		progress = append(progress, testcheck.Must(readLanesOwed(trunk))(t)["second"])
 		return work()
 	}}
 	commitFixture(t, root, "the fixture's packages")

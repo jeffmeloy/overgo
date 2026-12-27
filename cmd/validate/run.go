@@ -908,7 +908,7 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				// though another process waits for the card's turn, which passes to it between steps (HoldsCard): a test
 				// stopped for a waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06,
 				// so a handoff costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
-				options, ended := watchedRun(ctx, output, outputs)
+				options, ended := watchedRun(ctx, output, outputs, step.due)
 				held := shared
 				if timedPlayback(step) {
 					held = append(slices.Clone(environment), quietmachine.HeldEnvironment+"="+quietmachine.HeldExclusive)
@@ -1412,9 +1412,9 @@ var errMeasuredBesideWork = errors.New("measured beside other work both times, t
 // fails (laneWatch); and, called once a run failed, what it left without a result and its diagnostics. A failure go test
 // reports once the run is stopped, and a test the stop left without a result, are the stop's and no test's: each is
 // said and none recorded failed (interrupted, SQA-801). Each test's whole output is named where outputs keeps it.
-func watchedRun(ctx context.Context, output io.Writer, outputs *landing.TestOutputs) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
+func watchedRun(ctx context.Context, output io.Writer, outputs *landing.TestOutputs, due string) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
 	watch := newLaneWatch(ctx, output)
-	watch.outputs = outputs
+	watch.outputs, watch.due = outputs, due
 	options := testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
@@ -1483,7 +1483,7 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 		testArgs = slices.Insert(testArgs, 2, "-failfast")
 	}
 	// A cell's output is kept as its tail alone: no file is written beside a timed measurement.
-	options, ended := watchedRun(ctx, output, nil)
+	options, ended := watchedRun(ctx, output, nil, "")
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: name, Args: testArgs, Dir: root, Env: testEnvironment(environment)}, options)
 	if err != nil {
 		ended(report, err)

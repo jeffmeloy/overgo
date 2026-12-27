@@ -143,30 +143,14 @@ func TestFails(t *testing.T) { t.Fatal("broken") }
 	kept := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
 	l.home = trunkAt(t, kept)
-	// A short test can round to zero. Replay a measured pass to distinguish
-	// it from the package, a child and an unrelated same-named test.
-	const events = `{"Time":"2026-01-01T00:00:00Z","Action":"run","Package":"fixture/other","Test":"TestMeasured"}
-{"Time":"2026-01-01T00:00:10Z","Action":"pass","Package":"fixture/other","Test":"TestMeasured","Elapsed":10}
-{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured"}
-{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured/child"}
-{"Time":"2026-01-01T00:00:11Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured/child","Elapsed":1}
-{"Time":"2026-01-01T00:00:12Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured","Elapsed":1.25}
-{"Time":"2026-01-01T00:00:13Z","Action":"pass","Package":"fixture/work","Elapsed":3}
-`
-	measured := LaneTestRun{Report: testcheck.Must(testevidence.GoTestJSONReport(events))(t)}
-	const key = "fixture/work TestMeasured"
-	l.keepLanePass(key, lane.Name, measured)
 	testcheck.NoError(t, l.recordPasses(t.Context(), "landed"))
 	passes := testcheck.Must(plan.ReadTestResults(l.home))(t)
-	if got := passes[key].Wall; got != 1250*time.Millisecond {
-		t.Fatalf("recorded %s for the measured test, want 1.25s", got)
-	}
 	used, other := passes["fixture/work TestDoubles"], passes["fixture/work TestNothing"]
 	if used.Lane != lane.Name || used.Reads[tool] != testcheck.Must(plan.RuntimeDigest(tool))(t) || other.Lane != lane.Name || len(other.Reads) != 0 {
 		t.Fatalf("lane results did not keep each test's own runtime reads: %+v", passes)
 	}
 	testcheck.NoError(t, os.WriteFile(tool, []byte("#!/bin/sh\nexit 0\n"), 0o700))
-	current := matchingData(nil)
+	current := matchingData(nil).holds
 	if current(used) || !current(other) {
 		t.Error("a replaced runtime must invalidate only its consumer")
 	}
@@ -180,6 +164,35 @@ func TestFails(t *testing.T) { t.Fatal("broken") }
 	}
 	if reach, recorded := reaches[plan.PassedTest("fixture/work", "TestFails")]; recorded {
 		t.Errorf("TestFails, which did not pass, left a record %+v", reach)
+	}
+}
+
+// TestBrowserProcessWallSeparatesTestTime checks a saved browser pass
+// against independent package, subtest and process clocks.
+func TestBrowserProcessWallSeparatesTestTime(t *testing.T) {
+	t.Parallel()
+	l := &landing{Options: Options{Repo: t.TempDir(), Log: io.Discard}, home: trunkAt(t, t.TempDir())}
+	// A short test can round to zero. Replay a measured pass to distinguish
+	// it from the package, a child and an unrelated same-named test.
+	const events = `{"Time":"2026-01-01T00:00:00Z","Action":"run","Package":"fixture/other","Test":"TestMeasured"}
+{"Time":"2026-01-01T00:00:10Z","Action":"pass","Package":"fixture/other","Test":"TestMeasured","Elapsed":10}
+{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured"}
+{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured/child"}
+{"Time":"2026-01-01T00:00:11Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured/child","Elapsed":1}
+{"Time":"2026-01-01T00:00:12Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured","Elapsed":1.25}
+{"Time":"2026-01-01T00:00:13Z","Action":"pass","Package":"fixture/work","Elapsed":3}
+`
+	timing := plan.BrowserTiming{Startup: time.Second, Setup: 2 * time.Second, Process: 4 * time.Second, Coverage: time.Millisecond}
+	measured := LaneTestRun{Browser: timing, Report: testcheck.Must(testevidence.GoTestJSONReport(events))(t)}
+	const key = "fixture/work TestMeasured"
+	l.keepLanePass(key, "webui", measured)
+	testcheck.NoError(t, l.recordPasses(t.Context(), "landed"))
+	passes := testcheck.Must(plan.ReadTestResults(l.home))(t)
+	if got := passes[key].Wall; got != 1250*time.Millisecond {
+		t.Fatalf("recorded %s for the measured test, want 1.25s", got)
+	}
+	if got := passes[key].Browser; got != timing {
+		t.Fatalf("browser clocks after reading the result = %+v, want %+v", got, timing)
 	}
 }
 
@@ -226,30 +239,30 @@ func TestInapplicabilityCannotHideUnreadableCoverage(t *testing.T) {
 		reach.Commit = result.Commit
 		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{plan.PassedTest("fixture/work", test): reach}))
 	}
-	judged := func(test string, change func(codeChanges)) (ReachFallback, bool) {
+	judged := func(test string, change func(codeChanges)) (ReachFallback, string) {
 		t.Helper()
 		changed := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{}, testEntries: map[string]bool{}}
 		change(changed)
 		judge := testcheck.Must(executedReach(func(string) (codeChanges, error) { return changed, nil }, trunk))(t)
-		fallback, holds, _ := judge("./work", plan.PassedTest("fixture/work", test), result)
-		return fallback, holds
+		fallback, due, _ := judge("./work", plan.PassedTest("fixture/work", test), result)
+		return fallback, due
 	}
 	for _, check := range []struct {
 		name, test string
 		change     func(codeChanges)
-		holds      bool
+		due        string
 	}{
-		{"a change to a function it never ran", "TestGuarded", func(c codeChanges) { c.functions["work/work.go Double"] = true }, true},
-		{"a change to its guard", "TestGuarded", func(c codeChanges) { c.functions["work/guard.go Require"] = true }, false},
-		{"a change to its test's package", "TestGuarded", func(c codeChanges) { c.testPackages["work"] = true }, false},
-		{"no change, on another machine", "TestElsewhere", func(codeChanges) {}, false},
+		{"a change to a function it never ran", "TestGuarded", func(c codeChanges) { c.functions["work/work.go Double"] = true }, ""},
+		{"a change to its guard", "TestGuarded", func(c codeChanges) { c.functions["work/guard.go Require"] = true }, "function changed, work/guard.go Require"},
+		{"a change to its test's package", "TestGuarded", func(c codeChanges) { c.testPackages["work"] = true }, "test package changed, ./work"},
+		{"no change, on another machine", "TestElsewhere", func(codeChanges) {}, "machine changed"},
 	} {
-		if fallback, holds := judged(check.test, check.change); fallback != "" || holds != check.holds {
-			t.Errorf("after %s, the guarded inapplicability is judged %q, holding %v; want its reach to decide, holding %v", check.name, fallback, holds, check.holds)
+		if fallback, due := judged(check.test, check.change); fallback != "" || due != check.due {
+			t.Errorf("after %s, got fallback %q and reason %q, want its reach to decide with reason %q", check.name, fallback, due, check.due)
 		}
 	}
-	if fallback, holds := judged("TestBare", func(codeChanges) {}); fallback != fallbackNamesNothing || holds {
-		t.Errorf("the inapplicability whose coverage was not read is judged %q, holding %v; want its lane's package reach to judge it", fallback, holds)
+	if fallback, due := judged("TestBare", func(codeChanges) {}); fallback != fallbackNamesNothing || due != "" {
+		t.Errorf("missing coverage gave fallback %q and reason %q, want package reach to decide", fallback, due)
 	}
 }
 

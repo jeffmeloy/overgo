@@ -1794,18 +1794,22 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Node)
 // package changed beyond other tests' own functions; the machine it ran on, whether it started a process, a change to its
 // own function (testEntries) and the paths outside any package are left to the caller (executedReach, CurrentTestsAt).
 func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool {
+	return executionChange(reach, pkg, changes) == ""
+}
+
+func executionChange(reach plan.TestReach, pkg string, changes codeChanges) string {
 	if changes.testPackages[strings.TrimPrefix(pkg, "./")] {
-		return false
+		return "test package changed, " + pkg
 	}
 	const open = webuiStatic + " openWebUI"
 	for function := range reach.Functions() {
 		// An older or incomplete profile may name only the handler.
 		if function == webuiStatic+" serveWebUIAssets" && changes.functions[open] && !reach.Ran(open) {
-			return false
+			return "WebUI assets changed, incomplete coverage of " + open
 		}
 		file, _, _ := strings.Cut(function, " ")
-		if changes.packages[filepath.ToSlash(filepath.Dir(file))] {
-			return false
+		if directory := filepath.ToSlash(filepath.Dir(file)); changes.packages[directory] {
+			return "package changed, " + directory
 		}
 		if changes.functions[function] {
 			// openWebUI returns the embedded subtree. A covered server
@@ -1815,10 +1819,10 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 				!slices.ContainsFunc(changes.webuiModified, func(name string) bool { return !slices.Contains(reach.UnopenedWebUI, name) }) {
 				continue
 			}
-			return false
+			return "function changed, " + function
 		}
 	}
-	return true
+	return ""
 }
 
 // StillHolds says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
@@ -1834,7 +1838,7 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 // the changed paths it names, outside any package or changing one at its level, are read by the lane's reach as before;
 // where it does not, it says why (ReachFallback), which the judgment of the result then names.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
-func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) (bool, ReachFallback) {
+func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) Standing {
 	return holdsOver(lanesIndexed(ctx, root, readers, nil), root, results, matchingData(dataDigest), diff, judge, readers)
 }
 
@@ -1876,9 +1880,14 @@ func everyTag(table []lane) string {
 	return strings.Join(slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" })))), ",")
 }
 
+// A dataCheck names the input that invalidated the result, or returns an empty string.
+type dataCheck func(plan.TestResult) string
+
+func (check dataCheck) holds(result plan.TestResult) bool { return check(result) == "" }
+
 // matchingData checks the same input snapshot for every result in a query.
 // A stat, a listing and a covered child's subtree bind different evidence.
-func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool {
+func matchingData(dataDigest func() (string, error)) dataCheck {
 	type dataPath struct {
 		path, kind string
 	}
@@ -1888,10 +1897,16 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 		changed time.Time
 	}
 	older := map[dataPath]oldStamp{}
-	return func(result plan.TestResult) bool {
+	return func(result plan.TestResult) string {
 		if result.Reads == nil {
 			digest, err := dataDigest()
-			return err == nil && (digest == "" || result.DataDigest == digest)
+			if err != nil {
+				return "unknown, data digest unavailable, " + err.Error()
+			}
+			if digest != "" && result.DataDigest != digest {
+				return "data digest changed"
+			}
+			return ""
 		}
 		for path, held := range result.Reads {
 			kind, _, _ := strings.Cut(held, ":")
@@ -1908,19 +1923,19 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 					older[at] = old
 				}
 				if old.digest != held || !fsatomic.ChangedBefore(old.changed, result.Ended.Add(-result.Wall)) {
-					return false
+					return "data changed, " + path
 				}
 			}
 		}
-		return true
+		return ""
 	}
 }
 
 // holdsOver is StillHolds over the lane index index gives.
-func holdsOver(index func() (laneIndex, error), root string, results map[string]plan.TestResult, dataHolds func(plan.TestResult) bool, diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) (bool, ReachFallback) {
+func holdsOver(index func() (laneIndex, error), root string, results map[string]plan.TestResult, dataChange dataCheck, diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) Standing {
 	// reachedPaths is what paths reach, and why they reach every package where they or the lanes' index cannot be read.
 	type reachedPaths struct {
-		decided func(pkg string) bool
+		decided func(pkg string) string
 		unread  ReachFallback
 	}
 	reached := map[[3]string]reachedPaths{}
@@ -1939,85 +1954,111 @@ func holdsOver(index func() (laneIndex, error), root string, results map[string]
 		}
 		listed, err := paths()
 		if err != nil {
-			reached[at] = reachedPaths{func(string) bool { return true }, ReachFallback("the paths changed since its commit cannot be read, so they reach every package: " + err.Error())}
+			reached[at] = reachedPaths{unread: ReachFallback("the paths changed since its commit cannot be read, so they reach every package: " + err.Error())}
 			return reached[at]
 		}
 		if len(listed) == 0 {
-			reached[at] = reachedPaths{decided: func(string) bool { return false }}
+			reached[at] = reachedPaths{decided: func(string) string { return "" }}
 			return reached[at]
 		}
 		known, indexErr := index()
 		if indexErr != nil {
-			reached[at] = reachedPaths{func(string) bool { return true }, ReachFallback("the lanes' index cannot be read, so the changed paths reach every package: " + indexErr.Error())}
+			reached[at] = reachedPaths{unread: ReachFallback("the lanes' index cannot be read, so the changed paths reach every package: " + indexErr.Error())}
 			return reached[at]
 		}
-		var decided func(string) bool
+		var decided func(string) string
 		candidate, indexed := known.lanes[laneName]
 		{
-			got, owns := reach{}, map[string]bool{}
+			got, owns := reach{}, map[string]string{}
 			if indexed {
 				got = known.reaches(candidate, listed)
 			}
-			decided = func(pkg string) bool {
+			decided = func(pkg string) string {
 				if indexed && (pkg == "" || candidate.owns(strings.TrimPrefix(pkg, "./"))) {
-					return got.by != "" && (pkg == "" || len(got.packages) == 0 || slices.Contains(got.packages, pkg))
+					if got.by == "" {
+						return ""
+					}
+					if pkg == "" || len(got.packages) == 0 {
+						return "lane reached by " + got.by
+					}
+					if path := got.byPackage[pkg]; path != "" {
+						return "package reached by " + path
+					}
+					return ""
 				}
 				if pkg == "" {
-					return true
+					return "unknown, lane absent from index"
 				}
 				if held, read := owns[pkg]; read {
 					return held
 				}
 				own := lane{name: "the package " + pkg, tags: known.tags, packages: []string{pkg}}
 				reaches, err := discover(root, readers, own)
-				owns[pkg] = err != nil || reaches(own, listed).by != ""
-				return owns[pkg]
+				why := ""
+				if err != nil {
+					why = "unknown, cannot read package reach, " + err.Error()
+				} else if by := reaches(own, listed).by; by != "" {
+					why = "package reached by " + by
+				}
+				owns[pkg] = why
+				return why
 			}
 		}
 		reached[at] = reachedPaths{decided: decided}
 		return reached[at]
 	}
-	return func(lane, pkg, key string) (bool, ReachFallback) {
+	return func(lane, pkg, key string) Standing {
 		// A declared inapplicability is the lane's that kept it, under its switches and on its machine: another lane's,
 		// or one kept by no lane, says nothing of what the test does here (SQA-768: the models lane's run of a journey
 		// without the journeys' switch held for the model-journey lane, which then owed 4 of its 5 tests).
 		result, held := results[key]
-		if !held || result.Yielded || result.Commit == "" || result.Inapplicable && result.Lane != lane {
-			return false, ""
+		verdict := func(due string, fallback ReachFallback) Standing {
+			return Standing{Holds: due == "", Failed: result.Failed, Due: due, Fallback: fallback}
 		}
-		// Older gate passes discarded all browser runtime notes. They cannot
-		// prove which browser ran, even when the code has not moved.
-		if lane == "webui" && result.Lane == "" && len(result.Reads) == 0 {
-			return false, ""
+		switch {
+		case !held:
+			return verdict("unknown, no previous result", "")
+		case result.Yielded:
+			return verdict("previous run yielded", "")
+		case result.Commit == "":
+			return verdict("unknown, no result commit", "")
+		case result.Inapplicable && result.Lane != lane:
+			return verdict("inapplicability recorded outside this lane", "")
+		case lane == "webui" && result.Lane == "" && len(result.Reads) == 0:
+			return verdict("unknown, no browser runtime record", "")
 		}
-		if !dataHolds(result) {
-			return false, ""
+		if why := dataChange(result); why != "" {
+			return verdict(why, "")
 		}
 		var fallback ReachFallback
+		var elsewhere []string
 		if judge != nil && pkg != "" {
-			var holds bool
-			var elsewhere []string
-			if fallback, holds, elsewhere = judge(pkg, key, result); fallback == "" {
-				if !holds || len(elsewhere) == 0 {
-					return holds, ""
-				}
-				base, _, _ := sinceStood(diff, result)
-				reached := reachedBy(base, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
-				return !reached.decided(pkg), reached.unread
+			var due string
+			fallback, due, elsewhere = judge(pkg, key, result)
+			if fallback == "" && (due != "" || len(elsewhere) == 0) {
+				return verdict(due, "")
 			}
 		}
 		base, _, _ := sinceStood(diff, result)
-		reached := reachedBy(base, lane, "all", func() ([]string, error) { return diff(base) })
-		return !reached.decided(pkg), cmp.Or(fallback, reached.unread)
+		var reached reachedPaths
+		if fallback == "" && len(elsewhere) != 0 {
+			reached = reachedBy(base, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
+		} else {
+			reached = reachedBy(base, lane, "all", func() ([]string, error) { return diff(base) })
+		}
+		if reached.unread != "" {
+			return verdict("unknown, "+string(reached.unread), cmp.Or(fallback, reached.unread))
+		}
+		return verdict(reached.decided(pkg), fallback)
 	}
 }
 
 // ReachJudge answers, for a test of pkg kept under key whose result is result, why the reach its run kept does not
-// decide it (fallback, its lane's package reach judging it instead), none where it does; whether the result holds across
-// what changed in the code and the machine since, and which changed paths its lane's reach decides: those outside any
+// decide it (fallback, its lane's package reach judging it instead), none where it does; why code or machine changes require
+// another run, if any, and which changed paths its lane's reach decides: those outside any
 // package, left to the lane's reads, and those that changed a package at its level, which reach the test where its test
 // imports the package (SQA-667).
-type ReachJudge func(pkg, key string, result plan.TestResult) (fallback ReachFallback, holds bool, elsewhere []string)
+type ReachJudge func(pkg, key string, result plan.TestResult) (fallback ReachFallback, due string, elsewhere []string)
 
 // ReachFallback is why a kept result's lane judges it by its package reach rather than by what its run executed: the
 // reach its run kept is missing, kept at another commit than the result, started a process whose code its coverage could
@@ -2157,33 +2198,47 @@ var stillDraws = map[string]struct {
 		[]string{"internal/sensenovarecipe/runtime_cuda.go Generator.integrate"}, []string{"overgo/cmd/evaluate TestSenseNovaInfographicNative"}},
 }
 
-// matchingRun rules out a result before any comparison of the candidate source.
-func matchingRun(key string, reach plan.TestReach, recorded bool, machine string, result plan.TestResult) bool {
-	if draw, live := stillDraws[key]; live && result.Passed() {
-		return reach.Machine == machine && reachFallback(reach, recorded, result) == "" && reach.Ran(draw.functions...)
-	}
+// runMismatch rules out a result before any comparison of the candidate source.
+func runMismatch(key string, reach plan.TestReach, recorded bool, machine string, result plan.TestResult) string {
+	draw, live := stillDraws[key]
+	requireDraw := live && result.Passed()
 	if !recorded {
-		return !result.Inapplicable
+		if result.Inapplicable || requireDraw {
+			return "unknown, no execution record"
+		}
+		return ""
 	}
 	if reach.Machine != machine {
-		return false
+		if reach.Machine == "" || machine == "" {
+			return "unknown, machine identity unavailable"
+		}
+		return "machine changed"
 	}
-	return reach.Commit == result.Commit || !result.Inapplicable && !reach.Spawns && len(reach.Executed) > 0
+	if requireDraw {
+		if fallback := reachFallback(reach, recorded, result); fallback != "" {
+			return "unknown, " + string(fallback)
+		}
+		if !reach.Ran(draw.functions...) {
+			return "unknown, required renderer execution unconfirmed"
+		}
+	} else if reach.Commit != result.Commit && (result.Inapplicable || reach.Spawns || len(reach.Executed) == 0) {
+		return "unknown, stale execution record"
+	}
+	return ""
 }
 
 func recordedReach(changes func(base string) (codeChanges, error), reaches map[string]plan.TestReach, machine string) ReachJudge {
-	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, string, []string) {
 		reach, recorded := reaches[key]
-		if !matchingRun(key, reach, recorded, machine, result) {
-			return "", false, nil
+		if why := runMismatch(key, reach, recorded, machine, result); why != "" {
+			return "", why, nil
 		}
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {
-			return fallback, false, nil
+			return fallback, "", nil
 		}
 		// A pass whose changes since cannot be read holds nothing.
 		_, changed, err := sinceStood(changes, result)
-		holds, elsewhere := holdsAcross(reach, pkg, changed)
-		return "", err == nil && holds, elsewhere
+		return judgeChanges(reach, pkg, changed, err)
 	}
 }
 
@@ -2233,11 +2288,22 @@ func sinceStood[T any](read func(base string) (T, error), result plan.TestResult
 	return base, changed, err
 }
 
+func judgeChanges(reach plan.TestReach, pkg string, changed codeChanges, err error) (ReachFallback, string, []string) {
+	if err != nil {
+		return "", "unknown, cannot read changes, " + err.Error(), nil
+	}
+	return "", executionChange(reach, pkg, changed), changed.buildPaths()
+}
+
+func (changed codeChanges) buildPaths() []string {
+	return slices.Concat(changed.elsewhere, changed.packageLevel)
+}
+
 // holdsAcross is the one judgment of a run's reach across changes, a lane test's of the package directory pkg
 // (executedReach) and a cycle cell's, of none (ExecutionHolds): whether nothing it executed changed (reachStillHolds), and
 // the changed paths what the run built decides, those outside any package and those that changed a package at its level.
 func holdsAcross(reach plan.TestReach, pkg string, changed codeChanges) (bool, []string) {
-	return reachStillHolds(reach, pkg, changed), slices.Concat(changed.elsewhere, changed.packageLevel)
+	return reachStillHolds(reach, pkg, changed), changed.buildPaths()
 }
 
 // ExecutionHolds judges a cycle cell's reach, what a covered run of its command executed (plan.CommandReach), by the rule
@@ -2337,8 +2403,7 @@ func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, res
 		return nil, err
 	}
 	return func(lane, pkg, key string) bool {
-		held, _ := holds(lane, pkg, key)
-		return results[key].Failed == failed && held
+		return results[key].Failed == failed && holds(lane, pkg, key).Holds
 	}, nil
 }
 
@@ -2347,7 +2412,7 @@ func holdingAt(ctx context.Context, root, at string, kept processlock.Trunk, res
 // judged it where what its run executed did not (ReachFallback). The lanes' reach is index's, nil discovering every
 // lane's (lanesIndexed): a landing hands the reach it discovered to choose its lanes, which holds each lane it asks of
 // (SQA-975: the rule discovered every lane again, 1.3 s of a 1.9 s skip, to answer for the one lane just discovered).
-func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census, index func() (laneIndex, error)) (func(lane, pkg, key string) (bool, ReachFallback), error) {
+func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk, results map[string]plan.TestResult, readers census, index func() (laneIndex, error)) (func(lane, pkg, key string) Standing, error) {
 	tree := newTreeAt(ctx, root, at)
 	if readers != nil {
 		tree.readers = readers
@@ -2375,15 +2440,22 @@ func changedPaths(changes func(base string) (codeChanges, error)) func(base stri
 
 // ownFunctionHolds is holds where, besides, the test's own function is unchanged since its result's commit
 // (testEntries): a pass whose test was rewritten says nothing of the test now.
-func ownFunctionHolds(holds func(lane, pkg, key string) (bool, ReachFallback), changes func(base string) (codeChanges, error), results map[string]plan.TestResult) func(lane, pkg, key string) (bool, ReachFallback) {
-	return func(lane, pkg, key string) (bool, ReachFallback) {
-		held, fallback := holds(lane, pkg, key)
-		if !held {
-			return false, fallback
+func ownFunctionHolds(holds func(lane, pkg, key string) Standing, changes func(base string) (codeChanges, error), results map[string]plan.TestResult) func(lane, pkg, key string) Standing {
+	return func(lane, pkg, key string) Standing {
+		standing := holds(lane, pkg, key)
+		if !standing.Holds {
+			return standing
 		}
 		_, changed, err := sinceStood(changes, results[key])
 		_, test, _ := strings.Cut(key, " ")
-		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test], fallback
+		switch {
+		case err != nil:
+			standing.Due = "unknown, cannot read test changes, " + err.Error()
+		case changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test]:
+			standing.Due = "test changed, " + test
+		}
+		standing.Holds = standing.Due == ""
+		return standing
 	}
 }
 
@@ -2415,11 +2487,10 @@ func DueReaches(ctx context.Context, root, own string, known func() map[string]p
 		}
 		// Each test asked about is a pass the run would keep at own; a commit changes no data, so none is read.
 		next := map[string]plan.TestResult{}
-		holds := ownFunctionHolds(holdsOver(index, root, next, func(plan.TestResult) bool { return true }, changedPaths(changes), nextRunReach(changes, known), readers), changes, next)
+		holds := ownFunctionHolds(holdsOver(index, root, next, func(plan.TestResult) string { return "" }, changedPaths(changes), nextRunReach(changes, known), readers), changes, next)
 		reached := func(lane, pkg, key string) bool {
 			next[key] = plan.TestResult{Commit: own, Lane: lane}
-			held, _ := holds(lane, pkg, key)
-			return !held
+			return !holds(lane, pkg, key).Holds
 		}
 		reads[due] = dueRead{reached: reached}
 		return reached, nil
@@ -2429,15 +2500,14 @@ func DueReaches(ctx context.Context, root, own string, known func() map[string]p
 // nextRunReach is the ReachJudge of a test's next run at the commit its result names: it executes what its last run
 // executed, as known keeps it, wherever that ran, judged across the changes since as executedReach judges a kept run.
 func nextRunReach(changes func(base string) (codeChanges, error), known func() map[string]plan.TestReach) ReachJudge {
-	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, string, []string) {
 		reach, recorded := known()[key]
 		reach.Commit = result.Commit
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {
-			return fallback, false, nil
+			return fallback, "", nil
 		}
 		changed, err := changes(result.Commit)
-		holds, elsewhere := holdsAcross(reach, pkg, changed)
-		return "", err == nil && holds, elsewhere
+		return judgeChanges(reach, pkg, changed, err)
 	}
 }
 
@@ -2447,6 +2517,8 @@ func nextRunReach(changes func(base string) (codeChanges, error), known func() m
 type Standing struct {
 	Holds, Failed bool
 	Fallback      ReachFallback
+	// Due names the rule that requires another run. A standing result has no reason to run.
+	Due string
 }
 
 // StandingResults is the one rule as a re-test reads it at the checkout at root, whose HEAD its tests run at, against
@@ -2454,12 +2526,5 @@ type Standing struct {
 // its package reach judged it, where it did (Standing). A pass that holds is current (CurrentTestsAt), and a failure that
 // holds fails again at the inputs it failed at, so the re-test runs neither (no-rerun-at-same-inputs).
 func StandingResults(ctx context.Context, root string, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) Standing, error) {
-	holds, err := resultsHolding(ctx, root, "", kept, results, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	return func(lane, pkg, key string) Standing {
-		held, fallback := holds(lane, pkg, key)
-		return Standing{Holds: held, Failed: results[key].Failed, Fallback: fallback}
-	}, nil
+	return resultsHolding(ctx, root, "", kept, results, nil, nil)
 }

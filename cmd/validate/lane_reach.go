@@ -72,6 +72,12 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 		}
 		owed.Owed++
 		key := testKey(step.path, step.test)
+		if owed.FirstDue == "" {
+			owed.FirstDue = key + " (" + strings.Join(strings.Fields(cmp.Or(step.due, "unknown")), " ") + ")"
+		}
+		if step.due == "" || strings.HasPrefix(step.due, "unknown") {
+			owed.Unknown++
+		}
 		if lane.skipped[key] || index < len(verdicts) && errors.Is(verdicts[index], errYielded) {
 			if owed.Skipped == nil {
 				owed.Skipped = make(map[string]bool)

@@ -30,6 +30,7 @@ const reportedTestWall = time.Minute
 type laneWatch struct {
 	output  io.Writer
 	record  string
+	due     string
 	outputs *landing.TestOutputs
 	mu      sync.Mutex
 	// open are the tests that started and have not ended, by package and name, with when each started (ended).
@@ -54,7 +55,11 @@ func (w *laneWatch) observe(progress testevidence.TestProgress) {
 	}
 	switch {
 	case progress.Action == "run":
-		fmt.Fprintf(w.output, "run\t%s\t%s\tsince %s\n", progress.Package, progress.Test, time.Now().Format(time.TimeOnly))
+		suffix := ""
+		if w.due != "" {
+			suffix = "\tdue " + strings.Join(strings.Fields(w.due), " ")
+		}
+		fmt.Fprintf(w.output, "run\t%s\t%s\tsince %s%s\n", progress.Package, progress.Test, w.open[key].Format(time.TimeOnly), suffix)
 	case progress.Action == "fail":
 		fmt.Fprintf(w.output, "%s\t%s\t%s\t%s\n", progress.Action, progress.Package, progress.Test, progress.Elapsed.Round(time.Second))
 		fmt.Fprintf(w.output, "validate -run: %s failed:\n%s\n", key, strings.TrimRight(progress.Output, "\n"))

@@ -15,6 +15,16 @@ import (
 	"overgo/internal/verifycmd"
 )
 
+// BrowserTiming records the parts of one webui invocation outside Go's test
+// clock. Process includes the test itself. Startup belongs only to the test
+// that opened a shared browser. Concurrent processes overlap.
+type BrowserTiming struct {
+	Startup  time.Duration `json:"startup_ns,omitzero"`
+	Setup    time.Duration `json:"setup_ns,omitzero"`
+	Process  time.Duration `json:"process_ns,omitzero"`
+	Coverage time.Duration `json:"coverage_ns,omitzero"`
+}
+
 // TestResult is a test's last result: the commit and external data identity
 // the run that ran it read, whether it failed or yielded before finishing, or
 // declared itself inapplicable where it ran, and when it ended. An inapplicable
@@ -36,7 +46,8 @@ type TestResult struct {
 	Ended        time.Time `json:"ended"`
 	// Wall is how long the test ran as go test measured it, where it measured it: a read of the data that changed is
 	// held to the test's start, its end less this (landing's matchingData).
-	Wall time.Duration `json:"wall_ns,omitzero"`
+	Wall    time.Duration `json:"wall_ns,omitzero"`
+	Browser BrowserTiming `json:"browser,omitzero"`
 	// Reads are the paths of the data root the test read, each by what its pass holds it by (DataReadDigest): where kept,
 	// the pass holds while they do, and the digest of the whole data root (DataDigest) is not read; where not, it is.
 	// One new checkpoint had owed every kept pass, 6,136 of 6,392 keyed on one digest (reads-key-real-data). A test built
@@ -194,6 +205,10 @@ type testResults struct {
 // before two commits that changed the CUDA driver, 421 models tests over 7 h before, and status said nothing of either
 // (SQA-763).
 type LaneOwed struct {
+	// FirstDue names one remaining check and the selection rule it hit.
+	// Older records without a reason leave the cause unknown.
+	FirstDue string `json:"first_due,omitzero"`
+	Unknown  int    `json:"unknown,omitzero"`
 	// Skipped names still-due tests passed over for a newer commit.
 	// This is scheduling state only. It never gives a test a result.
 	Skipped    map[string]bool `json:"skipped,omitempty"`
@@ -233,13 +248,6 @@ func holdsFirst(a, b bool) int {
 		return -1
 	}
 	return 1
-}
-
-// ReadLanesOwed reads what each lane owed as the re-test last read it (LaneOwed), kept by the trunk by lane; none where
-// nothing is kept, and an error where the record cannot be read.
-func ReadLanesOwed(trunk processlock.Trunk) (map[string]LaneOwed, error) {
-	kept, err := readTestResults(trunk)
-	return kept.Lanes, err
 }
 
 // keptResult is a test's result as the record keeps it, its reads by their indices in the record's table; none and an

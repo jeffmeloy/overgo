@@ -16,6 +16,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func readLanesOwed(trunk processlock.Trunk) (map[string]plan.LaneOwed, error) {
+	_, owed, _, err := plan.ReadCoverage(trunk)
+	return owed, err
+}
+
 // TestALanesRunYieldsAtAPackageToANewerClose holds a run of the lanes a runner starts to yielding, as a lane turns to
 // another package, to a newer commit named due (lanes-first/yield): a lane of two fixture packages whose newer commit,
 // one the run cannot read, is named due once the first has run runs the first and passes over the second, keeps the
@@ -189,7 +194,7 @@ func TestAnUnrelatedCommitKeepsTheLaneRunning(t *testing.T) {
 
 	owes := func(string, string, string) landing.Standing { return landing.Standing{} }
 	said, err = run(kept, owes, func() string { return relevant })
-	owed := testcheck.Must(plan.ReadLanesOwed(kept))(t)
+	owed := testcheck.Must(readLanesOwed(kept))(t)
 	again := testcheck.Must(plan.ReadTestResults(kept))(t)
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || turns != 2 || !strings.Contains(said, "passes over each test "+relevant[:12]+" reaches") ||
 		!strings.Contains(said, "cycle lane models passed over 1 of the 2 tests it owed") ||

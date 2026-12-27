@@ -266,7 +266,7 @@ func TestData(t *testing.T) {
 	byReads := plan.TestResult{Reads: ran.Reads}
 	bySource := plan.TestResult{Reads: scratch.Reads}
 	match := func() func(plan.TestResult) bool {
-		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil }).holds
 	}
 	if !match()(bySource) {
 		t.Error("private root lost credit after unrelated siblings arrived")
@@ -395,7 +395,7 @@ func TestProbe(t *testing.T) {
 	}
 	holds := func() bool {
 		t.Helper()
-		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })(plan.TestResult{Reads: ran.Reads})
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil }).holds(plan.TestResult{Reads: ran.Reads})
 	}
 	testcheck.WriteTextFile(t, data, "models/wan-official/README.md", "beside what was probed")
 	if !holds() {
@@ -466,7 +466,7 @@ func TestNotes(t *testing.T) {
 	}
 	holds := func() bool {
 		t.Helper()
-		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })(plan.TestResult{Reads: ran.Reads})
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil }).holds(plan.TestResult{Reads: ran.Reads})
 	}
 	testcheck.WriteTextFile(t, data, "datasets/VidGen/another.mp4", "beside the clips read")
 	testcheck.WriteTextFile(t, data, "libraries/lib", "a library no child loaded")
@@ -492,7 +492,7 @@ func TestCoveredChildReadsKeepOnlyTheirModelAndCheckpoint(t *testing.T) {
 	reads := testcheck.Must(logReads(LaneTest{Root: base}, ran, base, filepath.Join(base, "parent.log"), filepath.Join(base, "child.log")))(t)
 	holds := func() bool {
 		t.Helper()
-		match := matchingData(func() (string, error) { t.Fatal("unknown input set"); return "", nil })
+		match := matchingData(func() (string, error) { t.Fatal("unknown input set"); return "", nil }).holds
 		return match(plan.TestResult{Reads: reads})
 	}
 	for _, name := range []string{"models/other/file", "checkpoints/other/config.json"} {

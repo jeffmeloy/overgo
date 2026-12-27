@@ -132,22 +132,23 @@ func TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged(t *testing.T) {
 		}
 		return nil, errors.New("unknown revision")
 	}, nil, nil)
-	for test, want := range map[string]bool{
-		"TestQuiet": true, "TestStaleData": false, "TestReached": false,
-		"TestFailed": true, "TestUnreadable": false, "TestMissing": false,
+	for test, reason := range map[string]string{
+		"TestQuiet": "", "TestStaleData": "data digest changed", "TestReached": "internal/latentimage/rotary_joint.go",
+		"TestFailed": "", "TestUnreadable": "unknown revision", "TestMissing": "unknown, no previous result",
 	} {
-		if got, _ := current("models", "./internal/latentimage", testKey("./internal/latentimage", test)); got != want {
-			t.Errorf("the models lane's %s holds: %t; want %t", test, got, want)
+		got := current("models", "./internal/latentimage", testKey("./internal/latentimage", test))
+		if got.Holds != (reason == "") || !strings.Contains(got.Due, reason) || got.Holds && got.Due != "" {
+			t.Errorf("the models lane's %s got %+v, want reason %q", test, got, reason)
 		}
 	}
-	if held, _ := current("model-journey", "", testKey("", "model-journey")); !held {
+	if held := current("model-journey", "", testKey("", "model-journey")).Holds; !held {
 		t.Error("model-journey, passed at a commit since which only the plan changed with matching data digest, is run again; want it left out")
 	}
 	// Changing external data invalidates the whole-lane pass even with no code diff.
 	stale := landing.StillHolds(t.Context(), root, results, dataAt("sha256:changed"), func(string) ([]string, error) {
 		return []string{"docs/plan.json"}, nil
 	}, nil, nil)
-	if held, _ := stale("model-journey", "", testKey("", "model-journey")); held {
+	if held := stale("model-journey", "", testKey("", "model-journey")).Holds; held {
 		t.Error("model-journey stayed current after external data digest changed; want it run again")
 	}
 }
@@ -170,14 +171,14 @@ func TestARepositoryDataFileReachesTheLanesThatReadIt(t *testing.T) {
 	}
 	current := landing.StillHolds(t.Context(), root, results, dataAt(""), since, nil, nil)
 	for _, check := range []struct {
-		pkg, test string
-		current   bool
-	}{{"./internal/seq2seq", "TestNeedle", false}, {"./internal/latentimage", "TestCheckpoint", false}, {"./internal/mediacapability", "TestCap", true}} {
-		if got, _ := current("models", check.pkg, testKey(check.pkg, check.test)); got != check.current {
-			t.Errorf("after a change to %s and %s, models' %s %s is current: %t, want %t", needle, moss, check.pkg, check.test, got, check.current)
+		pkg, test, path string
+	}{{"./internal/seq2seq", "TestNeedle", needle}, {"./internal/latentimage", "TestCheckpoint", moss}, {"./internal/mediacapability", "TestCap", ""}} {
+		got := current("models", check.pkg, testKey(check.pkg, check.test))
+		if got.Holds != (check.path == "") || !strings.Contains(got.Due, check.path) {
+			t.Errorf("%s got %+v, want only its own changed input %q", check.test, got, check.path)
 		}
 	}
-	if held, _ := current("model-journey", "", testKey("", "model-journey")); !held {
+	if held := current("model-journey", "", testKey("", "model-journey")).Holds; !held {
 		t.Error("model-journey's pass is not current after fixtures none of its packages reads changed; want it left current")
 	}
 }
@@ -201,8 +202,8 @@ func TestADeletedFixtureRunsItsReaderAgain(t *testing.T) {
 	current := func(deleted string) bool {
 		t.Helper()
 		since := func(string) ([]string, error) { return []string{deleted}, nil }
-		held, _ := landing.StillHolds(t.Context(), root, map[string]plan.TestResult{key: {Commit: "before"}}, dataAt(""), since, nil, nil)("models", "./internal/seq2seq", key)
-		return held
+		held := landing.StillHolds(t.Context(), root, map[string]plan.TestResult{key: {Commit: "before"}}, dataAt(""), since, nil, nil)("models", "./internal/seq2seq", key)
+		return held.Holds
 	}
 	if current("fixtures/needle_upstream_calls.json") {
 		t.Error("seq2seq's pass, its fixture deleted since while its test names it, is current; want it run again")
@@ -253,6 +254,10 @@ func TestSlowSuiteLoadAndMeasurementSelection(t *testing.T) {
 		var got []string
 		for _, step := range steps {
 			got = append(got, step.test)
+			path, _ := strings.CutPrefix(step.due, "data changed, ")
+			if held, read := results[testKey(pkg, step.test)].Reads[path]; !read || held == plan.DataReadDigest(path) {
+				t.Errorf("%s was due to %q, want a changed input it read", step.test, step.due)
+			}
 		}
 		if !slices.Equal(got, want) || left[0] != len(results)-len(want) || len(failed) != 0 {
 			t.Fatalf("due %v left %v failures %v, want only %v due", got, left, failed, want)

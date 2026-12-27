@@ -51,6 +51,7 @@ type LaneTest struct {
 // alone, ReachErr saying why, so its lane's package reach judges its code there and a driver, CUDA toolkit or cuDNN
 // change owes it (SQA-769).
 type LaneTestRun struct {
+	Browser  plan.BrowserTiming
 	Report   testevidence.GoTestReport
 	Reach    plan.ExecutedReach
 	ReachErr error
@@ -69,6 +70,7 @@ type LaneTestRun struct {
 // tests through it alike, keeping what it gives each their own way (one-lane-kind/one-runner): the re-test had parsed
 // its own step's arguments back to judge them, and the gate had read go test's exit alone.
 func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
+	begin := time.Now()
 	arguments := test.Lane.Run(test.Package, test.Test)
 	if !slices.Contains(arguments, "-json") {
 		arguments = slices.Insert(arguments, 1, "-json")
@@ -158,18 +160,24 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		}
 		command.Env = append(command.Env, dataroot.ReadsEnvironment+"="+notes)
 	}
+	start := time.Now()
 	report, err := testevidence.RunGoTestCommand(ctx, command, options)
+	end := time.Now()
 	selected := func(name string) bool { return strings.HasPrefix(name, test.Lane.TestPrefix) }
 	if test.Test != "" {
 		selected = func(name string) bool { return name == test.Test }
 	}
 	ran := LaneTestRun{Report: report, ReachErr: errors.New("no module is covered")}
 	if test.Module != "" && test.Test != "" {
+		coverage := time.Now()
 		ran.Reach, ran.ReachErr = covered.Reach()
 		// Only this process observed its cache. A child, incomplete run or
 		// missing inventory leaves the ordinary embed dependency intact.
 		if webui && built && ran.ReachErr == nil && !ran.Reach.Spawns && ran.Reach.Children == 0 && err == nil {
 			ran.Reach.UnopenedWebUI, ran.ReachErr = unopenedWebUI(binary.Dir, covered.Folder(), testLog)
+		}
+		if test.Lane.Name == "webui" {
+			ran.Browser = plan.BrowserTiming{Setup: start.Sub(begin), Process: end.Sub(start), Coverage: time.Since(coverage)}
 		}
 	}
 	// A reach read whole is kept as read, a declared inapplicability's too: its guard and its declaration ran, and a
@@ -345,12 +353,15 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 	)
 	one := func(test string, place int) {
 		key := plan.PassedTest(module+"/"+strings.TrimPrefix(pkg, "./"), test)
-		handed, err := runtimes.at(ctx, place)
+		handed, startup, err := runtimes.at(ctx, place)
 		var tested LaneTestRun
 		if err == nil {
 			tested, err = RunLaneTest(ctx, LaneTest{Root: l.stageRoot(), Module: module, Scratch: l.scratch, Lane: run, Package: pkg, Test: test, Reads: true,
 				Environment: l.commandEnvironment(l.stageRoot(), append(slices.Clone(environment), handed...)), Spawns: plan.StillSpawns(l.stageRoot(), pkg, known[key]),
 				Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, run.Name)}})
+			if run.Name == "webui" {
+				tested.Browser.Startup = startup
+			}
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -418,27 +429,32 @@ type laneRuntimes struct {
 	started map[int]laneRuntime
 }
 
+const runtimeSetup = "the runtime the lane's tests share"
+
 // at is the environment that hands the test running in place the runtime of that place, which it starts where none
 // runs there yet; nothing where the lane's tests share none.
-func (runtimes *laneRuntimes) at(ctx context.Context, place int) ([]string, error) {
+func (runtimes *laneRuntimes) at(ctx context.Context, place int) ([]string, time.Duration, error) {
+	var startup time.Duration
 	if runtimes == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
 	runtimes.mu.Lock()
 	held, running := runtimes.started[place]
 	runtimes.mu.Unlock()
 	// A place is held by one test at a time, so no other starts its runtime meanwhile, and places start theirs at once.
 	if !running {
+		begin := time.Now()
 		started, err := runtimes.start(ctx)
+		startup = time.Since(begin)
 		if err != nil {
-			return nil, fmt.Errorf("the runtime the lane's tests share: %w", err)
+			return nil, startup, fmt.Errorf("%s: %w", runtimeSetup, err)
 		}
 		runtimes.mu.Lock()
 		runtimes.started[place] = started
 		runtimes.mu.Unlock()
 		held = started
 	}
-	return []string{held.Environment()}, nil
+	return []string{held.Environment()}, startup, nil
 }
 
 // end ends every runtime the run started, and says in log, for a run that failed, what each wrote.
@@ -504,7 +520,7 @@ func (l *landing) keepLanePass(key, lane string, result LaneTestRun) {
 		l.verified = map[string]plan.TestResult{}
 	}
 	l.reaches[key] = result.Reach
-	l.verified[key] = plan.TestResult{Lane: lane, Reads: result.Reads, Ended: time.Now(), Wall: result.Wall(key)}
+	l.verified[key] = plan.TestResult{Lane: lane, Reads: result.Reads, Ended: time.Now(), Wall: result.Wall(key), Browser: result.Browser}
 }
 
 // recordReaches records, in the trunk's record, what each lane test the landing passed executed, under landed, the

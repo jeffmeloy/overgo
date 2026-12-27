@@ -8,27 +8,6 @@
   },
   "items": [
     {
-      "id": "coverage-recovery",
-      "title": "Correct GPU memory admission and establish trustworthy lane status before spending more GPU hours.",
-      "steps": [
-        {
-          "id": "accounting",
-          "title": "Reconcile the interrupted sweep with actual coverage and start measuring avoidable waits.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestAYieldKeepsTheLanesLastPass$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestDueReasonsAndDeviceHoldsReconcile$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestBrowserProcessWallSeparatesTestTime$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/processcontrol",
-            "internal/lanerunner",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/webuilane"
-          ],
-          "rationale": "SQA-1054. Resume the yielded sweep on the corrected tree through loop -lanes-revive when eligible. Read actual lane and test records. Show last complete revision, current due cause, skips and unknowns for models, models-host, CUDA and model-journey. Reconcile holds, yields and crashed processes without double counting. Attribute reruns and refusals to change, setup, environment, prior failure or automation. Start timing browser startup, coverage and test wall. Report one next action."
-        }
-      ]
-    },
-    {
       "id": "commit-pace",
       "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
       "steps": [
@@ -92,10 +71,7 @@
             "internal/plan",
             "cmd/validate"
           ],
-          "rationale": "SQA-1054. Reuse the lane runner and existing locks. Coalesce releases with due work after a non-test holder exits. Respect pauses, active user work, foreground priority and cancellation. Never launch on every commit. Test a stale holder, duplicate notification, interruption and restart. Credit only completed tests with unchanged inputs. Confirm on the next full four-lane receipt and fill missing timings. Compare repeat share and user waits on matched work before enabling automation.",
-          "depends_on": [
-            "coverage-recovery/accounting"
-          ]
+          "rationale": "SQA-1054. Reuse the lane runner and existing locks. Coalesce releases with due work after a non-test holder exits. Respect pauses, active user work, foreground priority and cancellation. Never launch on every commit. Test a stale holder, duplicate notification, interruption and restart. Credit only completed tests with unchanged inputs. Confirm on the next full four-lane receipt and fill missing timings. Compare repeat share and user waits on matched work before enabling automation."
         },
         {
           "id": "trial-outcomes",
@@ -124,10 +100,7 @@
             "internal/latentvideo",
             "internal/mediacapability"
           ],
-          "rationale": "SQA-1054. Use the corrected sweep as control. Time loads, trajectories and assertions separately. Share only identical Wan2.1 inputs across attention and frozen generation. Reuse UMT5 and VAE setup for picture, depth and camera requests. Retain full-size witnesses, perturbations, memory pressure and resident transitions. Prove bad outputs still fail in each branch. Compare actual GPU wall, peak and per-case reach. A shared load alone earns no speed claim.",
-          "depends_on": [
-            "coverage-recovery/accounting"
-          ]
+          "rationale": "SQA-1054. Use the corrected sweep as control. Time loads, trajectories and assertions separately. Share only identical Wan2.1 inputs across attention and frozen generation. Reuse UMT5 and VAE setup for picture, depth and camera requests. Retain full-size witnesses, perturbations, memory pressure and resident transitions. Prove bad outputs still fail in each branch. Compare actual GPU wall, peak and per-case reach. A shared load alone earns no speed claim."
         },
         {
           "id": "moss",
@@ -136,10 +109,7 @@
           "files": [
             "internal/latentimage"
           ],
-          "rationale": "SQA-1054. Match checkpoint, precision, graph and seed before sharing warm fixtures. Preserve cold-load proof, independent Ultra, rotary, joint, denoiser, encoder and decoder references. Keep subtests local and prove reset and order invariance with a corrupted intermediate. Compare GPU seconds, peak bytes, loads and credited checks against the corrected sweep. Rank remaining long tests by repeated work per distinct fault caught.",
-          "depends_on": [
-            "coverage-recovery/accounting"
-          ]
+          "rationale": "SQA-1054. Match checkpoint, precision, graph and seed before sharing warm fixtures. Preserve cold-load proof, independent Ultra, rotary, joint, denoiser, encoder and decoder references. Keep subtests local and prove reset and order invariance with a corrupted intermediate. Compare GPU seconds, peak bytes, loads and credited checks against the corrected sweep. Rank remaining long tests by repeated work per distinct fault caught."
         }
       ]
     },
@@ -159,10 +129,7 @@
             "cmd/evaluate",
             "cmd/validate"
           ],
-          "rationale": "Replay changes to mustCatalog, newStudio, API Catalog and cmd/evaluate tests against full discovery. One catalog edit made 7,265 seconds due in the pace review. Include shared setup, sync.OnceValue, dynamic registration, test helpers, changed data, deletions and stale maps. Inject failures and require every affected case. Use the full affected package if reach is uncertain. Compare due seconds, peak memory and status cost. Avoid go list in status and broad shared test helpers.",
-          "depends_on": [
-            "coverage-recovery/accounting"
-          ]
+          "rationale": "Replay changes to mustCatalog, newStudio, API Catalog and cmd/evaluate tests against full discovery. One catalog edit made 7,265 seconds due in the pace review. Include shared setup, sync.OnceValue, dynamic registration, test helpers, changed data, deletions and stale maps. Inject failures and require every affected case. Use the full affected package if reach is uncertain. Compare due seconds, peak memory and status cost. Avoid go list in status and broad shared test helpers."
         },
         {
           "id": "scoped-admission",
@@ -177,7 +144,6 @@
           ],
           "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved.",
           "depends_on": [
-            "coverage-recovery/accounting",
             "verification-scope/registry-reach",
             "verification-pace/revive"
           ]
@@ -198,10 +164,7 @@
             "internal/webuilane",
             "cmd/validate"
           ],
-          "rationale": "Use actual process and test timings from coverage recovery while other work proceeds. Remove the largest measured startup or coverage cost. Compare selected cases, failures and per-test reach with fresh capture on historical diffs. Invalidate changed branches, shared setup, missing or stale inputs. Isolate sync.OnceValue initialization across tests. Run every due case. Compare small and full stage walls and memory. Avoid another runner.",
-          "depends_on": [
-            "coverage-recovery/accounting"
-          ]
+          "rationale": "Use actual process and test timings from coverage recovery while other work proceeds. Remove the largest measured startup or coverage cost. Compare selected cases, failures and per-test reach with fresh capture on historical diffs. Invalidate changed branches, shared setup, missing or stale inputs. Isolate sync.OnceValue initialization across tests. Run every due case. Compare small and full stage walls and memory. Avoid another runner."
         },
         {
           "id": "overlap",

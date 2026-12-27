@@ -39,7 +39,7 @@ func TestALaneRunSharesItsRuntimeWithItsTests(t *testing.T) {
 	testcheck.WriteTextFile(t, root, "b/b_test.go", strings.ReplaceAll(strings.ReplaceAll(handed, "package p", "package q"), "%s", "Third"))
 	testcheck.WriteTextFile(t, root, "c/c_test.go", "package c\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fatal(\"broken\") }\n")
 	var started, ended atomic.Int32
-	shared := lane{name: "shared", command: []string{"test", "-json", "-count=1"}, shared: func(context.Context) (laneRuntime, error) {
+	shared := lane{name: "webui", command: []string{"test", "-json", "-count=1"}, shared: func(context.Context) (laneRuntime, error) {
 		started.Add(1)
 		return fixtureRuntime{ended: &ended}, nil
 	}}
@@ -51,6 +51,12 @@ func TestALaneRunSharesItsRuntimeWithItsTests(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "last words") {
 		t.Errorf("a run that passed logged its runtime's output: %s", log.String())
+	}
+	for _, key := range []string{"fixture/a TestFirst", "fixture/a TestSecond", "fixture/b TestThird"} {
+		timing := l.verified[key].Browser
+		if timing.Process <= 0 || timing.Coverage <= 0 || timing.Setup <= 0 || (timing.Startup > 0) != strings.HasPrefix(key, "fixture/a ") {
+			t.Errorf("%s: browser clocks %+v, want a startup only on first use of each place", key, timing)
+		}
 	}
 	if _, err := l.laneRun(t.Context(), shared, os.Environ(), []string{"./c"}, map[string][]string{"./c": {"TestFails"}}); err == nil || !strings.Contains(err.Error(), "TestFails") {
 		t.Fatalf("a failing test passed its run (%v); want it refused by name", err)

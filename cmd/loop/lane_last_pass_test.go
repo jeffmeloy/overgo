@@ -33,7 +33,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 	var record map[string]any
 	testcheck.NoError(t, jsonfile.Decode(path, &record))
 	record["lanes"] = map[string]any{"cuda": map[string]any{"commit": "yieldedthere", "read": read, "owed": 472, "tests": 494,
-		"oldest_pass": map[string]any{"commit": "oldestpassed", "ended": oldest}}}
+		"first_due": "fixture TestDeferred (unknown, no previous result)", "unknown": 1, "skipped": map[string]bool{"fixture TestDeferred": true}, "oldest_pass": map[string]any{"commit": "oldestpassed", "ended": oldest}}}
 	testcheck.NoError(t, jsonfile.Write(path, record, clioptions.PrivateFileMode))
 
 	var said bytes.Buffer
@@ -42,6 +42,9 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 		return "at " + commit + ", " + ended.Local().Format("Jan 2 15:04")
 	}
 	for _, want := range []string{
+		"1 passed over for a newer commit",
+		"first due fixture TestDeferred (unknown, no previous result)",
+		"3 lanes without a current reading",
 		"lane cuda: owes 472 of 494 tests at yieldedthere, read 1h0m",
 		"the oldest pass among them " + at("oldestpassed", oldest) + "; last passed whole " + at("passedwhole0", passed) +
 			"; its last run yielded " + at("yieldedthere", yielded) + "\n",
@@ -61,8 +64,10 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 			} `json:"owes"`
 		} `json:"lanes"`
 		RetestOwes struct {
-			Tests int            `json:"tests"`
-			Lanes map[string]int `json:"lanes"`
+			Skipped int            `json:"skipped"`
+			Unknown []string       `json:"unknown"`
+			Tests   int            `json:"tests"`
+			Lanes   map[string]int `json:"lanes"`
 		} `json:"retest_owes"`
 	}
 	testcheck.NoError(t, jsonfile.Decode(processlock.Status.Path(trunkAt(t, root)), &kept))
@@ -72,7 +77,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 			found = lane.LastPassed == "passedwhole0" && lane.Owes.Owed == 472
 		}
 	}
-	if !found || kept.RetestOwes.Tests != 472 || kept.RetestOwes.Lanes["cuda"] != 472 {
+	if !found || kept.RetestOwes.Skipped != 1 || len(kept.RetestOwes.Unknown) != 3 || kept.RetestOwes.Tests != 472 || kept.RetestOwes.Lanes["cuda"] != 472 {
 		t.Errorf("status.json keeps the lanes %+v and the re-test's debt %+v; want cuda's last pass at passedwhole0 and 472 owed", kept.Lanes, kept.RetestOwes)
 	}
 }

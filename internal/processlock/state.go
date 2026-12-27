@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"testing"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
@@ -69,11 +70,11 @@ type Trunk struct{ checkout string }
 
 // TrunkOf resolves the trunk's checkout of the repository root is a checkout of; outside a repository, root is its own.
 func TrunkOf(ctx context.Context, root string) (Trunk, error) {
-	checkout, err := gitauthority.TrunkCheckout(ctx, root)
+	repository, err := RepositoryTrunkOf(ctx, root)
 	if err != nil {
 		return Trunk{}, err
 	}
-	checkout, err = filepath.Abs(cmp.Or(checkout, root))
+	checkout, err := filepath.Abs(cmp.Or(repository.Checkout(), root))
 	return Trunk{checkout: checkout}, err
 }
 
@@ -81,6 +82,16 @@ func TrunkOf(ctx context.Context, root string) (Trunk, error) {
 // outside a repository: the zero Trunk, whose Checkout is empty, for a run that keeps no record of its tests there, as
 // a validate run outside one keeps none.
 func RepositoryTrunkOf(ctx context.Context, root string) (Trunk, error) {
+	// Fixtures keep records only in their own checkout. A bare scratch
+	// folder can be nested in a developer's repository through TMPDIR.
+	// Both ordinary and linked fixture checkouts have their own .git entry.
+	if testing.Testing() {
+		if _, err := os.Lstat(filepath.Join(root, ".git")); errors.Is(err, fs.ErrNotExist) {
+			return Trunk{}, nil
+		} else if err != nil {
+			return Trunk{}, err
+		}
+	}
 	checkout, err := gitauthority.TrunkCheckout(ctx, root)
 	if err != nil || checkout == "" {
 		return Trunk{}, err

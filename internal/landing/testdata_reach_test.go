@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,8 +150,8 @@ func TestATestdataChangeReachesOnlyTheTestsThatReadIt(t *testing.T) {
 				key := key("internal/flow", "TestFrame")
 				results := testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)
 				holds := StillHolds(t.Context(), root, results, plan.CurrentDataDigest, func(string) ([]string, error) { return paths, nil }, nil, nil)
-				if kept, reason := holds("cuda", "./internal/flow", key); kept || reason != "" {
-					t.Errorf("package reach kept=%t, fallback=%q", kept, reason)
+				if got := holds("cuda", "./internal/flow", key); got.Holds || got.Fallback != "" || !strings.Contains(got.Due, paths[0]) {
+					t.Errorf("package reach for %s = %+v", paths[0], got)
 				}
 			}
 			reached := testcheck.Must(discover(root, nil, cuda))(t)(cuda, paths)

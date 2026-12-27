@@ -210,11 +210,11 @@ func checkpointChange(ctx context.Context, root, base, at string, position map[s
 // checkpointEvidence shares the test records and live inputs across the
 // historical search. Only the candidate source varies by revision.
 type checkpointEvidence struct {
-	results   map[string]plan.TestResult
-	reaches   map[string]plan.TestReach
-	machine   string
-	digest    func() (string, error)
-	dataHolds func(plan.TestResult) bool
+	results    map[string]plan.TestResult
+	reaches    map[string]plan.TestReach
+	machine    string
+	digest     func() (string, error)
+	dataChange dataCheck
 }
 
 // checkpointBounds narrows the per-test search using committed declarations
@@ -303,7 +303,7 @@ func (e checkpointEvidence) hasCheckpointResult(key string) bool {
 	result := e.results[key]
 	reach, recorded := e.reaches[key]
 	return !result.Ended.IsZero() && !result.Failed && !result.Yielded && worklease.ValidCommit(result.Commit) &&
-		(result.Reads != nil || result.DataDigest != "") && matchingRun(key, reach, recorded, e.machine, result) && e.dataHolds(result)
+		(result.Reads != nil || result.DataDigest != "") && runMismatch(key, reach, recorded, e.machine, result) == "" && e.dataChange.holds(result)
 }
 
 // outstanding rules out a revision only while too few individual results
@@ -527,11 +527,11 @@ func (e checkpointEvidence) checkpointCovered(ctx context.Context, tree, at stri
 	changes := changesAt(target)
 	index := lanesIndexed(ctx, tree, target.readers, all)
 	judge := recordedReach(changes, e.reaches, e.machine)
-	holds := ownFunctionHolds(holdsOver(index, tree, results, e.dataHolds, changedPaths(changes), judge, target.readers), changes, results)
+	holds := ownFunctionHolds(holdsOver(index, tree, results, e.dataChange, changedPaths(changes), judge, target.readers), changes, results)
 	for _, base := range byBase.bases() {
 		for _, test := range byBase[base] {
-			ok, fallback := holds(results[test.key].Lane, test.pkg, test.key)
-			if !ok || fallback != "" && fallback != fallbackSpawns {
+			standing := holds(results[test.key].Lane, test.pkg, test.key)
+			if !standing.Holds || standing.Fallback != "" && standing.Fallback != fallbackSpawns {
 				return false, nil
 			}
 		}
@@ -539,7 +539,7 @@ func (e checkpointEvidence) checkpointCovered(ctx context.Context, tree, at stri
 	kept := plan.HeldTests(tree)
 	for key, result := range results {
 		if result.Failed && !result.Yielded && !strings.HasPrefix(key, plan.LaneTest("")) && kept(key) {
-			if ok, _ := holds(result.Lane, moduleRelativePackage(key), key); ok {
+			if holds(result.Lane, moduleRelativePackage(key), key).Holds {
 				return false, nil
 			}
 		}

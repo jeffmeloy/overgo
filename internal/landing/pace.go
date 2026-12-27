@@ -17,7 +17,7 @@ import (
 
 // Pace is what the campaign's runs of a checkout say of the work's pace: since the event that opened the campaign's
 // window (campaignWindow), commits a day, the share of commit attempts the checks refused, and the hours nothing was
-// in flight (idleHours). The week to Nov 7 read 44 idle hours and 45% refused, by gaps over an hour between gate runs.
+// in flight (inFlight). The week to Nov 7 read 44 idle hours and 45% refused, by gaps over an hour between gate runs.
 type Pace struct {
 	Since          time.Time `json:"since"`
 	Opened         string    `json:"opened"`
@@ -75,13 +75,12 @@ func deliveryWindow(ctx context.Context, trunk processlock.Trunk) (workWindow, e
 	return campaignWindow(ctx, trunk)
 }
 
-// idleHours are the hours from since to now in which nothing was in flight: no gate run open (runs, settled), no
-// re-test run (retests, from its start to its end where its log says one, which a run cut off before saying it has
-// not), no measurement run (measured, to its end, or to now while it holds the card), and no refused row awaiting the
-// run of it that followed its refusal. A refusal no run followed proves no work after it, and holds nothing. The gaps
-// between runs had counted as idle past an hour, a number the records never set.
-func idleHours(since, now time.Time, runs []spent, retests []retestLogRun, measured plan.MeasurementRun, recorded bool) time.Duration {
-	type span struct{ from, to time.Time }
+type span struct{ from, to time.Time }
+
+// inFlight includes gate runs, re-tests with a recorded end, measurements and
+// the interval between a refusal and its retry. A refusal no run followed
+// proves no work after it.
+func inFlight(now time.Time, runs []spent, retests []retestLogRun, measured plan.MeasurementRun, recorded bool) []span {
 	var busy []span
 	waiting := map[string]time.Time{}
 	ordered := slices.Clone(runs)
@@ -108,6 +107,11 @@ func idleHours(since, now time.Time, runs []spent, retests []retestLogRun, measu
 	case measured.HoldsTheCard():
 		busy = append(busy, span{measured.Started, now})
 	}
+	return busy
+}
+
+// uncovered counts gaps in a window once even when multiple runs or card shares overlap.
+func uncovered(since, now time.Time, busy []span) time.Duration {
 	slices.SortFunc(busy, func(a, b span) int { return a.from.Compare(b.from) })
 	idle, reached := time.Duration(0), since
 	for _, held := range busy {
@@ -149,7 +153,7 @@ func CampaignPace(ctx context.Context, trunk processlock.Trunk, now time.Time) (
 		return Pace{}, err
 	}
 	attempts := slices.DeleteFunc(slices.Clone(all), func(run spent) bool { return run.Outcome == outcomePreflight || run.Started.Before(window.since) })
-	pace := Pace{Since: window.since, Opened: window.opened, IdleHours: idleHours(window.since, now, all, retests, measured, recorded).Hours()}
+	pace := Pace{Since: window.since, Opened: window.opened, IdleHours: uncovered(window.since, now, inFlight(now, all, retests, measured, recorded)).Hours()}
 	landed := 0
 	for _, run := range attempts {
 		if run.Outcome == outcomeLanded {

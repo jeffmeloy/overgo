@@ -8,11 +8,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"overgo/internal/envsetting"
 	"overgo/internal/testcheck"
@@ -30,6 +32,7 @@ type cardProbe struct {
 	Share bool
 	// LegacyTurn has the probe take only TakeTurn directly, simulating a pre-sharing holder.
 	LegacyTurn bool
+	Record     string
 }
 
 // heldSaid is what a probe says of holding bytes of the card's memory: that it holds them, or that it was refused
@@ -93,6 +96,11 @@ func TestCardProcess(t *testing.T) {
 	take := func() (func() error, error) { return TakeCard(probe.Name, probe.Capacity, "a card probe", os.Stdout) }
 	if probe.LegacyTurn {
 		take = func() (func() error, error) { return TakeTurn(probe.Name, "a legacy card holder", os.Stdout) }
+	} else if probe.Record != "" {
+		take = func() (func() error, error) {
+			release, _, err := (TurnRequest{Purpose: "a card probe", Output: os.Stdout}).holdCard(probe.Name, 0, leastParts, true, probe.Record)
+			return release, err
+		}
 	} else if probe.Share {
 		take = func() (func() error, error) {
 			release, _, err := (TurnRequest{Purpose: "a card probe", Output: os.Stdout}).TakeCardShare(probe.Name)
@@ -126,6 +134,74 @@ func TestCardProcess(t *testing.T) {
 		case "waited":
 			fmt.Println("waited", testcheck.Must(TurnWaited())(t))
 		}
+	}
+}
+
+// TestCardUseFollowsTheOwner reads the actual membership of a simulated
+// card. A nested take or a child riding the owner adds no second interval.
+func TestCardUseFollowsTheOwner(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "activity.json")
+	name := sharedCard(t, "activity")
+	take := func() func() error {
+		release, _, err := (TurnRequest{Output: io.Discard}).holdCard(name, 0, leastParts, true, path)
+		testcheck.NoError(t, err)
+		t.Cleanup(func() { testcheck.NoError(t, release()) })
+		return release
+	}
+	read := func() CardUse {
+		t.Helper()
+		uses := testcheck.Must(readCardActivity(path, time.Now()))(t).Uses
+		if len(uses) != 1 {
+			t.Fatalf("want the owner's single interval, got %+v", uses)
+		}
+		return uses[0]
+	}
+	check, _, err := (TurnRequest{Output: io.Discard, Check: true}).holdCard(name, 0, cardUnits, false, path)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, check())
+	if activity := testcheck.Must(readCardActivity(path, time.Now()))(t); !activity.Since.IsZero() {
+		t.Fatalf("a check was recorded as other work: %+v", activity)
+	}
+	first, second := take(), take()
+	testcheck.NoError(t, first())
+	owner := read()
+	if !testcheck.Must(owner.Active())(t) {
+		t.Fatal("first release ended the nested hold")
+	}
+	testcheck.NoError(t, second())
+	if ended := read(); !ended.Since.Equal(owner.Since) || ended.Released.Before(ended.Since) || testcheck.Must(owner.Active())(t) {
+		t.Fatalf("owner did not release its original hold: %+v", ended)
+	}
+	// A pre-existing turn passed through the environment is the starter's place.
+	parent := testcheck.Must(TakeTurn(name, "starter", io.Discard))(t)
+	defer parent()
+	ride := take()
+	testcheck.NoError(t, ride())
+	read()
+	testcheck.NoError(t, parent())
+
+	path = filepath.Join(t.TempDir(), "crash.json")
+	child := cardCommand(t, cardProbe{Name: name, Record: path})
+	input := testcheck.Must(child.StdinPipe())(t)
+	defer input.Close()
+	output := testcheck.Must(child.StdoutPipe())(t)
+	testcheck.NoError(t, child.Start())
+	if line := testcheck.Must(bufio.NewReader(output).ReadString('\n'))(t); line != "taken\n" {
+		t.Fatalf("child: %q", line)
+	}
+	if use := read(); !testcheck.Must(use.Active())(t) {
+		t.Fatalf("live owner: %+v", use)
+	}
+	testcheck.NoError(t, child.Process.Kill())
+	if err := child.Wait(); err == nil {
+		t.Fatal("killed owner exited successfully")
+	}
+	if use := read(); testcheck.Must(use.Active())(t) || !use.Released.IsZero() {
+		t.Fatalf("dead owner received an invented release or is still active: %+v", use)
+	}
+	if later := testcheck.Must(readCardActivity(path, time.Now().AddDate(0, 0, 2)))(t); len(later.Uses) != 0 {
+		t.Fatalf("retained expired observations: %+v", later)
 	}
 }
 

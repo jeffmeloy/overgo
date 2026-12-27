@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testevidence"
 	"overgo/internal/textcheck"
 )
@@ -107,6 +108,8 @@ func (history History) Violations() []string {
 // else (sqa.md: every refusal, rerun and redo is classed as caused by the change it stopped or by something else, and
 // the second count is the system's defect). A cause no record names is unknown.
 const (
+	causeSetup       = "setup"
+	causeAutomation  = "automation"
 	causeChange      = "change"
 	causeInterrupted = "interrupted"
 	causeMachine     = "machine"
@@ -120,17 +123,18 @@ const (
 
 // unrelatedCauses are the causes outside the change a refusal stopped: a run ended without finishing, the machine, a
 // red trunk, a trunk that moved under the change, and a landing asking what the plan or the gate refuses.
-var unrelatedCauses = []string{causeInterrupted, causeMachine, causeRed, causeTrunk, causeRequest}
+var unrelatedCauses = []string{causeInterrupted, causeMachine, causeRed, causeTrunk, causeRequest, causeSetup, causeAutomation}
 
 // saidCauses are the causes a refusal's text names, each by the phrase its producer says it with, so a phrase changes
 // in one place and a record the table cannot read stays unknown.
 var saidCauses = []struct{ phrase, cause string }{
 	{endedUnfinished, causeInterrupted},
+	{runtimeSetup, causeSetup},
 	{trunkRed, causeRed},
 	{redRetestRetired, causeRed},
 	{writtenOn, causeTrunk},
 	{notOpenStep, causeRequest},
-	{plan.DispatchWithheld, causeRequest},
+	{plan.DispatchWithheld, causeAutomation},
 	{planOnlyUnchanged, causeRequest},
 	{creditsCoAuthor, causeRequest},
 	{removedUnlanded, causeRequest},
@@ -398,18 +402,20 @@ func AssertionChecks(body, parent string) []string {
 // so an owe the run never reached is no rerun (SQA-815). Owed holds those not begun yet, and running, by package, those
 // begun whose package has not ended.
 type retestLogRun struct {
-	commit   string
-	began    time.Time
-	ended    time.Time
-	how      string
-	wall     time.Duration
-	passed   []string
-	failed   map[string]string
-	standing []string
-	asserted []string
-	reran    []string
-	owed     []string
-	running  map[string][]string
+	commit       string
+	began        time.Time
+	ended        time.Time
+	how          string
+	wall         time.Duration
+	cardWait     time.Duration
+	unknownWaits int
+	passed       []string
+	failed       map[string]string
+	standing     []string
+	asserted     []string
+	reran        []string
+	owed         []string
+	running      map[string][]string
 }
 
 // readRetests reads the re-test runs the runners' log at path holds, oldest first: each from the line of its start to
@@ -495,6 +501,15 @@ func retestWall(text string) bool {
 // (testevidence.PackageProgress), a list of failed tests (testevidence.FailedTests), a test's failed assertion as go
 // test prints it, and a test it owes by its package reach (OwedByPackageReach), which the lane says before its tests.
 func (run *retestLogRun) read(line string) {
+	if _, turn, took := strings.Cut(line, " took the turn "+processcontrol.CardTurnPrefix); took {
+		if _, wall, timed := strings.Cut(turn, retestAfter); timed {
+			if waited, err := time.ParseDuration(wall); err != nil || waited < 0 {
+				run.unknownWaits++
+			} else {
+				run.cardWait += waited
+			}
+		}
+	}
 	action, rest, _ := strings.Cut(line, "\t")
 	pkg, rest, _ := strings.Cut(rest, "\t")
 	test, said, four := strings.Cut(rest, "\t")

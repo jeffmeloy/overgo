@@ -115,7 +115,16 @@ func TestTheReTestJudgesEveryTestByWhatItExecuted(t *testing.T) {
 		}
 		return out.String()
 	}
-	run()
+	checkRun := func(output, test, reason string) {
+		t.Helper()
+		for line := range strings.Lines(output) {
+			if strings.HasPrefix(line, "run\tovergo/p\t"+test+"\tsince ") && strings.Contains(line, "\tdue "+reason) {
+				return
+			}
+		}
+		t.Errorf("missing %q on %s's run line in:\n%s", reason, test, output)
+	}
+	checkRun(run(), "TestA", "unknown, no previous result")
 	// Each fallback's record as the runs that leave one keep it.
 	path := processlock.TestReach.Path(kept)
 	var record map[string]any
@@ -140,6 +149,7 @@ func TestTheReTestJudgesEveryTestByWhatItExecuted(t *testing.T) {
 	write(3)
 	landed := commitFixture(t, root, "a landing changes A")
 	out := run()
+	checkRun(out, "TestA", "function changed, p/p.go A")
 	var ran []string
 	for key, result := range testcheck.Must(plan.ReadTestResults(kept))(t) {
 		if pkg, test, found := strings.Cut(key, " "); found && pkg == "overgo/p" && result.Commit == landed {
@@ -151,6 +161,7 @@ func TestTheReTestJudgesEveryTestByWhatItExecuted(t *testing.T) {
 		t.Errorf("after A changed since %.9s, the re-test ran %v; want %v: TestA, which executed A, and each test whose record cannot judge it", head, ran, want)
 	}
 	for test, reason := range fallbacks {
+		checkRun(out, test, "package reached by p/p.go (package fallback because "+reason+")")
 		if line := "cycle lane host owes " + testKey("./p", test) + " by its package reach: " + reason; !strings.Contains(out, line) {
 			t.Errorf("the re-test's log does not say why its package reach owed %s; want %q in:\n%s", test, line, out)
 		}
@@ -160,4 +171,7 @@ func TestTheReTestJudgesEveryTestByWhatItExecuted(t *testing.T) {
 			t.Errorf("the re-test judged %s, whose record is complete, by its package reach:\n%s", test, out)
 		}
 	}
+	testcheck.WriteTextFile(t, root, "p/p_test.go", strings.Replace(source, "_ = B()", "t.Log(B())", 1))
+	commitFixture(t, root, "change only TestB")
+	checkRun(run(), "TestB", "test changed, TestB")
 }

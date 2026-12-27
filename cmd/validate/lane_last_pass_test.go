@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/jsonfile"
@@ -12,6 +15,25 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// TestLaneFixturesCannotWriteAnEnclosingCheckout exercises both ways
+// validate finds its records, under a real but disposable checkout.
+func TestLaneFixturesCannotWriteAnEnclosingCheckout(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	scratch := filepath.Join(root, "scratch")
+	testcheck.NoError(t, os.Mkdir(scratch, 0o700))
+	local := testcheck.Must(processlock.TrunkOf(t.Context(), scratch))(t)
+	repository := testcheck.Must(processlock.RepositoryTrunkOf(t.Context(), scratch))(t)
+	if local.Checkout() != scratch || repository.Checkout() != "" {
+		t.Fatalf("fixture in %s resolved its enclosing checkout: local %q, repository %q", scratch, local.Checkout(), repository.Checkout())
+	}
+	testcheck.NoError(t, plan.RecordEachTestResult(local, map[string]plan.TestResult{"fixture TestLocal": {Commit: "fixture"}}))
+	outer := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	if outer.Checkout() != root || len(testcheck.Must(plan.ReadTestResults(outer))(t)) != 0 {
+		t.Fatalf("fixture results escaped to %s", outer.Checkout())
+	}
+}
 
 // TestAYieldKeepsTheLanesLastPass holds a re-test that yields to keeping the lane's last pass and saying what the lane
 // still owes (SQA-763): a lane that passed whole at one commit, its code changed since, yields after its first test at
@@ -58,6 +80,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 		Lanes map[string]struct {
 			Commit     string `json:"commit"`
 			Owed       int    `json:"owed"`
+			FirstDue   string `json:"first_due"`
 			Tests      int    `json:"tests"`
 			OldestPass struct {
 				Commit string `json:"commit"`
@@ -68,7 +91,7 @@ func TestAYieldKeepsTheLanesLastPass(t *testing.T) {
 	if lane := record.Tests[plan.LaneTest("models")]; !lane.Yielded || lane.Commit != changed || lane.LastPass.Commit != passed {
 		t.Errorf("the lane's record after a yield at %.12s is %+v; want the yield there and its last pass at %.12s kept", changed, lane, passed)
 	}
-	if owes := record.Lanes["models"]; owes.Commit != changed || owes.Owed != 1 || owes.Tests != 2 || owes.OldestPass.Commit != passed {
+	if owes := record.Lanes["models"]; owes.Commit != changed || owes.Owed != 1 || owes.Tests != 2 || owes.OldestPass.Commit != passed || !strings.Contains(owes.FirstDue, "only/only.go") {
 		t.Errorf("what the lane owes after its yield is kept as %+v; want 1 of its 2 tests owed at %.12s, the oldest pass among them at %.12s", owes, changed, passed)
 	}
 }

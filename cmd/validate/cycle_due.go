@@ -186,10 +186,7 @@ func dueTests(ctx context.Context, root string) ([]plan.DueCell, error) {
 		if stands.Holds {
 			continue
 		}
-		why := fmt.Sprintf("what it executes or reads has changed since its last result, at %.12s in the lane %s", result.Commit, result.Lane)
-		if stands.Fallback != "" {
-			why += ": " + string(stands.Fallback) + ", and a change since reaches its lane's packages"
-		}
+		why := fmt.Sprintf("%s (last result at %.12s in %s)", dueReason(stands), result.Commit, result.Lane)
 		due = append(due, plan.DueCell{Cell: directory + " " + test, Why: why})
 	}
 	return due, nil

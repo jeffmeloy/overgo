@@ -105,6 +105,8 @@ type TurnRequest struct {
 	Purpose     string
 	Output      io.Writer
 	BeforeQueue func() error
+	// Check marks card time already attributable to a test or commit check.
+	Check bool
 }
 
 // TakeTurn takes the turn named, one place every user of a resource queues for (a card's, taken where a CUDA context is

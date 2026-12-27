@@ -84,6 +84,8 @@ type laneRuntime interface {
 // empty when none did.
 type reach struct {
 	by string
+	// byPackage names the first changed path that reached each package, which can differ within a lane.
+	byPackage map[string]string
 	// packages are the lane's packages whose test closure the change entered, for a lane that runs those alone (find).
 	packages []string
 }
@@ -538,20 +540,18 @@ func takeLaneTurn(ctx context.Context, request processcontrol.TurnRequest, share
 // measurement run's phases that use the device hold it, so a landing beside the run runs its host stages and its lanes
 // wait for the device in code, where every build, test and commit was once held for the run by a written rule.
 func HoldLaneTurn(ctx context.Context, purpose string, work func() error) error {
-	release, _, err := queueForCard(ctx, laneCardTurn(ctx), purpose, os.Stderr)
+	release, _, _, err := queueLaneTurn(ctx, processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr}, false)
 	if err != nil {
 		return err
 	}
 	return errors.Join(work(), release())
 }
 
-// laneCardTurn is the admission HoldLaneTurn holds the card by, the lane turn of the run under ctx with the whole card
-// its own (takeLaneTurn), as a CardTurn a run that starts its target only once it holds the turn queues through
-// (RunLikeLanding): its holders are the processes other than this one that hold the turn now.
+// laneCardTurn admits a test or verification command with the whole card its own.
 func laneCardTurn(ctx context.Context) CardTurn {
 	return CardTurn{
 		Take: func(purpose string, output io.Writer) (func() error, error) {
-			release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: purpose, Output: output}, false)
+			release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: purpose, Output: output, Check: true}, false)
 			return release, err
 		},
 		Holders: func() ([]string, error) { return readLaneTurn(ctx, processcontrol.TurnsHeld) },
@@ -566,6 +566,7 @@ func laneCardTurn(ctx context.Context) CardTurn {
 // of the work can then be refused memory that another run holds, which says nothing of what the work checks: where
 // one was, the work runs again holding the whole card, and that run is its answer.
 func ShareLaneTurn(ctx context.Context, request processcontrol.TurnRequest, work func() error) error {
+	request.Check = true
 	release, _, shared, err := queueLaneTurn(ctx, request, true)
 	if err != nil {
 		return err
@@ -671,7 +672,7 @@ func (l *landing) holdCard(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	release, queued, _, err := queueLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log}, false)
+	release, queued, _, err := queueLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log, Check: true}, false)
 	if err != nil {
 		return err
 	}
@@ -757,7 +758,7 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 		// What holds in the folder as it is judged is evidence of the candidate's tree where the folder holds exactly it.
 		l.resolution.judged, l.resolution.stood = l.judgedTree(ctx), map[string]plan.TestResult{}
 		return func(lane, pkg, key string) bool {
-			held, _ := holds(lane, pkg, key)
+			held := holds(lane, pkg, key).Holds
 			if held {
 				l.resolution.stood[key] = results[key]
 			}
@@ -1260,32 +1261,38 @@ func discoverBuilds(repo string, candidates ...lane) (func(census, lane, []strin
 		// A lane that runs only the packages a change enters names them: every package taking in the directory a path
 		// entered, a package a path entered alone (a test file's own, a reader of data beneath no package), and all of
 		// them for a path that reaches the lane whole.
-		entered := map[string]bool{}
+		entered := map[string]string{}
 		for _, name := range paths {
 			by, entering, own := enters(name)
 			if by == "" {
 				continue
 			}
 			for _, pkg := range own {
-				entered["./"+pkg] = true
+				entered["./"+pkg] = cmp.Or(entered["./"+pkg], name)
 			}
 			for _, directory := range entering {
 				for _, owner := range owners[directory] {
-					entered["./"+owner] = true
+					entered["./"+owner] = cmp.Or(entered["./"+owner], name)
 				}
 			}
 			if len(entering)+len(own) == 0 {
 				for _, pattern := range candidate.packages {
-					entered[pattern] = true
+					entered[pattern] = cmp.Or(entered[pattern], name)
 				}
 			}
 			narrowed.by = cmp.Or(narrowed.by, by)
 		}
-		if built := serving[candidate.name]; slices.ContainsFunc(slices.Collect(maps.Keys(entered)), func(pkg string) bool { return built[pkg] }) {
-			for _, pattern := range candidate.packages {
-				entered[pattern] = true
+		if built := serving[candidate.name]; len(built) > 0 {
+			for _, pkg := range candidate.packages {
+				if built[pkg] && entered[pkg] != "" {
+					for _, pattern := range candidate.packages {
+						entered[pattern] = cmp.Or(entered[pattern], entered[pkg])
+					}
+					break
+				}
 			}
 		}
+		narrowed.byPackage = entered
 		narrowed.packages = slices.Sorted(maps.Keys(entered))
 		return narrowed
 	}, nil

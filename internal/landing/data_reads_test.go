@@ -347,7 +347,7 @@ func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
 	info := testcheck.Must(os.Stat(path))(t)
 	held := fmt.Sprintf("file:%d:%d", info.Size(), info.ModTime().UnixNano())
 	pass := plan.TestResult{Reads: map[string]string{path: held}, Ended: time.Now().Add(time.Hour)}
-	current := matchingData(nil)
+	current := matchingData(nil).holds
 	if !current(pass) {
 		t.Fatal("stamp upgrade lost an unchanged input")
 	}
@@ -367,7 +367,7 @@ func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
 	pass.Ended = time.Now()
 	testcheck.NoError(t, os.WriteFile(path, []byte("new"), 0600))
 	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-	if matchingData(nil)(pass) {
+	if matchingData(nil).holds(pass) {
 		t.Fatal("same-stat edit inherited legacy credit")
 	}
 }

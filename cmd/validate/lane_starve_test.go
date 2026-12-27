@@ -91,7 +91,7 @@ func TestNewChecksInAMixedLaneRunBeforeOlderPasses(t *testing.T) {
 	if result := results[testKey("./gpu", "TestAdded")]; result.Commit != lanes.head || !result.Passed() {
 		t.Fatalf("wanted the new test first, got %+v", result)
 	}
-	owed := testcheck.Must(plan.ReadLanesOwed(lanes.kept))(t)["cuda"]
+	owed := testcheck.Must(readLanesOwed(lanes.kept))(t)["cuda"]
 	if owed.Owed != len(lanes.gpuTests) || owed.OldestPass.Commit != pass {
 		t.Fatalf("yield lost the older kernels: %+v", owed)
 	}

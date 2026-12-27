@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "model-test-cost",
-      "title": "Shorten the expensive Wan and MOSS tests while retaining every distinct failure witness.",
-      "steps": [
-        {
-          "id": "moss",
-          "title": "Share a warm MOSS fixture across compatible refinement, generation and SFT checks and measure the full pass.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestMOSSGenerationCheckpoint$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestServedMossCompletesEveryUltraSection$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "SQA-1054. Match checkpoint, precision, graph and seed before sharing warm fixtures. Preserve cold-load proof, independent Ultra, rotary, joint, denoiser, encoder and decoder references. Keep subtests local and prove reset and order invariance with a corrupted intermediate. Compare GPU seconds, peak bytes, loads and credited checks against the corrected sweep. Rank remaining long tests by repeated work per distinct fault caught."
-        }
-      ]
-    },
-    {
       "id": "verification-scope",
       "title": "Reduce unnecessary invalidation and evaluation waits only after proving that every affected failure is still caught.",
       "steps": [

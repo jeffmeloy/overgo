@@ -40,8 +40,10 @@ func TestMOSSGeneratorComposition(t *testing.T) {
 	}{{"rectangle", "blue cube", "red", 32, 48, 42}, {"portrait", "green tree", "", 48, 32, 7}} {
 		t.Run(test.name, func(t *testing.T) {
 			request := Request{Prompt: test.prompt, NegativePrompt: test.negative, Height: test.h, Width: test.w, Seed: test.seed, Steps: 3}
+			draws := mossDraws{root: root, profile: testcheck.Must(ResolveProfile(root))(t)}
+			defer closeReporting(t, &draws)
 			var report bytes.Buffer
-			if err := compareGeneration(t.Context(), root, test.name, test.name+".", request, identity, source, contract.Comparison.Tolerances, &report); err != nil {
+			if err := draws.compareGeneration(t.Context(), test.name, test.name+".", request, identity, source, contract.Comparison.Tolerances, &report); err != nil {
 				t.Log(report.String())
 				t.Fatal(err)
 			}

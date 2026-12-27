@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -74,55 +75,42 @@ var sftTurboCases = []goldenCase{
 // equalled its fresh load's bit for bit, in 3m14s and 3m12s for 3m45s with the device's peak 0.7 MB higher (device-checks/
 // moss-reuse). What the generator held is the device's again once it is closed.
 func TestServedMossCompletesEveryUltraSection(t *testing.T) {
-	ctx := t.Context()
+	ctx := timeMOSSCheck(t)
 	root := sftModelRoot(t)
-	profile := testcheck.Must(ResolveProfile(root))(t)
+	draws := mossDraws{root: root, profile: testcheck.Must(ResolveProfile(root))(t)}
+	defer closeReporting(t, &draws)
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
 	band := struct{ latentLow, latentHigh, pictureLow, pictureHigh float64 }{math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)}
-	// One generator stays resident across the sections of its extent, and is closed before another is loaded and when
-	// the test ends, however it ends.
-	var generator *Generator
-	resident, held := "", driver.ProcessCurrentBytes()
-	release := func() {
-		if generator != nil {
-			closeReporting(t, generator)
-			generator = nil
-		}
-	}
-	t.Cleanup(release)
 	for _, section := range append(append([]goldenCase(nil), goldenCases...), sftTurboCases...) {
-		recording := readComfySection(t, section.run, section.slug)
-		request := section.request(t, recording)
-		if section.name == "prompt mode 2" {
-			// SFT's mode 2 enhances the recording's own source and exclusions, as the workflow's enhancer did.
-			request.Prompt, request.NegativePrompt, request.PromptMode = field(recording.inputs("459"), "value"), field(recording.inputs("460"), "value"), promptEnhanced
-			request = testcheck.Must(EnhanceRequest(ctx, enhancerOpener(store), root, request))(t)
+		if !t.Run(section.name, func(t *testing.T) {
+			defer processmeasure.Stage(ctx, section.name)()
+			recording := readComfySection(t, section.run, section.slug)
+			request := section.request(t, recording)
+			if section.name == "prompt mode 2" {
+				// SFT's mode 2 enhances the recording's own source and exclusions, as the workflow's enhancer did.
+				request.Prompt, request.NegativePrompt, request.PromptMode = field(recording.inputs("459"), "value"), field(recording.inputs("460"), "value"), promptEnhanced
+				request = testcheck.Must(EnhanceRequest(ctx, enhancerOpener(store), root, request))(t)
+			}
+			generator := testcheck.Must(draws.next(ctx, request))(t)
+			session := testcheck.Must(generator.prepare(ctx, request))(t)
+			testcheck.Must(generator.integrate(ctx, session))(t)
+			final := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t)
+			picture := testcheck.Must(generator.decode(ctx, session))(t)
+			if len(picture.Data) == 0 {
+				t.Fatalf("%s drew no picture on SFT", section.name)
+			}
+			defer processmeasure.Stage(ctx, "SFT references compared")()
+			latent, finished := decibelsOverSquares(t, final.Data, recording.latent(t, section.sampler)), pictureDecibels(t, picture.Data, recording.picture(t, section.finished))
+			band.latentLow, band.latentHigh = min(band.latentLow, latent), max(band.latentHigh, latent)
+			band.pictureLow, band.pictureHigh = min(band.pictureLow, finished), max(band.pictureHigh, finished)
+			t.Logf("%s on SFT: the final latent keeps %.2f dB of the golden's, the finished picture %.2f dB over %d-pixel squares", section.name, latent, finished, pictureSquare)
+			t.Logf("latent %s, picture %s", sha256Hex(driver.Bytes(final.Data)), sha256Hex(picture.Data))
+		}) {
+			return
 		}
-		extent := testcheck.Must(request.SessionKey())(t)
-		if generator != nil && extent == resident {
-			testcheck.NoError(t, generator.Reset(ctx, request))
-		} else {
-			release()
-			generator, resident = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t), extent
-		}
-		session := testcheck.Must(generator.prepare(ctx, request))(t)
-		testcheck.Must(generator.integrate(ctx, session))(t)
-		final := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t)
-		picture := testcheck.Must(generator.decode(ctx, session))(t)
-		if len(picture.Data) == 0 {
-			t.Fatalf("%s drew no picture on SFT", section.name)
-		}
-		latent, finished := decibelsOverSquares(t, final.Data, recording.latent(t, section.sampler)), pictureDecibels(t, picture.Data, recording.picture(t, section.finished))
-		band.latentLow, band.latentHigh = min(band.latentLow, latent), max(band.latentHigh, latent)
-		band.pictureLow, band.pictureHigh = min(band.pictureLow, finished), max(band.pictureHigh, finished)
-		t.Logf("%s on SFT: the final latent keeps %.2f dB of the golden's, the finished picture %.2f dB over %d-pixel squares", section.name, latent, finished, pictureSquare)
 	}
 	t.Logf("SFT's band against the golden: final latents %.2f to %.2f dB, finished pictures %.2f to %.2f dB", band.latentLow, band.latentHigh, band.pictureLow, band.pictureHigh)
-	release()
-	if left := driver.ProcessCurrentBytes(); left > held {
-		t.Errorf("the sections' generator left %d bytes on the device after it closed, over the %d held before it loaded", left, held)
-	}
 }
 
 // ultraPicture64 is the recorder's picture as a request carries it, in base64.

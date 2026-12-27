@@ -3,6 +3,7 @@ package latentimage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/cublas"
 	"overgo/internal/graphruntime"
+	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -65,11 +67,16 @@ func mossBoundaryAccepted(boundary string, failed, unequal int, repeat bool) boo
 // Checkpoint and oracle documents must retain their frozen content identities.
 // Every case must meet upstream BF16 tolerance and repeat bitwise.
 func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contractRoot, stage string, output io.Writer) error {
+	return verifyMOSSTransformer(ctx, modelRoot, referenceRoot, contractRoot, stage, output, artifact.IdentifyFile)
+}
+
+func verifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contractRoot, stage string, output io.Writer, identify func(artifact.Kind, string) (artifact.ID, error)) (err error) {
 	if stage != "refinement" && stage != "joint" && stage != "denoiser" && stage != "sampling" && stage != "decoder" && stage != "conditioning-delta" && stage != "conditioning-math" && stage != "conditioning-attention" && stage != "conditioning-rotary" && stage != "conditioning-l2" && stage != "conditioning-model" && stage != "conditioning" && stage != "generation" {
 		return fmt.Errorf("MOSS stage %q must be refinement, joint, denoiser, sampling, decoder, conditioning-delta, conditioning-math, conditioning-attention, conditioning-rotary, conditioning-l2, conditioning-model, conditioning or generation", stage)
 	}
 	verify := func(path, digest string) error {
-		id, err := artifact.IdentifyFile(artifact.KindFile, path)
+		defer processmeasure.Stage(ctx, "file identity checked")()
+		id, err := identify(artifact.KindFile, path)
 		if err != nil {
 			return err
 		}
@@ -103,11 +110,15 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 	if err != nil {
 		return err
 	}
-	var contract struct {
-		Cases []struct {
-			Name     string
-			Artifact artifact.ID
+	type stageCase struct {
+		Name     string
+		Artifact artifact.ID
+		Tensors  struct {
+			Initial struct{ Shape []uint64 } `json:"initial_latents"`
 		}
+	}
+	var contract struct {
+		Cases      []stageCase
 		Comparison struct {
 			Tolerances map[string]mossStageTolerance `json:"dtype_tolerances"`
 		}
@@ -122,12 +133,24 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 		}
 	}
 	var runtime *graphruntime.ResidentSession
-	if stage != "generation" {
+	draws := mossDraws{root: modelRoot}
+	if stage == "generation" {
+		// Group the two square draws before the rectangle. The verified
+		// request still decides whether the resident decoder can be reused.
+		slices.SortStableFunc(contract.Cases, func(a, b stageCase) int {
+			return slices.Compare(b.Tensors.Initial.Shape, a.Tensors.Initial.Shape)
+		})
+		draws.profile, err = ResolveProfile(modelRoot)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, draws.Close()) }()
+	} else {
 		runtime, err = graphruntime.NewResidentSession(0)
 		if err != nil {
 			return err
 		}
-		defer runtime.Close()
+		defer func() { err = errors.Join(err, runtime.Close()) }()
 	}
 	if stage == "conditioning-model" || stage == "conditioning" {
 		return verifyMOSSConditioningModel(ctx, runtime, modelRoot, referenceRoot, stage == "conditioning", output)
@@ -159,6 +182,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			return err
 		}
 	}
+	var previous []*graphruntime.ResidentProgram
 	for _, c := range contract.Cases {
 		if !slices.Contains([]string{"full-english", "full-chinese-rectangle", "full-layout"}, c.Name) {
 			continue
@@ -193,7 +217,7 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			}
 			defer source.Close()
 			if stage == "generation" {
-				return verifyMOSSGeneration(ctx, modelRoot, c.Name, caseArtifact, source, contract.Comparison.Tolerances, output)
+				return draws.verifyMOSSGeneration(ctx, c.Name, caseArtifact, source, contract.Comparison.Tolerances, output)
 			}
 			if stage == "decoder" {
 				decoderRoot := referenceRoot
@@ -275,11 +299,18 @@ func VerifyMOSSTransformer(ctx context.Context, modelRoot, referenceRoot, contra
 			for _, name := range names {
 				outputs = append(outputs, named[name])
 			}
+			// Bind before releasing the previous graph, as in runRotarySampling.
+			// ResidentSession shares only matching source, name, type and shape.
+			bound := processmeasure.Stage(ctx, c.Name+" weights bound")
 			program, err := compileResidentWeights(ctx, runtime, "MOSS "+stage, filepath.Join(modelRoot, "transformer"), weights, nil, outputs...)
+			bound()
 			if err != nil {
 				return err
 			}
-			defer runtime.Release(program)
+			if err := handOver(runtime, &previous); err != nil {
+				return err
+			}
+			previous = append(previous, program)
 			for name, node := range inputs {
 				values, err := safetensors.ReadF32(source.Tensors[name])
 				if err != nil {

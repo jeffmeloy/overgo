@@ -2,11 +2,14 @@ package latentimage
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/graphruntime"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -40,12 +43,62 @@ func compactGeneratorFixture(t *testing.T) (string, *safetensors.Source) {
 }
 
 func TestMOSSProfileBindsSourcePolicy(t *testing.T) {
-	root, _ := compactGeneratorFixture(t)
+	root, source := compactGeneratorFixture(t)
 	profile, err := ResolveProfile(root)
 	testcheck.NoError(t, err)
 	if profile.Prompt.MaxTokens != 4096 || !profile.Prompt.EnableThinking || profile.Rotary == nil || profile.Rotary.Guidance != 3 || profile.Rotary.SpatialScale != 16 || profile.Sampling.DefaultSteps != 50 {
 		t.Fatal("source policy differs")
 	}
+	t.Run("reset", func(t *testing.T) {
+		request := Request{Prompt: "blue cube", NegativePrompt: "red", Height: 32, Width: 48, Steps: 3, Seed: 42}
+		// Reset configures the schedule on the host. No device is opened.
+		g := &Generator{modelDir: root, profile: profile, request: request, completed: true,
+			rotary: &rotaryGeneration{runtime: new(graphruntime.ResidentSession), transformer: testcheck.Must(ReadRotaryTransformer(root))(t)}}
+		draws := mossDraws{root: root, profile: profile, generator: g}
+		other := draws
+		other.root = "another checkpoint"
+		if other.compatible(request) {
+			t.Fatal("reused another checkpoint")
+		}
+		other = draws
+		other.profile.ID = artifact.ID{}
+		if other.compatible(request) {
+			t.Fatal("reused another profile")
+		}
+		for _, change := range []func(*Request){
+			func(r *Request) { r.Width++ }, func(r *Request) { r.Height++ },
+			func(r *Request) { r.Seed++ }, func(r *Request) { r.EightBitAttention = true },
+		} {
+			other := request
+			change(&other)
+			if draws.compatible(other) {
+				t.Fatalf("reused a draw for %+v", other)
+			}
+		}
+		g.request.Prompt = "previous prompt"
+		g.schedule = testcheck.Must(profile.rotarySchedule(t.Context(), request))(t)
+		g.schedule.Sigmas[0] = 0
+		check := mossGenerationCheck{name: "rectangle", prefix: "rectangle.", source: source,
+			id:         testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(root, "reference.safetensors")))(t),
+			tolerances: map[string]mossStageTolerance{"F32": {}}, report: json.NewEncoder(io.Discard), first: make(map[string]mossComparison)}
+		compare := func() error {
+			values := make([]float32, len(g.schedule.Sigmas))
+			for i, sigma := range g.schedule.Sigmas {
+				values[i] = float32(sigma)
+			}
+			return check.observe("schedule.sigmas", values)
+		}
+		if err := compare(); err == nil || !strings.Contains(err.Error(), "violates frozen comparison in rectangle/schedule.sigmas") {
+			t.Fatalf("corrupt sigmas did not fail their comparison: %v", err)
+		}
+		if !draws.compatible(request) || testcheck.Must(draws.next(t.Context(), request))(t) != g || g.request.Prompt != request.Prompt {
+			t.Fatal("reset lost the warm session or the next prompt")
+		}
+		testcheck.NoError(t, compare())
+		if _, err := draws.next(t.Context(), request); err == nil {
+			t.Fatal("reused an unfinished draw")
+		}
+	})
 	path := filepath.Join(root, "tokenizer", "chat_template.jinja")
 	if err = os.WriteFile(path, []byte("b{{ messages[0]['content'] }}"), 0600); err != nil {
 		t.Fatal(err)

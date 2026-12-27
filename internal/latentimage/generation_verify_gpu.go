@@ -12,11 +12,54 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/processmeasure"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 )
 
-func verifyMOSSGeneration(ctx context.Context, root, name string, id artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
+// mossDraws belongs to one pinned checkpoint and profile. The decoder graph
+// is fixed by the canvas. Reset configures each request and sampling rebuilds
+// its graphs with that request's prompt, adapter and control inputs.
+type mossDraws struct {
+	root      string
+	profile   Profile
+	generator *Generator
+}
+
+func (d *mossDraws) Close() error {
+	g := d.generator
+	d.generator = nil
+	return g.Close()
+}
+
+func (d *mossDraws) compatible(request Request) bool {
+	g := d.generator
+	return g != nil && g.modelDir == d.root && g.profile.ID == d.profile.ID &&
+		g.request.Width == request.Width && g.request.Height == request.Height &&
+		g.request.Seed == request.Seed && g.request.EightBitAttention == request.EightBitAttention
+}
+
+func (d *mossDraws) next(ctx context.Context, request Request) (*Generator, error) {
+	if d.compatible(request) {
+		defer processmeasure.Stage(ctx, "generator reset")()
+		if err := d.generator.Reset(ctx, request); err != nil {
+			return nil, err
+		}
+		return d.generator, nil
+	}
+	if err := d.Close(); err != nil {
+		return nil, err
+	}
+	defer processmeasure.Stage(ctx, "generator loaded")()
+	g, err := LoadGenerator(ctx, d.root, d.profile, request)
+	if err != nil {
+		return nil, err
+	}
+	d.generator = g
+	return g, nil
+}
+
+func (d *mossDraws) verifyMOSSGeneration(ctx context.Context, name string, id artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
 	metadata := map[string]string{}
 	for _, m := range source.Metadata {
 		metadata = m
@@ -33,32 +76,32 @@ func verifyMOSSGeneration(ctx context.Context, root, name string, id artifact.ID
 	if err != nil {
 		return err
 	}
-	return compareGeneration(ctx, root, name, "", request, id, source, tolerances, output)
+	return d.compareGeneration(ctx, name, "", request, id, source, tolerances, output)
 }
 
-func compareGeneration(ctx context.Context, root, name, prefix string, request Request, id artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
-	profile, err := ResolveProfile(root)
-	if err != nil {
-		return err
-	}
-	generator, err := LoadGenerator(ctx, root, profile, request)
-	if err != nil {
-		return err
-	}
-	defer generator.Close()
+func (d *mossDraws) compareGeneration(ctx context.Context, name, prefix string, request Request, id artifact.ID, source *safetensors.Source, tolerances map[string]mossStageTolerance, output io.Writer) error {
+	defer processmeasure.Stage(ctx, name)()
 	check := mossGenerationCheck{
 		name: name, prefix: prefix, id: id, source: source, tolerances: tolerances,
 		report: json.NewEncoder(output), first: make(map[string]mossComparison),
 	}
+	defer func() {
+		if d.generator != nil {
+			d.generator.observe = nil
+		}
+	}()
+	observe := func(boundary string, actual []float32) error {
+		defer processmeasure.Stage(ctx, "generation boundaries compared")()
+		return check.observe(boundary, actual)
+	}
 	var imageHash [sha256.Size]byte
 	for pass := range tensor.PairedExtent {
-		if pass != 0 {
-			if err = generator.Reset(ctx, request); err != nil {
-				return err
-			}
+		generator, err := d.next(ctx, request)
+		if err != nil {
+			return err
 		}
 		check.pass = pass
-		generator.observe = check.observe
+		generator.observe = observe
 		session, e := generator.prepare(ctx, request)
 		if e != nil {
 			return e

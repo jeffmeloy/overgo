@@ -85,7 +85,7 @@ func (st *Studio) wardrobeFrames(ctx context.Context, dir string, e wardrobeEdit
 			if min(top, right, bottom, left) < 0 {
 				continue
 			}
-			c := clothSample(cloth, left/(left+right), top/(top+bottom))
+			c := sampleCutout(cloth, left/(left+right), top/(top+bottom))
 			out.SetNRGBA(x, y, c)
 			if light < 0 {
 				weight += int64(c.A)
@@ -143,8 +143,8 @@ func (q garmentPose) projection() ([4]garmentEdge, error) {
 }
 
 // Interpolate premultiplied colours to keep transparent cutout edges
-// from bleeding into the fabric. The compositor needs straight alpha.
-func clothSample(pic *image.RGBA, u, v float64) color.NRGBA {
+// from bleeding into the picture. The compositor needs straight alpha.
+func sampleCutout(pic *image.RGBA, u, v float64) color.NRGBA {
 	axis := func(t float64, n int) (int, int, float64) {
 		p := max(0, t*float64(n)-media.RasterSampleCenter)
 		return int(p), min(int(p)+1, n-1), p - float64(int(p))

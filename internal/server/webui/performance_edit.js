@@ -7,7 +7,8 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
   const { duration, currentTime: origin } = picture;
   const visible = keys.filter(k => !k.occluded);
   const speakers = Object.keys(portraits).filter(id => portraits[id].file);
-  const person = menu("Person editor", [["character", "Frontal portrait overlay"]], "Aligned take");
+  const person = menu("Person editor", [["character", "Frontal portrait overlay"],
+    ...(boxed ? [["hold", "Hold tracked region"]] : [])], "Aligned take");
   const wardrobe = menu("Wardrobe editor", [...(boxed ? [["boxes", "Fit to tracked boxes"]] : []),
     ["corners", "Mark four corners per pose"]], "Aligned take");
   person.onchange = wardrobe.onchange = showMethod;
@@ -26,7 +27,10 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
     if (transfer.hidden) person.value = "";
     if (clothing.hidden) wardrobe.value = "";
     host.replaceChildren();
-    prepare = person.value ? character() : wardrobe.value ? clothes() : null;
+    if (person.value === "hold") {
+      host.append(note("The first visible box supplies the picture. Move the box with the subject and leave a little space for soft edges. Hidden frames and protected areas keep the original footage."));
+      prepare = ask => { ask.hold = true; };
+    } else prepare = person.value ? character() : wardrobe.value ? clothes() : null;
     return !!prepare;
   }
 

@@ -11,6 +11,7 @@ function editMethod(request) {
       e.scale > 1 && e.scale + "× " + e.upscale_level, e.sharpen && "Sharpen"].filter(Boolean).join(" · ");
     return "Lanczos · " + e.scale + "×";
   }
+  if (request?.hold) return "Hold tracked region";
   if (request?.character) return "Frontal portrait overlay";
   if (request?.wardrobe) return "Garment warp";
   if (request?.candidate) return "Aligned take composite";
@@ -242,7 +243,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     const error = performance?.prepare(ask);
     if (error) { status.textContent = error; return; }
-    const input = ask.character || ask.enhance ? null : ask.wardrobe ? performance.garment : recipe ? replacement : take;
+    const input = ask.character || ask.enhance || ask.hold ? null : ask.wardrobe ? performance.garment : recipe ? replacement : take;
     const picked = input && !input.fields.hidden && input.file.files[0];
     let asset = input && !input.fields.hidden && input.saved.value;
     if (input && !recipe && !picked && !asset) {
@@ -260,7 +261,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
         instruction: text, replacement: asset || undefined };
       else if (ask.wardrobe) ask.wardrobe.garment = asset;
       else if (input) ask.candidate = asset;
-      const title = ask.enhance ? editMethod(ask) : recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
+      const title = ask.enhance || ask.hold ? editMethod(ask) : recipe ? text : ask.character?.presenter || picked?.name || input.saved.selectedOptions[0].text;
       const result = await api.post("/bookstudio/alternate", ask, { signal });
       if (preview.isConnected && !signal.aborted) compare(result, title, null, ask);
     } catch (err) {

@@ -39,7 +39,7 @@ func TestAlternateKeepsTheUnselectedPictureAndSound(t *testing.T) {
 	film := m.create(f)
 	preview := func(s TrackedSelection, candidate artifact.ID, background bool) []byte {
 		t.Helper()
-		id := testcheck.Must(m.alternate(ctx, askAlternate{Film: film.ID, Revision: film.Revision, Source: s.Source, Candidate: candidate, Background: background}))(t)
+		id := testcheck.Must(m.alternate(ctx, askAlternate{Film: film.ID, Revision: film.Revision, Source: s.Source, Candidate: candidate, Background: background, Hold: !candidate.Valid()}))(t)
 		data, _, err := m.file(ctx, id)
 		testcheck.NoError(t, err)
 		return data
@@ -50,18 +50,24 @@ func TestAlternateKeepsTheUnselectedPictureAndSound(t *testing.T) {
 	}
 	candidate := m.keep(b, media.MP4MediaType)
 	got := preview(mov, candidate, false)
+	held := preview(mov, artifact.ID{}, false)
 	decode := func(data []byte) []image.Image {
 		return testcheck.Must(media.DecodeEncodedVideo(ctx, data, "", frames, frames))(t)
 	}
 	base, edit, out, background := decode(a), decode(b), decode(got), decode(preview(mov, candidate, true))
-	if len(out) != frames || len(background) != frames {
-		t.Fatalf("got %d subject and %d background frames", len(out), len(background))
+	pause := decode(held)
+	if len(out) != frames || len(background) != frames || len(pause) != frames {
+		t.Fatalf("got %d subject, %d background and %d held frames", len(out), len(background), len(pause))
 	}
 	for i, img := range out {
 		for y := range clipHeight {
 			for x := range clipWidth {
 				want, behind := base[i], base[i]
-				if i >= 6 && i < 12 || i >= 18 && i < 21 {
+				visible := i >= 6 && i < 12 || i >= 18 && i < 21
+				if (!visible || i == 6 || x >= clipWidth/2) && pause[i].At(x, y) != base[i].At(x, y) {
+					t.Fatalf("hold changed protected pixel at frame %d (%d,%d)", i, x, y)
+				}
+				if visible {
 					if x < clipWidth/2 {
 						want = edit[i]
 					} else {
@@ -83,7 +89,8 @@ func TestAlternateKeepsTheUnselectedPictureAndSound(t *testing.T) {
 		testcheck.Must(ffmpeg(ctx, dir, "-i", "clip.mp4", "-map", "0:a", "-c:a", "copy", "-f", "adts", "sound.aac"))(t)
 		return testcheck.Must(os.ReadFile(filepath.Join(dir, "sound.aac")))(t)
 	}
-	if !bytes.Equal(sound(a), sound(got)) || m.film(film.ID).Revision != film.Revision {
+	original := sound(a)
+	if !bytes.Equal(original, sound(got)) || !bytes.Equal(original, sound(held)) || m.film(film.ID).Revision != film.Revision {
 		t.Fatal("a preview changed the soundtrack or the project")
 	}
 }

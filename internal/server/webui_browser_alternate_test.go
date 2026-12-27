@@ -515,6 +515,24 @@ func TestWebUIBrowserStudioTrackedEdits(t *testing.T) {
 	if !reflect.DeepEqual(film().Production, first.Production) {
 		t.Fatal("undo did not restore the original comparison")
 	}
+	// The square moves out of the last box. Carry its original red pixels
+	// there, without painting over the moving hand or the hidden interval.
+	check(`(set("Alternate kind","person"),set("Person editor","hold"),set("Alternate name","Pause"),
+  !laneShown(get("Edited file")) && (press("Preview alternate"),true))`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Hold tracked region" && seekPair(250)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-.75)<.001`)
+	check(`same(42,48) && same(120,48) && seekPair(400)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-1.2)<.001`)
+	check(`same(60,48) && seekPair(700)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-2.1)<.001`)
+	check(`rgb(pair()[1],80,48)[0]>200 && !same(80,48) && same(105,48) && (press("Accept alternate"),true)`)
+	settle(`has("Compare Pause · Library")`)
+	check(`(press("Undo the last change"),true)`)
+	settle(`has("Compare Sunset · Library") && !has("Compare Pause · Library")`)
+	if !reflect.DeepEqual(film().Production, first.Production) || len(ws.executed) != 0 {
+		t.Fatal("holding a region ran a model or lost the original edit")
+	}
 	// A movie imported without a book has no saved cast or presenter card.
 	check(`(set("Alternate kind","person"),set("Person editor","character"),set("New presenter name","Visitor"),
   attachStudio(panel,"New portrait","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),

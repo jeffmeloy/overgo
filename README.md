@@ -681,6 +681,14 @@ hold too. In a 16-second whisper test the hold removed four early mouth
 openings, but the head jumped when motion resumed. Choosing an earlier
 closed-mouth frame with a closer head position reduced the jump.
 
+To keep a blink or head movement, hold just the mouth. On a closed-mouth
+frame, draw a **Box** around the lips with a little space on each side.
+End the selection before speech resumes. Move the box at keyframes as the
+face moves. Under **Person**, choose **Hold tracked region** and **Preview
+alternate**. The first visible box supplies the pixels. Hidden frames and
+protected areas keep the original footage. Check the edges and the return
+to speech before accepting. The edit keeps the audio and runs no model.
+
 On one generated portrait at 24 fps, we rendered the same phrase twice
 with H3, then repeated both takes with a closed-lips cue during silence.
 With the phrase delayed by 30 frames, the cue reduced visible mouth

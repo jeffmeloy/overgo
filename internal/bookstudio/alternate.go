@@ -29,6 +29,7 @@ type askAlternate struct {
 	Source     artifact.ID             `json:"source"`
 	Background bool                    `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
 	Candidate  artifact.ID             `json:"candidate,omitzero" says:"An already aligned take."`
+	Hold       bool                    `json:"hold,omitzero" says:"Carry the first visible selection through its tracked boxes, leaving the rest of the video in motion."`
 	Enhance    *media.StillEnhancement `json:"enhance,omitzero" says:"Preview cleanup, enlargement or detail synthesis on the current project image."`
 	Object     *objectEdit             `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
 	Character  *characterEdit          `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
@@ -38,7 +39,7 @@ type askAlternate struct {
 func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 	s := find(p.Selections, func(s *TrackedSelection) bool { return s.Source == ask.Source })
 	choices := 0
-	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil, ask.Enhance != nil} {
+	for _, supplied := range []bool{ask.Candidate.Valid(), ask.Object != nil, ask.Character != nil, ask.Wardrobe != nil, ask.Enhance != nil, ask.Hold} {
 		if supplied {
 			choices++
 		}
@@ -50,11 +51,11 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		return nil, validateEnhancement(*e)
 	}
 	whole := ask.Object.wholeImage()
-	if ask.Background && (whole || ask.Character != nil || ask.Wardrobe != nil) {
+	if ask.Background && (whole || ask.Character != nil || ask.Wardrobe != nil || ask.Hold) {
 		return nil, errors.New("choose an aligned take or a masked object editor for the background")
 	}
 	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !whole) {
-		return nil, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
+		return nil, errors.New("choose a saved selection and one edit or aligned take")
 	}
 	if whole {
 		e := ask.Object
@@ -69,6 +70,11 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		}
 	} else if err := s.check(); err != nil {
 		return nil, err
+	}
+	if ask.Hold && (s.Still || slices.ContainsFunc(s.Keys, func(k MaskKeyframe) bool {
+		return !k.Occluded && k.Strokes[0].Tool != "box"
+	})) {
+		return nil, errors.New("to hold a region, start each visible video mask with a box")
 	}
 	if e := ask.Object; e != nil && e.Remove && (e.ColorOnly || e.Replacement.Valid()) {
 		return nil, errors.New("guided removal takes an editor without a replacement picture")
@@ -246,12 +252,14 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		masks := &maskStream{selection: s, shape: shape, end: shape.Frames}
 		args := []string{"-i", "source.mp4"}
 		format, inputs := "gray", "[1:v]"+align+"format=yuv420p[b];[2:v]"
-		if ask.Character != nil || ask.Wardrobe != nil {
+		if ask.Character != nil || ask.Wardrobe != nil || ask.Hold {
 			if shape.Width > artifact.MaxContentBytes/4/shape.Height {
 				return errors.New("choose an RGBA canvas that fits one file")
 			}
 			var closeInput func()
-			if ask.Character != nil {
+			if ask.Hold {
+				err = masks.hold(ctx, dir)
+			} else if ask.Character != nil {
 				closeInput, err = st.characterFrames(ctx, f, dir, *ask.Character, masks)
 			} else {
 				closeInput, err = st.wardrobeFrames(ctx, dir, *ask.Wardrobe, masks)
@@ -259,7 +267,9 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 			if err != nil {
 				return err
 			}
-			defer closeInput()
+			if closeInput != nil {
+				defer closeInput()
+			}
 			format, inputs = "rgba", "[1:v]split[pic][alpha];[pic]format=yuv420p[b];[alpha]alphaextract,"
 		} else {
 			if err := os.WriteFile(filepath.Join(dir, "edited.mp4"), edited, 0600); err != nil {
@@ -267,7 +277,13 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 			}
 			args = append(args, "-i", "edited.mp4")
 		}
-		graph := "[0:v]format=yuv420p[a];" + inputs + "split[full][half];[half]scale=iw/2:ih/2:flags=area,format=gray,lut=y='if(eq(val,255),255,0)'[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
+		const half = "scale=iw/2:ih/2:flags=area,format=gray"
+		chroma := half + ",lut=y='if(eq(val,255),255,0)'"
+		if ask.Hold {
+			// Match the soft luma edge only where all four pixels are selected.
+			chroma = "split[alpha][cover];[alpha]" + half + "[soft];[cover]lut=y='if(gt(val,0),255,0)'," + half + "[covered];[soft][covered]blend=all_expr='if(eq(B,255),A,0)'"
+		}
+		graph := "[0:v]format=yuv420p[a];" + inputs + "split[full][half];[half]" + chroma + "[chroma];[full][chroma]mergeplanes=0x001010:yuv420p[m];[a][b][m]maskedmerge[v]"
 		args = append(args, "-f", "rawvideo", "-pix_fmt", format, "-video_size", fmt.Sprintf("%dx%d", shape.Width, shape.Height), "-framerate", strconv.Itoa(shape.FPS), "-i", "pipe:0", "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:a", "copy", "-c:v", "libx264", "-crf", "0", "alternate.mp4")
 		_, err := ffmpegInput(ctx, dir, masks, args...)
 		if err != nil {
@@ -315,6 +331,62 @@ func (m *maskStream) Read(p []byte) (int, error) {
 	n := copy(p, m.pixels)
 	m.pixels = m.pixels[n:]
 	return n, nil
+}
+
+// Use one frame of the same take. Neither a protected hand in the source
+// nor a later foreground stroke may become part of the held picture.
+func (m *maskStream) hold(ctx context.Context, dir string) error {
+	g := m.shape
+	first, end := m.selection.visibleFrames(g.Frames)
+	if first+1 >= end {
+		return errors.New("select at least two visible frames to hold")
+	}
+	mask, box := m.selection.raster(float64(first)/float64(g.Frames), g.Width, g.Height)
+	if box.Empty() {
+		return errors.New("choose a visible box on the first frame")
+	}
+	filter := fmt.Sprintf("select=eq(n\\,%d),format=rgba,crop=%d:%d:%d:%d", first, box.Dx(), box.Dy(), box.Min.X, box.Min.Y)
+	var raw bytes.Buffer
+	if err := decodeSource(ctx, dir, &raw, filter, 1, "rgba", 4*box.Dx()*box.Dy()); err != nil {
+		return err
+	}
+	patch := &image.RGBA{Pix: raw.Bytes(), Stride: 4 * box.Dx(), Rect: box.Sub(box.Min)}
+	for y := range box.Dy() {
+		for x := range box.Dx() {
+			if mask.AlphaAt(box.Min.X+x, box.Min.Y+y).A == 0 {
+				i := patch.PixOffset(x, y)
+				clear(patch.Pix[i : i+4])
+			}
+		}
+	}
+	out := image.NewNRGBA(mask.Rect)
+	used := false
+	m.render = func(mask *image.Alpha, target image.Rectangle) ([]byte, error) {
+		clear(out.Pix)
+		if m.index > first {
+			w, h := target.Dx(), target.Dy()
+			// Fade the outer sixth into moving skin, inside the selection.
+			border := max(1, min(w, h)/6)
+			for y := range h {
+				for x := range w {
+					at := target.Min.Add(image.Pt(x, y))
+					if mask.AlphaAt(at.X, at.Y).A == 0 {
+						continue
+					}
+					c := sampleCutout(patch, (float64(x)+media.RasterSampleCenter)/float64(w), (float64(y)+media.RasterSampleCenter)/float64(h))
+					edge := min(x, y, w-1-x, h-1-y)
+					c.A = uint8(int(c.A) * min(edge, border) / border)
+					out.SetNRGBA(at.X, at.Y, c)
+					used = used || c.A != 0
+				}
+			}
+		}
+		if !used && m.index+1 == end {
+			return nil, errors.New("select a visible region to hold across frames")
+		}
+		return out.Pix, nil
+	}
+	return nil
 }
 
 func (stream *maskStream) decodePerformance(ctx context.Context, dir string, sink io.Writer, filter string, count int) error {

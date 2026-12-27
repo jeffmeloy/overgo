@@ -12,6 +12,19 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "stereo-difference",
+          "title": "Let a presenter follow the difference between stereo channels when the backing is identical.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
+          "files": [
+            "README.md",
+            "internal/bookstudio/recording.go",
+            "internal/bookstudio/recording_test.go",
+            "internal/server/webui/performance.js",
+            "internal/server/webui_browser_speaker_turns_test.go"
+          ],
+          "rationale": "On the paired speech control, subtracting the same background from both channels recovers the one-sided whisper and cancels its leading interference. It also erases a centered speaker. Offer this only by choice on stereo throughout. Keep headroom, timing, source mix, guide audition and removal. Reject complete cancellation. Test a shared signal and reload. This cannot select a speaker automatically or qualify the mixed-track guide."
+        },
+        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",

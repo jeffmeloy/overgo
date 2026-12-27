@@ -1205,7 +1205,7 @@ func (l *landing) vet(ctx context.Context) error {
 // of its tests, 97.1 of the test stages' 186.8 minutes on 2026-12-09 behind single GPU model tests (no-test-turn,
 // SQA-732).
 func (l *landing) test(ctx context.Context) error {
-	output, err := l.goTestsWith(ctx, "test", nil, []string{"./..."})
+	output, err := l.goTests(ctx, "test", []string{"./..."})
 	if err != nil {
 		return err
 	}
@@ -1291,12 +1291,6 @@ func testFailure(output string, err error) error {
 	return err
 }
 
-// goTests runs go test once with each set of arguments, a run with none skipped, and says which packages ran rather
-// than replayed over them all, under the stage's name; it returns what the runs said.
-func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (string, error) {
-	return l.goTestsWith(ctx, stage, nil, runs...)
-}
-
 // Cancel at the package failure, after go test has emitted the failing
 // tests and their diagnostics. A single test failure can precede cleanup.
 type packageFailure struct {
@@ -1327,8 +1321,19 @@ func (f *packageFailure) Write(p []byte) (int, error) {
 	return size, nil
 }
 
-// goTestsWith is goTests with settings added to the gate's test environment.
-func (l *landing) goTestsWith(ctx context.Context, stage string, settings []string, runs ...[]string) (_ string, err error) {
+// runGoTests cancels one go command as soon as a package reports failure.
+func (l *landing) runGoTests(ctx context.Context, environment, arguments []string) (string, error) {
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	output, err := l.runMirrored(run, &packageFailure{cancel: cancel}, l.stageRoot(), environment, "go", append([]string{"test", "-json"}, arguments...)...)
+	if err != nil {
+		return "", testFailure(output, err)
+	}
+	return output, nil
+}
+
+// goTests runs each set of arguments and reports which packages ran rather than replayed over them all.
+func (l *landing) goTests(ctx context.Context, stage string, runs ...[]string) (_ string, err error) {
 	gateTemp, err := HoldGateTemp(nil)
 	if err != nil {
 		return "", err
@@ -1345,17 +1350,19 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 		return "", err
 	}
 	environment = append(environment, envsetting.TreeIdentity+"="+tree)
-	environment = append(environment, settings...)
 	var outputs strings.Builder
 	for _, arguments := range runs {
 		if len(arguments) == 0 {
 			continue
 		}
-		run, cancel := context.WithCancel(ctx)
-		output, err := l.runMirrored(run, &packageFailure{cancel: cancel}, l.stageRoot(), environment, "go", append([]string{"test", "-json"}, arguments...)...)
-		cancel()
+		var output string
+		if stage == "test" && slices.Equal(arguments, []string{"./..."}) {
+			output, err = l.hostTests(ctx, environment)
+		} else {
+			output, err = l.runGoTests(ctx, environment, arguments)
+		}
 		if err != nil {
-			return "", testFailure(output, err)
+			return "", err
 		}
 		outputs.WriteString(output)
 		passed, err := passedTests(output)

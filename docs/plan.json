@@ -12,17 +12,6 @@
       "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
       "steps": [
         {
-          "id": "host-scratch",
-          "title": "Compare the same uncached host tests on disk and in bounded memory before changing the gate temporary directory.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestHostScratchHonorsSpaceCleanupAndFallback$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestGateSweepPreservesLiveScratch$'",
-          "files": [
-            "internal/landing",
-            "internal/processcontrol",
-            "cmd/loop"
-          ],
-          "rationale": "Interleave equivalent uncached host stages on disk and bounded memory. Isolate fsync from compile and cache effects using validate, audioparity, hfconvert, speechrecognition and trainingworkflow with repoanalysis as a read control. Compare peak bytes and wall. Require the same packages, cases, results and warm cache hits. If faster, use existing cleanup outside the /tmp quota. Test low space, concurrent users, interruption and disk selection before launch. Keep durability cases on disk."
-        },
-        {
           "id": "playback-clock",
           "title": "Keep avatar playback correctness deterministic and publish observed delivery rate and lateness separately.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarPlaybackClock$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAvatarPlaybackDeadlines$'",
@@ -178,8 +167,7 @@
           "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure.",
           "depends_on": [
             "commit-pace/playback-clock",
-            "browser-and-host-pace/browser-cost",
-            "commit-pace/host-scratch"
+            "browser-and-host-pace/browser-cost"
           ]
         },
         {
@@ -191,10 +179,7 @@
             "cmd/evaluate",
             "internal/repoanalysis"
           ],
-          "rationale": "Remeasure after scratch changes. Price slow serial landing cases first. Pass configuration directly where t.Setenv prevents isolation. Use t.Parallel, t.TempDir, t.Cleanup and testing/synctest for independent host cases and deterministic lease tests. Keep truly shared state serial. Compare shuffled and race runs under real contention. Extend the existing suite. Change evaluate only if its host wall still matters.",
-          "depends_on": [
-            "commit-pace/host-scratch"
-          ]
+          "rationale": "Remeasure after scratch changes. Price slow serial landing cases first. Pass configuration directly where t.Setenv prevents isolation. Use t.Parallel, t.TempDir, t.Cleanup and testing/synctest for independent host cases and deterministic lease tests. Keep truly shared state serial. Compare shuffled and race runs under real contention. Extend the existing suite. Change evaluate only if its host wall still matters."
         },
         {
           "id": "whole-tree",
@@ -224,7 +209,6 @@
           "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers.",
           "depends_on": [
             "commit-pace/readme-input",
-            "commit-pace/host-scratch",
             "verification-scope/registry-reach"
           ]
         }

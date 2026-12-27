@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
 	"overgo/internal/processlock"
 )
@@ -98,9 +100,15 @@ func SweepGateTemp(base []string) (dir string, removed int, err error) {
 		return dir, 0, err
 	}
 	defer func() { err = errors.Join(err, lock.Close()) }()
+	removed, err = emptyGateTemp(dir)
+	return dir, removed, err
+}
+
+// emptyGateTemp removes a stopped run's entries with the directory held exclusively.
+func emptyGateTemp(dir string) (removed int, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return dir, 0, err
+		return 0, err
 	}
 	for _, entry := range entries {
 		if removeErr := os.RemoveAll(filepath.Join(dir, entry.Name())); removeErr != nil {
@@ -109,7 +117,7 @@ func SweepGateTemp(base []string) (dir string, removed int, err error) {
 		}
 		removed++
 	}
-	return dir, removed, err
+	return removed, err
 }
 
 // gateTempLock is the lock of the gate's folder dir: beside it, since a sweep removes what is inside.
@@ -128,9 +136,34 @@ func gateTempDir(base []string) (string, error) {
 	if err := dataroot.Admit(root); err != nil {
 		return "", err
 	}
-	dir := filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName)
+	dir, err := filepath.Abs(filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName))
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return "", fmt.Errorf("land: the gate's temporary folder %s cannot be made in the data root: %w", dir, err)
 	}
-	return dir, nil
+	return dir, outsideCheckout(dir)
+}
+
+// outsideCheckout keeps fixture roots out of every repository: TrunkOf on a bare t.TempDir
+// inside one would let a test write the enclosing checkout's real lane records.
+func outsideCheckout(dir string) error {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{dir, real} {
+		trunk, err := gitauthority.TrunkCheckout(context.Background(), path)
+		if err != nil {
+			return err
+		}
+		if trunk != "" {
+			return fmt.Errorf("land: temporary folder %s is inside a checkout; set %s outside Git", dir, dataroot.Env)
+		}
+		if dir == real {
+			break
+		}
+	}
+	return nil
 }

@@ -93,7 +93,7 @@ func trainTabular(ctx context.Context, flags *flag.FlagSet, args []string) error
 	if *proof {
 		return reportProof(os.Stdout, result)
 	}
-	return reportVerdict(os.Stdout, result)
+	return reportJudged(ctx, store, os.Stdout, result)
 }
 
 // trainTableObjective fine-tunes the TabFM head a registered

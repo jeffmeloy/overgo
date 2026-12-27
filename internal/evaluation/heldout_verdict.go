@@ -19,15 +19,15 @@ import (
 
 const (
 	heldoutVerdictMediaType = "application/vnd.overgo.heldout-verdict+json"
-	// heldoutVerdictSchema's second version binds the trained output and the
+	// HeldoutVerdictSchema's second version binds the trained output and the
 	// exact evaluation inputs; a first-version verdict names neither, so it
 	// identifies no trained result and is not read.
-	heldoutVerdictSchema = "overgo/heldout-verdict/v2"
+	HeldoutVerdictSchema = "overgo/heldout-verdict/v2"
 )
 
 var heldoutVerdictCodec = sync.OnceValue(func() artifact.DocumentCodec[heldoutVerdict] {
 	return artifact.JSONDocumentCodec(
-		"held-out verdict", artifact.KindEvaluation, heldoutVerdictMediaType, heldoutVerdictSchema,
+		"held-out verdict", artifact.KindEvaluation, heldoutVerdictMediaType, HeldoutVerdictSchema,
 		canonicalizeHeldoutVerdict, func(value heldoutVerdict) artifact.ID { return value.ID },
 		func(value *heldoutVerdict, id artifact.ID) { value.ID = id },
 	)
@@ -315,6 +315,14 @@ func (verdict heldoutVerdict) ReadGain(baseline, candidate HeldoutReport) Heldou
 		gain += delta / float64(len(trained))
 		groups[record.Group] += delta
 	}
+	signs := groupSigns(groups)
+	detectable := gainDeviates * meanError(differences)
+	return HeldoutGain{Gain: gain, Detectable: detectable, Cases: len(trained), Signs: signs,
+		Supported: gain > detectable && signs.Tail <= gainTail}
+}
+
+// Each group's net supplies one sign, whatever its number of cases.
+func groupSigns[T float64 | int64](groups map[string]T) tensorstats.PairedBinary {
 	var wins, losses, ties uint64
 	for _, delta := range groups {
 		switch {
@@ -326,10 +334,7 @@ func (verdict heldoutVerdict) ReadGain(baseline, candidate HeldoutReport) Heldou
 			ties++
 		}
 	}
-	signs := tensorstats.ExactPairedBinary(wins, losses, ties)
-	detectable := gainDeviates * meanError(differences)
-	return HeldoutGain{Gain: gain, Detectable: detectable, Cases: len(trained), Signs: signs,
-		Supported: gain > detectable && signs.Tail <= gainTail}
+	return tensorstats.ExactPairedBinary(wins, losses, ties)
 }
 
 // Batch stages the verdict with lineage to the objective, view, plan,
@@ -489,6 +494,7 @@ func meanError(records []RecordScore) float64 {
 // session published, and the declared metric's value for the base model and
 // for the trained one, over all records and record by record.
 type HeldoutVerdictFacts struct {
+	Retention                                     Retention
 	Objective, Plan, Inputs, Observation, Trained artifact.ID
 	Metric                                        trainingprogram.EvaluationMetric
 	Direction                                     runrecord.Direction
@@ -513,6 +519,7 @@ func ReadHeldoutVerdict(ctx context.Context, reader artifact.Reader, id artifact
 		return HeldoutVerdictFacts{}, err
 	}
 	return HeldoutVerdictFacts{
+		Retention: verdict.retention(objective.Name, reports[0], reports[1]),
 		Objective: verdict.Objective, Plan: verdict.Plan, Inputs: verdict.Inputs, Observation: verdict.Observation, Trained: verdict.Trained,
 		Metric: verdict.Metric, Direction: verdict.Direction, BaselineValue: verdict.BaselineValue, CandidateValue: verdict.CandidateValue,
 		BaselineScores: reports[0].RecordScores(), CandidateScores: reports[1].RecordScores(),

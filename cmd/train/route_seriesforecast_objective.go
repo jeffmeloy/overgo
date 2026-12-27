@@ -83,7 +83,7 @@ func runObjective(ctx context.Context, storeRoot, alias, modelDir, out string, s
 	if err != nil {
 		return err
 	}
-	return reportVerdict(os.Stdout, result)
+	return reportJudged(ctx, store, os.Stdout, result)
 }
 
 // objectiveExamples materializes both of the objective's memberships with the

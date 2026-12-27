@@ -38,24 +38,24 @@ func HeadsItsMeasure(protocol string) bool {
 	return protocol != apart+withoutDemonstrations && protocol != apart+gluedLetters
 }
 
-// mmluProPrefix reads a plan's case profile as MMLU-Pro's: the demonstrations
-// every question follows, and whether the profile is MMLU-Pro's at all.
-func mmluProPrefix(profile artifact.Content) (prefix string, mmluPro bool, err error) {
+// profileSource reads the suite name and, for MMLU-Pro, its demonstrations.
+func profileSource(profile artifact.Content) (source, prefix string, mmluPro bool, err error) {
 	var suite struct {
+		Source string `json:"source"`
 		Kind   string `json:"kind"`
 		Schema string `json:"schema"`
 		Prefix string `json:"prefix"`
 	}
 	if err := json.Unmarshal(profile.Data, &suite); err != nil {
-		return "", false, fmt.Errorf("evaluation: the suite %s: %w", profile.Descriptor.ID, err)
+		return "", "", false, fmt.Errorf("evaluation: the suite %s: %w", profile.Descriptor.ID, err)
 	}
 	if suite.Kind != MultipleChoiceKind || suite.Schema != mmluProSchema {
-		return "", false, nil
+		return suite.Source, "", false, nil
 	}
-	return suite.Prefix, true, nil
+	return suite.Source, suite.Prefix, true, nil
 }
 
-// scoredGlued reports whether a likelihood scoring of MMLU-Pro (mmluProPrefix)
+// scoredGlued reports whether a likelihood scoring of MMLU-Pro (profileSource)
 // under scorer glued each option letter to the answer cue: a scorer that
 // names no method, which is every likelihood plan of that task
 // bound before the delimiter was. Such a record is not a reading of the

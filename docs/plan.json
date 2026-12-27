@@ -12,16 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "request-state",
-          "title": "Bind per-request state once, inside the cache signature.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestRequestStateEntersTheCacheSignature$'",
-          "files": [
-            "internal/modelapi",
-            "internal/inference"
-          ],
-          "rationale": "Two per-request binds exist, a control vector (runner_generation.go:60-67) and LoRA scales (generation_adapter.go:46-51); each turns the prompt cache off. Loop count and a recurrent-state edit need the cache. Add one binding and move both onto it: fields on modelapi.GenerateOptions, one canonical form that enters currentAdapterSignature (lora.go:97-119), restore on return. Subtests: equal state reuses a cache, different state does not, a failed request restores. The same form names the arm in run records."
-        },
-        {
           "id": "request-options",
           "title": "Resolve request options in one place for every route.",
           "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$'",
@@ -102,8 +92,7 @@
           "rationale": "ContinuousGenerator refuses CachePrompt (continuous_generation.go:133-143) and the repair worker sets it, so no panel runs concurrently today. Admit the prompt cache there and let requests share one read of a common prefix, matched by token lists, never by hash alone. A waiter whose reader fails or is cancelled reads the prefix itself. Hermetic: greedy outputs equal the sequential run's. Win: at concurrent-panel's width, each of five interleaved rounds beats separate reads past their consecutive spread.",
           "depends_on": [
             "saved-state-and-prefix/concurrent-panel",
-            "saved-state-and-prefix/fork-combine",
-            "shared-foundations/request-state"
+            "saved-state-and-prefix/fork-combine"
           ]
         },
         {
@@ -220,8 +209,7 @@
           ],
           "rationale": "Compact attention memory by an LPCompact selector on host and F32 or BF16 caches; cell runners refuse context shift. Every setting comes from its digest-bound config: protected ends, ratios, minimum positions, span rule, feature layers. Refuse a keep rule Overgo lacks. Compaction runs only on request; below the minimum the state is returned unchanged with a reason. Check: protected ends and selected spans kept, the rest removed; kept and next positions, recurrent and convolution state unchanged.",
           "depends_on": [
-            "saved-state-and-prefix/adapters",
-            "shared-foundations/request-state"
+            "saved-state-and-prefix/adapters"
           ]
         }
       ]
@@ -501,7 +489,6 @@
           "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
           "depends_on": [
             "dory/parity",
-            "shared-foundations/request-state",
             "shared-foundations/request-options"
           ]
         }
@@ -643,7 +630,6 @@
           "rationale": "Apply an LPTune edit to recurrent state as request state, on the schedule its config names (once, before the first generated token is consumed), no other. Scale, epsilon and strength are read from that config. Strength zero skips the edit, so identity is exact; the edit is computed in F32 and cast to the state's type. Host against CUDA under the counted rounding bound, on states with zero-RMS rows and the largest magnitude recorded from a served model. An edited state never matches an unedited cache.",
           "depends_on": [
             "saved-state-and-prefix/adapters",
-            "shared-foundations/request-state",
             "dory/deltaproduct"
           ]
         },

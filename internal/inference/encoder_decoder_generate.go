@@ -55,12 +55,12 @@ func (r heldRunner) generateEncoderDecoderHeld(
 	options modelapi.GenerateOptions,
 	sourceIDs []tokenizer.TokenID,
 	startID tokenizer.TokenID,
-) ([]tokenizer.TokenID, string, *EncoderDecoderSession, error) {
-	restoreLoRA, err := r.applyGenerationLoRA(&options)
+) (_ []tokenizer.TokenID, _ string, _ *EncoderDecoderSession, resultErr error) {
+	restore, err := r.bindRequestState(ctx, options)
 	if err != nil {
 		return nil, "", nil, err
 	}
-	defer restoreLoRA()
+	defer restore(&resultErr)
 
 	promptStarted, err := processmeasure.Counter()
 	if err != nil {
@@ -95,7 +95,8 @@ func (r heldRunner) generateEncoderDecoderHeld(
 			return nil, "", nil, err
 		}
 		options.OnPromptEvaluated(modelapi.PromptEvaluation{
-			Tokens: len(sourceIDs), Cached: cached, Duration: finished - promptStarted,
+			RequestState: r.requestStateID(),
+			Tokens:       len(sourceIDs), Cached: cached, Duration: finished - promptStarted,
 		})
 	}
 	session := &EncoderDecoderSession{Encoder: encoder}

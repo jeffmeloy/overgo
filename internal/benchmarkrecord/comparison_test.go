@@ -129,13 +129,14 @@ func TestBenchmarkComparisonRecord(t *testing.T) {
 		t.Fatalf("single descriptive pair was lost: %+v, %v", single, err)
 	}
 	for name, change := range map[string]func(*BenchmarkComparisonRecord){
-		"wrong output":      func(v *BenchmarkComparisonRecord) { v.Pairs[1].Candidate.TokenDigests[0] = strings.Repeat("f", 64) },
-		"wrong order":       func(v *BenchmarkComparisonRecord) { v.Pairs[1].First = "baseline" },
-		"other factor":      func(v *BenchmarkComparisonRecord) { v.Candidate.Speculative = true },
-		"other prompt":      func(v *BenchmarkComparisonRecord) { v.Pairs[2].Candidate.PromptDigest = strings.Repeat("f", 64) },
-		"unexclusive":       func(v *BenchmarkComparisonRecord) { v.Exclusive = false },
-		"legacy residency":  func(v *BenchmarkComparisonRecord) { v.Identity.RealizedResidency = "" },
-		"false cache label": func(v *BenchmarkComparisonRecord) { v.CacheUpperBound = false },
+		"other request state": func(v *BenchmarkComparisonRecord) { v.Pairs[1].Candidate.RequestState = strings.Repeat("f", 64) },
+		"wrong output":        func(v *BenchmarkComparisonRecord) { v.Pairs[1].Candidate.TokenDigests[0] = strings.Repeat("f", 64) },
+		"wrong order":         func(v *BenchmarkComparisonRecord) { v.Pairs[1].First = "baseline" },
+		"other factor":        func(v *BenchmarkComparisonRecord) { v.Candidate.Speculative = true },
+		"other prompt":        func(v *BenchmarkComparisonRecord) { v.Pairs[2].Candidate.PromptDigest = strings.Repeat("f", 64) },
+		"unexclusive":         func(v *BenchmarkComparisonRecord) { v.Exclusive = false },
+		"legacy residency":    func(v *BenchmarkComparisonRecord) { v.Identity.RealizedResidency = "" },
+		"false cache label":   func(v *BenchmarkComparisonRecord) { v.CacheUpperBound = false },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := benchmarkComparisonCodec().Clone(input)

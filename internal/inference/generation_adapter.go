@@ -1,7 +1,10 @@
 package inference
 
 import (
+	"context"
+	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 
 	"overgo/internal/modelapi"
@@ -41,28 +44,66 @@ func normalizeGenerateOptions(options *modelapi.GenerateOptions, maxStopSequence
 	return err
 }
 
-// applyGenerationLoRA sets a request's adapter scales for its generation
-// and returns their restore; such a request neither reuses nor retains a
-// prompt cache, which holds state computed under other scales.
-func (r *Runner) applyGenerationLoRA(options *modelapi.GenerateOptions) (func(), error) {
-	if !options.LoRAConfigured {
-		return func() {}, nil
+// bindRequestState validates both options before changing the held runner.
+// Scales are indexed by adapter ID, so different option orders share a key.
+func (r heldRunner) bindRequestState(ctx context.Context, options modelapi.GenerateOptions) (func(*error), error) {
+	c := options.Control
+	if c == nil && !options.LoRAConfigured {
+		return func(*error) {}, nil
 	}
-	options.CachePrompt = false
-	next, err := validatedLoRAScales(len(r.loraAdapters), options.LoRA)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	previous := make([]float32, len(r.loraAdapters))
-	for index := range r.loraAdapters {
-		previous[index] = r.loraAdapters[index].scale
-		r.loraAdapters[index].scale = next[index]
+	if c != nil && (!r.SupportsControlVectors() || !c.Fits(r.spec.Architecture, len(r.weights.Layers), int(r.spec.EmbeddingLength))) {
+		return nil, errors.New("inference: request control does not fit this model")
 	}
-	return func() {
-		for index := range r.loraAdapters {
-			r.loraAdapters[index].scale = previous[index]
+	previous := r.control
+	var saved []float32
+	if options.LoRAConfigured {
+		scales, err := validatedLoRAScales(len(r.loraAdapters), options.LoRA)
+		if err != nil {
+			return nil, err
+		}
+		saved = scales
+		for i := range r.loraAdapters {
+			saved[i], r.loraAdapters[i].scale = r.loraAdapters[i].scale, saved[i]
+		}
+	}
+	if c != nil {
+		r.control = c
+	}
+
+	// A cancelled private request must leave the last saved prompt intact,
+	// even in a one-entry pool. Keep its owner until generation returns.
+	var held *cachedPrompt
+	if options.CachePrompt && len(r.promptCaches) > 0 && r.promptCaches[0] != nil && r.promptCaches[0].AdapterSignature != r.currentAdapterSignature() {
+		held = r.promptCaches[0]
+		r.promptCaches = slices.Delete(r.promptCaches, 0, 1)
+	}
+	return func(result *error) {
+		r.control = previous
+		for i, scale := range saved {
+			r.loraAdapters[i].scale = scale
+		}
+		if held != nil {
+			if *result != nil || len(r.promptCaches) == 0 || r.promptCaches[0] == nil || r.promptCaches[0].AdapterSignature == held.AdapterSignature {
+				r.promptCaches = slices.Insert(r.promptCaches, 0, held)
+			} else {
+				r.promptCaches = slices.Insert(r.promptCaches, 1, held)
+			}
+			if err := r.trimPromptPool(max(r.promptCacheCapacity, 1)); err != nil {
+				*result = errors.Join(*result, err)
+			}
 		}
 	}, nil
+}
+
+func (r *Runner) requestStateID() string {
+	key := r.currentAdapterSignature()
+	if key == ([32]byte{}) {
+		return ""
+	}
+	return hex.EncodeToString(key[:])
 }
 
 func tokenHistory(ids []tokenizer.TokenID) []int { return dtype.ConvertSlice[int](ids) }

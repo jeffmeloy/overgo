@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"overgo/internal/controlvector"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
@@ -57,29 +56,7 @@ func (r *Runner) Generate(
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
-	if c := options.Control; c != nil {
-		restore, err := held.bindControl(ctx, c)
-		if err != nil {
-			return nil, "", err
-		}
-		defer restore()
-		// No request-specific prompt becomes a slot's saved default.
-		options.CachePrompt = false
-	}
 	return held.generateHeld(ctx, prompt, options)
-}
-
-// bindControl scopes a selection to one request while the runner is locked.
-func (r heldRunner) bindControl(ctx context.Context, c *controlvector.Program) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if !r.SupportsControlVectors() || !c.Fits(r.spec.Architecture, len(r.weights.Layers), int(r.spec.EmbeddingLength)) {
-		return nil, errors.New("inference: request control does not fit this model")
-	}
-	previous := r.control
-	r.control = c
-	return func() { r.control = previous }, nil
 }
 
 // generateHeld is Generate with the runner held.
@@ -87,7 +64,7 @@ func (r heldRunner) generateHeld(
 	ctx context.Context,
 	prompt string,
 	options modelapi.GenerateOptions,
-) ([]tokenizer.TokenID, string, error) {
+) (_ []tokenizer.TokenID, _ string, resultErr error) {
 	// A runner opened for Strata's round decodes every request it takes through it (strataRoundOn).
 	if r.card.strataRound && !r.strataTestOvergo {
 		options.StrataRound = true
@@ -98,11 +75,11 @@ func (r heldRunner) generateHeld(
 	// A draft the runner was opened with, and its model's own next-token layer, speculate its greedy decoding unless the
 	// request decodes plainly.
 	options.SpeculativeDecode = !options.PlainDecode && (options.SpeculativeDecode || r.hyperDraft != nil || r.ownDraftLayer())
-	restoreLoRA, err := r.applyGenerationLoRA(&options)
+	restore, err := r.bindRequestState(ctx, options)
 	if err != nil {
 		return nil, "", err
 	}
-	defer restoreLoRA()
+	defer restore(&resultErr)
 	ids, err := r.promptTokenIDs(prompt, options)
 	if err != nil {
 		return nil, "", err
@@ -323,9 +300,10 @@ func (r heldRunner) generateHeld(
 				return err
 			}
 			options.OnPromptEvaluated(modelapi.PromptEvaluation{
-				Tokens:   len(ids),
-				Cached:   cached,
-				Duration: finished - promptStarted,
+				RequestState: r.requestStateID(),
+				Tokens:       len(ids),
+				Cached:       cached,
+				Duration:     finished - promptStarted,
 			})
 			return nil
 		}

@@ -164,9 +164,11 @@ type TokenEventDecoder func(tokenizer.TokenID) (string, error)
 
 // PromptEvaluation is a prompt's evaluation: its tokens, those read from cache and the time it took.
 type PromptEvaluation struct {
-	Tokens   int
-	Cached   int
-	Duration time.Duration
+	// RequestState identifies the effective control and indexed adapter scales used by the prompt cache.
+	RequestState string `json:",omitempty"`
+	Tokens       int
+	Cached       int
+	Duration     time.Duration
 }
 
 // Usage is the token accounting a generator that tokenizes elsewhere (a

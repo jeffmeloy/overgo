@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/controlvector"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tokenizer"
 )
@@ -57,18 +58,18 @@ func (r *Runner) MeasurePassWithControl(ctx context.Context, prompt, forced []to
 		return MeasuredPass{}, err
 	}
 	var pass MeasuredPass
-	run, err := r.RunOnProjections(ctx, path, func() error {
+	run, err := r.RunOnProjections(ctx, path, func() (resultErr error) {
 		held, err := r.lockOpen()
 		if err != nil {
 			return err
 		}
 		defer r.mu.Unlock()
 		if control != nil {
-			restore, err := held.bindControl(ctx, control)
+			restore, err := held.bindRequestState(ctx, modelapi.GenerateOptions{Control: control})
 			if err != nil {
 				return err
 			}
-			defer restore()
+			defer restore(&resultErr)
 		}
 		if !r.persistentDeviceCache() || held.cuda == nil || held.worker == nil {
 			return errors.New("inference: a measured pass reads its prompt into the card's cache")

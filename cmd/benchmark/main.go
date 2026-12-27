@@ -79,6 +79,7 @@ type options struct {
 type benchmarkOptions = options
 
 type runMetrics struct {
+	RequestState            string   `json:"request_state,omitempty"`
 	Run                     int      `json:"run"`
 	PromptDigest            string   `json:"prompt_digest"`
 	OutputDigests           []string `json:"output_digests"`
@@ -597,6 +598,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 // sequence belongs to TTFT, and only uncached input contributes to prompt
 // throughput. PromptTokens retains the full tokenized request.
 func (m runMetrics) measured(prompt modelapi.PromptEvaluation, total, ttft, decode time.Duration, before, after devicestats.ExecutionStats) runMetrics {
+	m.RequestState = prompt.RequestState
 	m.CachedPromptTokens = prompt.Cached
 	m.PromptMilliseconds = float64(prompt.Duration) / float64(time.Millisecond)
 	m.TTFTMilliseconds = float64(ttft) / float64(time.Millisecond)

@@ -406,7 +406,10 @@ func (r heldRunner) yieldPromptCaches(keep *deviceKVCache) (bool, error) {
 // and its spans replay the graphs that request captured (beside the entry, each storage was new and a request
 // recaptured four to eight).
 func (r heldRunner) releaseEvictedPromptCaches() error {
-	kept := max(r.promptCacheCapacity, 1) - 1
+	return r.trimPromptPool(max(r.promptCacheCapacity, 1) - 1)
+}
+
+func (r heldRunner) trimPromptPool(kept int) error {
 	if len(r.promptCaches) <= kept {
 		return nil
 	}

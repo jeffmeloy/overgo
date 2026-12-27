@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/controlvector"
+	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
@@ -230,4 +231,65 @@ func TestRequestControlIsolation(t *testing.T) {
 	if r.control != nil {
 		t.Fatal("request control retained after generation")
 	}
+}
+
+func TestRequestStateEntersTheCacheSignature(t *testing.T) {
+	t.Parallel()
+	path := testutil.HermeticLlamaGGUF(t, 16)
+	r := testcheck.Must(openFixtureRunnerWithResidency(t, path, OpenOptions{PromptCacheEntries: 2}, recipe.ResidencyHostReference))(t)
+	t.Cleanup(func() { testcheck.NoError(t, r.Close()) })
+	for _, path := range []string{"first", "second"} {
+		r.loraAdapters = append(r.loraAdapters, loadedLoRA{adapter: &model.LoRAAdapter{Path: path}, scale: 1})
+	}
+	cfg := controlvector.Config{Mode: "add", Strength: 1, First: 1, Last: 1, Maps: []controlvector.Map{{Model: "llama", Layers: 1, Width: 8, Mode: "add", Directions: map[int][]float32{1: {1, 0, 0, 0, 0, 0, 0, 0}}}}}
+	control := testcheck.Must(controlvector.Compile(cfg, "llama", 1, 8))(t)
+	stock := r.currentAdapterSignature()
+	var prompt modelapi.PromptEvaluation
+	options := modelapi.GenerateOptions{
+		PromptTokenIDs: []tokenizer.TokenID{1, 4}, MaxNewTokens: 1, ContinueAfterEOG: true, CachePrompt: true,
+		Control: control, LoRAConfigured: true, LoRA: []modelapi.LoRAScale{{ID: 0, Scale: 0.25}, {ID: 1, Scale: 0.5}},
+		OnPromptEvaluated: func(e modelapi.PromptEvaluation) { prompt = e },
+	}
+	run := func(t *testing.T, hit bool) string {
+		t.Helper()
+		prompt = modelapi.PromptEvaluation{}
+		_, _, err := r.Generate(t.Context(), "", options)
+		testcheck.NoError(t, err)
+		if prompt.RequestState == "" || prompt.Tokens != 2 || (prompt.Cached > 0) != hit || r.currentAdapterSignature() != stock || len(heldForTest(r).promptCaches) > 2 {
+			t.Fatalf("hit=%v prompt=%+v restored=%v entries=%d", hit, prompt, r.currentAdapterSignature() == stock, len(heldForTest(r).promptCaches))
+		}
+		return prompt.RequestState
+	}
+	first := run(t, false)
+	t.Run("equal", func(t *testing.T) {
+		slices.Reverse(options.LoRA)
+		if run(t, true) != first {
+			t.Fatal("scale order changed state")
+		}
+	})
+	t.Run("different", func(t *testing.T) {
+		options.Control = nil
+		if run(t, false) == first {
+			t.Fatal("control missing from identity")
+		}
+		options.Control = control
+		if run(t, true) != first {
+			t.Fatal("switching back missed the original state")
+		}
+		options.LoRA[0].Scale = 0.75
+		if run(t, false) == first {
+			t.Fatal("scale missing from identity")
+		}
+	})
+	t.Run("failed", func(t *testing.T) {
+		options.PromptTokenIDs = []tokenizer.TokenID{}
+		options.LoRA[0].Scale = 0.125
+		if _, _, err := r.Generate(t.Context(), "", options); err == nil || r.currentAdapterSignature() != stock {
+			t.Fatalf("invalid prompt failed to restore state: %v", err)
+		}
+		options.LoRA[0].ID = options.LoRA[1].ID
+		if _, _, err := r.Generate(t.Context(), "", options); err == nil || r.currentAdapterSignature() != stock {
+			t.Fatalf("invalid scales changed state: %v", err)
+		}
+	})
 }

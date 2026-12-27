@@ -18,7 +18,7 @@ type pairedBenchmarkResult struct {
 
 func benchmarkObservation(run runMetrics) benchmarkrecord.BenchmarkObservation {
 	return benchmarkrecord.BenchmarkObservation{
-		PromptDigest: run.PromptDigest, TokenDigests: run.OutputDigests, OutputTokens: run.OutputTokens,
+		RequestState: run.RequestState, PromptDigest: run.PromptDigest, TokenDigests: run.OutputDigests, OutputTokens: run.OutputTokens,
 		PromptTokens: run.PromptTokens, CachedPromptTokens: run.CachedPromptTokens,
 		HostLogitTokens: run.HostLogitTokens, DeviceSelectedTokens: run.DeviceSelectedTokens,
 		DeviceTopKTokens: run.DeviceTopKTokens, PromptMilliseconds: run.PromptMilliseconds,

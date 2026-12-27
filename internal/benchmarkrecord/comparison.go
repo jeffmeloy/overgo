@@ -88,6 +88,7 @@ type DeviceOperations struct {
 
 // BenchmarkObservation is a raw measured run, not a summary or an estimate.
 type BenchmarkObservation struct {
+	RequestState            string   `json:"request_state,omitempty"`
 	PromptDigest            string   `json:"prompt_digest"`
 	TokenDigests            []string `json:"token_digests"`
 	OutputTokens            int      `json:"output_tokens"`
@@ -192,7 +193,7 @@ func canonicalizeBenchmarkComparison(value *BenchmarkComparisonRecord) error {
 		if !validBenchmarkObservation(baseline, expectedSequences) ||
 			!validBenchmarkObservation(candidate, expectedSequences) ||
 			baseline.PromptDigest != value.Identity.PromptDigests[0] ||
-			candidate.PromptDigest != baseline.PromptDigest ||
+			candidate.RequestState != baseline.RequestState || candidate.PromptDigest != baseline.PromptDigest ||
 			baseline.OutputTokens != candidate.OutputTokens ||
 			!slices.Equal(baseline.TokenDigests, candidate.TokenDigests) {
 			return errors.New("run record: benchmark warmup pair changes lossless output")
@@ -208,7 +209,7 @@ func canonicalizeBenchmarkComparison(value *BenchmarkComparisonRecord) error {
 		if pair.Index != index || pair.First != first ||
 			!validBenchmarkObservation(pair.Baseline, expectedSequences) ||
 			!validBenchmarkObservation(pair.Candidate, expectedSequences) ||
-			pair.Baseline.PromptDigest != pair.Candidate.PromptDigest ||
+			pair.Baseline.RequestState != pair.Candidate.RequestState || pair.Baseline.PromptDigest != pair.Candidate.PromptDigest ||
 			pair.Baseline.PromptDigest != value.Identity.PromptDigests[index%len(value.Identity.PromptDigests)] ||
 			pair.Baseline.OutputTokens != pair.Candidate.OutputTokens ||
 			pair.Baseline.OutputTokens != value.Baseline.Tokens*expectedSequences ||
@@ -282,7 +283,7 @@ func singleBenchmarkFactor(baseline, candidate BenchmarkConfiguration, factor st
 }
 
 func validBenchmarkObservation(sample BenchmarkObservation, sequences int) bool {
-	if len(sample.PromptDigest) != 64 || !validLowerDigest(sample.PromptDigest, 32) ||
+	if (sample.RequestState != "" && !validLowerDigest(sample.RequestState, 32)) || len(sample.PromptDigest) != 64 || !validLowerDigest(sample.PromptDigest, 32) ||
 		len(sample.TokenDigests) != sequences || sample.OutputTokens <= 0 || sample.PromptTokens <= 0 ||
 		sample.CachedPromptTokens < 0 || sample.CachedPromptTokens > sample.PromptTokens ||
 		sample.HostLogitTokens < 0 || sample.DeviceSelectedTokens < 0 || sample.DeviceTopKTokens < 0 ||

@@ -170,29 +170,10 @@ func TestTheOfficialWanLatentMeetsItsFloor(t *testing.T) {
 	defer func() {
 		testcheck.NoError(t, vaeSession.Close())
 	}()
-	var decodedPNGs [][]byte
-	_ = testcheck.Must(vaeSession.DecodeContext(t.Context(), profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, func(_ int, frame []float32, h, w int) error {
-		decodedPNGs = append(decodedPNGs, encodeSignedFramePNG(t, frame, h, w))
-		return nil
-	}))(t)
-	readPNGs := func(run string, rec wanRecordingReceipt) [][]byte {
-		names := wanNodeFiles(rec, "overgo-save-frames-png")
-		out := make([][]byte, len(names))
-		for i, name := range names {
-			out[i] = testcheck.Must(os.ReadFile(filepath.Join(refRoot, run, "t2v-33f", name)))(t)
-		}
-		return out
-	}
-	wantFrames := readPNGs("pass-1", recP1)
-	seed2Frames := readPNGs("seed-2", recS2)
-	seed2MinDB, _, err := testutil.ClipFramesDecibels(seed2Frames, wantFrames, testutil.DefaultFloorSquare)
-	testcheck.NoError(t, err)
-	frameFloor := testcheck.Must(testutil.FloorFromSpread(math.Inf(1), seed2MinDB))(t)
-	gotMinDB, perFrameDB, err := testutil.ClipFramesDecibels(decodedPNGs, wantFrames, testutil.DefaultFloorSquare)
-	testcheck.NoError(t, err)
-	t.Logf("Wan 2.1 T2V 33f decoded frames vs ComfyUI (%d frames): frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB)",
-		len(decodedPNGs), perFrameDB[0], gotMinDB, frameFloor, seed2MinDB)
+	var decoded wanFrames
+	_ = testcheck.Must(vaeSession.DecodeContext(t.Context(), profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, decoded.accept))(t)
+	gotMinDB, frameFloor := decoded.compare(t, refRoot, recP1, recS2)
 	if gotMinDB < frameFloor {
-		t.Errorf("T2V 33f decoded frames min %.2f dB fell below floor %.2f dB (seed-2=%.2f dB)", gotMinDB, frameFloor, seed2MinDB)
+		t.Errorf("T2V 33f decoded frames min %.2f dB fell below floor %.2f dB", gotMinDB, frameFloor)
 	}
 }

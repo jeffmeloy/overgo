@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -213,18 +212,16 @@ func (s *wanServed) meets(section string, video latentvideo.EncodedVideo) {
 	t := s.t
 	t.Helper()
 	const saved = "overgo-save-frames-png"
-	want := s.recorded("pass-1", section, saved)
-	seed2Min, _, err := testutil.ClipFramesDecibels(s.recorded("seed-2", section, saved), want, testutil.DefaultFloorSquare)
+	want := testcheck.Must(testutil.PNGClip(s.recorded("pass-1", section, saved)))(t)
+	seed2Min, _, err := testcheck.Must(testutil.PNGClip(s.recorded("seed-2", section, saved)))(t).Decibels(want)
 	testcheck.NoError(t, err)
 	floor := testcheck.Must(testutil.FloorFromSpread(math.Inf(1), seed2Min))(t)
 	images := testcheck.Must(media.DecodeEncodedVideoCovering(t.Context(), video.Data, s.ffmpeg, float64(s.fps), s.frames, s.width, s.height))(t)
-	got := make([][]byte, len(images))
-	for i, img := range images {
-		var buf bytes.Buffer
-		testcheck.NoError(t, png.Encode(&buf, img))
-		got[i] = buf.Bytes()
+	var got testutil.ClipMeans
+	for _, img := range images {
+		got.Add(img)
 	}
-	gotMin, gotPer, err := testutil.ClipFramesDecibels(got, want, testutil.DefaultFloorSquare)
+	gotMin, gotPer, err := got.Decibels(want)
 	testcheck.NoError(t, err)
 	t.Logf("served %s: frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB)", section, gotPer[0], gotMin, floor, seed2Min)
 	if gotMin < floor {

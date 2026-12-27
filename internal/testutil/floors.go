@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/png"
 	"math"
+
+	"overgo/internal/corepool"
 )
 
 // DefaultFloorSquare is the default square side in pixels for picture and video-frame floor scoring.
@@ -128,16 +130,24 @@ func ImageDecibels(got, want image.Image, square int) (float64, error) {
 	if square <= 0 {
 		return 0, fmt.Errorf("testutil: square size %d must be positive", square)
 	}
-	gb, wb := got.Bounds(), want.Bounds()
-	if gb.Dx() != wb.Dx() || gb.Dy() != wb.Dy() {
-		return 0, fmt.Errorf("the pictures are %dx%d and %dx%d; want one size", gb.Dx(), gb.Dy(), wb.Dx(), wb.Dy())
+	return squareImageMeans(got, square).decibels(squareImageMeans(want, square))
+}
+
+type frameMeans struct {
+	size  image.Point
+	means []float64
+	flat  bool
+}
+
+func (g frameMeans) decibels(w frameMeans) (float64, error) {
+	if g.size != w.size {
+		return 0, fmt.Errorf("the pictures are %dx%d and %dx%d; want one size", g.size.X, g.size.Y, w.size.X, w.size.Y)
 	}
-	gotMeans, _ := squareImageMeans(got, square)
-	wantMeans, wantFlat := squareImageMeans(want, square)
+	gotMeans, wantMeans := g.means, w.means
 	if len(gotMeans) != len(wantMeans) || len(wantMeans) == 0 {
 		return 0, fmt.Errorf("the pictures hold %d and %d square means; want at least one", len(gotMeans), len(wantMeans))
 	}
-	if wantFlat {
+	if w.flat {
 		return 0, errors.New("the reference picture is flat and holds no signal, so no agreement with it can be read")
 	}
 	var squared float64
@@ -148,16 +158,44 @@ func ImageDecibels(got, want image.Image, square int) (float64, error) {
 	return 20 * math.Log10(math.MaxUint8/math.Sqrt(squared/float64(len(wantMeans)))), nil
 }
 
-// ClipFramesDecibels scores a clip's PNG frames frame by frame through PictureDecibels, returning the minimum dB across
-// all frames and each frame's individual reading. Any flat reference frame or mismatched frame count is refused.
-func ClipFramesDecibels(gotFrames, wantFrames [][]byte, square int) (minDB float64, perFrame []float64, err error) {
+// ClipMeans keeps just the tile means between comparisons. Each recording
+// can serve as both a reference and a control without decoding it again.
+type ClipMeans []frameMeans
+
+func (c *ClipMeans) Add(img image.Image) {
+	*c = append(*c, squareImageMeans(img, DefaultFloorSquare))
+}
+
+func PNGClip(frames [][]byte) (ClipMeans, error) {
+	clip := make(ClipMeans, len(frames))
+	errs := make([]error, len(frames))
+	corepool.Cores.Split(len(frames), min(len(frames), corepool.Cores.Size()), func(start, end int) {
+		for i := start; i < end; i++ {
+			img, err := png.Decode(bytes.NewReader(frames[i]))
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			clip[i] = squareImageMeans(img, DefaultFloorSquare)
+		}
+	})
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("frame %d: %w", i, err)
+		}
+	}
+	return clip, nil
+}
+
+// Decibels returns the weakest frame and every individual score in time order.
+func (gotFrames ClipMeans) Decibels(wantFrames ClipMeans) (minDB float64, perFrame []float64, err error) {
 	if len(gotFrames) != len(wantFrames) || len(wantFrames) == 0 {
 		return 0, nil, fmt.Errorf("the clips hold %d and %d frames; want one non-zero length", len(gotFrames), len(wantFrames))
 	}
 	minDB = math.Inf(1)
 	perFrame = make([]float64, len(wantFrames))
 	for index := range wantFrames {
-		db, frameErr := PictureDecibels(gotFrames[index], wantFrames[index], square)
+		db, frameErr := gotFrames[index].decibels(wantFrames[index])
 		if frameErr != nil {
 			return 0, nil, fmt.Errorf("frame %d: %w", index, frameErr)
 		}
@@ -171,10 +209,12 @@ func ClipFramesDecibels(gotFrames, wantFrames [][]byte, square int) (minDB float
 
 // squareImageMeans computes RGB mean levels per square x square tile and reports whether every channel is constant
 // across all tiles (a flat picture with no spatial signal).
-func squareImageMeans(decoded image.Image, square int) (means []float64, flat bool) {
+func squareImageMeans(decoded image.Image, square int) frameMeans {
 	bounds := decoded.Bounds()
 	area := float64(square * square)
-	flat = true
+	flat := true
+	means := make([]float64, 0, 3*(bounds.Dx()/square)*(bounds.Dy()/square))
+	fast, _ := decoded.(image.RGBA64Image)
 	var first [3]float64
 	hasFirst := false
 	for top := bounds.Min.Y; top+square <= bounds.Max.Y; top += square {
@@ -182,6 +222,13 @@ func squareImageMeans(decoded image.Image, square int) (means []float64, flat bo
 			var sums [3]float64
 			for y := top; y < top+square; y++ {
 				for x := left; x < left+square; x++ {
+					if fast != nil {
+						p := fast.RGBA64At(x, y)
+						sums[0] += float64(p.R >> 8)
+						sums[1] += float64(p.G >> 8)
+						sums[2] += float64(p.B >> 8)
+						continue
+					}
 					r, g, b, _ := decoded.At(x, y).RGBA()
 					sums[0] += float64(r >> 8)
 					sums[1] += float64(g >> 8)
@@ -200,5 +247,5 @@ func squareImageMeans(decoded image.Image, square int) (means []float64, flat bo
 			}
 		}
 	}
-	return means, flat
+	return frameMeans{bounds.Size(), means, flat}
 }

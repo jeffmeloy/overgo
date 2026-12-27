@@ -54,7 +54,7 @@ func TestAFloorIsSetFromItsRecordingsOwnSpread(t *testing.T) {
 	}
 }
 
-// TestAFrameIsHeldToItsFloorAsAPictureIs verifies that ClipFramesDecibels scores every frame of a clip through the
+// TestAFrameIsHeldToItsFloorAsAPictureIs verifies that ClipMeans scores every frame of a clip through the
 // same square-mean picture scorer used for still pictures, passes matching clips, and drops below the floor when a
 // single frame diverges.
 func TestAFrameIsHeldToItsFloorAsAPictureIs(t *testing.T) {
@@ -66,14 +66,27 @@ func TestAFrameIsHeldToItsFloorAsAPictureIs(t *testing.T) {
 	}
 	want := [][]byte{makeFrame(0), makeFrame(20), makeFrame(40)}
 	near := [][]byte{makeFrame(1), makeFrame(21), makeFrame(41)}
-	minDB, perFrame, err := ClipFramesDecibels(near, want, DefaultFloorSquare)
+	ref := testcheck.Must(PNGClip(want))(t)
+	var decoded ClipMeans
+	for _, frame := range near {
+		decoded.Add(testcheck.Must(png.Decode(bytes.NewReader(frame)))(t))
+	}
+	minDB, perFrame, err := decoded.Decibels(ref)
 	testcheck.NoError(t, err)
 	if len(perFrame) != 3 || !(minDB > 30.0) {
 		t.Fatalf("matching clip scored min=%.2f dB (%v); want 3 frames > 30 dB", minDB, perFrame)
 	}
+	for i, db := range perFrame {
+		if db != testcheck.Must(PictureDecibels(near[i], want[i], DefaultFloorSquare))(t) {
+			t.Fatalf("frame %d differs from the picture score", i)
+		}
+	}
+	if _, _, err := decoded[:2].Decibels(ref); err == nil {
+		t.Fatal("accepted a truncated clip")
+	}
 	// Corrupt one frame: the clip's minimum dB must drop below the floor.
 	corrupted := [][]byte{near[0], makeFrame(180), near[2]}
-	badMin, _, err := ClipFramesDecibels(corrupted, want, DefaultFloorSquare)
+	badMin, _, err := testcheck.Must(PNGClip(corrupted))(t).Decibels(ref)
 	testcheck.NoError(t, err)
 	if !(badMin < 20.0) {
 		t.Fatalf("clip with corrupted frame 1 scored min=%.2f dB; want < 20 dB", badMin)
@@ -99,7 +112,8 @@ func TestAReferenceOfNoSignalIsRefused(t *testing.T) {
 	if _, err := PictureDecibels(flat, flat, DefaultFloorSquare); err == nil {
 		t.Error("PictureDecibels accepted a flat reference picture")
 	}
-	if _, _, err := ClipFramesDecibels([][]byte{flat, flat}, [][]byte{flat, flat}, DefaultFloorSquare); err == nil {
-		t.Error("ClipFramesDecibels accepted a clip of flat frames as a reference")
+	clip := testcheck.Must(PNGClip([][]byte{flat, flat}))(t)
+	if _, _, err := clip.Decibels(clip); err == nil {
+		t.Error("accepted a clip of flat frames as a reference")
 	}
 }

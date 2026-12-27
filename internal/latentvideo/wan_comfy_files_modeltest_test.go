@@ -3,11 +3,10 @@
 package latentvideo
 
 import (
-	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
@@ -51,34 +51,53 @@ func readWanTemplateNegativePrompt(t testing.TB, path string) string {
 	return ""
 }
 
-func encodeSignedFramePNG(t *testing.T, frame []float32, height, width int) []byte {
-	t.Helper()
-	img := image.NewNRGBA(image.Rect(0, 0, width, height))
-	plane := height * width
-	clampByte := func(v float32) uint8 {
-		scaled := (float64(v) + 1.0) * 0.5 * 255.0
-		if scaled < 0 {
-			return 0
-		}
-		if scaled > 255 {
-			return 255
-		}
-		return uint8(math.Round(scaled))
+type wanFrames struct {
+	testutil.ClipMeans
+	img *image.RGBA
+}
+
+// Score VAE frames as they arrive, before the decoder recycles its buffer.
+func (clip *wanFrames) accept(index int, frame []float32, height, width int) error {
+	if index != len(clip.ClipMeans) {
+		return fmt.Errorf("decoded frame %d after %d frames", index, len(clip.ClipMeans))
 	}
+	if clip.img == nil || clip.img.Bounds().Size() != image.Pt(width, height) {
+		clip.img = image.NewRGBA(image.Rect(0, 0, width, height))
+	}
+	plane := height * width
 	for y := range height {
 		for x := range width {
-			off := y*width + x
-			img.SetNRGBA(x, y, color.NRGBA{
-				R: clampByte(frame[off]),
-				G: clampByte(frame[plane+off]),
-				B: clampByte(frame[2*plane+off]),
+			i := y*width + x
+			clip.img.SetRGBA(x, y, color.RGBA{
+				R: media.SignedUnitF32ToU8(frame[i]),
+				G: media.SignedUnitF32ToU8(frame[plane+i]),
+				B: media.SignedUnitF32ToU8(frame[2*plane+i]),
 				A: 255,
 			})
 		}
 	}
-	var buf bytes.Buffer
-	testcheck.NoError(t, png.Encode(&buf, img))
-	return buf.Bytes()
+	clip.Add(clip.img)
+	return nil
+}
+
+func (clip *wanFrames) compare(t *testing.T, refRoot string, recP1, recS2 wanRecordingReceipt) (float64, float64) {
+	t.Helper()
+	read := func(run string, rec wanRecordingReceipt) testutil.ClipMeans {
+		names := wanNodeFiles(rec, "overgo-save-frames-png")
+		frames := make([][]byte, len(names))
+		for i, name := range names {
+			frames[i] = testcheck.Must(os.ReadFile(filepath.Join(refRoot, run, "t2v-33f", name)))(t)
+		}
+		return testcheck.Must(testutil.PNGClip(frames))(t)
+	}
+	want := read("pass-1", recP1)
+	seed2MinDB, _, err := read("seed-2", recS2).Decibels(want)
+	testcheck.NoError(t, err)
+	frameFloor := testcheck.Must(testutil.FloorFromSpread(math.Inf(1), seed2MinDB))(t)
+	gotMinDB, perFrameDB, err := clip.Decibels(want)
+	testcheck.NoError(t, err)
+	t.Logf("Wan 2.1 decoded frames vs ComfyUI (%d frames): frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB)", len(clip.ClipMeans), perFrameDB[0], gotMinDB, frameFloor, seed2MinDB)
+	return gotMinDB, frameFloor
 }
 
 // TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes loads ComfyUI's
@@ -98,16 +117,6 @@ func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
 	var recP1, recS2 wanRecordingReceipt
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/recordings/pass-1/t2v-33f.json")))(t), &recP1))
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/wan-official/recordings/seed-2/t2v-33f.json")))(t), &recS2))
-
-	findNodeFiles := func(rec wanRecordingReceipt, node string) []string {
-		var names []string
-		for _, f := range rec.Files {
-			if f.Node == node {
-				names = append(names, f.Name)
-			}
-		}
-		return names
-	}
 
 	// 1. Text conditioning: load umt5_xxl_fp8_e4m3fn_scaled.safetensors (with
 	// embedded spiece_model and FP8 dequantization) through encodePrompts on GPU
@@ -138,7 +147,7 @@ func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
 	}
 
 	readCondTensor := func(node string) []float32 {
-		files := findNodeFiles(recP1, node)
+		files := wanNodeFiles(recP1, node)
 		if len(files) != 1 {
 			t.Fatalf("expected 1 file for %s, got %v", node, files)
 		}
@@ -182,7 +191,7 @@ func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
 		testcheck.NoError(t, vaeSession.Close())
 	}()
 
-	latentFiles := findNodeFiles(recP1, "overgo-latent-3")
+	latentFiles := wanNodeFiles(recP1, "overgo-latent-3")
 	if len(latentFiles) != 1 {
 		t.Fatalf("expected 1 sampler latent for pass-1/t2v-33f, got %v", latentFiles)
 	}
@@ -206,32 +215,9 @@ func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
 		}
 	}
 
-	var decodedPNGs [][]byte
-	_ = testcheck.Must(vaeSession.DecodeContext(t.Context(), profile.LatentStats, latentData, latentF, latentH, latentW, func(_ int, frame []float32, h, w int) error {
-		decodedPNGs = append(decodedPNGs, encodeSignedFramePNG(t, frame, h, w))
-		return nil
-	}))(t)
-
-	readPNGs := func(run string, rec wanRecordingReceipt) [][]byte {
-		names := findNodeFiles(rec, "overgo-save-frames-png")
-		out := make([][]byte, len(names))
-		for i, name := range names {
-			out[i] = testcheck.Must(os.ReadFile(filepath.Join(refRoot, run, "t2v-33f", name)))(t)
-		}
-		return out
-	}
-	wantFrames := readPNGs("pass-1", recP1)
-	seed2Frames := readPNGs("seed-2", recS2)
-	if len(decodedPNGs) != len(wantFrames) {
-		t.Fatalf("decoded %d frames; ComfyUI recorded %d frames", len(decodedPNGs), len(wantFrames))
-	}
-	seed2MinDB, _, err := testutil.ClipFramesDecibels(seed2Frames, wantFrames, testutil.DefaultFloorSquare)
-	testcheck.NoError(t, err)
-	frameFloor := testcheck.Must(testutil.FloorFromSpread(math.Inf(1), seed2MinDB))(t)
-	gotMinDB, perFrameDB, err := testutil.ClipFramesDecibels(decodedPNGs, wantFrames, testutil.DefaultFloorSquare)
-	testcheck.NoError(t, err)
-	t.Logf("Wan 2.1 VAE BF16 decode parity vs ComfyUI (%d frames): frame0=%.2f dB, min=%.2f dB, floor=%.2f dB (seed-2=%.2f dB)",
-		len(decodedPNGs), perFrameDB[0], gotMinDB, frameFloor, seed2MinDB)
+	var decoded wanFrames
+	_ = testcheck.Must(vaeSession.DecodeContext(t.Context(), profile.LatentStats, latentData, latentF, latentH, latentW, decoded.accept))(t)
+	gotMinDB, frameFloor := decoded.compare(t, refRoot, recP1, recS2)
 	if gotMinDB < frameFloor || gotMinDB < 30.0 {
 		t.Errorf("VAE decoded frames min %.2f dB fell below floor %.2f dB / 30.0 dB", gotMinDB, frameFloor)
 	}

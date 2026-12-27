@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"image/color"
 	"image/gif"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -261,7 +260,7 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 			wanFrozenOwnGeneration, held.Input, held.Frames, held.Width, held.Height, held.Steps, held.Shift, held.GuideScale, held.NoisePlan,
 			input, request.Frames, request.Width, request.Height, request.Steps, request.Shift, request.GuideScale, request.Noise, request.Sampler, request.Schedule)
 	}
-	runs := make(map[string][][]byte, len(held.Runs))
+	runs := make(map[string]testutil.ClipMeans, len(held.Runs))
 	for _, run := range held.Runs {
 		frames := make([][]byte, len(run.Frames))
 		for index, sum := range run.Frames {
@@ -271,25 +270,23 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 				t.Fatalf("%s hashes %s; %s names %s", path, got, wanFrozenOwnGeneration, sum)
 			}
 		}
-		runs[run.Run] = frames
+		runs[run.Run] = testcheck.Must(testutil.PNGClip(frames))(t)
 	}
 	decoded := testcheck.Must(gif.DecodeAll(bytes.NewReader(clip)))(t)
-	served := make([][]byte, len(decoded.Image))
-	for index, frame := range decoded.Image {
-		var encoded bytes.Buffer
-		testcheck.NoError(t, png.Encode(&encoded, frame))
-		served[index] = encoded.Bytes()
+	var served testutil.ClipMeans
+	for _, frame := range decoded.Image {
+		served.Add(frame)
 	}
-	samePass, _, err := testutil.ClipFramesDecibels(runs["pass-2"], runs["pass-1"], testutil.DefaultFloorSquare)
+	samePass, _, err := runs["pass-2"].Decibels(runs["pass-1"])
 	testcheck.NoError(t, err)
-	rounding, _, err := testutil.ClipFramesDecibels(runs["float32"], runs["pass-1"], testutil.DefaultFloorSquare)
+	rounding, _, err := runs["float32"].Decibels(runs["pass-1"])
 	testcheck.NoError(t, err)
-	otherSeed, _, err := testutil.ClipFramesDecibels(runs["seed-2"], runs["pass-1"], testutil.DefaultFloorSquare)
+	otherSeed, _, err := runs["seed-2"].Decibels(runs["pass-1"])
 	testcheck.NoError(t, err)
 	floor := testcheck.Must(testutil.FloorFromSpread(min(samePass, rounding), otherSeed))(t)
-	got, perFrame, err := testutil.ClipFramesDecibels(served, runs["pass-1"], testutil.DefaultFloorSquare)
+	got, perFrame, err := served.Decibels(runs["pass-1"])
 	testcheck.NoError(t, err)
-	againstFloat32, _, err := testutil.ClipFramesDecibels(served, runs["float32"], testutil.DefaultFloorSquare)
+	againstFloat32, _, err := served.Decibels(runs["float32"])
 	testcheck.NoError(t, err)
 	gap := fmt.Sprintf("%d frames, the least at %.2f dB and the first at %.2f dB over %d-pixel squares (%.2f dB from its float32 run), the floor %.2f dB from Wan's own second pass (%.2f dB), its float32 run (%.2f dB) and its plan's next seed (%.2f dB)",
 		len(served), got, perFrame[0], testutil.DefaultFloorSquare, againstFloat32, floor, samePass, rounding, otherSeed)

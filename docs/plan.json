@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "model-test-reuse",
-      "title": "Check model behavior at lower verification cost without relaxing quality limits.",
-      "steps": [
-        {
-          "id": "attention-reset",
-          "title": "Require switching image attention on and back off to restore the original full-size pixels.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestImageEightBitAttentionPresetDrawsItsOwnPictureAtAPersonsSize$'",
-          "files": [
-            "internal/latentimage/eight_bit_attention_test.go"
-          ],
-          "rationale": "SQA-1054. The preset wiring check took 199.15s at 8 and 50 steps. It compares PNG files in one direction, so state leaking into the next request goes unnoticed. Use two steps per draw to exercise first and subsequent attention, both full sizes and the same seed. Check the preset changes only attention, decoded pixels change and resetting restores the original exactly. Keep full model quality, timing and checkpoint comparisons independent and untouched."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

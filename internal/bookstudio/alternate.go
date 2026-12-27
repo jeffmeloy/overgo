@@ -24,13 +24,14 @@ import (
 // garment or prop that guided it. Only pixels inside the saved mask enter
 // the alternate. The decision to use the result is a separate project edit.
 type askAlternate struct {
-	Film      string         `json:"film"`
-	Revision  int            `json:"revision"`
-	Source    artifact.ID    `json:"source"`
-	Candidate artifact.ID    `json:"candidate,omitzero" says:"An already aligned take."`
-	Object    *objectEdit    `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
-	Character *characterEdit `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
-	Wardrobe  *wardrobeEdit  `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Erase hands and foreground from the selection."`
+	Film       string         `json:"film"`
+	Revision   int            `json:"revision"`
+	Source     artifact.ID    `json:"source"`
+	Background bool           `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
+	Candidate  artifact.ID    `json:"candidate,omitzero" says:"An already aligned take."`
+	Object     *objectEdit    `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
+	Character  *characterEdit `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
+	Wardrobe   *wardrobeEdit  `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
 }
 
 func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
@@ -42,6 +43,9 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 		}
 	}
 	whole := ask.Object.wholeImage()
+	if ask.Background && (whole || ask.Character != nil || ask.Wardrobe != nil) {
+		return nil, errors.New("choose an aligned take or a masked object editor for the background")
+	}
 	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !whole) {
 		return nil, errors.New("choose a saved selection and one edited take, object edit, character replacement or wardrobe change")
 	}
@@ -79,6 +83,13 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	s, err := ask.selection(f.Production)
 	if err != nil {
 		return artifact.ID{}, err
+	}
+	if ask.Background {
+		// Keep the saved selection and the edit's input snapshot in subject
+		// coordinates. Only this render uses the complement.
+		background := *s
+		background.Inverted = !s.Inverted
+		s = &background
 	}
 	original, _, err := st.file(ctx, ask.Source)
 	if err != nil {
@@ -274,7 +285,7 @@ type Alternate struct {
 	Inputs  *alternateInputs `json:"inputs,omitzero"`
 	Source  artifact.ID      `json:"source"`
 	Picture artifact.ID      `json:"picture"`
-	Kind    string           `json:"kind" says:"Person, object or wardrobe for a masked take, still for a reviewed project image."`
+	Kind    string           `json:"kind" says:"Person, object, background or wardrobe for a masked take, still for a reviewed project image."`
 	Name    string           `json:"name"`
 	Shot    string           `json:"shot,omitzero"`
 }
@@ -349,8 +360,11 @@ func (st *Studio) checkAlternates(ctx context.Context, f *Film, prior Production
 			}
 		} else {
 			k := pictureUse{a.Shot, a.Source}
-			if seen[k] || (a.Kind != "object" && a.Kind != "person" && a.Kind != "wardrobe") {
-				return errors.New("choose one named person, object or wardrobe alternate per source and shot")
+			if a.Shot != "" && seen[k] || (a.Kind != "object" && a.Kind != "person" && a.Kind != "wardrobe" && a.Kind != "background") {
+				return errors.New("choose one named person, object, background or wardrobe alternate per source and shot")
+			}
+			if (a.Kind == "background") != (a.Inputs != nil && a.Inputs.Request.Background) {
+				return errors.New("a background edit must protect the selected subject")
 			}
 			seen[k] = true
 		}

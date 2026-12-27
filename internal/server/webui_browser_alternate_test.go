@@ -20,16 +20,8 @@ import (
 	"overgo/internal/webuilane"
 )
 
-func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
-	// Serial: studioFixture sets the media root.
-	requireWebUILane(t, "BookStudio compares saved edits in Chromium")
-	h, create := studioFixture(t)
-	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
-	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
-	clip := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 24, 24))
-	edited := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4Variant(t, 160, 96, 24, 24, true))
-	still := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 80, 60, color.RGBA{B: 255, A: 255}))
-	ws := h.config.Workflows.(*nativeMediaWorkspace)
+func alternateEditors(t *testing.T, ws *nativeMediaWorkspace) (*WorkflowCapability, *WorkflowCapability, WorkflowCapability) {
+	t.Helper()
 	image, video := &ws.capabilities[0], &ws.capabilities[2]
 	image.Name, video.Name = "Still editor", "Clip editor"
 	image.Controls[1].Bounds = &media.Bounds{Default: 80, Step: 4}
@@ -66,6 +58,20 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 		}
 		return operation.Completion{Run: ws.completion[recipe.TaskImageGen].Run, Outputs: []artifact.ID{out}}, true
 	}
+	return image, video, single
+}
+
+func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "BookStudio compares saved edits in Chromium")
+	h, create := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	clip := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4(t, 160, 96, 24, 24))
+	edited := shotAttachment(t, h, media.MP4MediaType, syntheticPlayableMP4Variant(t, 160, 96, 24, 24, true))
+	still := shotAttachment(t, h, media.PNGMediaType, syntheticSolidPNG(t, 80, 60, color.RGBA{B: 255, A: 255}))
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	image, video, single := alternateEditors(t, ws)
 	left := []bookstudio.MaskStroke{{Tool: "box", Points: []bookstudio.MaskPoint{{X: 0, Y: 0}, {X: .5, Y: 1}}}}
 	before := testcheck.Must(h.studio.Change(t.Context(), "crossing", func(f *bookstudio.Film) error {
 		f.Takes["a"] = []bookstudio.Take{{Clip: clip, Frames: 24}}
@@ -156,15 +162,18 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 	settle(`ready() && get("B clip").dataset.output===asset("Visitor").value && !has("Accept alternate")`)
 	preview("wardrobe", "Green coat")
 	check(`(get("Apply to all matching shots").click(),press("Accept alternate"),true)`)
-	settle(`has("Compare Green coat · a") && has("Compare Green coat · b") && !asset("Visitor")`)
+	settle(`has("Compare Green coat · a") && has("Compare Green coat · b") && has("Compare Visitor · Library")`)
 	check(`(async () => {
   const [a,b] = await screens();
   return a.original_clip===b.pictures[0].original && a.clip===b.pictures[0].picture &&
     a.clip===asset("Green coat").value && !get("Apply to all matching shots").checked;
 })()`)
 	shared := film().Production.Alternates
-	if len(shared) != 2 || shared[0].Kind != "wardrobe" || shared[1].Kind != "wardrobe" || shared[0].Picture != shared[1].Picture {
-		t.Fatalf("explicit propagation must replace the first use and include the insert: %+v", shared)
+	archived := first[0]
+	archived.Shot = ""
+	if len(shared) != 3 || !reflect.DeepEqual(shared[0], archived) || shared[1].Kind != "wardrobe" ||
+		shared[2].Kind != "wardrobe" || shared[1].Picture != shared[2].Picture {
+		t.Fatalf("propagation must keep the previous edit and change both uses: %+v", shared)
 	}
 	check(`(press("Undo the last change"),true)`)
 	settle(`has("Compare Visitor · a") && !asset("Green coat")`)
@@ -255,7 +264,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 		t.Fatalf("preview changed the film or ran the wrong editors: %v", ws.executed)
 	}
 	check(`(press("Accept alternate"),true)`)
-	settle(`has("Compare Replace the sign · Library") && !asset("New sign") && !overgo.errors.length`)
+	settle(`has("Compare Replace the sign · Library") && has("Compare New sign · Library") && !overgo.errors.length`)
 	check(`(press("Delete selection"),true)`)
 	settle(`has("Restore mask from Replace the sign")`)
 	check(`(press("Restore mask from Replace the sign"),true)`)
@@ -411,5 +420,142 @@ func selectionPage(t *testing.T, check, settle func(string), controls string) fu
   window.press = name => pressStudio(panel,name);
   window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
 ` + controls + `})()`)
+	}
+}
+
+func TestWebUIBrowserStudioTrackedEdits(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "Studio compares masked replacements on imported footage in Chromium")
+	h, _ := studioFixture(t)
+	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
+	clip := shotAttachment(t, h, media.MP4MediaType, selectionClip(t))
+	other := syntheticPlayableMP4Variant(t, 160, 96, 30, 10, true)
+	png := syntheticSolidPNG(t, 80, 60, color.RGBA{G: 255, A: 255})
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	image, video, _ := alternateEditors(t, ws)
+	image.Controls[1].Bounds.Default, image.Controls[2].Bounds.Default = 160, 96
+	video.Controls[3].Shape.MaxFrames = 36
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?asset="+clip.String())
+	defer browser.Close()
+	settle(webuilane.TabBuilt("bookstudio") + ` && !!document.querySelector('[aria-label="Studio source"] video')`)
+	check(`(() => {` + maskControls + `press("Start editing"); return true; })()`)
+	settle(`location.hash.startsWith("#bookstudio?film=") && mask()?.width===160`)
+	var id string
+	testcheck.NoError(t, browser.Evaluate(ctx, `new URLSearchParams(location.hash.split("?")[1]).get("film")`, &id))
+	film := func() *bookstudio.Film { return testcheck.Must(h.studio.Film(ctx, id))(t) }
+	check(`(stroke("Box",10,38,30,58),scrub(500),stroke("Move",20,48,40,48),
+  choose(get("Brush size"),10),stroke("Protect",46,20,46,56),scrub(900),
+  stroke("Move",40,48,56,48),stroke("Move foreground",46,48,38,48),
+  scrub(1000),press("Mark hidden"),scrub(1500),stroke("Box",70,38,90,58),press("Save selection"),true)`)
+	settle(`!!get("Alternate kind")`)
+	check(`(() => {
+  window.set = (label,value) => choose(get(label),value);
+  window.has = name => [...panel.querySelectorAll("button")].some(b => laneShown(b) && b.textContent===name);
+  window.pair = () => [get("A clip"),get("B clip")];
+  window.ready = () => pair().every(v => v?.readyState>=2 && !v.seeking) && !get("Clip scrub").disabled;
+  window.seekPair = n => {
+    const scrub = get("Clip scrub");
+    scrub.value = n;
+    scrub.dispatchEvent(new Event("input"));
+    return true;
+  };
+  window.rgb = (v,x,y) => {
+    const c = document.createElement("canvas").getContext("2d");
+    c.drawImage(v,0,0);
+    return c.getImageData(x,y,1,1).data;
+  };
+  window.same = (x,y) => {
+    const [a,b] = pair().map(v=>rgb(v,x,y));
+    return a.every((c,i)=>Math.abs(c-b[i])<5);
+  };
+  set("Alternate kind","background");
+  return get("Alternate kind").value==="background" && panel.innerText.includes("Protect the subject");
+})()`)
+	before := film()
+	check(`(set("Alternate name","Sunset"),attachStudio(panel,"Edited file","video/mp4","` + base64.StdEncoding.EncodeToString(other) + `"),press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Background · Aligned take composite" && seekPair(250)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-.75)<.001`)
+	check(`rgb(pair()[0],54,48)[0]>200 && same(54,48) && same(42,30) &&
+  rgb(pair()[0],42,30)[1]>130 && rgb(pair()[1],120,48)[0]>150 && !same(120,48)`)
+	check(`seekPair(400)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-1.2)<.001`)
+	check(`same(60,48) && same(120,48) && (press("Accept alternate"),true)`)
+	settle(`has("Compare Sunset · Library")`)
+	first := film()
+	if first.Book.Valid() || first.Production.Footage != clip || len(first.Production.Alternates) != 1 ||
+		first.Production.Alternates[0].Kind != "background" || !reflect.DeepEqual(first.Production.Selections, before.Production.Selections) {
+		t.Fatal("background edit lost the imported footage or changed its saved subject")
+	}
+	check(`(set("Alternate kind","wardrobe"),set("Wardrobe editor","boxes"),press("Preview alternate"),
+  get("Alternate status").textContent.includes("garment") && !has("Accept alternate"))`)
+	check(`(attachStudio(panel,"Garment file","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),true)`)
+	settle(`get("Pinned reference")?.naturalWidth===80`)
+	check(`get("Pinned reference").getBoundingClientRect().left>=picture().getBoundingClientRect().right &&
+  (set("Alternate name","Shirt"),press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Garment warp" && seekPair(250)`)
+	settle(`ready() && Math.abs(pair()[1].currentTime-.75)<.001`)
+	check(`same(42,48) && same(120,48) && !same(54,48) && (press("Accept alternate"),true)`)
+	settle(`has("Compare Shirt · Library") && has("Compare Sunset · Library")`)
+	both := film()
+	if len(both.Production.Alternates) != 2 || !reflect.DeepEqual(both.Production.Alternates[0], first.Production.Alternates[0]) {
+		t.Fatal("accepting wardrobe displaced the background take")
+	}
+	check(`(press("Compare Shirt · Library"),true)`)
+	settle(`ready() && get("Pinned reference")?.naturalWidth===80`)
+	check(`get("Edit method").textContent==="Garment warp" && (press("Undo the last change"),true)`)
+	settle(`has("Compare Sunset · Library") && !has("Compare Shirt · Library")`)
+	check(`(press("Compare Sunset · Library"),true)`)
+	settle(`ready()`)
+	check(`get("Edit method").textContent==="Background · Aligned take composite" && (press("Use saved edit inputs"),
+  get("Alternate kind").value==="background" && !!get("Edited take").value) && !overgo.errors.length`)
+	if !reflect.DeepEqual(film().Production, first.Production) {
+		t.Fatal("undo did not restore the original comparison")
+	}
+	// A movie imported without a book has no saved cast or presenter card.
+	check(`(set("Alternate kind","person"),set("Person editor","character"),set("New presenter name","Visitor"),
+  attachStudio(panel,"New portrait","image/png","` + base64.StdEncoding.EncodeToString(png) + `"),
+  get("Portrait permission").click(),press("Save portrait"),true)`)
+	settle(`!!get("Person editor") && !get("New portrait")`)
+	check(`(set("Person editor","character"),set("Replacement presenter","Visitor"),true)`)
+	settle(`get("Replacement portrait")?.naturalWidth===80 && !get("Neutral frame").disabled &&
+  get("Performance frame").readyState>=2 && !get("Performance frame").seeking`)
+	check(`(() => {
+  for (const [label,points] of [["Source points",[[15,43],[25,43],[20,53]]],["Portrait points",[[20,20],[60,20],[40,40]]]]) {
+    const c=get(label), b=c.getBoundingClientRect();
+    for (const [x,y] of points) c.dispatchEvent(new PointerEvent("pointerdown",{
+      clientX:b.left+x*b.width/c.width, clientY:b.top+y*b.height/c.height
+    }));
+  }
+  get("Likeness permission").click();
+  press("Preview alternate");
+  return true;
+})()`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Frontal portrait overlay" && !same(20,48) && same(120,48)`)
+	// The fixture echoes the prepared clip or the reference. Both paths
+	// still run the real masking, alignment and encoding operations.
+	reference := syntheticSolidPNG(t, 160, 96, color.RGBA{G: 255, A: 255})
+	check(`(set("Alternate kind","object"),set("Object editor","` + video.Recipe.String() + `"),
+  set("Edit instruction","Replace the sign"),
+  attachStudio(panel,"Replacement file","image/png","` + base64.StdEncoding.EncodeToString(reference) + `"),true)`)
+	settle(`get("Pinned reference")?.naturalWidth===160`)
+	check(`(press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Generative replacement" && rgb(pair()[1],20,48)[1]>200 && same(120,48)`)
+	check(`(set("Alternate kind","background"),press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Background · Generative replacement" &&
+  same(20,48) && rgb(pair()[1],120,48)[1]>200`)
+	check(`(set("Alternate kind","object"),set("Object editor","` + image.Recipe.String() + `"),press("Preview alternate"),true)`)
+	settle(`ready() && has("Accept alternate")`)
+	check(`get("Edit method").textContent==="Recoloring · Hue transfer" && !same(20,48) && same(120,48) &&
+  (press("Clear replacement"),!get("Pinned reference") && !has("Accept alternate")) && !overgo.errors.length`)
+	if !slices.Equal(ws.executed, []recipe.Task{recipe.TaskVideoGen, recipe.TaskVideoGen, recipe.TaskImageGen}) ||
+		!reflect.DeepEqual(film().Production.Alternates, first.Production.Alternates) {
+		t.Fatalf("preview changed the library or ran the wrong editor: %v", ws.executed)
 	}
 }

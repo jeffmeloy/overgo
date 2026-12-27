@@ -1,10 +1,24 @@
 import { performanceEdit } from "./performance_edit.js";
 import { compareStills } from "./still_finish.js";
 
+// A person or wardrobe take may itself be an aligned upload. Describe
+// the operation recorded with the result, independent of the open form.
+function editMethod(request) {
+  if (request?.character) return "Frontal portrait overlay";
+  if (request?.wardrobe) return "Garment warp";
+  if (request?.candidate) return "Aligned take composite";
+  const edit = request?.object;
+  if (!edit) return "Saved alternate";
+  if (edit.color_only) return "Recoloring · Hue transfer";
+  if (edit.finish) return "Generated image";
+  if (edit.extend) return "Generated extension";
+  return edit.remove ? "Generative removal" : "Generative replacement";
+}
+
 // Aligned takes and local edits share one masked comparison. Only
 // accepting the result changes the film.
 export function alternateTakes(overgo, { card, grid, pick, button, edit, editors },
-  { selection, canvas, picture, options, shots, production, film, revision, portraits, paintMask, save }) {
+  { selection, canvas, picture, options, shots, production, film, revision, portraits, paintMask, save, pin }) {
   const { el, field, controlInput, api } = overgo;
   const { source, still, label, from, to } = selection;
   const { duration } = picture;
@@ -14,6 +28,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const { alternates = [] } = production;
   const kinds = canvas ? [["object", selection.keys ? "Selection or edges" : "Extend canvas"]] :
     [["person", "Person"], ["object", "Object"], ["wardrobe", "Wardrobe"]];
+  if (!still) kinds.push(["background", "Background"]);
+  const background = note("Protect the subject marked in teal and change the background outside it. Foreground strokes and hidden frames stay unchanged.");
   const canEnlarge = r => r.pixels > picture.naturalWidth * picture.naturalHeight;
   if (canvas && editors.still.length) {
     kinds.push(["restyle", "Restyle whole image"]);
@@ -66,7 +82,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   remove.hidden = !selection.reference;
   replacement.fields.append(remove);
   replacement.fields.onchange = () => { remove.hidden = !replacement.saved.value && !replacement.file.files.length; };
-  const manual = el("div", {}, note("Import an already edited " + (still ? "picture with the same dimensions." :
+  const manual = el("div", {}, note("Aligned take composite · Import an already edited " + (still ? "picture with the same dimensions." :
     "MP4 with the same dimensions, frame count and constant whole-number frame rate. Original audio stays in place.")), take.fields);
   const erase = controlInput({ label: "Guide removal", attrs: { type: "checkbox" } });
   const removal = field("Guide removal", erase);
@@ -75,8 +91,8 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const local = el("div", {}, area, margins, grid(field("Instruction", instruction), field("Edit seed", seed)),
     removal, composite,
     guidance, replacement.fields);
-  const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
-    { selection, picture, boxed, portraits, paintMask });
+  const performance = still ? null : performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod, edit },
+    { selection, picture, boxed, portraits, paintMask, production });
   const target = menu("Use alternate in", [...shots.map(shot => [shot, "Shot " + shot]), ["", "Library only"]]);
   const all = controlInput({ label: "Apply to all matching shots", attrs: { type: "checkbox" } });
   const placement = note("");
@@ -84,9 +100,9 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   const targets = () => all.checked ? shots : [target.value];
   const saved = alternates.filter(a => a.source === source && (a.kind !== "still" || canvas));
   function describe() {
-    const replacing = saved.filter(a => a.kind !== "still" && targets().includes(a.shot || "")).map(a => a.name);
+    const replacing = saved.filter(a => a.shot && targets().includes(a.shot)).map(a => a.name);
     placement.textContent = (target.value ? "Affected shots · " + targets().join(", ") : "Library only · No shots change.") +
-      (replacing.length ? " · Replaces " + [...new Set(replacing)].join(", ") : "");
+      (replacing.length ? " · Keeps in library · " + [...new Set(replacing)].join(", ") : "");
   }
   target.onchange = () => { all.checked = false; all.disabled = !target.value; describe(); };
   all.onchange = describe;
@@ -106,15 +122,30 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     for (const v of comparison.querySelectorAll("video")) v.pause();
     comparison.replaceChildren();
     status.textContent = "";
+    const input = !local.hidden && !replacement.fields.hidden ? replacement :
+      performance?.host.contains(performance.garment.fields) ? performance.garment : null;
+    pin(input ? input.file.files[0] || input.saved.value : selection.reference);
   }
   function compare(picture, title, previous, request) {
-    const objectEdit = (request || previous?.inputs?.request)?.object;
+    const applied = request || previous?.inputs?.request;
+    const objectEdit = applied?.object;
     const resized = objectEdit?.extend ? "Extended image" : objectEdit?.finish === "upscale" ? "Upscaled image" : "";
     clear();
+    const portrait = applied?.character && (previous?.inputs?.portrait || portraits[applied.character.presenter]?.file);
+    pin(portrait || applied?.wardrobe?.garment || objectEdit?.replacement);
     const change = button(previous ? (previous.shot ? "Restore original in " + previous.shot : "Remove from library") : "Accept alternate", async () => {
       const affected = targets();
-      const next = previous ? alternates.filter(a => a !== previous) :
-        alternates.filter(a => a.kind === "still" || a.source !== source || !affected.includes(a.shot || ""));
+      // One comparison may have been applied to several shots. Keep a
+      // single library copy when those placements are superseded.
+      const archived = new Set();
+      const next = previous ? alternates.filter(a => a !== previous) : alternates.flatMap(a => {
+        if (a.source !== source || !a.shot || !affected.includes(a.shot)) return a;
+        const copy = { ...a, shot: undefined };
+        const key = JSON.stringify(copy);
+        if (archived.has(key)) return [];
+        archived.add(key);
+        return copy;
+      });
       if (!previous) for (const shot of affected) {
         next.push({ source, picture, kind: kind.value, name: name.value.trim() || title, shot: shot || undefined, inputs: { request } });
       }
@@ -130,6 +161,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
       else use.disabled = false;
     }, "primary");
     comparison.append(note(picture === source ? "The result is identical to the original." : "A · Original " + label + "   /   B · " + title),
+      el("strong", { "aria-label": "Edit method", text: (applied?.background ? "Background · " : "") + editMethod(applied) }),
       still ? compareStills(overgo, { grid, button }, source, picture, resized) :
         overgo.compareResults(source, picture, "video", previous?.inputs?.mask.from ?? from),
       row(use, picture !== source && !resized && !objectEdit?.finish && previous?.kind !== "still" && change,
@@ -174,7 +206,7 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     if (recipe && (!Number.isSafeInteger(seed.valueAsNumber) || seed.valueAsNumber < 0)) {
       status.textContent = "Enter a nonnegative whole number for the seed."; seed.focus(); return;
     }
-    const ask = { film, revision, source };
+    const ask = { film, revision, source, background: kind.value === "background" || undefined };
     let extend;
     if (canvas && recipe && !finish() && region.value === "extend") {
       extend = Object.fromEntries(edges.map(({ side, input }) => [side, input.valueAsNumber]));
@@ -213,8 +245,12 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
   });
   seed.oninput = seed.onchange = instruction.oninput = instruction.onchange = clear;
   function showMethod() {
+    configure();
     clear();
-    method.hidden = kind.value !== "object" && !finish();
+  }
+  function configure() {
+    background.hidden = kind.value !== "background";
+    method.hidden = background.hidden && kind.value !== "object" && !finish();
     if (method.hidden) editor.value = "";
     if (canvas) {
       for (const option of editor.options) {
@@ -248,19 +284,20 @@ export function alternateTakes(overgo, { card, grid, pick, button, edit, editors
     }
     if (!selected) return;
     removal.hidden = still || !!selected.color;
-    replacement.fields.hidden = removal.hidden ? !selected.replacement : !boxed || erase.checked;
-    guidance.textContent = selected.color ? "Describe the new color. Transfer the hue change from the first visible frame, keeping the original shading and motion." :
+    replacement.fields.hidden = removal.hidden ? !selected.replacement : !boxed && background.hidden || erase.checked;
+    guidance.textContent = selected.color ? "Recoloring · Transfer the hue change from the first visible frame, keeping the original shading and motion." :
       still ? (selected.replacement ? "Optionally add a second picture as a reference." : "This editor takes only the source picture.") :
-      "Up to " + selected.frames + " source frames, including hidden frames. Original audio stays in place. " +
+      (erase.checked ? "Generative removal" : "Generative replacement") + " · Up to " + selected.frames + " source frames, including hidden frames. Original audio stays in place. " +
       (erase.checked ? "The editor sees the selection cleared to the surrounding color. Describe the cleared surface, such as a blank white panel. Leave nearby details out of the instruction." :
+        !background.hidden ? "An optional picture fills the background behind the subject." :
         boxed ? "An optional picture follows the tracked boxes. The editor sees it in place. Describe how it should look and move." : "For a replacement picture, start each visible keyframe with a box.");
   }
   kind.onchange = editor.onchange = erase.onchange = showMethod;
   showMethod();
   const range = still ? "Still" : (from * duration).toFixed(3) + "–" + (to * duration).toFixed(3) + " s";
   const host = card(canvas ? "Canvas · Edit image" : "Timeline · Alternate takes",
-    note(label + " · " + range + (canvas ? " · Preview before applying." : " · Only the saved mask changes.")),
-    grid(field("Edit", kind), field("Name", name), method, performance?.methods), manual, local, performance?.host,
+    note(label + " · " + range + " · Preview before applying."),
+    grid(field("Edit", kind), field("Name", name), method, performance?.methods), background, manual, local, performance?.host,
     destinations, row(preview, cancel), status, comparison,
     saved.length > 0 && row(...saved.map(a => button("Compare " + a.name + " · " + (a.kind === "still" ? "Version" : a.shot || "Library"), () => compare(a.picture, a.name, a)))));
   return { host, clear };

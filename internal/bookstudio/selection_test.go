@@ -87,4 +87,22 @@ func TestSelectionFollowsTheSourceAndSkipsOcclusions(t *testing.T) {
 		after.AlphaAt(80, 32).A != 0 || after.AlphaAt(80, 20).A != 255 || after.AlphaAt(100, 32).A != 255 || after.AlphaAt(24, 32).A != 0 {
 		t.Fatal("the interpolated mask lost its position, erased dab or painted line")
 	}
+	// The same hand covers both subject and background. Complementing the
+	// final mask would paint over it, and over every hidden frame.
+	s.Inverted = true
+	inverse, bounds := s.raster(.1875, 128, 64)
+	if bounds != inverse.Rect || inverse.AlphaAt(20, 32).A != 0 || inverse.AlphaAt(20, 20).A != 0 ||
+		inverse.AlphaAt(8, 32).A != 255 || inverse.AlphaAt(40, 32).A != 255 {
+		t.Fatal("background guide lost the full frame or the foreground")
+	}
+	for _, at := range []float64{0, .375, .4375, .875} {
+		if bytes.Contains(s.MaskAt(at, 128, 64).Pix, []byte{255}) {
+			t.Errorf("nonempty background at %g", at)
+		}
+	}
+	for i, a := range s.MaskAt(.625, 128, 64).Pix {
+		if a != 255-after.Pix[i] {
+			t.Fatalf("background ignored paint or erase at pixel %d", i)
+		}
+	}
 }

@@ -40,7 +40,24 @@ export function trackedSelection(overgo, controls) {
         alt: s.still && s.label, playsinline: true });
       if (!s.still) source.muted = true;
       const display = el("div", { class: "studio-monitor" }, source);
-      editor.append(display);
+      const reference = el("div", { class: "studio-stage", hidden: true });
+      editor.append(el("div", { class: "studio-still" }, display, reference));
+      let pinned;
+      function pin(asset) {
+        if (asset === pinned) return;
+        pinned = asset;
+        reference.replaceChildren();
+        reference.hidden = !asset;
+        if (!asset) return;
+        const file = asset instanceof File;
+        const url = file ? URL.createObjectURL(asset) : contentURL(asset);
+        const img = el("img", { src: url, alt: "Replacement reference", "aria-label": "Pinned reference" });
+        img.onload = img.onerror = e => {
+          if (file) URL.revokeObjectURL(url);
+          if (e.type === "error" && img.isConnected) reference.replaceChildren("Cannot open the reference picture.");
+        };
+        reference.append(img);
+      }
       source.onerror = () => { status.textContent = "Cannot open this picture. Choose a PNG, JPEG or a playable MP4."; };
       source.addEventListener(s.still ? "load" : "loadeddata", () => {
         const save = async selection => {
@@ -57,7 +74,7 @@ export function trackedSelection(overgo, controls) {
         if (s.keys || canvas) {
           preview = alternateTakes(overgo, controls, {
             selection: s, canvas, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-            production, film: id, revision: reviewed, portraits, save,
+            production, film: id, revision: reviewed, portraits, save, pin,
             paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });
           alternate.append(preview.host);
@@ -66,7 +83,7 @@ export function trackedSelection(overgo, controls) {
             if (a.source === key && a.inputs?.mask) alternate.append(button("Restore mask from " + a.name, () => save(a.inputs.mask)));
           }
         }
-        maskEditor(s, source, display, editor, status, save, alternate);
+        maskEditor(s, source, display, editor, status, save, alternate, pin);
       }, { once: true });
     }
     open = key => { choose(key); menu.scrollIntoView({ block: "start" }); };
@@ -120,7 +137,7 @@ export function trackedSelection(overgo, controls) {
     }
   };
 
-  function maskEditor(s, source, display, editor, status, save, alternate) {
+  function maskEditor(s, source, display, editor, status, save, alternate, pin) {
     const width = source.naturalWidth || source.videoWidth, height = source.naturalHeight || source.videoHeight;
     const origin = source.currentTime;
     const duration = s.still ? 1 : Math.round(source.duration * 1000);
@@ -141,7 +158,7 @@ export function trackedSelection(overgo, controls) {
     const markers = el("div", { class: "row my-s2" });
     const row = (...items) => el("div", { class: "row my-s2" }, ...items);
     let at = start(), drag, pan;
-    const still = s.still && stillMask(overgo, controls, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row });
+    const still = s.still && stillMask(overgo, controls, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row, pin });
     const inside = () => at >= start() && at < end();
     const clear = !still && button("Clear protection", () => change({ at, strokes: layers(maskAt(keys, at))[0] }));
     const highlight = !still && controlInput({ label: "Show foreground", attrs: { type: "checkbox" } });
@@ -164,6 +181,7 @@ export function trackedSelection(overgo, controls) {
     }
     function dirty() {
       reset();
+      if (!still) pin();
       alternate.hidden = true;
       status.textContent = "Unsaved selection";
     }

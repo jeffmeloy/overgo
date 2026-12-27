@@ -56,17 +56,6 @@
       "title": "Bring BookStudio selections and local editors to any imported still or video.",
       "steps": [
         {
-          "id": "replace",
-          "title": "Compare person, object, background and wardrobe changes side by side.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioTrackedEdits$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/mediacapability"
-          ],
-          "rationale": "Use existing character, object and wardrobe operations. Pin the replacement reference next to the source, invert a protected subject for a background edit and compare aligned results. Label overlays, warps, recoloring and generative replacements accurately. Exercise a missing reference, a protected foreground and undo. Accepting one edit must leave alternate takes intact."
-        },
-        {
           "id": "quality",
           "title": "Verify replacement identity and temporal stability on moving subjects.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioMovingEditQuality$'",
@@ -76,10 +65,7 @@
             "internal/latentvideo",
             "internal/latentimage"
           ],
-          "rationale": "Reuse matching wardrobe and object trials. Fill only missing cases with permitted local references. Compare tracking alone, existing compositing and qualified generative edits on motion, occlusion and reappearance. Check independent identity, boundary flicker, protected pixels before encoding, soundtrack and wall time. Only enable a new method when it wins on its stated task without protected losses.",
-          "depends_on": [
-            "studio-edits/replace"
-          ]
+          "rationale": "Reuse matching wardrobe and object trials. Fill only missing cases with permitted local references. Compare tracking alone, existing compositing and qualified generative edits on motion, occlusion and reappearance. Check independent identity, boundary flicker, protected pixels before encoding, soundtrack and wall time. Only enable a new method when it wins on its stated task without protected losses."
         }
       ]
     },
@@ -213,8 +199,7 @@
           ],
           "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control.",
           "depends_on": [
-            "studio-production/export",
-            "studio-edits/replace"
+            "studio-production/export"
           ]
         }
       ]

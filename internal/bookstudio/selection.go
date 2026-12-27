@@ -178,15 +178,8 @@ func (s TrackedSelection) check() error {
 // stroke order match the viewer. Sample at pixel centres before feathering.
 func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 	mask, _ := s.raster(at, width, height)
-	if s.Still && at >= s.From && at < s.To {
-		if s.Inverted {
-			for i, a := range mask.Pix {
-				mask.Pix[i] = 255 - a
-			}
-		}
-		if s.Feather > 0 {
-			featherMask(mask, s.Feather)
-		}
+	if s.Still && s.Feather > 0 {
+		featherMask(mask, s.Feather)
 	}
 	return mask
 }
@@ -250,6 +243,15 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 		return mask, box
 	}
 	a := s.Keys[i]
+	// Invert the subject before applying foreground protection. Hidden
+	// frames returned above stay empty, even in a background edit.
+	paint, erase := uint8(255), uint8(0)
+	fill := image.Opaque
+	if s.Inverted {
+		draw.Draw(mask, mask.Rect, image.Opaque, image.Point{}, draw.Src)
+		fill = image.Transparent
+		paint, erase = erase, paint
+	}
 	var target []MaskStroke
 	if f > 0 {
 		target = s.Keys[i+1].Strokes
@@ -283,11 +285,13 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 				q = MaskPoint{(r.X + (to.X-r.X)*f) * w, (r.Y + (to.Y-r.Y)*f) * h}
 			}
 			box = rasterBox(p, q)
-			draw.Draw(mask, box, image.Opaque, image.Point{}, draw.Src)
+			draw.Draw(mask, box, fill, image.Point{}, draw.Src)
 			continue
 		}
-		alpha := uint8(255)
-		if stroke.Tool == "erase" || stroke.Tool == "protect" {
+		alpha := paint
+		if stroke.Tool == "erase" {
+			alpha = erase
+		} else if stroke.Tool == "protect" {
 			alpha = 0
 		}
 		radius := stroke.Width * min(w, h) / 2
@@ -296,6 +300,9 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 			paintSegment(mask, p, q, radius, alpha)
 			p = q
 		}
+	}
+	if s.Inverted {
+		box = mask.Rect
 	}
 	return mask, box
 }

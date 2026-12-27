@@ -1,7 +1,7 @@
 // Source coordinates always cover the whole picture, including unselected
 // areas. The saved mask limits the transfer independently of these marks.
-export function performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod },
-  { selection, picture, boxed, portraits, paintMask }) {
+export function performanceEdit(overgo, { grid, button, menu, note, inputs, clear, showMethod, edit },
+  { selection, picture, boxed, portraits, paintMask, production }) {
   const { el, field, controlInput, contentURL, api } = overgo;
   const { source, keys, to } = selection;
   const { duration, currentTime: origin } = picture;
@@ -11,8 +11,7 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
   const wardrobe = menu("Wardrobe editor", [...(boxed ? [["boxes", "Fit to tracked boxes"]] : []),
     ["corners", "Mark four corners per pose"]], "Aligned take");
   person.onchange = wardrobe.onchange = showMethod;
-  const transfer = speakers.length ? field("Person editor", person) :
-    note("For a face transfer, save a presenter with a ready portrait or cast picture.");
+  const transfer = field("Person editor", person);
   for (const [id, choice] of Object.entries(portraits)) {
     if (choice.waits) transfer.append(note(id + " · " + choice.waits));
   }
@@ -21,9 +20,9 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
   const garment = inputs(true, "Garment picture", "Garment file", "Upload a garment");
   let prepare;
   function show(kind) {
-    methods.hidden = kind === "object";
     transfer.hidden = kind !== "person";
     clothing.hidden = kind !== "wardrobe";
+    methods.hidden = transfer.hidden && clothing.hidden;
     if (transfer.hidden) person.value = "";
     if (clothing.hidden) wardrobe.value = "";
     host.replaceChildren();
@@ -130,6 +129,33 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
     host.append(grid(field("Replacement presenter", presenter), field("I have permission to replace this performer and use this likeness", consent)),
       note("This 2D overlay follows a front-facing performer. For a head turn or profile, use an aligned take. Choose a frame with open eyes and a relaxed, closed mouth. Mark the eyes from screen left to right, then the mouth on both faces."),
       field("Neutral frame", neutral), time, grid(original.host, target));
+    if (production.mode === "movie") {
+      // Imported footage has no avatar presenter card. Save the portrait
+      // through the same consent and file checks before marking the face.
+      const file = controlInput({ label: "New portrait", attrs: { type: "file", accept: "image/png,image/jpeg" } });
+      const name = controlInput({ label: "New presenter name", type: "string" });
+      const permission = controlInput({ label: "Portrait permission", attrs: { type: "checkbox" } });
+      const message = note("");
+      file.onchange = () => { permission.checked = false; };
+      const save = button("Save portrait", async () => {
+        const id = name.value.trim(), picked = file.files[0];
+        if (!id || Object.hasOwn(portraits, id) || !picked || !permission.checked) {
+          message.textContent = "Choose a new presenter name, a picture and permission to use it.";
+          return;
+        }
+        save.disabled = true;
+        try {
+          const portrait = (await api.upload("/artifacts/intake", picked)).id;
+          if (file.isConnected && picked === file.files[0] && permission.checked) {
+            await edit(["production", "presenters"], [...(production.presenters || []),
+              { id, portrait, likeness_consent: true, framing: "headshot", layout: "full" }], production.presenters || null);
+          }
+        } catch (err) { message.textContent = overgo.friendlyError(err); }
+        finally { save.disabled = false; }
+      });
+      host.prepend(overgo.fold("Add a presenter", !speakers.length, grid(field("New presenter name", name), field("New portrait", file)),
+        field("I have permission to use this portrait", permission), save, message));
+    }
     api.get("/artifacts?id=" + encodeURIComponent(source)).then(result => {
       if (!neutral.isConnected) return;
       clip = result.artifacts[0]?.clip;
@@ -151,7 +177,7 @@ export function performanceEdit(overgo, { grid, button, menu, note, inputs, clea
   }
 
   function clothes() {
-    host.append(note("Use a front-facing PNG cutout or JPEG cropped to the garment. Erase hands and foreground from the mask."), garment.fields);
+    host.append(note("Garment warp · Use a front-facing PNG cutout or JPEG cropped to the garment. Use Protect for hands and foreground."), garment.fields);
     let fit;
     if (wardrobe.value === "corners") {
       fit = visible.map(() => []);

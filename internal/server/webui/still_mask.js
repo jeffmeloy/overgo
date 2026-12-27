@@ -1,7 +1,7 @@
 // The browser presents the oriented photo. Go and the mask use the stored
 // raster, so only the view and its inverse pointer mapping follow EXIF.
-export function stillMask(overgo, { button, grid }, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row }) {
-  const { el, field, controlInput, api, contentURL } = overgo;
+export function stillMask(overgo, { button, grid }, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row, pin }) {
+  const { el, field, controlInput, api } = overgo;
   let rotation = 0, flip = false;
   if (globalThis.VideoFrame && "rotation" in VideoFrame.prototype) {
     const frame = new VideoFrame(source, { timestamp: 0 });
@@ -61,7 +61,6 @@ export function stillMask(overgo, { button, grid }, { s, source, display, canvas
   const protect = controlInput({ label: "Show protected area", attrs: { type: "checkbox" } });
   const invert = button("Invert mask", () => change({ inverted: !state.inverted }));
   const file = controlInput({ label: "Replacement reference", type: "file", attrs: { type: "file", accept: "image/png,image/jpeg" } });
-  const reference = el("div", { class: "studio-stage" });
   const clear = button("Remove reference", () => change({ reference: undefined }));
   function remember() { history.push({ keys: keys.slice(), state }); }
   function change(patch) {
@@ -74,13 +73,9 @@ export function stillMask(overgo, { button, grid }, { s, source, display, canvas
     invert.disabled = !keys.length;
     invert.setAttribute("aria-pressed", state.inverted);
     feather.value = state.feather;
-    clear.hidden = reference.hidden = !state.reference;
-    if (reference.dataset.id !== (state.reference || "")) {
-      reference.replaceChildren();
-      if (state.reference) reference.append(el("img", { src: contentURL(state.reference), alt: "Replacement reference" }));
-      reference.dataset.id = state.reference || "";
-    }
+    clear.hidden = !state.reference;
     if (!initial) { dirty(); draw(); }
+    pin(state.reference);
   }
   feather.onchange = () => {
     if (feather.value && feather.validity.valid) change({ feather: feather.valueAsNumber });
@@ -99,9 +94,6 @@ export function stillMask(overgo, { button, grid }, { s, source, display, canvas
     } catch (err) { status.textContent = overgo.friendlyError(err); }
     finally { if (file.files[0] === picked) file.value = ""; }
   };
-  const pair = el("div", { class: "studio-still" });
-  display.after(pair);
-  pair.append(display, reference);
   editor.append(grid(field("Zoom (%)", zoom), field("Feather (source px)", feather), field("Replacement reference", file)),
     row(undo, invert, field("Show protected area", protect), clear),
     el("p", { class: "note", text: "Teal takes the edit. Show protected area marks unchanged pixels in amber. Zoom in and drag with Pan to inspect detail." }));

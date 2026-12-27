@@ -37,31 +37,39 @@ func TestAlternateKeepsTheUnselectedPictureAndSound(t *testing.T) {
 	f := river()
 	f.Production.Selections = []TrackedSelection{mov, photo}
 	film := m.create(f)
-	preview := func(s TrackedSelection, candidate artifact.ID) []byte {
+	preview := func(s TrackedSelection, candidate artifact.ID, background bool) []byte {
 		t.Helper()
-		id := testcheck.Must(m.alternate(ctx, askAlternate{Film: film.ID, Revision: film.Revision, Source: s.Source, Candidate: candidate}))(t)
+		id := testcheck.Must(m.alternate(ctx, askAlternate{Film: film.ID, Revision: film.Revision, Source: s.Source, Candidate: candidate, Background: background}))(t)
 		data, _, err := m.file(ctx, id)
 		testcheck.NoError(t, err)
 		return data
 	}
-	card := testcheck.Must(png.Decode(bytes.NewReader(preview(photo, still(color.White)))))(t)
+	card := testcheck.Must(png.Decode(bytes.NewReader(preview(photo, still(color.White), false))))(t)
 	if color.GrayModel.Convert(card.At(0, 0)) != (color.Gray{Y: 255}) || color.GrayModel.Convert(card.At(1, 0)) != (color.Gray{}) {
 		t.Fatal("the still lost the selection boundary")
 	}
-	got := preview(mov, m.keep(b, media.MP4MediaType))
+	candidate := m.keep(b, media.MP4MediaType)
+	got := preview(mov, candidate, false)
 	decode := func(data []byte) []image.Image {
 		return testcheck.Must(media.DecodeEncodedVideo(ctx, data, "", frames, frames))(t)
 	}
-	base, edit, out := decode(a), decode(b), decode(got)
-	if len(out) != frames {
-		t.Fatalf("got %d frames", len(out))
+	base, edit, out, background := decode(a), decode(b), decode(got), decode(preview(mov, candidate, true))
+	if len(out) != frames || len(background) != frames {
+		t.Fatalf("got %d subject and %d background frames", len(out), len(background))
 	}
 	for i, img := range out {
 		for y := range clipHeight {
 			for x := range clipWidth {
-				want := base[i]
-				if x < clipWidth/2 && (i >= 6 && i < 12 || i >= 18 && i < 21) {
-					want = edit[i]
+				want, behind := base[i], base[i]
+				if i >= 6 && i < 12 || i >= 18 && i < 21 {
+					if x < clipWidth/2 {
+						want = edit[i]
+					} else {
+						behind = edit[i]
+					}
+				}
+				if background[i].At(x, y) != behind.At(x, y) {
+					t.Fatalf("wrong background at frame %d (%d,%d)", i, x, y)
 				}
 				if img.At(x, y) != want.At(x, y) {
 					t.Fatalf("frame %d at %d,%d got %v want %v", i, x, y, img.At(x, y), want.At(x, y))

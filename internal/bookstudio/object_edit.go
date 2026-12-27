@@ -30,7 +30,7 @@ type objectEdit struct {
 	ColorOnly   bool                   `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
 	Recipe      artifact.ID            `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
 	Instruction string                 `json:"instruction" says:"Describe the change, replacement or removal."`
-	Replacement artifact.ID            `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box before video editing."`
+	Replacement artifact.ID            `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box or background before video editing."`
 	Seed        int                    `json:"seed,omitzero"`
 }
 
@@ -345,7 +345,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 	guided := e.Replacement.Valid() || e.Remove
 	// A small replacement needs detail. For removal preserve scene context
 	// so the model sees which surface should continue under the mask.
-	if e.Replacement.Valid() {
+	if e.Replacement.Valid() && !s.Inverted {
 		view = s.guideView(src)
 	}
 	// Letterbox to the trained aspect. Keep the offsets and edges on
@@ -378,7 +378,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 			defer closeInput()
 		} else {
 			for _, k := range s.Keys {
-				if !k.Occluded && k.Strokes[0].Tool != "box" {
+				if !s.Inverted && !k.Occluded && k.Strokes[0].Tool != "box" {
 					return nil, "", errors.New("start each visible mask with a box to position the replacement")
 				}
 			}
@@ -399,7 +399,9 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 			graph += fmt.Sprintf(",crop=%d:%d:%d:%d", view.Dx(), view.Dy(), view.Min.X, view.Min.Y)
 		}
 	}
-	graph += fmt.Sprintf(",scale=%d:%d%s,pad=%d:%d:%d:%d,setsar=1,tpad=stop_mode=clone:stop=%d,settb=1/%d,setpts=N[v]", w, h, media.ResizeSiting, fit.Width, fit.Height, left, top, n-count, fit.Rate)
+	// Drop the old frame duration on both clock changes. Otherwise a slow
+	// source can make FFmpeg duplicate the final frame at the faster rate.
+	graph += fmt.Sprintf(",scale=%d:%d%s,pad=%d:%d:%d:%d,setsar=1,tpad=stop_mode=clone:stop=%d,settb=1/%d,setpts=N:strip_fps=1[v]", w, h, media.ResizeSiting, fit.Width, fit.Height, left, top, n-count, fit.Rate)
 	args = append(args, "-filter_complex", graph, "-map", "[v]", "-r", strconv.Itoa(fit.Rate), "-c:v", "libx264", "-crf", "0", "input.mp4")
 	_, err = ffmpegInput(ctx, dir, guide, args...)
 	if err != nil {
@@ -439,7 +441,7 @@ func (st *Studio) editClip(ctx context.Context, e objectEdit, dir string, s *Tra
 	if view != full {
 		align += fmt.Sprintf("pad=%d:%d:%d:%d,", src.Width, src.Height, view.Min.X, view.Min.Y)
 	}
-	align += fmt.Sprintf("tpad=start=%d:stop=%d,settb=1/%d,setpts=N,", start, src.Frames-end, src.FPS)
+	align += fmt.Sprintf("tpad=start=%d:stop=%d,settb=1/%d,setpts=N:strip_fps=1,", start, src.Frames-end, src.FPS)
 	return data, align, nil
 }
 

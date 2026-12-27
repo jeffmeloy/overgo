@@ -1,36 +1,45 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"maps"
-	"overgo/internal/parity"
 	"slices"
 	"strings"
+
+	"overgo/internal/parity"
 )
 
 // paritySubcommands lists the reference comparisons validate -parity runs by name.
-var paritySubcommands = map[string]func(flags *flag.FlagSet, args []string) error{
-	"compare":          compareRecords,
-	"kandinsky-vsr":    kandinskyVSRParity,
-	"sensenova":        senseNovaParity,
-	"vqa":              vqaParity,
-	"moss-transformer": mossTransformerParity,
-	"xmemtransfer":     xmemParity,
+func paritySubcommands(ctx context.Context) map[string]func(*flag.FlagSet, []string) error {
+	return map[string]func(*flag.FlagSet, []string) error{
+		"capture": func(flags *flag.FlagSet, args []string) error {
+			return captureReference(ctx, flags, args, runDebugReference)
+		},
+		"compare":          compareRecords,
+		"kandinsky-vsr":    kandinskyVSRParity,
+		"sensenova":        senseNovaParity,
+		"vqa":              vqaParity,
+		"moss-transformer": mossTransformerParity,
+		"xmemtransfer":     xmemParity,
+	}
 }
 
-func parityNames() string { return strings.Join(slices.Sorted(maps.Keys(paritySubcommands)), ", ") }
+func parityNames(ctx context.Context) string {
+	return strings.Join(slices.Sorted(maps.Keys(paritySubcommands(ctx))), ", ")
+}
 
 // runParity dispatches args (the parity name, then its flags) to the named
 // comparison, parsing its flags on a set named for it whose usage goes to
 // output.
-func runParity(args []string, output io.Writer) error {
-	names := parityNames()
+func runParity(ctx context.Context, args []string, output io.Writer) error {
+	names := parityNames(ctx)
 	if len(args) == 0 {
 		return fmt.Errorf("validate -parity needs a name: %s", names)
 	}
-	command, known := paritySubcommands[args[0]]
+	command, known := paritySubcommands(ctx)[args[0]]
 	if !known {
 		return fmt.Errorf("validate -parity %q is not a parity; parities: %s", args[0], names)
 	}

@@ -12,16 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "capture-command",
-          "title": "Capture a pinned reference build into the shared record with one command.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestReferenceCaptureWritesARecord$'",
-          "files": [
-            "cmd/validate",
-            "internal/parity"
-          ],
-          "rationale": "Add one cmd/validate mode that runs a pinned reference binary on the card and on the host over a prompt list and writes the shared index, blobs and each stage's distance between the two; a second card run records whether the build repeats. A float stage's bound is twice that distance; drama3's check holds about twice (8598f6fe6: bar 9% where llama.cpp's card and host part by 4.3%). A template that prints the date gets a fixed one, kept in the record. Build the b13584 tools the stages need. No Python."
-        },
-        {
           "id": "served-taps",
           "title": "Tap the graph that serving runs, for every model held on the card.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestServedGraphTapsMatchTheHostPath$'",
@@ -384,8 +374,7 @@
           ],
           "rationale": "Run capture-command with the build dory/weights pinned. Prompts: shorter than the convolution width, longer than one prefill chunk, a second turn. Per declared count: token ids, rendering, each pass's conditioning vector, one Gated DeltaProduct layer's input and output, each pass's state, the input block's output, the greedy continuation, every count's logits along it with and without last-loop KV caching, a greedy self-speculative decode with acceptance counts. Index committed, blobs in the data root.",
           "depends_on": [
-            "dory/weights",
-            "shared-foundations/capture-command"
+            "dory/weights"
           ]
         },
         {
@@ -496,8 +485,7 @@
           ],
           "rationale": "Run capture-command on the Q6_K file. Prompts: one per template channel (plain, reasoning, tool call), prose and code prompts to draft, the images after-wins/muse-glimmer-vision names, one longer than a prefill chunk plus the sliding window plus two cell pages so the ring wraps. Stages: token ids, rendering, the taps the drafter's target-layer key names, the greedy continuation with its logits, image embeddings, a drafted decode with acceptance counts per draft prompt. Index committed, blobs in data root.",
           "depends_on": [
-            "muse-glimmer/weights",
-            "shared-foundations/capture-command"
+            "muse-glimmer/weights"
           ]
         },
         {

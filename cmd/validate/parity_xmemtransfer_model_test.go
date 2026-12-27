@@ -22,7 +22,7 @@ func TestXMemTransferMatchesPublishedLookupAndReader(t *testing.T) {
 	var output bytes.Buffer
 	run := func(path string) error {
 		output.Reset()
-		return runParity([]string{"xmemtransfer", "-model", path}, &output)
+		return runParity(t.Context(), []string{"xmemtransfer", "-model", path}, &output)
 	}
 	if err := run(path); err != nil {
 		t.Fatalf("published reader parity failed: %v\n%s", err, output.String())
@@ -47,7 +47,7 @@ func TestXMemTransferMatchesPublishedBackboneAndContinuations(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	reference := func(name string) string { return roots.References("xmemtransfer-4e530863", name) }
 	var out bytes.Buffer
-	err := runParity([]string{"xmemtransfer", "-model", reference("reader.safetensors"), "-live", reference("live-1001bb4d.safetensors")}, &out)
+	err := runParity(t.Context(), []string{"xmemtransfer", "-model", reference("reader.safetensors"), "-live", reference("live-1001bb4d.safetensors")}, &out)
 	if err != nil {
 		t.Fatalf("live published reader parity failed: %v\n%s", err, out.String())
 	}

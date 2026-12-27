@@ -10,14 +10,14 @@ import (
 	"overgo/internal/modelapi"
 )
 
-// newChatJinjaEnv builds the template environment with the two functions
+// NewChatJinjaEnvAt builds the template environment with the two functions
 // transformers gives a chat template beside Jinja2's own: strftime_now and
 // raise_exception. tojson, which transformers also defines its own way, is
 // the engine's.
-func newChatJinjaEnv() *jinja.Env {
+func NewChatJinjaEnvAt(at time.Time) *jinja.Env {
 	env := jinja.New()
 	env.SetLimits(jinja.ChatLimits())
-	strftime := newChatTemplateStrftime(time.Now())
+	strftime := newChatTemplateStrftime(at)
 	env.SetGlobal("strftime_now", func(args []any, _ map[string]any) (any, error) {
 		format := ""
 		if len(args) >= 1 {
@@ -54,7 +54,7 @@ func (r *Runner) formatJinjaChatNative(
 	if err != nil {
 		return "", err
 	}
-	env := newChatJinjaEnv()
+	env := NewChatJinjaEnvAt(time.Now())
 	result, err := env.Render(source, context)
 	if err != nil {
 		return "", fmt.Errorf("inference: execute GGUF chat template: %w", err)

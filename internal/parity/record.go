@@ -17,15 +17,17 @@ import (
 // Record describes one execution over a fixed token sequence. Tensor blobs
 // stay beside the index, so only the current pair needs to fit in memory.
 type Record struct {
-	ModelSHA256 string        `json:"model_sha256"`
-	Build       string        `json:"build"`
-	Precision   string        `json:"precision"`
-	Hardware    string        `json:"hardware"`
-	CapturedAt  time.Time     `json:"captured_at"`
-	Wall        time.Duration `json:"wall_ns"`
-	PeakBytes   uint64        `json:"peak_bytes"`
-	TokenIDs    []uint32      `json:"token_ids"`
-	Stages      []RecordStage `json:"stages"`
+	Prompt       string        `json:"prompt,omitempty"`
+	TemplateDate string        `json:"template_date,omitempty"`
+	ModelSHA256  string        `json:"model_sha256"`
+	Build        string        `json:"build"`
+	Precision    string        `json:"precision"`
+	Hardware     string        `json:"hardware"`
+	CapturedAt   time.Time     `json:"captured_at"`
+	Wall         time.Duration `json:"wall_ns"`
+	PeakBytes    uint64        `json:"peak_bytes"`
+	TokenIDs     []uint32      `json:"token_ids"`
+	Stages       []RecordStage `json:"stages"`
 }
 
 // RecordStage names a single value and its independently set comparison rule.
@@ -110,6 +112,9 @@ func (c *Campaign) CompareRecords(model, reference, candidate string) error {
 	if want.Build == got.Build && want.Hardware == got.Hardware && want.CapturedAt.Equal(got.CapturedAt) {
 		return errors.New("parity: cannot compare a capture with itself")
 	}
+	if want.Prompt != got.Prompt || want.TemplateDate != got.TemplateDate {
+		return errors.New("parity: different rendered prompt or fixed date")
+	}
 	if !slices.Equal(want.TokenIDs, got.TokenIDs) || len(want.Stages) != len(got.Stages) || want.Precision != got.Precision {
 		return errors.New("parity: different tokens, stage count or precision")
 	}
@@ -141,22 +146,47 @@ func (b Bound) compare(want, got []float32) (Verdict, float64, string, error) {
 	if err != nil {
 		return Failed, 0, "", err
 	}
-	var worst float64
-	outside := 0
-	for i, x := range want {
-		y := got[i]
-		d := math.Abs(float64(x) - float64(y))
-		if !checked.Finite64(d) {
-			return Failed, 0, "", fmt.Errorf("nonfinite value at %d", i)
-		}
-		worst = max(worst, d)
-		if d > limit || (b.Bits && math.Float32bits(x) != math.Float32bits(y)) {
-			outside++
-		}
+	worst, outside, err := distance(want, got, limit, b.Bits)
+	if err != nil {
+		return Failed, 0, "", err
 	}
 	detail := fmt.Sprintf("%d/%d outside bound %g (bits=%t)", outside, len(want), limit, b.Bits)
 	if outside != 0 {
 		return Failed, worst, "", fmt.Errorf("%s, worst difference %g", detail, worst)
 	}
 	return Oracle, worst, detail, nil
+}
+
+func distance(want, got []float32, limit float64, bits bool) (float64, int, error) {
+	if len(want) != len(got) || len(want) == 0 {
+		return 0, 0, errors.New("empty or unequal stage sizes")
+	}
+	var worst float64
+	outside := 0
+	for i, x := range want {
+		y := got[i]
+		d := math.Abs(float64(x) - float64(y))
+		if !checked.Finite64(d) {
+			return 0, 0, fmt.Errorf("nonfinite value at %d", i)
+		}
+		worst = max(worst, d)
+		if d > limit || (bits && math.Float32bits(x) != math.Float32bits(y)) {
+			outside++
+		}
+	}
+	return worst, outside, nil
+}
+
+// Calibrate measures a float stage against the host. Repeatability is
+// independent of that distance, including when only a zero sign changed.
+func Calibrate(card, host, repeat []float32) (Bound, bool, error) {
+	worst, _, err := distance(card, host, 0, false)
+	if err != nil {
+		return Bound{}, false, err
+	}
+	_, changed, err := distance(card, repeat, 0, true)
+	if err != nil {
+		return Bound{}, false, err
+	}
+	return Bound{CardHost: &worst}, changed == 0, nil
 }

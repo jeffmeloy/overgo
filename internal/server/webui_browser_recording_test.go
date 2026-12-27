@@ -294,3 +294,116 @@ func TestWebUIBrowserStudioPerformFromTrack(t *testing.T) {
 	settle(`get("Preview take")?.readyState>0`)
 	assertDrive(2, -64)
 }
+
+func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
+	// Serial: studioFixture sets the media root.
+	requireWebUILane(t, "compare a personal guide and a shifted shared guide in Chromium")
+	png, wav, clip := avatarClipFixture(t)
+	h, _, _ := avatarStudioFixture(t, png, wav, clip)
+	ws := h.config.Workflows.(*nativeMediaWorkspace)
+	portrait := shotAttachment(t, h, media.PNGMediaType, png)
+	mix := shotAttachment(t, h, media.WAVMediaType, wav)
+	const rate = 44100
+	original, _, err := media.DecodeAudio(t.Context(), wav, artifact.MaxContentBytes)
+	testcheck.NoError(t, err)
+	pulse := func(at int) artifact.ID {
+		pcm := make([]float32, len(original.Samples))
+		pcm[at] = .5
+		return shotAttachment(t, h, media.WAVMediaType, testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t))
+	}
+	personal, shared := pulse(rate/2), pulse(rate)
+	create := fmt.Sprintf(`{"title":"Compare","production":{"mode":"avatar-audio","avatar":%q,
+  "presenter":"Reader","presenters":[{"id":"Reader","framing":"bust","layout":"full","portrait":%q,"likeness_consent":true}],
+  "recording":%q,"stem":[{"parts":[%q]}],"guide_offset":128,"guides":[{"speaker":"Reader","sources":[{"parts":[%q]}]}]}}`,
+		ws.capabilities[len(ws.capabilities)-1].Recipe, portrait, mix, shared, personal)
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?film=compare")
+	defer browser.Close()
+	testcheck.NoError(t, browser.Call(ctx, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": rememberPlayed}, nil))
+	testcheck.NoError(t, browser.Reload(ctx))
+	settle(`!!document.querySelector('[aria-label="Source recording"]')`)
+	check(`(() => {
+ window.panel = document.querySelector('#panel-bookstudio');
+ ` + projectControls + `
+ window.get = label => inputOf(panel,label);
+ window.press = name => pressStudio(panel,name);
+ window.btn = name => [...panel.querySelectorAll("button")].find(b=>b.textContent===name);
+ window.playsFile = async (name,id) => {
+  const player = get(name);
+  const bytes = new Uint8Array(await played.get(player.src).arrayBuffer());
+  const expected = new Uint8Array(await (await overgo.api.blob(overgo.contentURL(id))).arrayBuffer());
+  return !player.hidden && bytes.length===expected.length && bytes.every((v,i) => v===expected[i]);
+ };
+ window.settings = () => [...panel.querySelectorAll("details")].find(d => d.firstChild.textContent === "Project Settings");
+ press("Audition range");return true;
+ })()`)
+	settle(`get("Preview audio")?.readyState>0 && get("Preview audio").paused`)
+	check(`(async()=>!!btn("Prepare guide") && await playsFile("Preview audio","` + mix.String() + `"))()`)
+	compare := func() artifact.ID {
+		t.Helper()
+		settle(`!!btn("Prepare guide") && !btn("Prepare guide").disabled`)
+		check(`(press("Prepare guide"),true)`)
+		settle(`!!btn("Listen to guide") && !btn("Listen to guide").disabled`)
+		check(`(get("Preview audio").currentTime=.5,true)`)
+		settle(`!get("Preview audio").seeking && get("Preview audio").currentTime===.5`)
+		check(`(press("Listen to guide"),true)`)
+		settle(`get("Guide audio").readyState>0 && !get("Guide audio").seeking`)
+		response := serveTestRequest(h, http.MethodGet, "/bookstudio/film?film=compare", "")
+		requireStatus(t, response, http.StatusOK)
+		var state struct {
+			Preview struct{ Guide, Audio artifact.ID }
+		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &state))
+		guide := state.Preview.Guide
+		if !guide.Valid() || state.Preview.Audio != mix {
+			t.Fatalf("wrong preview: %+v", state.Preview)
+		}
+		check(`(async()=>get("Preview audio").hidden && get("Guide audio").currentTime===.5 && await playsFile("Guide audio","` + guide.String() + `") && await playsFile("Source recording","` + mix.String() + `"))()`)
+		check(`(press("Return to mix"),true)`)
+		settle(`get("Guide audio").hidden && !get("Preview audio").hidden && get("Preview audio").currentTime===.5`)
+		return guide
+	}
+	if got := compare(); got != personal {
+		t.Fatalf("presenter guide %s want %s", got, personal)
+	}
+	check(`(get("Guide presenter").closest("details").open=true,press("Remove guide"),true)`)
+	var guide artifact.ID
+	for _, offset := range []int{128, -64} {
+		if offset < 0 {
+			check(`(settings().open=true,inputOf(settings(),"Guide offset in samples").value=-64,press("Save settings"),true)`)
+		}
+		guide = compare()
+		stored := testcheck.Must(artifact.RequireTypedContent(ctx, h.repository.ReadAtHead(), guide))(t)
+		got, _, err := media.DecodeAudio(ctx, stored.Data, artifact.MaxContentBytes)
+		testcheck.NoError(t, err)
+		if len(got.Samples) != len(original.Samples) {
+			t.Fatal("guide length changed")
+		}
+		for i, v := range got.Samples {
+			if i == rate+offset && v != .5 || i != rate+offset && v != 0 {
+				t.Fatalf("offset %d at sample %d: %g", offset, i, v)
+			}
+		}
+	}
+	if len(ws.inputs) != 0 {
+		t.Fatal("audition called a model")
+	}
+	check(`(press("Accept audio and preview"),true)`)
+	settle(`get("Preview take")?.readyState>0`)
+	state := testcheck.Must(h.studio.State(ctx, "compare"))(t)
+	var request struct {
+		Audio artifact.ID `json:"driving_audio"`
+	}
+	if len(ws.inputs) != 1 {
+		t.Fatal("expected only one take")
+	}
+	testcheck.NoError(t, json.Unmarshal(ws.inputs[0], &request))
+	if request.Audio != guide || state.Preview.Audio != mix {
+		t.Fatal("take changed the auditioned audio")
+	}
+	check(`(settings().open=true,inputOf(settings(),"Remove speech stem").click(),press("Save settings"),true)`)
+	settle(`!get("Preview take") && get("Preview audio")?.readyState>0`)
+	check(`(async()=>!btn("Prepare guide") && !btn("Listen to guide") && !overgo.errors.length && await playsFile("Preview audio","` + mix.String() + `"))()`)
+}

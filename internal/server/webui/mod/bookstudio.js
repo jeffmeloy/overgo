@@ -571,7 +571,7 @@ export const studio = (function () {
       }
 
       // A single audio element plays the mix in file order. The picture follows
-      // its clock and holds through gaps. A guide is never a playback source.
+      // its clock and holds through gaps. Guide comparison is confined to the audition below.
       function audioReader(id, production, track, shots = []) {
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
@@ -1068,11 +1068,37 @@ export const studio = (function () {
           const reason = !canSpeak && !preview.audio ? "Choose an available speech recipe." :
             incompatible && !preview.audio ? "Save a voice supported by the speech recipe." :
             !canFilm ? "Choose an available avatar recipe." : preview.waits;
+          const audio = preview.audio && el("audio", { controls: true, "aria-label": "Preview audio", src: contentURL(preview.audio) });
+          const audition = () => {
+            if (!preview.has_guide) return null;
+            if (!preview.guide) return make("Prepare guide", "lines");
+            const label = el("span", { role: "status", text: "Original mix" });
+            const guide = el("audio", { controls: true, hidden: true, "aria-label": "Guide audio", src: contentURL(preview.guide) });
+            const toggle = button("Listen to guide", () => {
+              const [before, after] = guide.hidden ? [audio, guide] : [guide, audio];
+              const playing = !before.paused;
+              before.pause();
+              before.hidden = true;
+              after.hidden = false;
+              after.currentTime = before.ended ? 0 : before.currentTime;
+              after.muted = before.muted;
+              after.volume = before.volume;
+              after.playbackRate = before.playbackRate;
+              toggle.textContent = guide.hidden ? "Listen to guide" : "Return to mix";
+              label.textContent = guide.hidden ? "Original mix" : "Voice guide · preview only";
+              if (playing) after.play().catch(error => {
+                if (error.name !== "AbortError") label.textContent = error.message;
+              });
+            });
+            toggle.disabled = true;
+            guide.onloadedmetadata = audio.onloadedmetadata = () => { toggle.disabled = !audio.readyState || !guide.readyState; };
+            return el("div", { class: "row" }, guide, toggle, label);
+          };
           results.append(...[
             preview.portrait ? el("img", { class: "picture-thumb", alt: "Presenter portrait", src: contentURL(preview.portrait) }) :
               make("Generate portrait", "pictures", !canDraw || !(current.character || current.description)),
-            preview.audio ? el("audio", { controls: true, "aria-label": "Preview audio", src: contentURL(preview.audio) }) :
-              make(reading ? "Audition line" : "Audition range", "lines", !canSpeak || incompatible),
+            audio || make(reading ? "Audition line" : "Audition range", "lines", !canSpeak || incompatible),
+            audition(),
             preview.clip ? el("video", { class: "workbench-output", controls: true, "aria-label": "Preview take", src: contentURL(preview.clip) }) :
               make("Accept audio and preview", "shots", reason),
             reason && el("p", { class: "note", text: reason }),
@@ -1129,7 +1155,7 @@ export const studio = (function () {
         const offset = overgo.controlInput({ label: "Guide offset in samples", attrs: { class: "text", type: "number", step: 1 } });
         offset.value = saved.guide_offset || 0;
         const speechGuide = el("div", {}, stem.host, overgo.field("Guide offset in samples", offset), saved.stem && overgo.field("Remove speech stem", removeStem),
-          el("p", { class: "note", text: "Audio and clip soundtracks play in selection order at the highest sample rate. Use a voice guide of the same duration. Positive offsets delay the mouth, negative offsets advance it. Only the mix is heard." }));
+          el("p", { class: "note", text: "Audio and clip soundtracks play in selection order at the highest sample rate. Use a voice guide of the same duration. Positive offsets delay the mouth, negative offsets advance it. Compare the guide in Presenter. Only the mix is exported." }));
         const recording = source(saved, "recording", "Recording", formats), footage = source(saved, "footage", "Footage", "video/mp4");
         recording.input.multiple = stem.input.multiple = true;
         const switchMovie = el("p", { class: "note", text: "Save to return to the movie editor and set up the book, cast and shots." });

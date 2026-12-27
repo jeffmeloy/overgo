@@ -120,18 +120,27 @@ func (f *Film) presenterSpeech(p *Presenter, text string) speechRequest {
 
 // The recording is sliced on its own sample clock. Neither a voice-sample
 // duration limit nor speech synthesis applies to this performance.
-func (st *Studio) previewRange(ctx context.Context, f *Film, speaker string) (Made, error) {
-	sel, track := f.Production.Preview, f.Soundtrack.forSpeaker(speaker)
+func (f *Film) previewBounds() (int, int) {
+	sel, track := f.Production.Preview, f.Soundtrack
 	from, to := int(math.Round(sel.From*float64(track.Rate))), track.Samples
 	if sel.To != 0 {
 		to = int(math.Round(sel.To * float64(track.Rate)))
 	}
+	return from, to
+}
+
+func (st *Studio) previewRange(ctx context.Context, f *Film, speaker string) (Made, error) {
+	from, to := f.previewBounds()
+	track := f.Soundtrack.forSpeaker(speaker)
 	return st.selection(ctx, &track, from, to, speaker != "")
 }
 
 // A preview only exposes files that still match the selected inputs. Each
 // audition is kept by request, so visual edits and undo can reuse exact audio.
 type PresenterPreview struct {
+	Guide                artifact.ID `json:"guide,omitzero"`
+	HasGuide             bool        `json:"has_guide,omitzero"`
+	guideKey             string
 	Portrait             artifact.ID `json:"portrait,omitzero"`
 	Audio                artifact.ID `json:"audio,omitzero"`
 	RawClip              artifact.ID `json:"raw_clip,omitzero"`
@@ -209,6 +218,19 @@ func (f *Film) presenterPreview() (*PresenterPreview, error) {
 	out.audioKey = "audition/" + hash
 	made := f.Made[out.audioKey]
 	out.Audio = made.File
+	if prod.Mode == followAudio && out.Audio.Valid() {
+		track := f.Soundtrack.forSpeaker(p.ID)
+		if len(track.Guide) > 0 {
+			from, to := f.previewBounds()
+			key, err := track.selectionKey(from, to, true, track.Rate)
+			if err != nil {
+				return nil, err
+			}
+			out.guideKey = "guide/" + key
+			out.HasGuide = true
+			out.Guide = f.Made[out.guideKey].File
+		}
+	}
 	return out, f.planTake(p, out, made, previewShot, Performance{})
 }
 
@@ -428,9 +450,12 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			made, err = st.draw(ctx, out.draw)
 		case Reading:
 			if out.Audio.Valid() {
-				return nil
-			}
-			if f.Production.Mode == readScript {
+				if !out.HasGuide || out.Guide.Valid() {
+					return nil
+				}
+				key = out.guideKey
+				made, err = st.previewRange(ctx, f, p.ID)
+			} else if f.Production.Mode == readScript {
 				made, err = st.speak(ctx, out.speech)
 			} else {
 				made, err = st.previewRange(ctx, f, "")
@@ -445,7 +470,9 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
 					take, err = st.longLine(ctx, f, *p, out.Audio, out.cues, say)
 				} else {
-					if f.Production.Mode == followAudio && (len(f.Production.Stem) > 0 || len(f.Soundtrack.Guides[p.ID]) > 0) {
+					if out.Guide.Valid() {
+						out.request.DrivingAudio = out.Guide
+					} else if out.HasGuide {
 						guide, e := st.previewRange(ctx, f, p.ID)
 						if e != nil {
 							return e

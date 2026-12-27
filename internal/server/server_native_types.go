@@ -392,6 +392,11 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 		return
 	}
 	defer h.releaseSession(session)
+	control, err := h.resolveControl(request.Context(), session, body.Control, body.Speculative != nil && *body.Speculative)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return
+	}
 	for index := range prompts {
 		prepared, prepareErr := h.preparePrompt(request.Context(), prompts[index], false)
 		if prepareErr != nil {
@@ -408,7 +413,7 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 	plan := &nativeCompletionPlan{
 		handler: h, request: request, body: body, prompts: prompts,
 		sampler: sampler, maxTokens: maxTokens, stops: stops, settings: settings,
-		session: session, lora: lora, loraConfigured: loraConfigured,
+		session: session, control: control, lora: lora, loraConfigured: loraConfigured,
 		projectedInputs: projectedInputs,
 	}
 	if body.Stream {

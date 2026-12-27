@@ -155,18 +155,6 @@
       "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
       "steps": [
         {
-          "id": "extract-and-serve",
-          "title": "Extract from supplied examples and bind a named map to one session or request.",
-          "verify": "go test -count=1 ./internal/server -run '^TestControlVectorServeAndExtract$'",
-          "files": [
-            "internal/controlvector",
-            "internal/server",
-            "cmd/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Reuse hidden-state capture and the model catalog with supplied contrast and preservation examples. Store maps and provenance in OvergoDB. Resolve by artifact ID through the serving policy and confine local file import to the operator. Test cancellation, invalid metadata, concurrent requests and resetting a control. Leave the base file unchanged."
-        },
-        {
           "id": "capability-preservation-check",
           "title": "Measure steering, retention and cost before exposing a control.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
@@ -175,10 +163,7 @@
             "cmd/evaluate",
             "internal/controlvector"
           ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.",
-          "depends_on": [
-            "control-vectors/extract-and-serve"
-          ]
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes."
         },
         {
           "id": "studio-and-chat",

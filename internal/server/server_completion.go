@@ -153,7 +153,8 @@ type samplingParameters struct {
 	IgnoreEOS              bool            `json:"ignore_eos"`
 	// LoRA: this request's adapter scales; an empty list is the base model,
 	// omitted keeps the loaded scales.
-	LoRA json.RawMessage `json:"lora"`
+	LoRA    json.RawMessage   `json:"lora"`
+	Control *controlSelection `json:"control_vector,omitempty"`
 	// Speculative drafts from the served model's draft head and verifies the
 	// drafts in one trunk pass; it asks greedy sampling. Absent, a greedy
 	// request speculates when the model was served with a draft; false

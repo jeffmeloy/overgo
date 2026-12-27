@@ -71,8 +71,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	}
 	// Bind only the single residual stream of a dense causal decoder. A draft
 	// or alternate stream needs its own proven control boundary.
-	if options.Control.Strength != 0 && (!program.Model.Forward().LayerCapture() || program.Model.CachedGraph() != model.CachedGraphDense ||
-		spec.NonCausalAttention || spec.NextNPredictLayers != 0 || options.Draft != "" || len(weights.Layers) != int(spec.BlockCount)) {
+	if options.Control.Strength != 0 && (options.Draft != "" || !supportsControl(program.Model, spec, len(weights.Layers))) {
 		return fail(errors.New("inference: residual controls require a dense causal decoder without a draft"))
 	}
 	control, err := controlvector.Compile(options.Control, spec.Architecture, len(weights.Layers), int(spec.EmbeddingLength))
@@ -161,7 +160,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		hostWeights = model.NewHostTensorStore()
 	}
 	runner := &Runner{preparedModel: preparedModel{
-		control: control, file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
+		file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
 		weights: weights, vocab: vocab,
 		hostWeights:         hostWeights,
 		hyperDraft:          draft,
@@ -174,7 +173,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 			spanKernels: options.SpanKernels, f32Cache: options.F32Cache, judgeOwnDrafts: options.JudgeOwnDrafts,
 			projections: servedProjections(file.ViewDirectory(), weights.Layers),
 		},
-	}, runnerState: runnerState{loraAdapters: loraAdapters, parked: true}}
+	}, runnerState: runnerState{control: control, loraAdapters: loraAdapters, parked: true}}
 	if err := runner.loadCard(ctx); err != nil {
 		return nil, errors.Join(err, runner.Close())
 	}
@@ -801,4 +800,14 @@ func (m *hostResources) close() error {
 		errs = append(errs, m.file.Close())
 	}
 	return errors.Join(errs...)
+}
+
+func supportsControl(plan model.ModelPlan, spec model.Spec, layers int) bool {
+	return plan.Forward().LayerCapture() && plan.CachedGraph() == model.CachedGraphDense &&
+		!spec.NonCausalAttention && spec.NextNPredictLayers == 0 && layers == int(spec.BlockCount)
+}
+
+// SupportsControlVectors says this session can bind a map to a single request.
+func (r *Runner) SupportsControlVectors() bool {
+	return r != nil && r.hyperDraft == nil && supportsControl(r.program.Model, r.spec, len(r.weights.Layers))
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/controlvector"
 	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -62,6 +63,7 @@ type protocolGenerationPlan struct {
 	// lora: the request's adapter scales, when it named them.
 	lora           []modelapi.LoRAScale
 	loraConfigured bool
+	control        *controlvector.Program
 	// speculative: the request drafts from the served model's draft head;
 	// otherwise it decodes a token a step, whatever the model does by default.
 	speculative bool
@@ -183,7 +185,14 @@ func (h *Handler) prepareProtocolGenerationPlan(
 	if !acquired {
 		return nil, false
 	}
+	control, err := h.resolveControl(request.Context(), lease, parameters.Control, speculative)
+	if err != nil {
+		h.releaseSession(lease)
+		writeInvalidRequest(response, err)
+		return nil, false
+	}
 	plan := &protocolGenerationPlan{
+		control: control,
 		handler: h, request: request, session: lease,
 		sampler: sampler, maxTokens: maxTokens, stops: stops,
 		lora: lora, loraConfigured: loraConfigured, speculative: speculative,
@@ -200,6 +209,7 @@ func (h *Handler) prepareProtocolGenerationPlan(
 // completion admits every prompt before any generates.
 func (plan *protocolGenerationPlan) turn(prompt nativePrompt) (*protocolGenerationPlan, error) {
 	next := &protocolGenerationPlan{
+		control: plan.control,
 		handler: plan.handler, request: plan.request, session: plan.session,
 		sampler: plan.sampler, maxTokens: plan.maxTokens, stops: plan.stops,
 		lora: plan.lora, loraConfigured: plan.loraConfigured, speculative: plan.speculative,
@@ -290,6 +300,7 @@ func (plan *protocolGenerationPlan) runWithSampler(
 	)
 	options.TokenEventDecoder = plan.tokenEventDecoder
 	options.LoRA, options.LoRAConfigured = plan.lora, plan.loraConfigured
+	options.Control = plan.control
 	// The selected session may use a scheduler instead of the inspected model.
 	// Never infer scheduler support from the underlying Runner.
 	if provider, ok := plan.session.Model().Generator.(promptCacheProvider); ok {

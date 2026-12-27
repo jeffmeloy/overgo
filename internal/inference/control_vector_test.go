@@ -2,12 +2,16 @@ package inference
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
 
 	"overgo/internal/controlvector"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -162,5 +166,68 @@ func TestResidualControlVector(t *testing.T) {
 	cfg.Strength = float32(math.Inf(1))
 	if _, err := controlvector.Compile(cfg, "llama", 1, 8); err == nil {
 		t.Fatal("infinite strength accepted")
+	}
+}
+
+func TestRequestControlIsolation(t *testing.T) {
+	t.Parallel()
+	path := testutil.HermeticLlamaGGUF(t, 16)
+	r := testcheck.Must(openFixtureRunnerWithResidency(t, path, OpenOptions{}, recipe.ResidencyHostReference))(t)
+	t.Cleanup(func() { testcheck.NoError(t, r.Close()) })
+	prompt := []tokenizer.TokenID{1, 4}
+	m := controlvector.Map{Model: "llama", Layers: 1, Width: 8, Mode: "add", Directions: map[int][]float32{1: {1, 0, 0, 0, 0, 0, 0, 0}}}
+	cfg := controlvector.Config{Mode: "add", Strength: 1, First: 1, Last: 1, Maps: []controlvector.Map{m}}
+	program := testcheck.Must(controlvector.Compile(cfg, "llama", 1, 8))(t)
+	evaluate := func(c *controlvector.Program, stop bool) ([]float32, error) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var result []float32
+		_, _, err := r.Generate(ctx, "", modelapi.GenerateOptions{
+			PromptTokenIDs: prompt, MaxNewTokens: 1, ContinueAfterEOG: true, Control: c, CachePrompt: true,
+			OnToken: func(event modelapi.TokenEvent) error {
+				result = slices.Clone(event.Logits)
+				if stop {
+					cancel()
+				}
+				return ctx.Err()
+			},
+		})
+		return result, err
+	}
+	plain := testcheck.Must(evaluate(nil, false))(t)
+	before, n, err := r.SavePromptState(t.Context())
+	testcheck.NoError(t, err)
+	controlled, err := evaluate(program, true)
+	if !errors.Is(err, context.Canceled) || len(plain) == 0 || len(controlled) != len(plain) || slices.Equal(plain, controlled) {
+		t.Fatalf("cancelled request did not apply a private control: %v, %v", controlled, err)
+	}
+	after, kept, err := r.SavePromptState(t.Context())
+	testcheck.NoError(t, err)
+	if n == 0 || n != kept || !bytes.Equal(before, after) {
+		t.Fatal("cancelled request changed the saved prompt")
+	}
+	const turns = 8
+	done := make(chan error, turns)
+	for i := range turns {
+		go func() {
+			want := plain
+			var c *controlvector.Program
+			if i%2 == 0 {
+				c, want = program, controlled
+			}
+			got, err := evaluate(c, false)
+			if err == nil && !slices.Equal(got, want) {
+				err = fmt.Errorf("turn %d received foreign logits", i)
+			}
+			done <- err
+		}()
+	}
+	for range turns {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if r.control != nil {
+		t.Fatal("request control retained after generation")
 	}
 }

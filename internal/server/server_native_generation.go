@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/controlvector"
 	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -27,6 +28,7 @@ type nativeCompletionPlan struct {
 	session         *requestSession
 	lora            []modelapi.LoRAScale
 	loraConfigured  bool
+	control         *controlvector.Program
 	projectedInputs *modelapi.ProjectedInputs
 }
 
@@ -139,6 +141,7 @@ func (h *Handler) runNativeCompletion(
 			PromptTokenIDs:  prompt.TokenIDs,
 			CachePrompt:     body.CachePrompt != nil && *body.CachePrompt,
 			MinCacheReuse:   body.NCacheReuse,
+			Control:         plan.control,
 			LoRA:            plan.lora,
 			LoRAConfigured:  plan.loraConfigured,
 			ProjectedInputs: plan.projectedInputs,

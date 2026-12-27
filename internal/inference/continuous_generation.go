@@ -131,7 +131,7 @@ func (g *ContinuousGenerator) Generate(
 }
 
 func (g *ContinuousGenerator) validateOptions(options modelapi.GenerateOptions) error {
-	if options.ProjectedInputs != nil || options.CachePrompt ||
+	if options.Control != nil || options.ProjectedInputs != nil || options.CachePrompt ||
 		options.MinCacheReuse != 0 || options.LoRAConfigured || len(options.LoRA) > 0 || options.SpeculativeDecode ||
 		g.runner.hasInvocationLoRA() ||
 		options.KeepTokens != int(g.options.KeepTokens) ||

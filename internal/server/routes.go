@@ -50,6 +50,7 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		AnalyzeModel:              (*Handler).analyzeModel,
 		AnalyzeVocab:              (*Handler).analyzeVocab,
 		AnalyzeStates:             (*Handler).analyzeStates,
+		ExtractControl:            (*Handler).extractControl,
 		AnalyzeAttention:          (*Handler).analyzeAttention,
 		AnalyzeTensors:            (*Handler).analyzeTensors,
 		AnalyzeTensorsSimilar:     (*Handler).analyzeTensorsSimilar,

@@ -26,6 +26,9 @@ func (r *Runner) Generate(
 	if r == nil || r.vocab == nil {
 		return nil, "", errRunnerNil
 	}
+	if options.Control != nil && !r.SupportsControlVectors() {
+		return nil, "", errors.New("inference: this runner cannot bind a request control")
+	}
 	if r.forwardProgram().Operation == model.ForwardOperationEncoder {
 		return nil, "", errors.New("inference: encoder-only models do not generate tokens")
 	}
@@ -53,6 +56,19 @@ func (r *Runner) Generate(
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
+	if c := options.Control; c != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		if !c.Fits(r.spec.Architecture, len(r.weights.Layers), int(r.spec.EmbeddingLength)) {
+			return nil, "", errors.New("inference: request control does not fit this model")
+		}
+		previous := r.control
+		r.control = c
+		defer func() { r.control = previous }()
+		// No request-specific prompt becomes a slot's saved default.
+		options.CachePrompt = false
+	}
 	return held.generateHeld(ctx, prompt, options)
 }
 

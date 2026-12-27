@@ -1,14 +1,23 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
+	"overgo/internal/controlvector"
 	"overgo/internal/modelapi"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
 
@@ -137,4 +146,103 @@ func TestAnalyzeStatesRefusals(t *testing.T) {
 			t.Errorf("%s: status = %d, want %d", test.name, response.Code, test.status)
 		}
 	}
+}
+
+type controlFixture struct {
+	*recipeInspectorGenerator
+	selected *controlvector.Program
+}
+
+func (g *controlFixture) SupportsControlVectors() bool { return true }
+
+func (g *controlFixture) ModelProperties() modelapi.ModelProperties {
+	p := g.fakeGenerator.ModelProperties()
+	p.BlockCount, p.EmbeddingLength = 3, 3
+	return p
+}
+
+func (g *controlFixture) TokenizeText(s string, _, _ bool) ([]tokenizer.TokenID, error) {
+	return []tokenizer.TokenID{1, tokenizer.TokenID(len(s))}, nil
+}
+
+func (g *controlFixture) ExtractLayerInputs(ctx context.Context, ids []tokenizer.TokenID, taps []int32) (reference.Value, error) {
+	if err := ctx.Err(); err != nil {
+		return reference.Value{}, err
+	}
+	if !slices.Equal(taps, []int32{1, 2}) {
+		return reference.Value{}, errors.New("wrong tap range")
+	}
+	// The first row is independent of the contrast. The two last row
+	// directions have opposite signs after removing the shared first axis.
+	a := float32(ids[1])
+	b := max(a-2, 0)
+	return reference.Value{Shape: tensor.MustShape(6, 2), Data: []float32{5, 5, 5, 5, 5, 5, a, b, 0, a, 0, -b}}, nil
+}
+
+func (g *controlFixture) Generate(ctx context.Context, s string, opts modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	g.selected = opts.Control
+	return g.fakeGenerator.Generate(ctx, s, opts)
+}
+
+func TestControlVectorServeAndExtract(t *testing.T) {
+	t.Parallel()
+	g := &controlFixture{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{})}
+	store := overgodbtest.Open(t, t.TempDir())
+	_, err := store.Commit(t.Context(), artifact.Batch{Key: "controls/model", Artifacts: []artifact.Descriptor{{ID: g.ModelID()}}})
+	testcheck.NoError(t, err)
+	h := newTestHandlerForRepository(t, store, g)
+	const source = `{"name":"tone","first":1,"last":2,"examples":[{"positive":"wide","negative":"a"}],"preserve":[{"positive":"ab","negative":"a"}]}`
+	extract := func(body string) string {
+		t.Helper()
+		resp := serveTestRequest(h, http.MethodPost, "/analyze/control-vector", body)
+		requireStatus(t, resp, http.StatusOK)
+		var answer struct{ ID string }
+		testcheck.NoError(t, json.Unmarshal(resp.Body.Bytes(), &answer))
+		return answer.ID
+	}
+	id := extract(source)
+	if id == "" || id != extract(source) {
+		t.Fatal("source did not reproduce a durable map")
+	}
+	record, found, err := artifact.ReadContent(t.Context(), h.repository, testcheck.Must(artifact.ParseID(id))(t))
+	testcheck.NoError(t, err)
+	if !found || bytes.Contains(record.Data, []byte("wide")) {
+		t.Fatal("missing map or disclosed private prompt")
+	}
+	const request = `{"prompt":"hello","n_predict":1,"control_vector":{"id":"ID","mode":"project-pos","strength":0.5}}`
+	invoke := func(body string, status int) {
+		t.Helper()
+		resp := serveTestRequest(h, http.MethodPost, "/completion", body)
+		requireStatus(t, resp, status)
+	}
+	chosen := strings.Replace(request, "ID", id, 1)
+	invoke(chosen, http.StatusOK)
+	c := g.selected
+	m := controlvector.Map{Model: "qwen3", Width: 3, Layers: 3, Mode: "project-pos", Directions: map[int][]float32{1: {0, 1, 0}, 2: {0, 0, -1}}}
+	want := testcheck.Must(controlvector.Compile(controlvector.Config{Mode: m.Mode, Strength: 0.5, First: 1, Last: 2, Maps: []controlvector.Map{m}}, m.Model, m.Layers, m.Width))(t)
+	if c == nil || c.Signature() != want.Signature() {
+		t.Fatalf("wrong control signature %x, want %x", c.Signature(), want.Signature())
+	}
+	invoke(`{"prompt":"hello","n_predict":1}`, http.StatusOK)
+	if g.selected != nil {
+		t.Fatal("control leaked to another request")
+	}
+	resp := serveTestRequest(h, http.MethodPost, "/v1/completions", strings.Replace(chosen, "n_predict", "max_tokens", 1))
+	requireStatus(t, resp, http.StatusOK)
+	if g.selected.Signature() != c.Signature() {
+		t.Fatal("completion protocols resolved different maps")
+	}
+	zero := strings.Replace(chosen, "0.5", "0", 1)
+	invoke(zero, http.StatusOK)
+	if g.selected != nil {
+		t.Fatal("zero strength changed the stock graph")
+	}
+	invoke(strings.Replace(zero, "project-pos", "invalid", 1), http.StatusBadRequest)
+	invoke(strings.Replace(request, "ID", "/tmp/local.gguf", 1), http.StatusBadRequest)
+	invoke(strings.Replace(chosen, "project-pos", "invalid", 1), http.StatusBadRequest)
+	for _, bad := range []string{strings.Replace(source, "wide", "a", 1), strings.Replace(source, `"last":2`, `"last":3`, 1)} {
+		requireStatus(t, serveTestRequest(h, http.MethodPost, "/analyze/control-vector", bad), http.StatusBadRequest)
+	}
+	g.description.Identity.Model = testutil.ArtifactID(t, artifact.KindModel, "different")
+	invoke(chosen, http.StatusBadRequest)
 }

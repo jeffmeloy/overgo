@@ -70,7 +70,6 @@ type EncoderDecoderSession struct {
 
 // preparedModel: loaded assets; model-wide execution config.
 type preparedModel struct {
-	control             *controlvector.Program
 	file                *gguf.File
 	path                string
 	spec                model.Spec
@@ -162,7 +161,8 @@ type cardState struct {
 
 // runnerState: the runner's mutable host state, which a park keeps (ReleaseDevice).
 type runnerState struct {
-	closed bool
+	control *controlvector.Program
+	closed  bool
 	// parked is set while the runner's card state is released (ReleaseDevice): every operation is refused until
 	// its restore (restoreDevice) loads it back.
 	parked       bool

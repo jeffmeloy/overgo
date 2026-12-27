@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"overgo/internal/controlvector"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -178,6 +179,8 @@ type Usage struct {
 
 // GenerateOptions are a generation's budget, sampler and callbacks, and the inputs a projected prompt carries.
 type GenerateOptions struct {
+	// Control is one request's residual map, resolved before generation.
+	Control      *controlvector.Program
 	MaxNewTokens int
 	Sampler      *sampling.Sampler
 	// OnUsage receives the provider's token accounting when a generation

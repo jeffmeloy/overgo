@@ -23,10 +23,12 @@ type Config struct {
 
 // Program is an immutable, runner-local binding. A nil program is the stock graph.
 type Program struct {
-	signature [sha256.Size]byte
-	layers    map[int]projection
-	mode      string
-	strength  float32
+	model        string
+	depth, width int
+	signature    [sha256.Size]byte
+	layers       map[int]projection
+	mode         string
+	strength     float32
 }
 
 type projection struct {
@@ -36,7 +38,7 @@ type projection struct {
 // Compile checks the whole selection before opening a session. The program
 // retains its own values so later mutations cannot invalidate cached results.
 func Compile(c Config, model string, layers, width int) (*Program, error) {
-	if c.Strength == 0 {
+	if c.Strength == 0 && len(c.Maps) == 0 {
 		return nil, nil
 	}
 	if len(c.Maps) == 0 || c.First < 1 || c.Last < c.First || c.Last > layers || math.IsNaN(float64(c.Strength)) || math.IsInf(float64(c.Strength), 0) {
@@ -61,6 +63,15 @@ func Compile(c Config, model string, layers, width int) (*Program, error) {
 		if m.Model != model || m.Width != width || m.Layers != layers {
 			return nil, errors.New("residual control does not match the model")
 		}
+		for layer := c.First; layer <= c.Last; layer++ {
+			if _, ok := m.Directions[layer]; !ok {
+				return nil, fmt.Errorf("no direction for selected layer %d", layer)
+			}
+		}
+	}
+	// A zero setting on a selected map still has to identify a valid control.
+	if c.Strength == 0 {
+		return nil, nil
 	}
 	h := sha256.New()
 	for _, v := range []int{len(model), len(c.Mode), layers, width, len(c.Maps), c.First, c.Last, int(math.Float32bits(c.Strength))} {
@@ -68,15 +79,11 @@ func Compile(c Config, model string, layers, width int) (*Program, error) {
 	}
 	_, _ = h.Write([]byte(model))
 	_, _ = h.Write([]byte(c.Mode))
-	p := &Program{mode: c.Mode, strength: c.Strength, layers: make(map[int]projection)}
+	p := &Program{model: model, depth: layers, width: width, mode: c.Mode, strength: c.Strength, layers: make(map[int]projection)}
 	for layer := c.First; layer <= c.Last; layer++ {
 		var rows []float32
 		for _, m := range c.Maps {
-			v, ok := m.Directions[layer]
-			if !ok {
-				return nil, fmt.Errorf("no direction for selected layer %d", layer)
-			}
-			rows = append(rows, v...)
+			rows = append(rows, m.Directions[layer]...)
 		}
 		_, _ = h.Write(binaryschema.LittleEndian.Float32s(rows))
 		var pair projection
@@ -107,6 +114,12 @@ func Compile(c Config, model string, layers, width int) (*Program, error) {
 	}
 	copy(p.signature[:], h.Sum(nil))
 	return p, nil
+}
+
+// Fits checks a precompiled request against the actual runner, even when
+// it came from a different caller than the server's recipe resolver.
+func (p *Program) Fits(model string, layers, width int) bool {
+	return p != nil && p.model == model && p.depth == layers && p.width == width && len(p.layers) != 0
 }
 
 // Signature identifies every applied coefficient and its interpretation.

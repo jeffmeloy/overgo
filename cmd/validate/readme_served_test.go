@@ -61,6 +61,8 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	unread := scorecard.Cell{Reason: "not measured since the previous scorecard"}
 	rows := []scorecard.Row{
 		row("Un-0", recipe.TaskImageGen, scorecard.Cell{Reason: "takes no caption", NotApplicable: true}, scorecard.Cell{Value: 0}),
+		row("bookstudio", recipe.TaskVideoGen, unread, scorecard.Cell{Value: 44.2 * gibibytes}),
+		row("drama3-4bpw-k256", recipe.TaskSpeech, unread, scorecard.Cell{Value: 17.7 * gibibytes}),
 		row("gemma-4-E4B-it", recipe.TaskInference, choices, scorecard.Cell{Value: 13.9 * gibibytes}),
 		row("gemma-4-E4B-it", recipe.TaskProjection, speech, scorecard.Cell{Reason: "a projector runs inside the model's request", NotApplicable: true}),
 		row("Qwen3.5-9B", recipe.TaskInference, unread, scorecard.Cell{Value: 9.0 * gibibytes}),
@@ -76,7 +78,9 @@ func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 		"| Model | Modality | Input → output | Held-out quality | Peak device memory |\n| --- | --- | --- | --- | --- |\n" +
 		"| Qwen3.5-9B (Q8_0) | text | text → text | — | 9.0 GiB |\n" +
 		"| gemma-4-E4B-it | text, vision-language, audio-language | text → text; audio or image → text | MMLU-Pro 0.492 ±0.014 on 1,209 cases, 145 named no option (140 ran out of the answer's tokens, 5 left a thought open); word error rate 0.0191 ±0.005 on 32 cases | 13.9 GiB |\n" +
-		"| Un-0 | image generation, video generation | class → 8×8 picture or 12-frame clip (a 120 kB toy model) | no held-out measure applies | host |\n"
+		"| Un-0 | image generation, video generation | class → 8×8 picture or 12-frame clip (a 120 kB toy model) | no held-out measure applies | host |\n" +
+		"| MiniMax H3 (BookStudio) | video generation | text → video clip | — | 44.2 GiB |\n" +
+		"| Drama 3 (4 bpw, K256) | speech synthesis | text → speech | — | 17.7 GiB |\n"
 	want := opening + readmeServedBegin + "\n" + table + readmeServedEnd + closing
 	if got := string(testcheck.Must(os.ReadFile(readme))(t)); got != want {
 		t.Fatalf("the README after -readme =\n%s\nwant\n%s", got, want)

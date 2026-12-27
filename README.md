@@ -13,16 +13,17 @@ verification, and activation.
 
 [At a glance](#at-a-glance) · [Capabilities](#capabilities) ·
 [Architecture](#architecture-and-state) · [Quick start](#quick-start) ·
+[Media Studio](#media-studio) · [Control vectors](#experimental-control-vectors) ·
 [Measured improvement](#measured-improvement) · [Training](#training) ·
 [Development](#development-and-verification) · [References](#references)
 
 ## At a glance
 
 <!-- summary: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Derived from `scorecard-20261225T045339Z` (commit `54e2162ff0f1`, measured on linux (linux/amd64) alone):
+Derived from `scorecard-20261226T005756Z` (commit `b60df57e3193`, measured on linux (linux/amd64) alone):
 
-- **Active coverage:** 39 served models across 14 tasks, plus 10 active training recipes.
-- **Reliability:** 50 of 50 measured rows recorded 0% failures across their newest window.
+- **Active coverage:** 41 served models across 14 tasks, plus 10 active training recipes.
+- **Reliability:** 52 of 52 measured rows recorded 0% failures across their newest window.
 - **Text throughput (warm):** up to 548 tok/s decode (`Qwen2.5-0.5B`); up to 64,588 tok/s 4K prompt processing (`Qwen2.5-0.5B`).
 - **Top text quality:** `MMLU-Pro` 0.681 (`Qwen3.8 Flash Next`).
 - **Fastest user-size video clip:** 16.4 s (`LiveEdit`).
@@ -39,6 +40,7 @@ separate bounded smoke runs from broader claims.
 | Area | Operations |
 | --- | --- |
 | Serving | Chat, generation, embeddings, reranking, sequence scoring, streaming, constrained output, prompt caching, live model switching |
+| [Media Studio](#media-studio) | Image variations, video continuation, recording-driven performances, shot editing and long-form BookStudio projects |
 | Media and structured data | Image and video generation (including Wan 2.1 1.3B T2V, InP, Control, and Camera), video editing, speech synthesis, transcription, vision QA, time series, tabular execution |
 | Model lifecycle | GGUF and safetensors intake, Hugging Face integration, conversion, quantization, inspection, construction, adapters, composition |
 | Training | Token prediction, DPO, GRPO, host and CUDA execution, Muon, checkpoint and resume |
@@ -164,7 +166,7 @@ steps, is `go run ./cmd/validate -scorecard`; beyond these active models,
 registered architecture profiles are listed by `go run ./cmd/validate -models`.
 
 <!-- served-model table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`.
+Read from the record `scorecard-20261226T005756Z`, published at commit `b60df57e3193`.
 
 | Model | Modality | Input → output | Held-out quality | Peak device memory |
 | --- | --- | --- | --- | --- |
@@ -197,6 +199,7 @@ Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162f
 | Wan2.1-Fun-1.3B-Camera | video generation | image + camera move + text → video | no held-out measure applies | 11.0 GiB |
 | Self-Forcing (Wan2.1-T2V 1.3B, distilled) | text-to-video | text → video | no held-out measure applies | 29.2 GiB |
 | LiveEdit | video editing | video + instruction → video | questions about the edit 0.844 ±0.045 on 64 cases | 15.2 GiB |
+| MiniMax H3 (BookStudio) | video generation | text → video clip | no held-out measure applies | 44.2 GiB |
 | Wan2.1 VAE | video autoencoder | video frame → frame (reconstruction) | mean squared pixel error (8-bit levels, 480 × 832) 8.43 on 128 cases | 2.8 GiB |
 | ViTXL_n08 | image autoencoder | image → image (reconstruction) | mean squared pixel error (8-bit levels, 256 × 256) 763 on 128 cases | host |
 | webssl-dino300m-full2b-224 | image embedding | image → embedding | scene retrieval 0.458 ±0.023 on 483 cases | host |
@@ -204,13 +207,14 @@ Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162f
 | granite-speech 470M | speech recognition | speech → text | LibriSpeech test-clean word error rate 0.00908 ±0.004 on 64 cases | 1.0 GiB |
 | nemotron-3.5-asr-streaming-0.6b | speech recognition | speech → text, streaming | LibriSpeech test-clean word error rate 0.0193 ±0.0054 on 64 cases | host |
 | pocket-tts | speech synthesis | text → speech | word error rate (re-transcribed) 0.0216 on 64 cases | host |
+| Drama 3 (4 bpw, K256) | speech synthesis | text → speech | no held-out measure applies | 17.7 GiB |
 | timesfm-2.5-200m | time series | numeric series → forecast | mean absolute error 2.47 on 30 cases | host |
 | timesfm-3.0 | time series | numeric series → forecast | mean absolute error 2.18 on 30 cases | host |
 | tabfm-1.0.0 | tabular | table → class | Credit-G accuracy 0.756 ±0.02 on 480 cases | host |
 <!-- end of the served-model table -->
 
 <!-- training line: go run ./cmd/validate -readme writes it from the training specifications and the newest scorecard record -->
-Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`: Qwen2.5-0.5B, token accuracy 0.516 ±0.0078 against its base's 0.5 on 24 cases.
+Training, by the strongest tier of each recipe's evidence in the [training report](docs/TRAINING_COMPATIBILITY.md): `capability-measured`, a held-out measure of what training changed, for MOSS-Image-SFT; `real-artifact-smoke`, a bounded run on the real model, of 1 to 200 steps, which shows the route runs and not that training converges, for Bonsai-27B-Q1, Carbon-500M, Fractale-350M, gemma-4-12B-it-fp8, gemma-4-E4B-it-bf16-GGUF, Hy-Embodied-RxBrain-1.0, Krea-2-Turbo, LiveEdit, Needle-seq2seq, Pocket-TTS, Qwen3.5-4B, Qwen3.5-9B-Q8, SenseNova-U1-8B-MoT, SimpleDiffusion-TPA-Rope, TabFM-1.0-classification, TabFM-1.0-regression, TimesFM-2.5-200M, Un-0, Unlimited-OCR, Wan2.1-T2V-1.3B. Held-out verdicts in the record `scorecard-20261226T005756Z`, published at commit `b60df57e3193`: Qwen2.5-0.5B, token accuracy 0.516 ±0.0078 against its base's 0.5 on 24 cases.
 <!-- end of the training line -->
 
 ### Speed
@@ -230,7 +234,7 @@ median, and it is the time `go run ./cmd/validate -scorecard` prints where the
 newest run took one attempt.
 
 <!-- speed table: go run ./cmd/validate -readme writes it from the newest scorecard record -->
-Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`.
+Read from the record `scorecard-20261226T005756Z`, published at commit `b60df57e3193`.
 
 | Model | pp, about 4,096 tokens | pp, about 16,384 tokens | tg |
 | --- | --- | --- | --- |
@@ -238,10 +242,10 @@ Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162f
 | Carbon-500M | 58,723 tok/s, 4,096 tokens in 0.07 s | — | 518 tok/s |
 | MiniCPM5-1B | 38,577 tok/s, 4,097 tokens in 0.11 s | 18,145 tok/s, 16,385 tokens in 0.90 s | 361 tok/s |
 | Qwen2.5-0.5B | 64,588 tok/s, 4,096 tokens in 0.06 s | 36,362 tok/s, 16,384 tokens in 0.45 s | 548 tok/s |
-| Qwen3.5-4B | 10,070 tok/s, 4,096 tokens in 0.41 s | 5,958 tok/s, 16,384 tokens in 2.75 s | 100 tok/s |
+| Qwen3.5-4B | 10,118 tok/s, 4,096 tokens in 0.40 s | 5,994 tok/s, 16,384 tokens in 2.73 s | 100 tok/s |
 | Qwen3.5-9B | 5,668 tok/s, 4,096 tokens in 0.72 s | 4,125 tok/s, 16,384 tokens in 3.97 s | 99 tok/s |
-| Qwen3.8 Flash Next | 2,829 tok/s, 4,096 tokens in 1.45 s | 3,354 tok/s, 16,384 tokens in 4.89 s | 166 tok/s |
-| Qwen3.8-27B | 1,837 tok/s, 4,096 tokens in 2.23 s | 1,503 tok/s, 16,384 tokens in 10.90 s | 49 tok/s |
+| Qwen3.8 Flash Next | 2,831 tok/s, 4,096 tokens in 1.45 s | 3,373 tok/s, 16,384 tokens in 4.86 s | 168 tok/s |
+| Qwen3.8-27B | 1,850 tok/s, 4,096 tokens in 2.21 s | 1,523 tok/s, 16,384 tokens in 10.76 s | 50 tok/s |
 | Unlimited-OCR-bf16 | 24,270 tok/s, 4,096 tokens in 0.17 s | 20,421 tok/s, 16,385 tokens in 0.80 s | 471 tok/s |
 | gemma-4-12B-it | 3,061 tok/s, 4,097 tokens in 1.34 s | 2,675 tok/s, 16,385 tokens in 6.13 s | 36 tok/s |
 | gemma-4-12B-it-fp8 | 3,619 tok/s, 4,097 tokens in 1.13 s | 3,089 tok/s, 16,385 tokens in 5.30 s | 49 tok/s |
@@ -264,6 +268,7 @@ Read from the record `scorecard-20261225T045339Z`, published at commit `54e2162f
 | Wan2.1-Fun-1.3B-Control | 195.8 s, median of 3 attempts from dropped files (960 x 544, 77 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 191.5 s: clip denoised 166.0 s |
 | Wan2.1-Fun-1.3B-InP | 119.9 s, median of 3 attempts from dropped files (480 x 768, 81 frames, 20 steps, uni_pc / simple, guidance 6, shift 5) | 116.3 s: clip denoised 101.0 s |
 | Wan2.1-T2V-1.3B | 241.8 s, median of 3 attempts from dropped files (832 x 480, 81 frames, 50 steps, flow UniPC, guidance 6, shift 5) | 236.7 s: clip denoised 226.7 s |
+| bookstudio | 311.6 s from dropped files (1344 x 768, 294 frames, 8 steps, two-pass ER-SDE, shift 12) | 311.6 s: pass-one condition 17.1 s, pass-one sample 84.0 s, upscale 24.5 s, refine condition 16.9 s, refine sample 105.0 s, decode 64.2 s |
 <!-- end of the speed table -->
 
 ### Matched draws against stable-diffusion.cpp
@@ -342,7 +347,7 @@ frame-floor parity is held in
 [path_comparisons.json](internal/scorecard/path_comparisons.json):
 
 <!-- workflow-parity: go run ./cmd/validate -readme writes it from the newest scorecard record and internal/scorecard/workflow_references.json -->
-Overgo's columns are read from the record `scorecard-20261225T045339Z`, published at commit `54e2162ff0f1`; each reference's columns are its own measurement.
+Overgo's columns are read from the record `scorecard-20261226T005756Z`, published at commit `b60df57e3193`; each reference's columns are its own measurement.
 
 | Model | Workflow | Reference | Measured on | Overgo time | Reference warm time | Overgo peak memory | Reference peak memory |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -522,6 +527,18 @@ the clip back nearly as it was.
 
 ![LiveEdit at its own size: on the left a golden retriever runs through the surf at sunset; on the right the same clip after "Change the dark blue collar to a red collar.", the dog in a red collar and a red coat](assets/5d486644e2fe4e5c2a53a1337e6c5579ed63ba0422a24652d0ab36163168f1ec.gif)
 
+**MiniMax H3 (BookStudio), text → video clip.** "A woman of 34 with short dark
+hair, in a long green wool coat, stands on a wooden jetty over a calm grey
+river in evening fog. Water against wood." With seed 42, H3 rendered a silent
+22-frame shot at 1344 × 768 and 24 fps in 63.6 s. The strip shows frames
+0, 11 and 21.
+
+![Three frames of a woman in a green coat on a wooden jetty by a misty river](assets/f4d22d012a87e9613c9e1331a0c817a49462420d2b16f91310d5f2905ca77714.png)
+
+**Drama 3 (4 bpw, K256), text → speech.** "Good evening. This is the harbour
+office." With seed 0 and no reference voice, Drama 3 generated
+[3.39 s of mono speech at 44.1 kHz (WAV)](assets/f39b992691fe2930bc330d75b833eb3668756713b0dfabfa154ce1692bfd9f0b.wav) in 6.38 s.
+
 **pocket-tts, text → speech.** "Once upon a time, in a quiet valley, a small
 fox learned to sing.", voice alba: 5.4 s of 24 kHz audio in 2.6 s on the host
 (Windows 11;
@@ -587,16 +604,31 @@ recorded runs.
 
 ## Media Studio
 
-Open **Create → Media Studio** and choose **Image**, **Video**, **Lip sync**
-or **BookStudio**. To start with saved media, choose **Open in Media Studio**
-on an artifact. Lip sync accepts any audio track, including narration, dialogue
-and songs.
+Open **Create → Media Studio**, or choose **Open in Media Studio** on a saved
+picture, clip or recording. Opening an artifact previews it without creating
+a project. Available actions depend on the recipes registered on the server.
 
-BookStudio makes a film of a book or of a finished script with the models a
-server runs: a chat model writes the script, others draw the characters and
-places, record the voices and draw the shots with MiniMax H3, and FFmpeg puts
-the film together with its subtitles. A person can stop after each stage, change
-any part and make only what depends on it again. The BookStudio workspace,
+| Workspace | What you can do |
+| --- | --- |
+| Image | Generate variations, apply a project look, edit a selected region or use a picture as a presenter. |
+| Video | Generate clips, compare takes and extend a shot. For native continuation, open the original take with its saved motion state. |
+| Lip sync | Pair a portrait with an audio track, preview a phrase, assign speakers and direct cutaways on the waveform. |
+| BookStudio | Start with a book, script or idea. Edit the cast and shots, review takes and export a clip, chapter or complete production. |
+
+Lip sync accepts narration, dialogue, music and mixed recordings. An optional
+aligned voice guide drives the performance while the original mix stays in
+the export. Preview the result before rendering a long track. Speech timing
+and full-song singing quality still need separate evaluation.
+
+### Making a film
+
+BookStudio can use a chat model to write a script, image models to draw the
+cast and locations, speech models to record dialogue and MiniMax H3 to render
+shots. FFmpeg assembles the film and subtitles. Review each stage and rerun
+only the work affected by an edit. The `bookstudio` timing in the scorecard
+measures a single H3 shot.
+
+The BookStudio workspace,
 [cmd/bookstudio](cmd/bookstudio/main.go) and, for agents, the MCP endpoint
 `/bookstudio/mcp` do the same [operations](internal/bookstudio/operations.go).
 
@@ -622,6 +654,19 @@ undo the draft while the field still holds it. **Reset vector** switches
 steering off. Reloading clears the selection. Maps stay in the repository
 and are listed only for their original model and recipe. Model weights,
 saved shots and locked dialogue stay unchanged.
+
+The API lists compatible maps with `GET /analyze/control-vector` and creates
+one with `POST /analyze/control-vector`. For a single Chat Completions or
+Responses request, include the returned ID in the following field.
+
+```json
+{"control_vector":{"id":"<saved output ID>","mode":"project-pos","strength":0.25}}
+```
+
+The modes are `add`, `project` and `project-pos`. Omit the field for ordinary
+generation. The example illustrates the request format. In one Qwen3-4B-Instruct-2507
+Q8_0 trial, steering preserved 40 of 42 neutral top choices and missed the
+preservation target.
 
 ## Agent tools
 

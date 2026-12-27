@@ -30,6 +30,7 @@
     {"row": "Wan2.1-Fun-1.3B-Camera", "shown": "Wan2.1-Fun-1.3B-Camera", "modality": "video generation", "input_output": "image + camera move + text → video"},
     {"row": "Self-Forcing", "shown": "Self-Forcing (Wan2.1-T2V 1.3B, distilled)", "modality": "text-to-video", "input_output": "text → video"},
     {"row": "LiveEdit", "shown": "LiveEdit", "modality": "video editing", "input_output": "video + instruction → video"},
+    {"row": "bookstudio", "shown": "MiniMax H3 (BookStudio)", "modality": "video generation", "input_output": "text → video clip"},
     {"row": "Wan2.1_VAE.pth", "shown": "Wan2.1 VAE", "modality": "video autoencoder", "input_output": "video frame → frame (reconstruction)"},
     {"row": "ViTXL_n08", "shown": "ViTXL_n08", "modality": "image autoencoder", "input_output": "image → image (reconstruction)"},
     {"row": "webssl-dino300m-full2b-224", "shown": "webssl-dino300m-full2b-224", "modality": "image embedding", "input_output": "image → embedding"},
@@ -37,6 +38,7 @@
     {"row": "granite-speech-5.0-470m-turboctc", "shown": "granite-speech 470M", "modality": "speech recognition", "input_output": "speech → text"},
     {"row": "nemotron-3.5-asr-streaming-0.6b", "shown": "nemotron-3.5-asr-streaming-0.6b", "modality": "speech recognition", "input_output": "speech → text, streaming"},
     {"row": "pocket-tts", "shown": "pocket-tts", "modality": "speech synthesis", "input_output": "text → speech"},
+    {"row": "drama3-4bpw-k256", "shown": "Drama 3 (4 bpw, K256)", "modality": "speech synthesis", "input_output": "text → speech"},
     {"row": "timesfm-2.5-200m-transformers", "shown": "timesfm-2.5-200m", "modality": "time series", "input_output": "numeric series → forecast"},
     {"row": "timesfm-3.0-pytorch", "shown": "timesfm-3.0", "modality": "time series", "input_output": "numeric series → forecast"},
     {"row": "tabfm-1.0.0-pytorch", "shown": "tabfm-1.0.0", "modality": "tabular", "input_output": "table → class"}

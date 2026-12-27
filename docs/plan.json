@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "publish",
-      "title": "Bring the README up to date for publication.",
-      "steps": [
-        {
-          "id": "readme",
-          "title": "Describe Media Studio and experimental steering and refresh the five generated sections from the current scorecard.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestTheReadmesServedModelsAreTheScorecards$' \u0026\u0026 go run ./cmd/validate -readme -check",
-          "files": [
-            "README.md",
-            "internal/scorecard/served_models.json",
-            "cmd/validate/readme_served_test.go"
-          ],
-          "rationale": "The latest record is scorecard-20261226T005756Z. Supply the missing labels for MiniMax H3 and Drama 3 from the measured recipes, distinguish clips from full projects and keep quality claims scoped to the actual evidence. Document the opt-in controls and practical workflows."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

@@ -1,6 +1,6 @@
 // Keep the Generation workbench local to this project. Opening a project alone
 // doesn't load history, estimate depth or follow another tab's image run.
-export function studioCanvas(overgo, { media, looks, button, pick, id, picture, look, insert, present }) {
+export function studioCanvas(overgo, { media, looks, button, pick, id, picture, look, setStill, insert, present }) {
   const { el, field, controlInput, fmt } = overgo;
   const capabilities = (Array.isArray(media) ? media : []).filter(c => c.task === "image-gen");
   const host = el("section", { class: "studio-canvas", "aria-label": "Image variations" });
@@ -72,6 +72,7 @@ export function studioCanvas(overgo, { media, looks, button, pick, id, picture, 
     variation.value = chosen || outputs.at(-1);
     const seed = capability.controls?.find(c => c.role === "seed" || c.name === "seed");
     return row(field("Variation", variation), seed && recorded[seed.name] != null && note("Seed " + recorded[seed.name]),
+      setStill && button("Use as project image", () => setStill(variation.value)),
       insert && button("Add to scene", () => insert(variation.value)),
       present && button("Use as presenter", () => present(variation.value)),
       button("Open as source", () => { location.hash = "bookstudio?" + new URLSearchParams({ asset: variation.value }); }));

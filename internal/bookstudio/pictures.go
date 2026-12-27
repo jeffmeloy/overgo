@@ -301,6 +301,10 @@ func (f *Film) shotRequest(sc *Scene, n int) (shotRequest, error) {
 		if err != nil {
 			return request, err
 		}
+		if brief.performance != nil {
+			request.setPortrait(s.name(picture.Of), made.File)
+			continue
+		}
 		role, place, prop := "character", s.place(picture.Of), s.prop(picture.Of)
 		switch {
 		case place != nil:

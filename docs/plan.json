@@ -123,22 +123,6 @@
       ]
     },
     {
-      "id": "studio-release",
-      "title": "Verify the shared editor across workflows and remove duplicate paths only after parity.",
-      "steps": [
-        {
-          "id": "journey",
-          "title": "Prove image to performance to edited movie as one recoverable project.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCrossMediaProject$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control."
-        }
-      ]
-    },
-    {
       "id": "studio-fixtures",
       "title": "Keep independent Studio test projects off the process environment.",
       "steps": [

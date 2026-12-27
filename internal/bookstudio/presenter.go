@@ -292,13 +292,17 @@ func (f *Film) presenterRequest(p *Presenter, portrait, audio artifact.ID) shotR
 	request := videoRequest(f.Production.Avatar)
 	request.DrivingAudio = audio
 	request.Seed = f.seed(previewShot)
+	request.setPortrait(p.ID, portrait)
+	return request
+}
+
+func (request *shotRequest) setPortrait(label string, portrait artifact.ID) {
 	// Digest-only references resolve to uploaded files. Keep a generated portrait in its original output slot.
 	if portrait.Kind() == artifact.KindOutput {
 		request.Portrait = portrait
 	} else {
-		request.Pictures = []reference{{Role: "character", Label: p.ID, SHA256: portrait.DigestHex()}}
+		request.Pictures = []reference{{Role: "character", Label: label, SHA256: portrait.DigestHex()}}
 	}
-	return request
 }
 
 // PlacePresenter frames one drawn take beside an optional listener. The

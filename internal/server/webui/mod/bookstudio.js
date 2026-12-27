@@ -358,7 +358,8 @@ export const studio = (function () {
             return el("div", { role: "group", "aria-label": "beat " + (n + 1) }, grid(
               field("Who", [...path, "beats", String(n), "who"], people), field("Does", [...path, "beats", String(n), "does"], prose), field("Feels", [...path, "beats", String(n), "feels"]),
               field("Says", [...path, "beats", String(n), "line"], prose), field("In the voice of", [...path, "beats", String(n), "voice"], voices), field("How it is said", [...path, "beats", String(n), "tone"])),
-              beat.line && beat.voice ? recording("line/" + each.id + "/" + (n + 1)) : null,
+              beat.line && beat.voice ? recording("line/" + each.id + "/" + (n + 1)) :
+                beat.line && each.drive_speech ? recording("performance/" + each.id) : null,
               button("Remove this beat", () => edit([...path, "beats"], beats.filter((_, other) => other !== n), beats)));
           }))),
           button("Add a beat", () => edit([...path, "beats"], [...beats, {}], beats))];
@@ -383,7 +384,7 @@ export const studio = (function () {
           index >= 0 ? index : (now.take || 0) - 1, film.revision, film.id,
           !film.run.running && film.chain?.review && film.chain.revision === film.revision && film.chain);
         story.show(film.id, film.revision, each, film.story_locks?.[shot], taken?.[now.take - 1], !!(each.source || each.talk?.length || film.book));
-        words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
+        words.show(path, each, voiced, film.made?.["performance/" + shot], film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
         if (restore === "frame" || restore === "take") {
           const target = takes.host.querySelector(restore === "frame" ? '[aria-label="Source frame"]' : '[aria-pressed="true"]');
@@ -418,6 +419,7 @@ export const studio = (function () {
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit });
       const canvas = part((id, picture, look, shots, avatar) => studioCanvas(overgo, {
         media, looks: listing.looks, button, pick, id, picture, look,
+        setStill: id && !picture && (image => edit(["production", "still"], image, null)),
         insert: shots && (image => selectFilm(id, "", image)),
         present: avatar && (image => presenter.portrait(image))
       }));

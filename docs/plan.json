@@ -12,6 +12,19 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "pause-frame",
+          "title": "Hold a paused frame from the current take over a selected interval.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSequenceEdit$'",
+          "files": [
+            "internal/server/webui/mixed_timeline.js",
+            "internal/server/webui/media_capture.js",
+            "internal/server/webui/mod/generation.js",
+            "internal/server/webui_browser_studio_sequence_test.go",
+            "README.md"
+          ],
+          "rationale": "The portrait cutaway in 050974c13 changes framing at the return. Let the editor choose a closed-mouth frame from the same shot. Reuse paused video capture, the ordinary still insert, locks and undo. Check the paused frame survives trim and split, ends at the marked boundary, and leaves the decoded mix and neighboring frames in place without generation. Keep it an explicit still edit."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

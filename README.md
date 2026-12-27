@@ -630,10 +630,11 @@ the timed cues and silent listener.
 If the presenter starts speaking during a pause, try **Neutral camera
 prompt** in the same controls or on an accepted script line. It asks the
 presenter to look at the camera and leaves speech timing to the audio.
-In one short H3 portrait test this kept the lips closed during silence.
-The camera also moved closer, and the first mouth opening came four
-frames into the early take. Preview the first words and the framing before
-using it on a longer passage.
+In one short H3 portrait test this kept the lips closed during silence,
+but the camera moved closer. In an eight-second whisper test, delaying
+the recording by 30 frames shifted the mouth movements by 29 frames.
+The mouth still opened half a second before the recording started.
+Preview the first words and the framing before using it on a longer passage.
 
 For a completely still face, assign the gap to **Hold picture**, then
 choose **Edit cutaway**. Pick a saved portrait with closed lips in

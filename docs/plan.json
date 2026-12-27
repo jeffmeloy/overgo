@@ -12,15 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "shifted-whisper",
-          "title": "Check the neutral direction on a new eight-second whisper and a delayed copy before testing longer passages.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioShiftedWhisper$'",
-          "files": [
-            "cmd/evaluate/h3_shot_model_test.go"
-          ],
-          "rationale": "Use complete Drama 3 after-card.wav (e561e8b5), generated Ines, neutral headshot, seed 43, 192 frames and the same words delayed by 55125 samples. Fix the 10d36b28b aperture cutoff. Require one face throughout, no openings in added digital silence, openings in both speech halves and lowest absolute aperture error over 139 frames at 30 ± 1 frames. Verify delivered speech against the source and inspect framing. Stop before more held draws on failure. Keep sync open."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

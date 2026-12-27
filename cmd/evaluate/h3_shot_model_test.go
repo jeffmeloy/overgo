@@ -577,33 +577,12 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	}
 
 	base := filepath.Dir(dir)
-	span := inesLipSeparation(t, base)
+	span, count := inesMouthControls(t, base)
 	const neutral = "studio-neutral-5b8dbf9ac/"
 	requireSourceAudio(t, wave, filepath.Join(base, neutral, "early/clip.mp4"), earlyWave)
 	requireSourceAudio(t, wave, filepath.Join(base, neutral, "late/clip.mp4"), lateWave)
 	if !slices.Equal(wave(filepath.Join(base, neutral, "silent/clip.mp4")), make([]float32, len(a))) {
 		t.Fatal("neutral direction changed silent audio")
-	}
-	// Fit only on the first annotated H3 performance, before looking
-	// at shifted clips. The darkest pixels fail when the face zooms.
-	ref := span["avatar-ines/first/clip.mp4"]
-	if len(ref) != frames {
-		t.Fatal("missing annotated calibration take")
-	}
-	low := slices.Min(ref[:8])
-	high := max(slices.Max(ref[9:12]), slices.Max(ref[28:]))
-	if high >= low {
-		t.Fatal("inner lips no longer separate the annotated vowels and rest")
-	}
-	boundary := (high + low) / 2
-	count := func(values []float64) int {
-		n := 0
-		for _, v := range values {
-			if v > boundary {
-				n++
-			}
-		}
-		return n
 	}
 	contact := func(values []float64) int {
 		if count(values[4:8]) == 0 || count(values[12:18]) == 0 || count(values[9:12]) == 3 {
@@ -641,14 +620,40 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	}
 }
 
+// Fit only on the first annotated H3 performance. The darkest pixels
+// fail when the face zooms. Keep this calibration fixed on new takes.
+func inesMouthControls(t *testing.T, base string) (map[string][]float64, func([]float64) int) {
+	t.Helper()
+	span := inesLipSeparation(t, base, "studio-neutral-5b8dbf9ac", "a8320fa15108aecbb5c01f12ca0f78e8f94a9d85fb1b6259ac3a73fdd9a696d1", 56)
+	ref := span["avatar-ines/first/clip.mp4"]
+	if len(ref) != 56 {
+		t.Fatal("missing annotated calibration take")
+	}
+	low := slices.Min(ref[:8])
+	high := max(slices.Max(ref[9:12]), slices.Max(ref[28:]))
+	if high >= low {
+		t.Fatal("inner lips no longer separate the annotated vowels and rest")
+	}
+	boundary := (high + low) / 2
+	return span, func(values []float64) int {
+		n := 0
+		for _, v := range values {
+			if v > boundary {
+				n++
+			}
+		}
+		return n
+	}
+}
+
 // MediaPipe Face Landmarker float16 v1, 0.10.32 CPU IMAGE mode.
 // The offline recorder reads each frame independently, without audio.
 // Normalize inner lip separation by outer eye width on these frontal
 // views so a change of scale or roll does not move the measuring region.
-func inesLipSeparation(t *testing.T, base string) map[string][]float64 {
+func inesLipSeparation(t *testing.T, base, dir, digest string, frames int) map[string][]float64 {
 	t.Helper()
-	path := filepath.Join(base, "studio-neutral-5b8dbf9ac", "landmarks.json")
-	pinShotFixtures(t, map[string]string{path: "a8320fa15108aecbb5c01f12ca0f78e8f94a9d85fb1b6259ac3a73fdd9a696d1"})
+	path := filepath.Join(base, dir, "landmarks.json")
+	pinShotFixtures(t, map[string]string{path: digest})
 	var marks struct {
 		Indices []int
 		Clips   []struct {
@@ -663,7 +668,7 @@ func inesLipSeparation(t *testing.T, base string) map[string][]float64 {
 	traces := make(map[string][]float64)
 	for _, c := range marks.Clips {
 		pinShotFixtures(t, map[string]string{filepath.Join(base, c.File): c.SHA256})
-		if len(c.Frames) != 56 || traces[c.File] != nil {
+		if len(c.Frames) != frames || traces[c.File] != nil {
 			t.Fatal("incomplete or duplicate take", c.File)
 		}
 		for i, p := range c.Frames {
@@ -675,4 +680,63 @@ func inesLipSeparation(t *testing.T, base string) map[string][]float64 {
 		}
 	}
 	return traces
+}
+
+// Same portrait, neutral headshot, seed 43, two eight-second draws.
+// Compare the full phrase at every shift that fits without padding.
+func TestStudioShiftedWhisper(t *testing.T) {
+	root := testcheck.Must(dataroot.Resolve())(t).RoleRoot(dataroot.RoleExperiments)
+	base := filepath.Join(root, "h3-video")
+	const dir = "studio-whisper-30f98825e"
+	const frames, shift = 8 * inesFPS, 30
+	source := filepath.Join(root, "drama3", "after-card.wav")
+	pinShotFixtures(t, map[string]string{
+		source: "e561e8b5cd695fbe9b5078f4ddb9430d6293461818498f458b3a8f810a3c424c",
+		filepath.Join(base, dir, "early/shot.json"): "8d92920b6ccc676ccba3320442486b38b47576fce1af855424554c1b590a5d21",
+		filepath.Join(base, dir, "late/shot.json"):  "c1860393bb3df69b65f10ad0dc59bc216730eb83644dc23c8558f4bfbd9f8cac",
+	})
+	wave := func(path string) []float32 {
+		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, path, "-vn", "-f", "f32le")))(t)
+	}
+	spoken := wave(source)
+	n := (len(spoken)*inesFPS + inesRate - 1) / inesRate
+	if n != 139 {
+		t.Fatal("unexpected whisper length", n)
+	}
+	for i, name := range []string{"early", "late"} {
+		guide := filepath.Join(base, dir, name+".wav")
+		want := make([]float32, 8*inesRate)
+		copy(want[i*shift*inesRate/inesFPS:], spoken)
+		if !slices.Equal(wave(guide), want) {
+			t.Fatal("shifted guide changed the recording", name)
+		}
+		requireSourceAudio(t, wave, filepath.Join(base, dir, name, "clip.mp4"), guide)
+	}
+	_, count := inesMouthControls(t, base)
+	traces := inesLipSeparation(t, base, dir, "496255a667625cf7c5dbaf033585292bd97ab7681fee0afdbc12552d8b8516c9", frames)
+	a, b := traces[dir+"/early/clip.mp4"], traces[dir+"/late/clip.mp4"]
+	if len(a) != frames || len(b) != frames {
+		t.Fatal("missing whisper pair")
+	}
+	errorsByLag := make([]float64, frames-n+1)
+	for lag := range errorsByLag {
+		for i, v := range a[:n] {
+			errorsByLag[lag] += math.Abs(v - b[i+lag])
+		}
+	}
+	best := slices.Index(errorsByLag, slices.Min(errorsByLag))
+	for _, speech := range [][]float64{a[:n], b[shift : shift+n]} {
+		if count(speech[:n/2]) == 0 || count(speech[n/2:]) == 0 {
+			t.Fatal("missing visible speech in one half of the whisper")
+		}
+	}
+	lead, tail, delayedTail := count(b[:shift]), count(a[n:]), count(b[shift+n:])
+	qualified := best >= shift-1 && best <= shift+1 && lead+tail+delayedTail == 0
+	t.Logf("qualified=%t, best shift %d frames, mean separation error aligned %.5f vs unshifted %.5f, openings before %d/%d and after %d/%d, %d/%d",
+		qualified, best, errorsByLag[shift]/float64(n), errorsByLag[0]/float64(n), lead, shift, tail, frames-n, delayedTail, frames-shift-n)
+	// Negative control. The phrase tracks the delay but the mouth opens
+	// half a second early. A timing match alone must never qualify it.
+	if qualified || best != 29 || lead != 12 || count(b[:18]) != 0 || tail+delayedTail != 0 {
+		t.Fatal("expected the saved whisper to fail on leading silence alone")
+	}
 }

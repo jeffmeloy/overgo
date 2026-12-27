@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"overgo/internal/controlvector"
 	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -26,9 +25,7 @@ type nativeCompletionPlan struct {
 	stops           []string
 	settings        map[string]any
 	session         *requestSession
-	lora            []modelapi.LoRAScale
-	loraConfigured  bool
-	control         *controlvector.Program
+	options         resolvedRequestOptions
 	projectedInputs *modelapi.ProjectedInputs
 }
 
@@ -126,88 +123,81 @@ func (h *Handler) runNativeCompletion(
 			return enforceNativeIndentation(content, body.NIndent)
 		}
 	}
-	ids, err := h.pumpGeneration(
-		ctx,
-		plan.session,
-		prompt.Text,
-		modelapi.GenerateOptions{
-			MaxNewTokens:    maxTokens,
-			Sampler:         sampler,
-			DeviceGreedy:    body.NProbs == 0,
-			DeviceTopK:      body.NProbs == 0,
-			ContextShift:    h.config.ContextShift,
-			KeepTokens:      body.NKeep,
-			DiscardTokens:   body.NDiscard,
-			PromptTokenIDs:  prompt.TokenIDs,
-			CachePrompt:     body.CachePrompt != nil && *body.CachePrompt,
-			MinCacheReuse:   body.NCacheReuse,
-			Control:         plan.control,
-			LoRA:            plan.lora,
-			LoRAConfigured:  plan.loraConfigured,
-			ProjectedInputs: plan.projectedInputs,
-			PostSamplingProbabilities: func() int {
-				if body.PostSamplingProbs {
-					return body.NProbs
-				}
-				return 0
-			}(),
-			OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
-				if onPromptProgress != nil {
-					promptProgressErr = onPromptProgress(nativePromptProgress{
-						Total:     evaluation.Tokens,
-						Cache:     evaluation.Cached,
-						Processed: evaluation.Tokens,
-						TimeMS:    evaluation.Duration.Milliseconds(),
-					})
-				}
-			},
-			OnToken: func(event modelapi.TokenEvent) error {
-				if promptProgressErr != nil {
-					return promptProgressErr
-				}
-				generated = append(generated, event.ID)
-				token = &event
-				if body.NProbs > 0 {
-					var item nativeTokenProbability
-					var probabilityErr error
-					if body.PostSamplingProbs {
-						item, probabilityErr =
-							h.nativePostSamplingProbability(event)
-					} else {
-						item, probabilityErr = h.nativeTokenProbability(
-							event.ID,
-							event.Logits,
-							body.NProbs,
-						)
-					}
-					if probabilityErr != nil {
-						return probabilityErr
-					}
-					probabilities = append(probabilities, item)
-					probability = &probabilities[len(probabilities)-1]
-				}
-				return nil
-			},
-			ShouldStop: func(event modelapi.TokenEvent) bool {
-				if pump.limited {
-					return true
-				}
-				now := time.Now()
-				if predictionStarted.IsZero() {
-					predictionStarted = now
-				}
-				if body.TMaxPredictMS > 0 &&
-					strings.Contains(event.Piece, "\n") &&
-					now.Sub(predictionStarted) >
-						time.Duration(body.TMaxPredictMS)*time.Millisecond {
-					timeLimitReached = true
-					return true
-				}
-				return false
-			},
+	options := modelapi.GenerateOptions{
+		MaxNewTokens:    maxTokens,
+		Sampler:         sampler,
+		DeviceGreedy:    body.NProbs == 0,
+		DeviceTopK:      body.NProbs == 0,
+		ContextShift:    h.config.ContextShift,
+		KeepTokens:      body.NKeep,
+		DiscardTokens:   body.NDiscard,
+		PromptTokenIDs:  prompt.TokenIDs,
+		CachePrompt:     body.CachePrompt != nil && *body.CachePrompt,
+		MinCacheReuse:   body.NCacheReuse,
+		ProjectedInputs: plan.projectedInputs,
+		PostSamplingProbabilities: func() int {
+			if body.PostSamplingProbs {
+				return body.NProbs
+			}
+			return 0
+		}(),
+		OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
+			if onPromptProgress != nil {
+				promptProgressErr = onPromptProgress(nativePromptProgress{
+					Total:     evaluation.Tokens,
+					Cache:     evaluation.Cached,
+					Processed: evaluation.Tokens,
+					TimeMS:    evaluation.Duration.Milliseconds(),
+				})
+			}
 		},
-		pump,
-	)
+		OnToken: func(event modelapi.TokenEvent) error {
+			if promptProgressErr != nil {
+				return promptProgressErr
+			}
+			generated = append(generated, event.ID)
+			token = &event
+			if body.NProbs > 0 {
+				var item nativeTokenProbability
+				var probabilityErr error
+				if body.PostSamplingProbs {
+					item, probabilityErr =
+						h.nativePostSamplingProbability(event)
+				} else {
+					item, probabilityErr = h.nativeTokenProbability(
+						event.ID,
+						event.Logits,
+						body.NProbs,
+					)
+				}
+				if probabilityErr != nil {
+					return probabilityErr
+				}
+				probabilities = append(probabilities, item)
+				probability = &probabilities[len(probabilities)-1]
+			}
+			return nil
+		},
+		ShouldStop: func(event modelapi.TokenEvent) bool {
+			if pump.limited {
+				return true
+			}
+			now := time.Now()
+			if predictionStarted.IsZero() {
+				predictionStarted = now
+			}
+			if body.TMaxPredictMS > 0 &&
+				strings.Contains(event.Piece, "\n") &&
+				now.Sub(predictionStarted) >
+					time.Duration(body.TMaxPredictMS)*time.Millisecond {
+				timeLimitReached = true
+				return true
+			}
+			return false
+		},
+	}
+	plan.options.apply(&options)
+	ids, err := h.pumpGeneration(ctx, plan.session, prompt.Text, options, pump)
 	if err != nil {
 		return nativeCompletionResponse{}, err
 	}

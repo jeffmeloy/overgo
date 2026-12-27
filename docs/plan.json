@@ -12,15 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "request-options",
-          "title": "Resolve request options in one place for every route.",
-          "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "LoRA, speculation and control options are resolved in protocol_common.go:174-193 and again in server_native_types.go:317 and :395 with different speculation arguments. Make one resolution that every route calls and delete the copies, before loop count and the state edit add a fourth and fifth option. One subtest per option: the OpenAI, Anthropic and native routes give the runner the same options for the same request body, and an option the served model does not declare is refused with its reason."
-        },
-        {
           "id": "pinned-releases",
           "title": "Let one pinned-release table hold every GGUF release, with optional parts.",
           "verify": "go test -count=1 ./internal/model -run '^TestPinnedReleasesBindTheirHeaders$'",
@@ -488,8 +479,7 @@
           ],
           "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
           "depends_on": [
-            "dory/parity",
-            "shared-foundations/request-options"
+            "dory/parity"
           ]
         }
       ]
@@ -603,8 +593,7 @@
           ],
           "rationale": "Serve through the OpenAI and Anthropic routes with the publisher's sampling defaults (temperature 1.0, top_p 0.95, top_k 64). Reasoning effort is a number the template writes into the system prompt, not a token limit: pass it as the template expects and record it in each run record. Check channel and tool-call parsing on the record's fixed token streams as cases of TestChatReasoningDeclaredChannels. On the model, pass a fixed seed and assert structure only: stream kinds, stop reason, a parsed tool call.",
           "depends_on": [
-            "muse-glimmer/cells",
-            "shared-foundations/request-options"
+            "muse-glimmer/cells"
           ]
         }
       ]
@@ -1213,8 +1202,7 @@
           ],
           "rationale": "Offer the state edit per request through the one request-option resolution, only for the base model and the exact task set where lptune-savings won, at the strength measured there; any other strength is refused, and a model whose recurrent layout differs from the adapter's is refused with a reason. List it in workspace capabilities and the WebUI as experimental, off by default, like control vectors. Record adapter digest, strength and task set in each run record.",
           "depends_on": [
-            "claims/lptune-savings",
-            "shared-foundations/request-options"
+            "claims/lptune-savings"
           ]
         },
         {

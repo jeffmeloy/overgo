@@ -61,7 +61,10 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 	if !h.requireChatFormatter(response) {
 		return
 	}
-	var body anthropicTokenCountRequest
+	var body struct {
+		anthropicTokenCountRequest
+		requestOptions
+	}
 	if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
 		return
 	}
@@ -72,7 +75,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return
 	}
-	turn, ok := h.anthropicChatTurn(response, request, body)
+	turn, ok := h.anthropicChatTurn(response, request, body.anthropicTokenCountRequest)
 	if !ok {
 		return
 	}
@@ -97,7 +100,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return
 	}
-	samplingParams := samplingParameters{
+	samplingParams := samplingParameters{requestOptions: body.requestOptions,
 		Temperature: body.Temperature,
 		TopP:        body.TopP,
 		TopK:        body.TopK,

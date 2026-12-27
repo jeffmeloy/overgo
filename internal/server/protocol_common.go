@@ -59,7 +59,11 @@ type protocolGenerationPlan struct {
 	tokenEventDecoder  modelapi.TokenEventDecoder
 	// held: text a stopped turn decoded but its stop filter held back; a
 	// continuation primes its filter with it.
-	held string
+	held    string
+	options resolvedRequestOptions
+}
+
+type resolvedRequestOptions struct {
 	// lora: the request's adapter scales, when it named them.
 	lora           []modelapi.LoRAScale
 	loraConfigured bool
@@ -158,6 +162,39 @@ func (result protocolGenerationResult) completionTokens() int {
 	return result.pump.completion
 }
 
+// acquireGenerationSession resolves the model default before checking whether
+// a control can run. A failed admission never leaves a slot leased.
+func (h *Handler) acquireGenerationSession(response http.ResponseWriter, request *http.Request, slot int, parameters requestOptions) (*requestSession, resolvedRequestOptions, bool) {
+	lora, loraConfigured, err := h.parseRequestLoRA(parameters.LoRA)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return nil, resolvedRequestOptions{}, false
+	}
+	speculative, err := h.admitSpeculation(parameters.Speculative)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return nil, resolvedRequestOptions{}, false
+	}
+	lease, acquired := h.acquireRequestSession(request.Context(), response, slot)
+	if !acquired {
+		return nil, resolvedRequestOptions{}, false
+	}
+	control, err := h.resolveControl(request.Context(), lease, parameters.Control, speculative)
+	if err != nil {
+		h.releaseSession(lease)
+		writeInvalidRequest(response, err)
+		return nil, resolvedRequestOptions{}, false
+	}
+
+	return lease, resolvedRequestOptions{control: control, lora: lora, loraConfigured: loraConfigured, speculative: speculative}, true
+}
+
+func (o resolvedRequestOptions) apply(options *modelapi.GenerateOptions) {
+	options.LoRA, options.LoRAConfigured = o.lora, o.loraConfigured
+	options.Control = o.control
+	options.SpeculativeDecode, options.PlainDecode = o.speculative, !o.speculative
+}
+
 func (h *Handler) prepareProtocolGenerationPlan(
 	response http.ResponseWriter,
 	request *http.Request,
@@ -171,31 +208,14 @@ func (h *Handler) prepareProtocolGenerationPlan(
 		writeInvalidRequest(response, err)
 		return nil, false
 	}
-	lora, loraConfigured, err := h.parseRequestLoRA(parameters.LoRA)
-	if err != nil {
-		writeInvalidRequest(response, err)
-		return nil, false
-	}
-	speculative, err := h.admitSpeculation(parameters.Speculative)
-	if err != nil {
-		writeInvalidRequest(response, err)
-		return nil, false
-	}
-	lease, acquired := h.acquireRequestSession(request.Context(), response, -1)
-	if !acquired {
-		return nil, false
-	}
-	control, err := h.resolveControl(request.Context(), lease, parameters.Control, speculative)
-	if err != nil {
-		h.releaseSession(lease)
-		writeInvalidRequest(response, err)
+	lease, options, ok := h.acquireGenerationSession(response, request, -1, parameters.requestOptions)
+	if !ok {
 		return nil, false
 	}
 	plan := &protocolGenerationPlan{
-		control: control,
+		options: options,
 		handler: h, request: request, session: lease,
 		sampler: sampler, maxTokens: maxTokens, stops: stops,
-		lora: lora, loraConfigured: loraConfigured, speculative: speculative,
 	}
 	if err := plan.admit(prompt); err != nil {
 		plan.release()
@@ -209,10 +229,9 @@ func (h *Handler) prepareProtocolGenerationPlan(
 // completion admits every prompt before any generates.
 func (plan *protocolGenerationPlan) turn(prompt nativePrompt) (*protocolGenerationPlan, error) {
 	next := &protocolGenerationPlan{
-		control: plan.control,
+		options: plan.options,
 		handler: plan.handler, request: plan.request, session: plan.session,
 		sampler: plan.sampler, maxTokens: plan.maxTokens, stops: plan.stops,
-		lora: plan.lora, loraConfigured: plan.loraConfigured, speculative: plan.speculative,
 	}
 	return next, next.admit(prompt)
 }
@@ -299,15 +318,12 @@ func (plan *protocolGenerationPlan) runWithSampler(
 		plan.maxTokens, sampler, plan.prompt.TokenIDs, plan.prompt.ProjectedInputs,
 	)
 	options.TokenEventDecoder = plan.tokenEventDecoder
-	options.LoRA, options.LoRAConfigured = plan.lora, plan.loraConfigured
-	options.Control = plan.control
+	plan.options.apply(&options)
 	// The selected session may use a scheduler instead of the inspected model.
 	// Never infer scheduler support from the underlying Runner.
 	if provider, ok := plan.session.Model().Generator.(promptCacheProvider); ok {
 		options.CachePrompt = provider.SupportsPromptCache()
 	}
-	// A speculative turn decodes greedily on the device, from and into the prompt cache.
-	options.SpeculativeDecode, options.PlainDecode = plan.speculative, !plan.speculative
 	options.OnPromptEvaluated = func(evaluation modelapi.PromptEvaluation) {
 		plan.evaluation = evaluation
 	}

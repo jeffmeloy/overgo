@@ -75,7 +75,7 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		writeInvalidRequest(response, err)
 		return
 	}
-	plan, ok := h.prepareProtocolGenerationPlan(response, request, prompt, samplingParameters{Control: body.Control}, maxTokens, nil)
+	plan, ok := h.prepareProtocolGenerationPlan(response, request, prompt, samplingParameters{requestOptions: requestOptions{Control: body.Control}}, maxTokens, nil)
 	if !ok {
 		return
 	}

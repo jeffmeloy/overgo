@@ -314,11 +314,6 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return
 	}
-	lora, loraConfigured, err := h.parseRequestLoRA(body.LoRA)
-	if err != nil {
-		writeInvalidRequest(response, err)
-		return
-	}
 	var projectedInputs *modelapi.ProjectedInputs
 	if body.ProjectedInputs != nil {
 		projected, projectedErr := body.ProjectedInputs.ProjectedInputs()
@@ -387,16 +382,11 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return
 	}
-	session, acquired := h.acquireRequestSession(request.Context(), response, requestedSlot)
+	session, options, acquired := h.acquireGenerationSession(response, request, requestedSlot, body.requestOptions)
 	if !acquired {
 		return
 	}
 	defer h.releaseSession(session)
-	control, err := h.resolveControl(request.Context(), session, body.Control, body.Speculative != nil && *body.Speculative)
-	if err != nil {
-		writeInvalidRequest(response, err)
-		return
-	}
 	for index := range prompts {
 		prepared, prepareErr := h.preparePrompt(request.Context(), prompts[index], false)
 		if prepareErr != nil {
@@ -413,7 +403,7 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 	plan := &nativeCompletionPlan{
 		handler: h, request: request, body: body, prompts: prompts,
 		sampler: sampler, maxTokens: maxTokens, stops: stops, settings: settings,
-		session: session, control: control, lora: lora, loraConfigured: loraConfigured,
+		session: session, options: options,
 		projectedInputs: projectedInputs,
 	}
 	if body.Stream {

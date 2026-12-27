@@ -151,13 +151,18 @@ type samplingParameters struct {
 	Samplers               []string        `json:"samplers"`
 	LogitBias              json.RawMessage `json:"logit_bias"`
 	IgnoreEOS              bool            `json:"ignore_eos"`
+	requestOptions
+}
+
+// requestOptions are the model-specific choices accepted on generation routes.
+type requestOptions struct {
 	// LoRA: this request's adapter scales; an empty list is the base model,
 	// omitted keeps the loaded scales.
 	LoRA    json.RawMessage   `json:"lora"`
 	Control *controlSelection `json:"control_vector,omitempty"`
 	// Speculative drafts from the served model's draft head and verifies the
-	// drafts in one trunk pass; it asks greedy sampling. Absent, a greedy
-	// request speculates when the model was served with a draft; false
+	// drafts in one trunk pass. Absent, a
+	// request follows the served model default. False
 	// decodes a token a step.
 	Speculative *bool `json:"speculative"`
 }

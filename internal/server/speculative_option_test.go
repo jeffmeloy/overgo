@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/modelapi"
+	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
 
@@ -136,5 +137,64 @@ func TestSpeculativeDecodingDeclaredOption(t *testing.T) {
 	shifting.config.ContextShift = true
 	if declared := offered(shifting); declared != nil {
 		t.Fatalf("context shifting offered %+v", declared)
+	}
+}
+
+// TestRequestOptionsResolveInOnePlace checks the actual runner options and
+// refusals on each route. Defaults must agree with explicit overrides.
+func TestRequestOptionsResolveInOnePlace(t *testing.T) {
+	t.Parallel()
+	for _, route := range []struct{ path, body string }{
+		{"/completion", `{"prompt":"hello","n_predict":2`},
+		{"/v1/completions", `{"model":"` + testModelID + `","prompt":"hello","max_tokens":2`},
+		{"/v1/messages", `{"model":"` + testModelID + `","messages":[{"role":"user","content":"hello"}],"max_tokens":2`},
+	} {
+		request := func(t *testing.T, h *Handler, fields, reason string) {
+			t.Helper()
+			response := serveTestRequest(h, http.MethodPost, route.path, route.body+fields+"}")
+			if reason == "" {
+				requireStatus(t, response, http.StatusOK)
+				return
+			}
+			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), reason) {
+				t.Fatalf("%s: expected refusal containing %q, got %d %s", route.path, reason, response.Code, response.Body.String())
+			}
+		}
+		t.Run("speculation"+route.path, func(t *testing.T) {
+			g := &draftGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), attached: true}
+			h := newTestHandler(t, g)
+			for i, fields := range []string{"", `,"speculative":false`, `,"speculative":true`} {
+				request(t, h, fields, "")
+				if len(g.ran) != i+1 || g.ran[i].SpeculativeDecode != (i != 1) || g.ran[i].PlainDecode != (i == 1) {
+					t.Fatalf("incorrect speculation at %s turn %d", route.path, i)
+				}
+			}
+			request(t, newTestHandler(t, &fakeGenerator{}), `,"speculative":true`, "draft head")
+		})
+		t.Run("lora"+route.path, func(t *testing.T) {
+			g := &fakeLoRAGenerator{fakeGenerator: &fakeGenerator{pieces: []string{"ok"}}, adapters: []modelapi.LoRAAdapterInfo{{ID: 0, Scale: 1}}}
+			h := newTestHandler(t, g)
+			request(t, h, `,"lora":[{"id":0,"scale":0.25}]`, "")
+			if !g.loraConfigured || !slices.Equal(g.lora, []modelapi.LoRAScale{{ID: 0, Scale: 0.25}}) {
+				t.Fatalf("%s: got LoRA %v", route.path, g.lora)
+			}
+			request(t, h, `,"lora":[{"id":1,"scale":1}]`, "not loaded")
+		})
+		t.Run("control"+route.path, func(t *testing.T) {
+			h, g := controlServer(t)
+			response := serveTestRequest(h, http.MethodPost, "/analyze/control-vector", `{"name":"tone","first":1,"last":2,"examples":[{"positive":"wide","negative":"a"}]}`)
+			requireStatus(t, response, http.StatusOK)
+			var item struct{ ID string }
+			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &item))
+			field := `,"control_vector":{"id":"` + item.ID + `","mode":"project-pos","strength":0.5}`
+			request(t, h, field, "")
+			if g.selected == nil {
+				t.Fatal("request control was dropped")
+			}
+			request(t, newTestHandler(t, &fakeGenerator{}), field, "cannot apply a control vector")
+			h.host.draftTokens, h.host.speculatesByDefault = 3, true
+			request(t, h, field, "cannot apply a control vector")
+			request(t, h, field+`,"speculative":false`, "")
+		})
 	}
 }

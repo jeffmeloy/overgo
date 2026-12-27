@@ -36,12 +36,53 @@ import (
 // quality promotion follows from one paired trial on a fictional portrait.
 func TestStudioPreviewAndRetryCost(t *testing.T) {
 	// Serial: stage peaks count all allocations on the process's card.
+	var expected [sha256.Size]byte
+	arms := []studioArm{{"final", 320, 384, 480, 576}, {"draft", 320, 384, 480, 576}}
+	studioShots(t, arms, true, func(t *testing.T, preview string, ask studioDraw, _ []byte) {
+		first := ask("cold", preview, 42, false)
+		changed := ask("changed", preview, 43, false)
+		if first.run == changed.run || first.pixels == changed.pixels {
+			t.Fatal("the new seed reused the old shot")
+		}
+		final := changed
+		if preview == "draft" {
+			final = ask("finish", "final", 43, false)
+			if (expected != [sha256.Size]byte{} && final.pixels != expected) || final.pixels == changed.pixels {
+				t.Fatal("selective refinement disagreed with direct final or kept draft frames")
+			}
+		} else {
+			expected = final.pixels
+		}
+		if again := ask("resume", "final", 43, true); again.id != final.id || again.run != final.run || again.pixels != final.pixels {
+			t.Fatal("resumed a different run or clip", again.run, again.id, final.run, final.id)
+		}
+	})
+}
+
+type studioArm struct {
+	name                               string
+	width, height, outWidth, outHeight int
+}
+
+type studioClip struct {
+	id, run artifact.ID
+	pixels  [sha256.Size]byte
+	data    []byte
+	wall    time.Duration
+	peak    uint64
+}
+
+type studioDraw func(label, preset string, seed int, replay bool) studioClip
+
+// Each arm serves the same portrait and recording through a fresh store.
+// A new seed measures a warm draw without replaying a cached answer.
+func studioShots(t *testing.T, arms []studioArm, tails bool, check func(*testing.T, string, studioDraw, []byte)) {
+	t.Helper()
 	live := testcheck.Must(dataroot.Resolve())(t)
 	dir := filepath.Join(live.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
 	pic, wave := filepath.Join(dir, "ines.png"), filepath.Join(dir, "early.wav")
 	pinShotFixtures(t, map[string]string{pic: inesPortrait, wave: "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85"})
 	portrait, audio := testcheck.Must(artifact.ReadContentFile(pic))(t), testcheck.Must(artifact.ReadContentFile(wave))(t)
-	grid := media.MP4Shape{Width: 480, Height: 576, Frames: 56, FPS: inesFPS}
 	scope := capabilityruntime.AnswerScope[latentvideo.Ref2VARuntime]()
 	lib := testcheck.Must(driver.Open())(t)
 	defer func() { testcheck.NoError(t, lib.Close()) }()
@@ -52,9 +93,9 @@ func TestStudioPreviewAndRetryCost(t *testing.T) {
 	// Encode the pinned source independently. Matching the first render
 	// would let both arms substitute the same unrelated sound.
 	soundtrack := chainDecode(t, wave, "-map", "0:a", "-c:a", "aac", "-f", "adts")
-	var expected [sha256.Size]byte
-	for _, preview := range []string{"final", "draft"} {
-		if !t.Run(preview, func(t *testing.T) {
+	for _, arm := range arms {
+		if !t.Run(arm.name, func(t *testing.T) {
+			grid := media.MP4Shape{Width: arm.outWidth, Height: arm.outHeight, Frames: 56, FPS: inesFPS}
 			// Drop the prior arm's host-side condition and playback cache as well.
 			testcheck.Must(capabilityruntime.ReleaseIdleSessions(t.Context()))(t)
 			roots, db := activated.Root(t)
@@ -83,16 +124,12 @@ func TestStudioPreviewAndRetryCost(t *testing.T) {
 			post, keep := studioRequests(t, roots, db, catalog)
 			picture, line := keep(portrait, media.PNGMediaType), keep(audio, media.WAVMediaType)
 			t.Logf("recipe %s picture %s recording %s", def.ID, picture, line)
-			type clip struct {
-				id, run artifact.ID
-				pixels  [sha256.Size]byte
-			}
-			ask := func(label, preset string, seed int, replay bool) clip {
+			ask := func(label, preset string, seed int, replay bool) studioClip {
 				t.Helper()
 				request := map[string]any{
 					"engine": "minimax-h3-ref2va", "mode": "t2v", "format": "mp4", "fps": grid.FPS, "preset": preset,
-					"width": 320, "height": 384, "refine_width": grid.Width, "refine_height": grid.Height,
-					"seed": seed, "platos_key": true, "save_tail": preset == "final", "prompt": inesPrompt + " " + inesMotion,
+					"width": arm.width, "height": arm.height, "refine_width": grid.Width, "refine_height": grid.Height,
+					"seed": seed, "platos_key": true, "save_tail": tails && preset == "final", "prompt": inesPrompt + " " + inesMotion,
 					"reference_images": []any{map[string]string{"role": "character", "sha256": picture.DigestHex()}},
 					"driving_audio":    map[string]string{"role": "driving_audio", "sha256": line.DigestHex()},
 				}
@@ -146,25 +183,9 @@ func TestStudioPreviewAndRetryCost(t *testing.T) {
 				if !bytes.Equal(soundtrack, track) {
 					t.Fatal("changed the original soundtrack")
 				}
-				return clip{id, run, sha256.Sum256(frames)}
+				return studioClip{id, run, sha256.Sum256(frames), raw.Data, wall, peak}
 			}
-			first := ask("cold", preview, 42, false)
-			changed := ask("changed", preview, 43, false)
-			if first.run == changed.run || first.pixels == changed.pixels {
-				t.Fatal("the new seed reused the old shot")
-			}
-			final := changed
-			if preview == "draft" {
-				final = ask("finish", "final", 43, false)
-				if (expected != [sha256.Size]byte{} && final.pixels != expected) || final.pixels == changed.pixels {
-					t.Fatal("selective refinement disagreed with direct final or kept draft frames")
-				}
-			} else {
-				expected = final.pixels
-			}
-			if again := ask("resume", "final", 43, true); again != final {
-				t.Fatal("resumed a different run or clip", again, final)
-			}
+			check(t, arm.name, ask, soundtrack)
 		}) {
 			return
 		}

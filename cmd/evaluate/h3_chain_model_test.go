@@ -40,7 +40,11 @@ func chainPicture(t *testing.T, path string, frames int) []chainFrame {
 		t.Fatalf("%s has %d frames, want %d", path, n, frames)
 	}
 	raw := chainDecode(t, path, "-map", "0:v:0", "-pix_fmt", "yuv420p", "-f", "rawvideo")
-	w, h := shape.Width, shape.Height
+	return chainPlanes(t, path, raw, shape.Width, shape.Height, frames)
+}
+
+func chainPlanes(t *testing.T, path string, raw []byte, w, h, frames int) []chainFrame {
+	t.Helper()
 	size := w * h
 	if len(raw) != frames*size*3/2 {
 		t.Fatalf("%s picture size %d", path, len(raw))

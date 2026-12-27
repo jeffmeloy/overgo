@@ -9,6 +9,9 @@ import (
 	"image"
 	"image/draw"
 	"math"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,9 +21,11 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -79,9 +84,8 @@ func deliveryInputs(t *testing.T, path string) ([][]float32, []byte) {
 	return truth, low
 }
 
-func deliveryLanczos(t *testing.T, data []byte) latentvideo.EncodedVideo {
+func deliveryLanczos(t *testing.T, data []byte, small media.MP4Shape) latentvideo.EncodedVideo {
 	t.Helper()
-	small := deliveryGrid
 	small.Width /= 2
 	small.Height /= 2
 	encoder := testcheck.Must(latentvideo.NewMP4Encoder(t.Context(), testcheck.Must(media.FFmpeg())(t), small.FPS, latentvideo.UnitPixels))(t)
@@ -150,7 +154,7 @@ func deliveryCases(t *testing.T, count int, run func(*testing.T, string)) {
 func TestStudioLanczosDelivery(t *testing.T) {
 	deliveryCases(t, len(deliverySources), func(t *testing.T, path string) {
 		truth, low := deliveryInputs(t, path)
-		out := deliveryLanczos(t, low)
+		out := deliveryLanczos(t, low, deliveryGrid)
 		v, p, d := deliveryScores(t, truth, out.Data)
 		if !(v > 0 && p > 0 && d >= 0) || math.IsInf(p, 0) {
 			t.Fatalf("invalid scores %g %g %g", v, p, d)
@@ -195,7 +199,7 @@ func TestStudioRestorationAtMatchedSize(t *testing.T) {
 				var data []byte
 				var encoding media.Encoding
 				if index == 0 {
-					out := deliveryLanczos(t, low)
+					out := deliveryLanczos(t, low, deliveryGrid)
 					data, encoding = out.Data, out.Encoding
 				} else {
 					e := media.ClipEnhancement{Source: source, To: deliveryGrid.Frames}
@@ -261,4 +265,181 @@ func TestStudioRestorationAtMatchedSize(t *testing.T) {
 	if *deliveryStudy {
 		t.Logf("No loss on quality and time versus Lanczos: RTX %d/%d, VSR %d/%d. Timing covers preview from saved input, excluding creation of the low-resolution clip. Device peaks count driver-tracked allocations only.", eligible[1], cases, eligible[2], cases)
 	}
+}
+
+// Use the served 24 fps takes, then deliver every arm through the same
+// AVC encode. Low-resolution paths pay for generating the saved source,
+// previewing the full interval, and muxing back its original AAC. Direct
+// paths pay for their own generation and the same final encode. Timing
+// excludes verification. No reference video exists for a new performance.
+func TestStudioDeliveryAtMatchedSize(t *testing.T) {
+	// Serial: each draw meters all device allocations in this process.
+	live := testcheck.Must(dataroot.Resolve())(t)
+	dir := filepath.Join(live.RoleRoot(dataroot.RoleExperiments), "h3-video", "avatar-ines")
+	line := filepath.Join(dir, "early.wav")
+	if !*deliveryStudy {
+		// Routine retests use a saved H3 take. Exercise both direct
+		// and enlarged delivery without asking the card for six draws.
+		first := filepath.Join(dir, "first", "clip.mp4")
+		pinShotFixtures(t, map[string]string{first: "a635b63a0a076ed75463130e2c32522ad3bbca2de6e690a0bf37ac57c7a01a37", line: "d25a0fa29dfbc7c17a7780b4f2b360d27b7b333e9b4b9008f7dbd46162cc7e85"})
+		source := testcheck.Must(os.ReadFile(first))(t)
+		grid := testcheck.Must(media.MP4FrameGrid(source))(t)
+		_, audio := readEdit(t, source, grid)
+		for _, enlarge := range []bool{false, true} {
+			picture := source
+			if enlarge {
+				grid.Width *= 2
+				grid.Height *= 2
+				picture = deliveryLanczos(t, source, grid).Data
+			}
+			checkDelivery(t, deliverStudioTake(t, picture, source), grid, audio, line)
+		}
+		t.Log("saved delivery control only. Use -studio-delivery-study -artifacts for the generation comparison")
+		return
+	}
+	grid := media.MP4Shape{Width: 512, Height: 640, Frames: 56, FPS: inesFPS}
+	arms := []studioArm{
+		{"native", grid.Width, grid.Height, grid.Width, grid.Height},
+		{"low", grid.Width / 2, grid.Height / 2, grid.Width / 2, grid.Height / 2},
+		{"refined", grid.Width / 2, grid.Height / 2, grid.Width, grid.Height},
+	}
+	seeds := []int{31415, 27182}
+	panel := make([][]deliveryReading, len(seeds))
+	studioShots(t, arms, false, func(t *testing.T, arm string, ask studioDraw, soundtrack []byte) {
+		var prior studioClip
+		for i, seed := range seeds {
+			preset := "draft"
+			if arm == "refined" {
+				preset = "final"
+			}
+			source := ask([]string{"cold", "warm"}[i], preset, seed, false)
+			if source.run == prior.run || source.pixels == prior.pixels {
+				t.Fatal("new seed replayed the previous shot")
+			}
+			prior = source
+			methods := []string{arm}
+			if arm == "low" {
+				methods = []string{"Lanczos", "RTX"}
+				if i%2 != 0 {
+					slices.Reverse(methods)
+				}
+			}
+			for _, method := range methods {
+				driver.ResetStagePeakBytes()
+				start := time.Now()
+				picture := source.data
+				switch method {
+				case "Lanczos":
+					picture = deliveryLanczos(t, source.data, grid).Data
+				case "RTX":
+					e := media.ClipEnhancement{Source: source.id, To: grid.Frames, Upscale: 2, UpscaleLevel: "clean-high"}
+					_, render, err := mediacapability.FinishClip(t.Context(), e, grid.FPS)
+					testcheck.NoError(t, err)
+					picture, _, err = render(source.data)
+					testcheck.NoError(t, err)
+				}
+				take := deliverStudioTake(t, picture, source.data)
+				total := source.wall + time.Since(start)
+				peak := max(source.peak, driver.StagePeakBytes())
+				r := checkDelivery(t, take, grid, soundtrack, line)
+				r.Method, r.Seed, r.Run = method, seed, source.run.String()
+				r.Total, r.Generation, r.PeakBytes = total, source.wall, peak
+				for _, other := range panel[i] {
+					if other.Pixels == r.Pixels {
+						t.Fatal("indistinguishable picture", method, other.Method, seed)
+					}
+				}
+				panel[i] = append(panel[i], r)
+				t.Logf("%s seed %d total %s generation %s tracked peak %d delivered bytes %d pixels %s", method, seed, total, source.wall, peak, len(take.data), r.Pixels)
+			}
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	// With go test -artifacts, give reviewers just the lettered files.
+	// Keep the key outside that directory. Rank each seed separately, allowing
+	// ties for identity, texture, colour, flicker and speech alignment.
+	blind := filepath.Join(t.ArtifactDir(), "blind")
+	testcheck.NoError(t, os.Mkdir(blind, 0700))
+	key := make(map[string]deliveryReading)
+	for i, set := range panel {
+		if len(set) != 4 {
+			t.Fatalf("seed %d has %d deliveries", seeds[i], len(set))
+		}
+		for j, k := range rand.Perm(len(set)) {
+			name := fmt.Sprintf("take-%d-%c.mp4", i+1, 'A'+j)
+			testcheck.NoError(t, os.WriteFile(filepath.Join(blind, name), set[k].data, 0600))
+			key[name] = set[k]
+		}
+	}
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(t.ArtifactDir(), "key.json"), key, 0600))
+}
+
+type deliveryReading struct {
+	Method, Run, File, Pixels       string
+	Seed                            int
+	Total, Generation               time.Duration
+	PeakBytes                       uint64
+	Detail, MeanChange, WorstChange float64
+	CornerYUV                       [3]float64
+	data                            []byte
+}
+
+type studioTake struct {
+	source, path string
+	data         []byte
+}
+
+func checkDelivery(t *testing.T, take studioTake, grid media.MP4Shape, soundtrack []byte, line string) deliveryReading {
+	t.Helper()
+	pixels, audio := readEdit(t, take.data, grid)
+	if !bytes.Equal(audio, soundtrack) {
+		t.Fatal("delivery changed the encoded recording")
+	}
+	// A remux can change the effective start even with identical packets.
+	wave := func(file string) []float32 {
+		return testcheck.Must(media.DecodeFloat32LE(chainDecode(t, file, "-vn", "-af", "aresample=async=1:first_pts=0", "-f", "f32le")))(t)
+	}
+	if !slices.Equal(wave(take.source), wave(take.path)) {
+		t.Fatal("delivery shifted or trimmed decoded samples")
+	}
+	requireSourceAudio(t, wave, take.path, line)
+	// Reuse the long-take measurement at delivery resolution. Upper
+	// corners give a background diagnostic, not a measure of identity.
+	frames := chainPlanes(t, take.path, pixels, grid.Width, grid.Height, grid.Frames)
+	var detail, variation, peak float64
+	var color [3]float64
+	for i, frame := range frames {
+		detail += frame.detail / float64(len(frames))
+		for c, v := range frame.backdrop {
+			color[c] += v / float64(len(frames))
+		}
+		if i > 0 {
+			step := math.Abs(frame.backdrop[0] - frames[i-1].backdrop[0])
+			variation += step / float64(len(frames)-1)
+			peak = max(peak, step)
+		}
+	}
+	if !(detail > 0) {
+		t.Fatal("delivery lost all detail")
+	}
+	t.Logf("luma gradient RMS %.3f upper corner YUV %.3f mean and worst adjacent corner luma change %.3f %.3f", detail, color, variation, peak)
+	return deliveryReading{File: artifact.SHA256Hex(take.data), Pixels: artifact.SHA256Hex(pixels), Detail: detail, CornerYUV: color, MeanChange: variation, WorstChange: peak, data: take.data}
+}
+
+func deliverStudioTake(t *testing.T, picture, original []byte) studioTake {
+	t.Helper()
+	dir := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "picture.mp4"), picture, 0600))
+	source, path := filepath.Join(dir, "source.mp4"), filepath.Join(dir, "output.mp4")
+	testcheck.NoError(t, os.WriteFile(source, original, 0600))
+	// A seekable output preserves both MP4 edit lists, including AAC priming.
+	_, err := processcontrol.Run(t.Context(), processcontrol.Command{
+		Dir: dir, Path: testcheck.Must(media.FFmpeg())(t),
+		Args: []string{"-v", "error", "-i", "picture.mp4", "-i", "source.mp4", "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1",
+			"-c:v", "libx264", "-threads", "1", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", "output.mp4"},
+	})
+	testcheck.NoError(t, err)
+	return studioTake{source, path, testcheck.Must(os.ReadFile(path))(t)}
 }

@@ -80,10 +80,7 @@
             "cmd/benchmark",
             "cmd/evaluate"
           ],
-          "rationale": "Packing is off for cell runners (device_batch_packed.go:27) and a cohort needs equal past tokens and position, so concurrent steps run as branches. Give the cell attention builder a page-table base per row so rows of different pasts pack, in decode and in one prefill of short prompts. Identity with branches: a hermetic row in the cell suite. Speed: cmd/benchmark -batch-sequences at concurrent-panel's width, five rounds interleaved with branches; a win is every round's gain past their consecutive spread.",
-          "depends_on": [
-            "saved-state-and-prefix/concurrent-panel"
-          ]
+          "rationale": "Pack different past lengths in decode and one short-prompt prefill using a page-table base per row. Require exact agreement with branches in the hermetic cell suite. Use cmd/benchmark -batch-sequences at the fastest token-exact concurrent width measured on the development panel, even if sequential won. Beat branches beyond their consecutive spread in all five interleaved rounds. A recipe width still requires a separate concurrent-panel win over sequential."
         },
         {
           "id": "draft-sources",

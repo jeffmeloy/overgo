@@ -2,6 +2,7 @@ package processcontrol
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -169,7 +170,27 @@ func TestCardUseFollowsTheOwner(t *testing.T) {
 	if !testcheck.Must(owner.Active())(t) {
 		t.Fatal("first release ended the nested hold")
 	}
+	wait := func(ctx context.Context) <-chan error {
+		t.Helper()
+		said := newSignalWriter()
+		done := make(chan error, 1)
+		go func() { done <- awaitCardRelease(ctx, path, said) }()
+		select {
+		case <-said.ch:
+		case err := <-done:
+			t.Fatalf("returned before observing a live owner: %v", err)
+		}
+		return done
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	interrupted := wait(ctx)
+	cancel()
+	if err := <-interrupted; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled wait: %v", err)
+	}
+	released := wait(t.Context())
 	testcheck.NoError(t, second())
+	testcheck.NoError(t, <-released)
 	if ended := read(); !ended.Since.Equal(owner.Since) || ended.Released.Before(ended.Since) || testcheck.Must(owner.Active())(t) {
 		t.Fatalf("owner did not release its original hold: %+v", ended)
 	}
@@ -193,10 +214,13 @@ func TestCardUseFollowsTheOwner(t *testing.T) {
 	if use := read(); !testcheck.Must(use.Active())(t) {
 		t.Fatalf("live owner: %+v", use)
 	}
+	killed := wait(t.Context())
 	testcheck.NoError(t, child.Process.Kill())
 	if err := child.Wait(); err == nil {
 		t.Fatal("killed owner exited successfully")
 	}
+	testcheck.NoError(t, <-killed)
+	testcheck.NoError(t, awaitCardRelease(t.Context(), path, io.Discard))
 	if use := read(); testcheck.Must(use.Active())(t) || !use.Released.IsZero() {
 		t.Fatalf("dead owner received an invented release or is still active: %+v", use)
 	}

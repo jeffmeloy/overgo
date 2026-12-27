@@ -103,6 +103,7 @@ func run(args []string) error {
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that landed code, which its landing names due, in the lanes checkout under the trunk's process state, once: one that lands while they run stays due until asked for; runs nothing where another run holds the lanes or a stop is recorded (-lanes-revive starts it)")
 	lanesRevive := flags.Bool("lanes-revive", false, "ask for the re-test: start its runner where a commit is due, no runner runs or is being started and nothing holds the lanes; nothing where the re-test is caught up or runs, and refused under a recorded stop. Nothing else starts one, not a landing, a session, a prompt or -run-tests")
+	afterRelease := flags.Bool("after-release", false, "with -lanes-revive: wait for non-test card owners to release, then check the newest due commit once. Interrupt to cancel the wait")
 	checkCampaign := flags.Bool("check-campaign", false, "report campaign history and check the plan's paired protocols and obligations. Without -preflight, check the closing timings, named targets and lane results. Read only")
 	campaignPreflight := flags.Bool("preflight", false, "with -check-campaign: check before a cycle that its criteria can be met, requiring no publication, no lanes and no measurement run of it")
 	trainReference := flags.String("train-attempt", "", "start the one approved run at a declared training target, or say how its attempt stands where one was started: -train-attempt <item>/<step> -model <the model's directory> -out <a new directory, by its whole path>; the row's check reads the target's gap and its words hold the target's run; the start is recorded in the store before the run is launched, a second start is refused, and nothing is retried, activated or published")
@@ -119,6 +120,9 @@ func run(args []string) error {
 	}
 	if err := removalFlags(*leftovers, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
+	}
+	if *afterRelease && !*lanesRevive {
+		return errors.New("use -after-release with -lanes-revive")
 	}
 	if *wanMode != "" || *wanCommit != "" || *wanBase != "" {
 		if !*runTests || !*runTestsCard || *runTestsTags != "" || *runTestsPackages != "" {
@@ -141,6 +145,14 @@ func run(args []string) error {
 		return err
 	}
 	if *lanesRevive {
+		if *afterRelease {
+			if due, err := eligibleLanes(signalled, trunk); err != nil || due == "" {
+				return err
+			}
+			if err := processcontrol.AwaitCardRelease(signalled, os.Stderr); err != nil {
+				return err
+			}
+		}
 		return reviveLanes(signalled, trunk, os.Stderr, func() error { return startLanesRunner(signalled, trunk) })
 	}
 	if *runTests {

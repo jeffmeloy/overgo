@@ -12,19 +12,6 @@
       "title": "Resume eligible background work and measure distinct trial outcomes through existing records.",
       "steps": [
         {
-          "id": "revive",
-          "title": "Resume due verification once on an eligible GPU release and prove a complete pass.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestDueLanesResumeOnceOnRelease$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestYieldedLaneIsNeitherCreditedNorMarkedComplete$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestALandingRunsNoCycleLane$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/processcontrol",
-            "internal/plan",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-1054. Reuse the lane runner and existing locks. Coalesce releases with due work after a non-test holder exits. Respect pauses, active user work, foreground priority and cancellation. Never launch on every commit. Test a stale holder, duplicate notification, interruption and restart. Credit only completed tests with unchanged inputs. Confirm on the next full four-lane receipt and fill missing timings. Compare repeat share and user waits on matched work before enabling automation."
-        },
-        {
           "id": "trial-outcomes",
           "title": "Count positive, negative and stopped trials by day and item, including experiments without a required win.",
           "verify": "go test -count=1 ./internal/landing -run '^TestTrialOutcomesSurviveRetryAndReordering$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestLandingTrialOutcome$'",
@@ -95,8 +82,7 @@
           ],
           "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved.",
           "depends_on": [
-            "verification-scope/registry-reach",
-            "verification-pace/revive"
+            "verification-scope/registry-reach"
           ]
         }
       ]

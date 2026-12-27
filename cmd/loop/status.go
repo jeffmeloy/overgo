@@ -255,7 +255,7 @@ func (status workStatus) nextRetest(due string, readErr error) string {
 	case readErr != nil && !errors.Is(readErr, fs.ErrNotExist):
 		return "inspect the unreadable re-test record: " + readErr.Error()
 	case due != "" && (status.RetestRun == nil || !status.RetestRun.passed() || status.RetestRun.Commit != due):
-		return "go run ./cmd/loop -lanes-revive"
+		return "go run ./cmd/loop -lanes-revive -after-release"
 	default:
 		return "continue with go run ./cmd/plan -next"
 	}

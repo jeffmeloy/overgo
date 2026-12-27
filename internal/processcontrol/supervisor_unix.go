@@ -493,6 +493,12 @@ func (w *releaseWaiter) wait(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return waitForRelease(ctx, path)
+}
+
+// Wait on the existing inode only. The kernel releases the lock even if
+// its owner dies before removing the file or recording a release.
+func waitForRelease(ctx context.Context, path string) error {
 	// A lock file missing is a resource no process holds: its last holder removed it (unlock).
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {

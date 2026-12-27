@@ -200,6 +200,45 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	}
 }
 
+// Two waiters see the same release while the first start has yet to
+// create its runner directory. Only that start can hand off the work.
+func TestDueLanesResumeOnceOnRelease(t *testing.T) {
+	t.Parallel()
+	if err := run([]string{"-after-release"}); err == nil || !strings.Contains(err.Error(), "-lanes-revive") {
+		t.Fatalf("release without an explicit revive returned %v", err)
+	}
+	root, commit := closingFixture(t, "")
+	trunk := trunkAt(t, root)
+	first, latest := commit("first"), commit("latest")
+	testcheck.Must(lanesAfterLanding(trunk, "first/do", first))(t)
+	var starts, runs int
+	duplicate := func() error { starts++; return nil }
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := reviveLanes(ctx, trunk, io.Discard, duplicate); !errors.Is(err, context.Canceled) {
+		t.Errorf("interrupted request returned %v", err)
+	}
+	testcheck.Must(lanesAfterLanding(trunk, "latest/do", latest))(t)
+	var output bytes.Buffer
+	testcheck.NoError(t, reviveLanes(t.Context(), trunk, &output, func() error {
+		starts++
+		testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, duplicate))
+		// The reservation leaves the lanes available to foreground work.
+		testcheck.NoError(t, holdingTheLanes(t.Context(), trunk, io.Discard, func() error { return nil }))
+		return runLanesDue(t.Context(), trunk, io.Discard, func(at string) error {
+			runs++
+			if got := gitFixture(t, at, "rev-parse", "HEAD"); got != latest {
+				t.Fatalf("ran %s, want %s", got, latest)
+			}
+			return nil
+		})
+	}))
+	testcheck.NoError(t, reviveLanes(t.Context(), trunk, io.Discard, duplicate))
+	if starts != 1 || runs != 1 || !strings.Contains(output.String(), latest[:12]) {
+		t.Fatalf("got %d starts, %d runs, %q, want just the latest once", starts, runs, output.String())
+	}
+}
+
 // TestADeadLanesRunIsRevivedOnce holds reviveLanes to SQA-926: a runner ended before its verdict, by the machine's stop
 // or a kill, leaves its commit due until the re-test is asked for again. Asked while the commit
 // is due with no runner left, reviveLanes starts one a call. It starts none while a process holds the lanes;

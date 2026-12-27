@@ -270,16 +270,44 @@ func lanesHow(runErr error) string {
 // is due, no runner runs or is being started, and nothing holds the lanes. It is the one way a re-test starts, after a
 // landing as after a runner the machine's stop or a kill ended (SQA-926), and a pause refuses it. Where the re-test is
 // caught up, runs or waits on a holder, nothing starts and nothing is said.
-func reviveLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, start func() error) error {
-	commit, err := landing.LanesStalled(ctx, trunk)
+func reviveLanes(ctx context.Context, trunk processlock.Trunk, output io.Writer, start func() error) (err error) {
+	// The trunk's append-only runner log is stable across launches.
+	// Serialize handoff on that file, leaving the lanes lock available
+	// to foreground measurements until the runner itself starts.
+	log, err := processlock.LanesLog.Place(trunk)
+	if err != nil {
+		return err
+	}
+	launch, err := processlock.Acquire(log, clioptions.PrivateFileMode)
+	if errors.Is(err, processlock.ErrBusy) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, launch.Close()) }()
+	commit, err := eligibleLanes(ctx, trunk)
 	if err != nil || commit == "" {
 		return err
 	}
-	if err := unpaused(ctx, trunk); err != nil {
-		return fmt.Errorf("loop: the re-test stays due at %.12s: %w", commit, err)
-	}
 	fmt.Fprintf(output, "loop: the re-test due at %.12s starts, said in %s\n", commit, processlock.LanesLog.Path(trunk))
 	return start()
+}
+
+// A pause, measurement or new landing during a card wait can change
+// which work is due. Recheck under the start reservation on release.
+func eligibleLanes(ctx context.Context, trunk processlock.Trunk) (string, error) {
+	if err := context.Cause(ctx); err != nil {
+		return "", err
+	}
+	commit, err := landing.LanesStalled(ctx, trunk)
+	if err != nil || commit == "" {
+		return "", err
+	}
+	if err := unpaused(ctx, trunk); err != nil {
+		return "", fmt.Errorf("loop: the re-test stays due at %.12s: %w", commit, err)
+	}
+	return commit, context.Cause(ctx)
 }
 
 // holdingTheLanes runs work, a measurement's phases, holding the lanes lock a close's runner holds (runLanesDue), waited

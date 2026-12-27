@@ -1,7 +1,9 @@
 package processcontrol
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -98,5 +100,55 @@ func recordCardUse(path, name string) func() {
 	return func() {
 		use.Released = time.Now()
 		save()
+	}
+}
+
+// AwaitCardRelease waits for live non-check owners without taking a turn,
+// requesting memory or appearing as a foreground waiter.
+func AwaitCardRelease(ctx context.Context, output io.Writer) error {
+	return awaitCardRelease(ctx, cardUsePath(), output)
+}
+
+func awaitCardRelease(ctx context.Context, path string, output io.Writer) error {
+	for {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		activity, err := readCardActivity(path, time.Now())
+		if err != nil {
+			return err
+		}
+		waited := false
+		for _, use := range activity.Uses {
+			active, err := use.Active()
+			if err != nil {
+				return err
+			}
+			if !active {
+				continue
+			}
+			// Shares each have their own locked membership. The common
+			// turn record can already belong to another process.
+			pattern, err := unixLockPath(use.Card, fmt.Sprintf("%s%d.*", unixHolderToken, use.Process))
+			if err != nil {
+				return err
+			}
+			members, err := filepath.Glob(pattern)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(output, "waiting for %s (pid %d) to release the card\n", use.Command, use.Process)
+			for _, member := range members {
+				if err := waitForRelease(ctx, member); err != nil {
+					return err
+				}
+			}
+			// Re-read after each owner. Other work may have arrived.
+			waited = true
+			break
+		}
+		if !waited {
+			return nil
+		}
 	}
 }

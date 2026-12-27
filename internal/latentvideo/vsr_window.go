@@ -24,6 +24,16 @@ func (c *VSRCodec) window(ctx context.Context, root string, shape media.MP4Shape
 	if err != nil {
 		return err
 	}
+	// The denoiser outlives all three sequential stages. Share its
+	// workspace, releasing each stage's own program on shape changes.
+	for _, stage := range []*vsrStage{&c.encoder, &c.decoder, &up.vsrStage} {
+		if stage.shared != d.graph.session {
+			if err := stage.Close(); err != nil {
+				return err
+			}
+			stage.shared = d.graph.session
+		}
+	}
 	mean, err := c.Encode(ctx, root, shape, scale, rgb)
 	if err != nil {
 		return err

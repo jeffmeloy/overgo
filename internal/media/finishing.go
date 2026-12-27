@@ -59,16 +59,15 @@ func (e StillEnhancement) DeviceBytes(src image.Image) uint64 {
 	return effectBytes(src.Bounds().Size(), e.Scale, e.Denoise, e.Deblur, false)
 }
 
-// DeviceBytes uses the tracked peaks for a five-frame Q8_0 VSR window
-// on the RTX 4090 D at each supported input size. Windows run serially.
+// DeviceBytes uses the peak of two consecutive five-frame Q8_0 windows
+// sharing one RTX 4090 D session. Both 256² scales peak at the same
+// transformer workspace. The 128² source uses the larger 4× upscaler.
 func (e ClipEnhancement) DeviceBytes(src []byte) uint64 {
 	switch e.VideoSR {
-	case 2:
-		return 21620407552
-	case 2.25:
-		return 22374874368
+	case 2, 2.25:
+		return 18945480960
 	case 4:
-		return 21459778816
+		return 20307777792
 	}
 	w, h, ok := MP4Dimensions(src)
 	if !ok || e.VideoSR != 0 {

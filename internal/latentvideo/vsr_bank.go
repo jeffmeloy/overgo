@@ -279,8 +279,9 @@ func (p *vsrGraph) bind(ctx context.Context, root, component string) (err error)
 type VSRUpscaler struct{ vsrStage }
 
 type vsrStage struct {
-	graph *vsrGraph
-	key   vsrKey
+	graph  *vsrGraph
+	key    vsrKey
+	shared *graphruntime.ResidentSession
 }
 
 type vsrKey struct {
@@ -295,6 +296,9 @@ func (s *vsrStage) Close() error {
 	}
 	p := s.graph
 	s.graph = nil
+	if s.shared != nil {
+		return s.shared.Release(p.program)
+	}
 	return p.session.Close()
 }
 
@@ -312,18 +316,21 @@ func (s *vsrStage) prepare(ctx context.Context, key vsrKey, component string, bu
 	if err != nil {
 		return err
 	}
-	p.session, err = graphruntime.NewResidentSession(0)
-	if err != nil {
-		return err
+	p.session = s.shared
+	if p.session == nil {
+		p.session, err = graphruntime.NewResidentSession(0)
+		if err != nil {
+			return err
+		}
 	}
+	s.graph, s.key = p, key
 	p.program, err = p.session.Compile(ctx, "video SR "+component, []*tensor.Tensor{p.input}, p.output)
 	if err == nil {
 		err = p.bind(ctx, key.root, component)
 	}
 	if err != nil {
-		return errors.Join(err, p.session.Close())
+		return errors.Join(err, s.Close())
 	}
-	s.graph, s.key = p, key
 	return nil
 }
 

@@ -461,7 +461,7 @@ func TestStudioFinishFit(t *testing.T) {
 	studio := newStudio(h, &overgodb.Store{})
 	// Use the tracked five-frame 256² to 512² VSR peak. Preparing an
 	// export must not reserve the device or rely on an old reading.
-	need, _, _ := residentFit(21620407552, devicestats.DeviceMemory{})
+	need, _, _ := residentFit(18945480960, devicestats.DeviceMemory{})
 	gen.set(devicestats.DeviceMemory{TotalBytes: need, FreeBytes: need})
 	_, render, err := studio.FinishClip(t.Context(), media.ClipEnhancement{VideoSR: 2}, 24)
 	testcheck.NoError(t, err)

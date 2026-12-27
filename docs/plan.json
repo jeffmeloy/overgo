@@ -12,16 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "video-residency",
-          "title": "Measure and reduce simultaneous VSR session memory without losing temporal or pixel parity.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/graphruntime"
-          ],
-          "rationale": "SQA-1055. Compare shared session or staged allocation with the existing encoder, upscaler, denoiser and decoder sessions on the same clips. Retain only measured improvements with no new failures, worse latency or precision loss. Keep preview, cut isolation and cleanup checks."
-        },
-        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

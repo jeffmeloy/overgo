@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/processcontrol"
@@ -39,8 +41,6 @@ func compareVSRPixels(t *testing.T) {
 	if !ok {
 		t.Fatal("missing video SR window renderer")
 	}
-	defer codec.Close()
-	defer up.Close()
 	var dit *VSRDenoiser
 	for _, tc := range []struct {
 		scale        float64
@@ -64,7 +64,9 @@ func compareVSRPixels(t *testing.T) {
 		shape := media.MP4Shape{Width: tc.side, Height: tc.side, Frames: 5, FPS: 24}
 		if dit == nil {
 			dit = testcheck.Must(NewVSRDenoiser(ctx, root, shape, tc.scale))(t)
-			defer dit.Close()
+			defer func() {
+				testcheck.NoError(t, errors.Join(codec.Close(), up.Close(), dit.Close()))
+			}()
 		}
 		count := 0
 		testcheck.NoError(t, run.window(ctx, root, shape, tc.scale, rgb, &up, dit, func(index int, got []float32, h, w int) error {
@@ -93,6 +95,11 @@ func compareVSRPixels(t *testing.T) {
 		if count != shape.Frames {
 			t.Fatalf("got %d frames", count)
 		}
+		for _, stage := range []*vsrGraph{codec.encoder.graph, up.graph, codec.decoder.graph} {
+			if stage == nil || stage.session != dit.graph.session {
+				t.Fatalf("%g× allocated a separate video SR workspace", tc.scale)
+			}
+		}
 	}
 }
 
@@ -120,8 +127,14 @@ func compareVSRExport(t *testing.T) {
 	run("-f", "lavfi", "-i", "color=black:s=128x128:r=24:d=0.375,drawbox=color=white:t=fill:enable='gte(n,6)'", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.375", "-i", "cue.srt", "-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text", "in.mp4")
 	identity, render, err := prepare.PrepareStoredClip(t.Context(), ask, 24)
 	testcheck.NoError(t, err)
+	before := driver.ProcessCurrentBytes()
+	driver.ResetStagePeakBytes()
 	data, encoding, err := render(testcheck.Must(os.ReadFile(filepath.Join(dir, "in.mp4")))(t))
 	testcheck.NoError(t, err)
+	peak, after := driver.StagePeakBytes(), driver.ProcessCurrentBytes()
+	if budget := ask.DeviceBytes(nil); after != before || peak <= before || peak-before > budget {
+		t.Fatalf("saved video SR memory before %d peak %d after %d, budget %d", before, peak, after, budget)
+	}
 	shape := testcheck.Must(media.MP4FrameGrid(data))(t)
 	if shape.Width != 512 || shape.Height != 512 || shape.Frames != 9 || shape.FPS != 24 || encoding.Finish == nil || encoding.Finish.Scale != 4 || len(encoding.Finish.Runtime) != 1 || encoding.Tool != identity.Tool {
 		t.Fatalf("wrong saved clip or receipt %+v %+v", shape, encoding)

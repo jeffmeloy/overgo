@@ -45,6 +45,8 @@ func OutputContent(output any) (artifact.Content, error) {
 	case tabularicl.Prediction:
 		return value.Content()
 	// The spans of speech a detector heard in a recording, as its stage stored them.
+	case speechactivity.EventSegments:
+		return value.Content()
 	case []recipecontract.ActivitySegment:
 		return speechactivity.SegmentsContent(value)
 	case nil:

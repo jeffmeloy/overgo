@@ -31,8 +31,13 @@ type reviewedActivityPolicy struct {
 		OfflineSHA256   string `json:"offline_sha256"`
 		Streaming       string `json:"streaming"`
 		StreamingSHA256 string `json:"streaming_sha256"`
+		EventSource     string `json:"events"`
+		EventSHA256     string `json:"events_sha256"`
+		EventWeights    string `json:"events_weights_sha256"`
+		CMVN            string `json:"cmvn_sha256"`
 		OfflineWeights  string `json:"offline_weights_sha256"`
 	} `json:"source"`
+	Events    speechactivity.EventPolicy   `json:"events"`
 	Offline   speechactivity.OfflineConfig `json:"offline"`
 	Streaming struct {
 		Smoothing  int     `json:"smoothing"`
@@ -52,17 +57,21 @@ type ReviewedActivityDetector struct {
 	Network  speechactivity.Declaration
 	Frontend audiodsp.FrontendConfig
 	Policy   speechactivity.OfflineConfig
+	Events   speechactivity.EventPolicy
 }
 
 // ActivityDetectorFor resolves the reviewed declarations for a checkpoint by
 // the digest of its weights, since the checkpoint names no type of its own;
 // known is false for weights no reviewed declaration answers for.
-func ActivityDetectorFor(weightsSHA256 string) (ReviewedActivityDetector, bool, error) {
+func ActivityDetectorFor(weightsSHA256, cmvnSHA256 string) (ReviewedActivityDetector, bool, error) {
 	policy, err := activityPolicy()
-	if err != nil || weightsSHA256 != policy.Source.OfflineWeights {
+	if err != nil || cmvnSHA256 != policy.Source.CMVN || (weightsSHA256 != policy.Source.OfflineWeights && weightsSHA256 != policy.Source.EventWeights) {
 		return ReviewedActivityDetector{}, false, err
 	}
 	reviewed := ReviewedActivityDetector{Policy: policy.Offline}
+	if weightsSHA256 == policy.Source.EventWeights {
+		reviewed.Events = policy.Events
+	}
 	if err := strictjson.DecodeBytes(activityExecutionJSON, &reviewed.Network); err != nil {
 		return ReviewedActivityDetector{}, false, fmt.Errorf("audio parity: activity declaration: %w", err)
 	}

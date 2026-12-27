@@ -98,7 +98,7 @@ func verifyVADArtifactRefusals(t *testing.T) {
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, archive.Close())
 			testcheck.NoError(t, file.Close())
-			_, err = speechactivity.LoadNetwork(t.Context(), path, l.profile.Network, vadReferenceBytes)
+			_, err = speechactivity.LoadNetwork(t.Context(), path, l.profile.Network, 1, vadReferenceBytes)
 			if err == nil {
 				t.Fatal("unsafe or oversized metadata admitted")
 			}

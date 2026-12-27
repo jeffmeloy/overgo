@@ -129,8 +129,8 @@ func (l *weightLoader) affine(ctx context.Context, binding Affine, input int) (a
 // LoadNetwork binds a validated declaration through the bounded PyTorch reader.
 // No checkpoint code is executed. All tensor names must be consumed, and numeric
 // weight/workspace storage must fit memoryBytes; caller PCM and Go headers are excluded.
-func LoadNetwork(ctx context.Context, checkpoint string, declaration Declaration, memoryBytes uint64) (*Network, error) {
-	if ctx == nil || len(declaration.Blocks) == 0 || len(declaration.Dense) == 0 || memoryBytes == 0 {
+func LoadNetwork(ctx context.Context, checkpoint string, declaration Declaration, outputs int, memoryBytes uint64) (*Network, error) {
+	if outputs <= 0 || ctx == nil || len(declaration.Blocks) == 0 || len(declaration.Dense) == 0 || memoryBytes == 0 {
 		return nil, errors.New("speech activity: incomplete network declaration")
 	}
 	if err := ctx.Err(); err != nil {
@@ -201,8 +201,8 @@ func LoadNetwork(ctx context.Context, checkpoint string, declaration Declaration
 	if err != nil {
 		return nil, err
 	}
-	if n.output.out != 1 || len(loader.values) != len(catalog.Tensors) {
-		return nil, errors.New("speech activity: output must be binary and every tensor must be declared")
+	if n.output.out != outputs || len(loader.values) != len(catalog.Tensors) {
+		return nil, errors.New("speech activity: output width must match the declaration and every tensor must be declared")
 	}
 	n.weightBytes = loader.bytes
 	return n, nil
@@ -226,7 +226,8 @@ type Trace struct {
 
 func (n *Network) prepare(frames int, w *Workspace) error {
 	count, ok := checked.MulInt(frames, n.scratchWidth)
-	if !ok || frames <= 0 || w == nil || w.owner != nil && w.owner != n {
+	outputs, fit := checked.MulInt(frames, n.output.out)
+	if !ok || !fit || frames <= 0 || w == nil || w.owner != nil && w.owner != n {
 		return errors.New("speech activity: invalid workspace or frame extent")
 	}
 	bytes := n.weightBytes
@@ -237,7 +238,7 @@ func (n *Network) prepare(frames int, w *Workspace) error {
 		bytes += uint64(count) * binaryschema.Uint32Bytes
 		return true
 	}
-	for _, size := range []int{max(count, cap(w.expanded)), max(count, cap(w.projected)), max(count, cap(w.left)), max(count, cap(w.right)), max(frames, cap(w.output))} {
+	for _, size := range []int{max(count, cap(w.expanded)), max(count, cap(w.projected)), max(count, cap(w.left)), max(count, cap(w.right)), max(outputs, cap(w.output))} {
 		if !reserve(size) {
 			return errors.New("speech activity: workspace exceeds numeric budget")
 		}
@@ -250,7 +251,7 @@ func (n *Network) prepare(frames int, w *Workspace) error {
 	}
 	w.owner = n
 	w.expanded, w.projected = scratch.Resize(w.expanded, count), scratch.Resize(w.projected, count)
-	w.left, w.right, w.output = scratch.Resize(w.left, count), scratch.Resize(w.right, count), scratch.Resize(w.output, frames)
+	w.left, w.right, w.output = scratch.Resize(w.left, count), scratch.Resize(w.right, count), scratch.Resize(w.output, outputs)
 	if w.state == nil {
 		w.state = make([][]float32, len(n.blocks))
 		for index, block := range n.blocks {
@@ -274,7 +275,7 @@ func project(dst, input []float32, layer affine, frames int, relu bool) {
 // network. The caller must copy returned state before retaining it across calls.
 // Initial missing context is zero; errors return no usable output or state.
 func (n *Network) Evaluate(ctx context.Context, features []float32, frames int, previous [][]float32, w *Workspace, observe func(Trace) error) ([]float32, [][]float32, error) {
-	if n == nil || ctx == nil || w == nil || len(n.blocks) == 0 || n.output.out != 1 {
+	if n == nil || ctx == nil || w == nil || len(n.blocks) == 0 || n.output.out <= 0 {
 		return nil, nil, errors.New("speech activity: incomplete execution")
 	}
 	if err := ctx.Err(); err != nil {
@@ -386,7 +387,7 @@ func (n *Network) Evaluate(ctx context.Context, features []float32, frames int, 
 		input, left, right = output, right, left
 	}
 	project(w.output, input, n.output, frames, false)
-	if err := trace("logits", 0, 1, w.output); err != nil {
+	if err := trace("logits", 0, n.output.out, w.output); err != nil {
 		return nil, nil, err
 	}
 	for index, value := range w.output {

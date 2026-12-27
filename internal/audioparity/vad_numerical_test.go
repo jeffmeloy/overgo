@@ -97,7 +97,7 @@ func loadVADReference(t *testing.T) (vadNumericalReference, media.DecodedAudio) 
 func loadVADNetwork(t *testing.T, model vadNumericalModel) (*speechactivity.Network, speechactivity.Declaration) {
 	t.Helper()
 	_, _, checkpoint, declaration := loadVADArtifacts(t, model)
-	network := testcheck.Must(speechactivity.LoadNetwork(t.Context(), checkpoint, declaration, vadReferenceBytes))(t)
+	network := testcheck.Must(speechactivity.LoadNetwork(t.Context(), checkpoint, declaration, 1, vadReferenceBytes))(t)
 	return network, declaration
 }
 

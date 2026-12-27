@@ -21,6 +21,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/servingtest"
+	"overgo/internal/speechactivity"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -59,7 +60,7 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog()[recipe.TaskActivityDetection]
 	memo := testcheck.Must(servingtest.ModelMemo())(t)
-	detectIn := func(t *testing.T, directory string, recording []byte, policy string) ([]recipecontract.ActivitySegment, error) {
+	execute := func(t *testing.T, directory string, recording []byte, policy string) (any, error) {
 		t.Helper()
 		source := testcheck.Must(capability.Resolve(t.Context(), directory, memo.Identify))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)
@@ -67,7 +68,26 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 		request := testcheck.Must(json.Marshal(map[string]any{
 			"audio": recording, "maximum_samples": len(recording), "memory_bytes": 64 << 20, "policy": json.RawMessage(policy),
 		}))(t)
-		output, err := capability.Execute(t.Context(), store, directory, modelrecipe.CapabilityEvidenceSelection{Program: program}, string(request))
+		return capability.Execute(t.Context(), store, directory, modelrecipe.CapabilityEvidenceSelection{Program: program}, string(request))
+	}
+	eventClip := testcheck.Must(os.ReadFile(filepath.Join(root, "FireRedVAD", "assets", "event.wav")))(t)
+	var first artifact.ID
+	for pass := range 2 {
+		out := capabilityruntime.Unwrap(testcheck.Must(execute(t, filepath.Join(root, "AED"), eventClip, "{}"))(t))
+		events, ok := out.(speechactivity.EventSegments)
+		if !ok || len(events["speech"]) != 4 || len(events["singing"]) != 2 || len(events["music"]) != 2 {
+			t.Fatalf("event output %T: %v", out, out)
+		}
+		content := testcheck.Must(OutputContent(out))(t)
+		if pass == 0 {
+			first = content.Descriptor.ID
+		} else if first != content.Descriptor.ID {
+			t.Fatal("stored event detection changed on replay")
+		}
+	}
+	detectIn := func(t *testing.T, directory string, recording []byte, policy string) ([]recipecontract.ActivitySegment, error) {
+		t.Helper()
+		output, err := execute(t, directory, recording, policy)
 		if err != nil {
 			return nil, err
 		}

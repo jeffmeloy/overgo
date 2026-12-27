@@ -94,7 +94,7 @@ func LoadDetector(ctx context.Context, repository artifact.Repository, definitio
 	if checkpoint == "" {
 		return nil, errors.New("speech activity: weight component absent")
 	}
-	network, err := loadClassifier(ctx, checkpoint, profile.Network, profile.Frontend, memoryBytes)
+	network, err := loadClassifier(ctx, checkpoint, profile.Network, profile.Frontend, 1, memoryBytes)
 	if err != nil {
 		return nil, err
 	}

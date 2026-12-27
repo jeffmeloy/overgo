@@ -23,7 +23,6 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
-	"overgo/internal/recipecontract"
 	"overgo/internal/seq2seq"
 	"overgo/internal/seriesforecast"
 	"overgo/internal/speechactivity"
@@ -202,14 +201,28 @@ func Projection(ctx context.Context, store overgodb.DocumentReader, projectorPat
 // bytes and the bounds it runs within; a page's names a stored recording instead, and is given both before the
 // detector decodes it (speechactivity.CarriedRequest), so every other caller's request runs as it did.
 func activityExecutor() capabilityruntime.Executor {
-	detect := capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, []recipecontract.ActivitySegment](
+	detect := capabilityruntime.JSONScalar[speechactivity.DetectionRequest, *speechactivity.OfflineDetector, speechactivity.Detection](
 		"activity-detection", speechactivity.ValidateDetectionRequest, loadActivityDetector, speechactivity.RegisterRuntime)
 	return func(ctx context.Context, store artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 		carried, err := speechactivity.CarriedRequest(ctx, store, raw)
 		if err != nil {
 			return nil, err
 		}
-		return detect(ctx, store, path, execution, carried)
+		result, err := detect(ctx, store, path, execution, carried)
+		if err != nil {
+			return nil, err
+		}
+		measured, ok := result.(capabilityruntime.Measured)
+		detection, typed := measured.Output.(speechactivity.Detection)
+		if !ok || !typed {
+			return nil, errors.New("activity detection: missing typed output")
+		}
+		if detection.Events != nil {
+			measured.Output = detection.Events
+		} else {
+			measured.Output = detection.Speech
+		}
+		return measured, nil
 	}
 }
 
@@ -422,20 +435,22 @@ func loadActivityDetector(ctx context.Context, _ artifact.Repository, path strin
 	if err != nil {
 		return nil, fmt.Errorf("activity detection: checkpoint: %w", err)
 	}
-	digest := ""
+	var digest, cmvn string
 	for _, component := range inventory.Manifest.Components {
 		if component.Role == artifact.ComponentWeights {
 			digest = component.Artifact.DigestHex()
+		} else if component.Role == artifact.ComponentPreprocessor {
+			cmvn = component.Artifact.DigestHex()
 		}
 	}
-	reviewed, known, err := audioparity.ActivityDetectorFor(digest)
+	reviewed, known, err := audioparity.ActivityDetectorFor(digest, cmvn)
 	if err != nil {
 		return nil, err
 	}
 	if !known {
 		return nil, fmt.Errorf("activity detection: no reviewed declaration answers for weights %s", digest)
 	}
-	return speechactivity.NewOfflineDetector(ctx, filepath.Join(path, activityWeights), reviewed.Network, reviewed.Frontend, reviewed.Policy, request.MemoryBytes)
+	return speechactivity.NewOfflineDetector(ctx, filepath.Join(path, activityWeights), reviewed.Network, reviewed.Frontend, reviewed.Policy, reviewed.Events, request.MemoryBytes)
 }
 
 // speechExecutor gives a speech request to one of two executors over the same

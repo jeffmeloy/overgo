@@ -101,14 +101,18 @@ type OfflineDetector struct {
 	frontend    *audiodsp.Frontend
 	config      audiodsp.FrontendConfig
 	policy      OfflineConfig
+	events      EventPolicy
 	memoryBytes uint64
 }
 
 // NewOfflineDetector binds a checkpoint to its declaration, frontend and
 // default policy, and refuses a default that is not a usable operating point
 // before any recording arrives.
-func NewOfflineDetector(ctx context.Context, checkpoint string, declaration Declaration, frontend audiodsp.FrontendConfig, policy OfflineConfig, memoryBytes uint64) (*OfflineDetector, error) {
-	network, err := loadClassifier(ctx, checkpoint, declaration, frontend, memoryBytes)
+func NewOfflineDetector(ctx context.Context, checkpoint string, declaration Declaration, frontend audiodsp.FrontendConfig, policy OfflineConfig, events EventPolicy, memoryBytes uint64) (*OfflineDetector, error) {
+	if err := events.validate(); err != nil {
+		return nil, err
+	}
+	network, err := loadClassifier(ctx, checkpoint, declaration, frontend, max(1, len(events.Classes)), memoryBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +123,7 @@ func NewOfflineDetector(ctx context.Context, checkpoint string, declaration Decl
 	if _, err := OfflineDecisions(ctx, nil, policy, memoryBytes); err != nil {
 		return nil, err
 	}
-	return &OfflineDetector{network: network, frontend: processor, config: frontend, policy: policy, memoryBytes: memoryBytes}, nil
+	return &OfflineDetector{network: network, frontend: processor, config: frontend, policy: policy, events: events, memoryBytes: memoryBytes}, nil
 }
 
 // Detect decodes the request's recording and returns its active spans under
@@ -134,6 +138,18 @@ func (d *OfflineDetector) Detect(ctx context.Context, request DetectionRequest) 
 			return nil, fmt.Errorf("speech activity: policy override: %w", err)
 		}
 	}
+	if len(d.events.Classes) != 0 {
+		return nil, errors.New("speech activity: event probabilities require independent decisions")
+	}
+	samples, err := d.decode(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	var w DetectionWorkspace
+	return offlineSegments(ctx, d.network, d.frontend, d.config, samples, policy, d.memoryBytes, &w)
+}
+
+func (d *OfflineDetector) decode(ctx context.Context, request DetectionRequest) ([]float32, error) {
 	audio, _, err := media.DecodeAudio(ctx, request.Audio, request.MaximumSamples)
 	if err != nil {
 		return nil, err
@@ -142,8 +158,7 @@ func (d *OfflineDetector) Detect(ctx context.Context, request DetectionRequest) 
 		return nil, fmt.Errorf("speech activity: the recording is %d channels of %s at %d Hz; the frontend reads one channel of float samples at %d Hz within its memory ceiling",
 			audio.Format.Channels, audio.Format.Encoding, audio.Format.SampleRate, d.config.SampleRate)
 	}
-	var w DetectionWorkspace
-	return offlineSegments(ctx, d.network, d.frontend, d.config, audio.Samples, policy, d.memoryBytes, &w)
+	return audio.Samples, nil
 }
 
 // RegisterRuntime binds a loaded detector to the activity stage of one
@@ -154,12 +169,17 @@ func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, dete
 		return errors.New("speech activity: incomplete runtime binding")
 	}
 	return workflowruntime.RegisterContextStage(runtime, modelrecipe.ModuleDetectActivity, modelID,
-		func(ctx context.Context, request DetectionRequest) ([]recipecontract.ActivitySegment, error) {
+		func(ctx context.Context, request DetectionRequest) (Detection, error) {
 			if err := context.Cause(ctx); err != nil {
-				return nil, err
+				return Detection{}, err
 			}
-			return detector.Detect(ctx, request)
-		}, SegmentsContent)
+			if len(detector.events.Classes) != 0 {
+				events, _, err := detector.DetectEvents(ctx, request)
+				return Detection{Events: events}, err
+			}
+			spans, err := detector.Detect(ctx, request)
+			return Detection{Speech: spans}, err
+		}, Detection.Content)
 }
 
 // SegmentsContent is the spans a detection found as the store holds them, under the detector's own contract. The
@@ -170,8 +190,8 @@ func SegmentsContent(segments []recipecontract.ActivitySegment) (artifact.Conten
 
 // loadClassifier binds a checkpoint to its declaration and refuses one whose
 // input is not the feature the frontend produces.
-func loadClassifier(ctx context.Context, checkpoint string, declaration Declaration, frontend audiodsp.FrontendConfig, memoryBytes uint64) (*Network, error) {
-	network, err := LoadNetwork(ctx, checkpoint, declaration, memoryBytes)
+func loadClassifier(ctx context.Context, checkpoint string, declaration Declaration, frontend audiodsp.FrontendConfig, outputs int, memoryBytes uint64) (*Network, error) {
+	network, err := LoadNetwork(ctx, checkpoint, declaration, outputs, memoryBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -193,6 +213,10 @@ func offlineSegments(ctx context.Context, network *Network, frontend *audiodsp.F
 	if err != nil {
 		return nil, err
 	}
+	return probabilitySegments(ctx, probabilities, policy, config, len(samples), memoryBytes)
+}
+
+func probabilitySegments(ctx context.Context, probabilities []float32, policy OfflineConfig, config audiodsp.FrontendConfig, samples int, memoryBytes uint64) ([]recipecontract.ActivitySegment, error) {
 	decisions, err := OfflineDecisions(ctx, probabilities, policy, memoryBytes)
 	if err != nil {
 		return nil, err
@@ -214,7 +238,7 @@ func offlineSegments(ctx context.Context, network *Network, frontend *audiodsp.F
 		if end == len(decisions) {
 			// Native offline finalization includes the analysis window and clips
 			// to the actual signal. No synthetic samples or frames are generated.
-			endSample = min(uint64(len(samples)), endSample+config.Geometry.WindowSamples)
+			endSample = min(uint64(samples), endSample+config.Geometry.WindowSamples)
 		}
 		segments = append(segments, recipecontract.ActivitySegment{Span: recipecontract.SampleSpan{Start: uint64(start) * hop, End: endSample}, Confidence: sum / float64(end-start)})
 		start = end

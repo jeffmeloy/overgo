@@ -184,3 +184,46 @@ func TestNetworkCancellationAndStateOwnership(t *testing.T) {
 		t.Fatal("cancellation was not honored between operations")
 	}
 }
+
+// The first two columns stay at or above their thresholds across chunks.
+// Music crosses at frame four. Offline smoothing backs the onset up a
+// frame, even though that frame is in the preceding network chunk.
+func TestAudioEventsKeepOverlappingClasses(t *testing.T) {
+	t.Parallel()
+	n := testNetwork()
+	n.output = affine{in: 1, out: 3, weight: []float32{0, 0, 1}, bias: []float32{-.25, 0, -.25}}
+	d := OfflineDetector{network: n, memoryBytes: n.memoryBytes,
+		config: audiodsp.FrontendConfig{Geometry: recipecontract.AudioFrameGeometry{WindowSamples: 400, HopSamples: 160}},
+		policy: OfflineConfig{Smoothing: 1, MaxSpeech: 20},
+		events: EventPolicy{ChunkFrames: 4, Classes: []EventClass{{"speech", .4}, {"singing", .5}, {"music", .5}}}}
+	testcheck.NoError(t, d.events.validate())
+	features := []float32{0, 0, 0, 0, 1, 1, 1}
+	const samples = 6*160 + 400 + 57
+	events, raw, err := d.eventSegments(t.Context(), features, len(features), samples, &Workspace{})
+	testcheck.NoError(t, err)
+	if len(events) != 3 || len(raw) != 3 {
+		t.Fatalf("lost classes: %v", events)
+	}
+	for name, start := range map[string]uint64{"speech": 0, "singing": 0, "music": 3 * 160} {
+		spans := events[name]
+		if len(raw[name]) != len(features) || len(spans) != 1 || spans[0].Span != (recipecontract.SampleSpan{Start: start, End: samples}) {
+			t.Fatalf("%s timeline: %v spans: %v", name, raw[name], spans)
+		}
+	}
+	zeroLogit := float32(1 / (1 + math.Exp(-float64(n.output.bias[1]))))
+	if raw["speech"][0] >= raw["singing"][0] || raw["singing"][0] != zeroLogit || raw["music"][3] != raw["speech"][0] || raw["music"][4] <= raw["singing"][0] {
+		t.Fatalf("wrong probabilities: %v", raw)
+	}
+	var replay Detection
+	for _, want := range []Detection{{Events: events}, {Speech: events["speech"]}} {
+		content := testcheck.Must(want.Content())(t)
+		testcheck.NoError(t, replay.DecodeContent(content))
+		if !reflect.DeepEqual(want, replay) {
+			t.Fatalf("replayed %+v as %+v", want, replay)
+		}
+	}
+	d.events.Classes[1].Name = "speech"
+	if d.events.validate() == nil {
+		t.Fatal("duplicate columns would overwrite a class")
+	}
+}

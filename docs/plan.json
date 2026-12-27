@@ -12,17 +12,6 @@
       "title": "Share timing and sound detection across footage checks, research and Media Studio.",
       "steps": [
         {
-          "id": "events",
-          "title": "Read overlapping speech, singing and music spans from local FireRedVAD AED.",
-          "verify": "go test -count=1 ./internal/speechactivity -run '^TestAudioEventsKeepOverlappingClasses$'",
-          "files": [
-            "internal/speechactivity",
-            "internal/audiodsp",
-            "internal/audioparity"
-          ],
-          "rationale": "Reuse DFSMN and existing features. Pin local AED/model.pth.tar (ad08a4e0) and cmvn.ark (c87f6f13) by full digest. Verify class order, smoothing, thresholds, partial frames and sample offsets against saved reference probabilities and overlapping labelled clips. Preserve binary VAD behavior. Publish independent class spans, never an exclusive label."
-        },
-        {
           "id": "word-times",
           "title": "Return aligned timed words for recordings and provided text.",
           "verify": "go test -count=1 ./internal/speechrecognition -run '^TestTimedWordsRetainRecordingOffsets$'",
@@ -369,7 +358,6 @@
           ],
           "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection.",
           "depends_on": [
-            "audio-analysis/events",
             "audio-delivery/take-speech"
           ]
         },
@@ -450,10 +438,7 @@
             "internal/bookstudio",
             "internal/speechactivity"
           ],
-          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing.",
-          "depends_on": [
-            "audio-analysis/events"
-          ]
+          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
         },
         {
           "id": "dub",
@@ -503,8 +488,7 @@
           ],
           "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
           "depends_on": [
-            "studio-performance/sync",
-            "audio-analysis/events"
+            "studio-performance/sync"
           ]
         }
       ]

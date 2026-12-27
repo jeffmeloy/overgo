@@ -5,7 +5,19 @@
     "offline_sha256": "443800463f0679eec0c9a712114724de6783ce3e7be1769983d3651107ddcc56",
     "streaming": "fireredvad/bin/stream_vad.py",
     "streaming_sha256": "c2074b311627953fe2a98f34183354666abb9b55c4f20fbb9e95b715c10d54ab",
+    "events": "fireredvad/aed.py",
+    "events_sha256": "067c51bf652736f47bdeb584b8b36d392e43c924ef1004ee6826c6ec27f0923d",
+    "events_weights_sha256": "ad08a4e05b58ca328154e158d24cff57a2fe796ceabb63bb701544c3f7d4f7ad",
+    "cmvn_sha256": "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473",
     "offline_weights_sha256": "63f4fb1b00a6b8607c118dd48efc18d5e40d67d99b7bf9aa7a8d61540cf23d71"
+  },
+  "events": {
+    "chunk_frames": 30000,
+    "classes": [
+      {"name": "speech", "threshold": 0.4},
+      {"name": "singing", "threshold": 0.5},
+      {"name": "music", "threshold": 0.5}
+    ]
   },
   "offline": {
     "smoothing": 5,

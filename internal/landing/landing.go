@@ -452,7 +452,14 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// stages, which the run is recorded as having ended in.
 	var failures []error
 	failed := ""
+	paired := false
 	for index, check := range checks {
+		if paired {
+			if check.name == "lanes" {
+				continue
+			}
+			index++ // lanes already started alongside test
+		}
 		// A refused preflight continues its independent checks, without rebuilding the generators.
 		if failed != "" && check.name == "derive" {
 			continue
@@ -475,6 +482,24 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		// Each stage is said as it starts, by its count, so a reader knows how far the landing has come without a clock.
 		fmt.Fprintf(options.Log, "land: stage %d of %d: %s\n", index+1, len(checks), check.name)
+		if check.name == "test" && l.pairBrowser(ctx) {
+			paired = true
+			fmt.Fprintf(options.Log, "land: stage %d of %d: lanes (beside test)\n", index+2, len(checks))
+			parts := l.parallelGate(ctx)
+			for _, part := range parts {
+				l.spent.Stages[part.name] = part.wall
+				if part.err != nil {
+					failed = cmp.Or(failed, part.name)
+					failures = append(failures, fmt.Errorf("%s%s: %w", stagePrefix, part.name, part.err))
+				} else {
+					l.reportStage(part.name, part.wall)
+				}
+			}
+			if failed != "" {
+				break
+			}
+			continue
+		}
 		started := time.Now()
 		err := check.run(ctx)
 		// Only the verifier uses the device. Leave the checkout locked
@@ -494,13 +519,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			}
 			break
 		}
-		entry := check.name + " " + wall.String()
-		if detail := l.details[check.name]; detail != "" {
-			entry += " (" + detail + ")"
-		}
-		l.measured = append(l.measured, entry)
-		// What a stage measured is said as it passes, so a preflight shows it too.
-		fmt.Fprintf(options.Log, "land: %s ok %s\n", check.name, strings.TrimPrefix(entry, check.name+" "))
+		l.reportStage(check.name, wall)
 	}
 	if len(failures) != 0 {
 		l.spent.Outcome = failed
@@ -1996,4 +2015,14 @@ func (l *landing) runMirrored(ctx context.Context, mirror io.Writer, directory s
 			clioptions.Tail(said, clioptions.DiagnosticTailBytes))
 	}
 	return output.String(), err
+}
+
+func (l *landing) reportStage(name string, wall time.Duration) {
+	entry := name + " " + wall.String()
+	if detail := l.details[name]; detail != "" {
+		entry += " (" + detail + ")"
+	}
+	l.measured = append(l.measured, entry)
+	// What a stage measured is said as it passes, so a preflight shows it too.
+	fmt.Fprintf(l.Log, "land: %s ok %s\n", name, strings.TrimPrefix(entry, name+" "))
 }

@@ -131,6 +131,11 @@ func (l *landing) undo(ctx context.Context) error {
 		}
 		_, err := ExecuteCheck(ctx, tree, check, l.commandEnvironment(tree, []string{}), shown, began)
 		stop()
+		// A child ending on its own can give no evidence. Cancelling
+		// the landing itself must stop verification here (SQA-1061).
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
 		failure, _, _ := strings.Cut(fmt.Sprint(err), "\n")
 		switch {
 		case err == nil:

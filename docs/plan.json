@@ -12,17 +12,6 @@
       "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
       "steps": [
         {
-          "id": "overlap",
-          "title": "Run independent host and browser checks concurrently when the measured critical path improves.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestConcurrentGateMatchesSerialVerdicts$'",
-          "files": [
-            "internal/landing",
-            "internal/lanerunner",
-            "internal/webuilane"
-          ],
-          "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure."
-        },
-        {
           "id": "parallel-host",
           "title": "Parallelize independent slow host tests after isolating process-wide settings and shared state.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestSuitesRunInParallel$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestParallelGateFixturesAreIsolated$'",
@@ -43,10 +32,7 @@
             "cmd/validate",
             "cmd/loop"
           ],
-          "rationale": "Measure ReachInvariants, restoration, unrelated-commit reuse and diffusion credit on matching trees. Narrow only with full replay agreement on affected packages, generated files, data, build flags, toolchain, shared helpers and stale maps. Prove planted failures still fail. Keep broad execution on uncertainty. Rely on Go cache inputs for simple file readers. Keep mechanical checks in landing and test behavior at the consumer elsewhere.",
-          "depends_on": [
-            "browser-and-host-pace/overlap"
-          ]
+          "rationale": "Measure ReachInvariants, restoration, unrelated-commit reuse and diffusion credit on matching trees. Narrow only with full replay agreement on affected packages, generated files, data, build flags, toolchain, shared helpers and stale maps. Prove planted failures still fail. Keep broad execution on uncertainty. Rely on Go cache inputs for simple file readers. Keep mechanical checks in landing and test behavior at the consumer elsewhere."
         },
         {
           "id": "validation-width",

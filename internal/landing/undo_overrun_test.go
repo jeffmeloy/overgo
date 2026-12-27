@@ -1,6 +1,8 @@
 package landing
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -53,6 +55,13 @@ func (o *overrunLog) String() string {
 // change lands with that failure as its undo evidence.
 func TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid(t *testing.T) {
 	t.Parallel()
+	waitingUndo(t, false)
+}
+
+func waitingUndo(t *testing.T, interrupt bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	goOn := filepath.Join(t.TempDir(), "go-on")
 	before := "package p\n\nimport (\n\t\"errors\"\n\t\"os\"\n\t\"time\"\n)\n\n" +
 		"func wait() error {\n\tfor {\n\t\tif _, err := os.Stat(" + strconv.Quote(goOn) + "); err == nil {\n" +
@@ -68,7 +77,7 @@ func TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid(t *testing.T) {
 	log := newOverrunLog()
 	landed := make(chan error, 1)
 	go func() {
-		_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: log,
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: log,
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	}()
@@ -83,6 +92,14 @@ func TestAnUndoRunThatOutlastsTwiceItsPassingWallIsSaid(t *testing.T) {
 	}
 	if said := log.String(); !strings.Contains(said, "twice the") || !strings.Contains(said, "undone-0") {
 		t.Errorf("the landing said its undo run outlasted its bound without the bound or the tree it runs in:\n%s", said)
+	}
+	if interrupt {
+		cancel()
+		err := <-landed
+		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "land: verify:") || strings.Contains(log.String(), "has no undo evidence") || strings.Contains(log.String(), "verify ok") {
+			t.Fatalf("cancelled verification continued or changed stage: %v\n%s", err, log.String())
+		}
+		return
 	}
 	testcheck.NoError(t, os.WriteFile(goOn, nil, 0o600))
 	if err := <-landed; err != nil {

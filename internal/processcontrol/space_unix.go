@@ -66,6 +66,12 @@ func CheckMemoryTemp(dir string, need uint64) error {
 		stat.Ffree < need/uint64(stat.Bsize) {
 		return fmt.Errorf("%s needs writable executable tmpfs with room for %d bytes of small files", dir, need)
 	}
+	return CheckMemoryBudget(need)
+}
+
+// CheckMemoryBudget rejects a working set which exceeds the available
+// physical memory or the headroom of any enclosing memory cgroup.
+func CheckMemoryBudget(need uint64) error {
 	left, err := AvailablePhysicalMemory()
 	if err != nil {
 		return err

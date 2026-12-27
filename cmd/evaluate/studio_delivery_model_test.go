@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"fmt"
 	"image"
 	"image/draw"
@@ -22,6 +23,10 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/testcheck"
 )
+
+// Run the complete study explicitly with go test -count=1 -v -tags=modeltest
+// ./cmd/evaluate -run '^TestStudioRestorationAtMatchedSize$' -studio-delivery-study.
+var deliveryStudy = flag.Bool("studio-delivery-study", false, "run all matched delivery measurements, including repeated GPU renders")
 
 // First eight distinct videos by SHA-256("studio-delivery-v1/"+filename)
 // outside the RTX calibration, at 24 fps with at least 25 frames and
@@ -109,7 +114,7 @@ func deliveryScores(t *testing.T, truth [][]float32, data []byte) (float64, floa
 	return vmaf, psnr, variation / float64((len(pixels)-1)*len(pixels[0]))
 }
 
-func deliveryCases(t *testing.T, run func(*testing.T, string)) {
+func deliveryCases(t *testing.T, count int, run func(*testing.T, string)) {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	cal, found, err := latentvideo.ReadUpscaleReading(roots)
@@ -124,7 +129,10 @@ func deliveryCases(t *testing.T, run func(*testing.T, string)) {
 		id, _, _ := strings.Cut(name, "-Scene-")
 		seen[id] = true
 	}
-	for _, tc := range deliverySources {
+	if len(deliverySources) != 8 || count < 1 || count > len(deliverySources) {
+		t.Fatalf("expected eight pinned clips, requested %d of %d", count, len(deliverySources))
+	}
+	for i, tc := range deliverySources {
 		id, _, _ := strings.Cut(tc.name, "-Scene-")
 		if seen[id] {
 			t.Fatalf("duplicate or calibration source %s", id)
@@ -132,13 +140,15 @@ func deliveryCases(t *testing.T, run func(*testing.T, string)) {
 		seen[id] = true
 		path := roots.Dataset("VidGen", tc.name+clipFileExtension)
 		pinShotFixtures(t, map[string]string{path: tc.digest})
-		t.Run(tc.name, func(t *testing.T) { run(t, path) })
+		if i < count {
+			t.Run(tc.name, func(t *testing.T) { run(t, path) })
+		}
 	}
 }
 
 // CPU control. Only the later paired trial can justify changing a default.
 func TestStudioLanczosDelivery(t *testing.T) {
-	deliveryCases(t, func(t *testing.T, path string) {
+	deliveryCases(t, len(deliverySources), func(t *testing.T, path string) {
 		truth, low := deliveryInputs(t, path)
 		out := deliveryLanczos(t, low)
 		v, p, d := deliveryScores(t, truth, out.Data)
@@ -160,7 +170,13 @@ func TestStudioRestorationAtMatchedSize(t *testing.T) {
 	names := []string{"Lanczos", "RTX", "VSR"}
 	var eligible [3]int
 	var cases int
-	deliveryCases(t, func(t *testing.T, path string) {
+	// The first pinned clip exercises six full previews, including all
+	// the overlapping windows, repeat bytes, scoring and release checks.
+	count := 1
+	if *deliveryStudy {
+		count = len(deliverySources)
+	}
+	deliveryCases(t, count, func(t *testing.T, path string) {
 		truth, low := deliveryInputs(t, path)
 		source := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, low))(t)
 		var results [3]result
@@ -239,5 +255,10 @@ func TestStudioRestorationAtMatchedSize(t *testing.T) {
 			}
 		}
 	})
-	t.Logf("No loss on quality and time versus Lanczos: RTX %d/%d, VSR %d/%d. Timing covers preview from saved input, excluding creation of the low-resolution clip. Device peaks count driver-tracked allocations only.", eligible[1], cases, eligible[2], cases)
+	if cases != count {
+		t.Fatalf("measured %d of %d requested clips", cases, count)
+	}
+	if *deliveryStudy {
+		t.Logf("No loss on quality and time versus Lanczos: RTX %d/%d, VSR %d/%d. Timing covers preview from saved input, excluding creation of the low-resolution clip. Device peaks count driver-tracked allocations only.", eligible[1], cases, eligible[2], cases)
+	}
 }

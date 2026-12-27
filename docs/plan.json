@@ -12,15 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "study-cost",
-          "title": "Keep full delivery measurements available on demand and quick restoration checks in routine retests.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioRestorationAtMatchedSize$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1054. Keep the full eight-clip panel with exact paired repeat controls and measured losses reproducible on explicit request. Keep a real held-clip comparison in the routine suite and verify case identity, coverage, time cost and repeat bytes. Run the new full generation study explicitly. Preserve earlier evidence and prevent coverage loss."
-        },
-        {
           "id": "image-reuse",
           "title": "Reuse ImageSR weights across matching Gallery requests while the device is idle.",
           "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestKandinskyImageSRReference$'",

@@ -9,8 +9,68 @@
   "items": [
     {
       "id": "studio-enhancement",
-      "title": "Finish video with NVIDIA Video Effects while keeping the original footage.",
+      "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
+        {
+          "id": "still",
+          "title": "Preview a non-generative Lanczos enlargement of the project image and keep it as a reversible version.",
+          "verify": "go test -count=1 ./internal/media -run '^TestScaleMatchesComfyUIsImageScale$' && OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
+          "files": [
+            "internal/media/comfy_scale.go",
+            "internal/media/comfy_scale_test.go",
+            "internal/bookstudio/alternate.go",
+            "internal/bookstudio/object_edit.go",
+            "internal/server/webui/alternate_takes.js",
+            "internal/server/webui/tracked_selection.js",
+            "internal/server/webui_browser_studio_finish_test.go",
+            "README.md"
+          ],
+          "rationale": "Use the existing source, alternate, actual-pixel comparison and approval paths. Offer 2×, 3× and 4× with exact dimensions and no editor, prompt or mask. Keep the generative redraw distinct. Resample premultiplied color and alpha together. Reject invalid or oversized canvases before allocating, preserve the source and test approval, restore and saved inputs."
+        },
+        {
+          "id": "bundles",
+          "title": "Resolve the two pinned Kandinsky GGUF bundles with the existing Go artifact and tensor readers.",
+          "verify": "go test -count=1 ./internal/modelartifact -run '^TestKandinskySuperResolutionBundles$'",
+          "files": [
+            "internal/modelartifact",
+            "internal/gguf",
+            "internal/mediacapability"
+          ],
+          "rationale": "Pin https://github.com/kandinskylab/kandinsky-image-sr at f8119222e190be41486adda7c5153751c198ff39 and https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF at 0bbbd2f4d6bdd2bb80b8c5151a0a95ab7b05023c. Pin https://github.com/kandinskylab/kandinsky-video-sr at 7bbb6024f9a06b34d40103fc11df562a96e2c03f and https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF at 5932d05392420b67c1dac144d74212c442f0079e. Check licenses, digests, shapes and companions. Reject mixed bundles."
+        },
+        {
+          "id": "rtx-still",
+          "title": "Share the existing RTX frame pipeline with stills and add optional sharpening.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAClipIsFinishedOnTheCardBeforeItIsEncoded$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/bookstudio",
+            "internal/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Reuse ClipFinish, device worker, NVIDIA runtime admission and media.Sharpen. Process a single RGB frame directly without a video round trip, compare against the binding and retain alpha or explain a refusal. Keep denoise and deblur independent of 2×, 3× and 4× enlargement. Compare lettering, faces, texture and transparency to Lanczos before adopting an image default. Offer optional sharpening after resizing. Keep missing runtimes and memory limits local to the selected method.",
+          "depends_on": [
+            "studio-enhancement/still"
+          ]
+        },
+        {
+          "id": "imagesr",
+          "title": "Run the requested original Kandinsky ImageSR 2.0 Q8_0 as an optional image method.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKandinskyImageSRReference$'",
+          "files": [
+            "internal/latentimage",
+            "internal/mediacapability",
+            "internal/media",
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Read kandinsky-imagesr with the original 50 visual blocks, baked conditioning and modulation, FLUX.1-schnell VAE and Q8_0 projections. Validate native-size restoration, 2× and 4× using the same x1 file, creativity 0–8 (default 4), pinned noise, timestep selection, tiles, color and seams. Compare intermediate tensors and full outputs with independent upstream fixtures. Share compatible primitives only after parity. Explain possible invented detail and gate controls on a verified local recipe.",
+          "depends_on": [
+            "studio-enhancement/bundles",
+            "studio-enhancement/still"
+          ]
+        },
         {
           "id": "saved-clip",
           "title": "Preview and finish saved or imported clips without another generation.",
@@ -22,6 +82,37 @@
             "internal/server"
           ],
           "rationale": "Run the same controls and RTX effects on decoded frames from Gallery and Studio including H3 and lip sync clips. Bind new artifacts to immutable source, range, settings, runtime and encoder. Offer synchronized before/after preview on a short selection before full export. Preserve timestamps, audio samples, captions, color and continuation state. Verify bounded streaming, cancellation, no-op identity, unsupported size and runtime refusal, reuse and one actual processed clip with audio."
+        },
+        {
+          "id": "vsr",
+          "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/media",
+            "internal/mediacapability",
+            "internal/server",
+            "internal/bookstudio"
+          ],
+          "rationale": "Run kandinsky-vsr Q8_0 with its BF16 KVAE, required latent upscaler paths and exactly two π-Flow steps. Verify 2×, 9/4× and 4× geometry independently. Begin at 24 fps on 1+4k frames. Test temporal masks, overlap, tail padding and trim, cuts, lip timing and exact soundtrack against the pinned reference. Refuse unsupported clocks explicitly. Avoid unrelated weights and carry no temporal state across shots. Expose only measured routes.",
+          "depends_on": [
+            "studio-enhancement/bundles",
+            "studio-enhancement/saved-clip"
+          ]
+        },
+        {
+          "id": "image-workflow",
+          "title": "Reuse enhancement in Image, Gallery, character references and opening frames.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageToShot$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "rationale": "Share the project menu with standalone results and imports. Offer export, comparison at 100%, promotion and bounded cancellable batches. Keep originals and settings by digest. Distinguish preserve, creative redraw and optional hybrid refinement. Show prompts only for methods that accept them. Preserve reference identity, refuse incompatible chained geometry and compare against a single pass.",
+          "depends_on": [
+            "studio-enhancement/still"
+          ]
         },
         {
           "id": "production",
@@ -47,7 +138,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Retain the 24-clip calibration and inconclusive Wan comparison. Pin held H3 speech, motion, textures and noisy footage, seeds, duration, geometry and codec. Freeze margins and blind review criteria before runs. Compare cold and warm end-to-end time, peak VRAM, failures, detail, temporal flicker, identity and sync. Offer automatic routing only for demonstrated gains within memory and quality limits. Retain manual selection and report losses.",
+          "rationale": "Retain the 24-clip calibration and inconclusive Wan result. Compare qualified Kandinsky, RTX, Lanczos, redraw and native H3 at matched sizes, seeds, duration and codec. Freeze held cases, margins and blind review first. Measure full cold and warm cost, peak VRAM, failures, texture, lettering, color, alpha, identity, flicker and sync. Automate only for demonstrated gains within budget and quality limits. Keep manual selection and report losses.",
           "depends_on": [
             "studio-enhancement/saved-clip"
           ]

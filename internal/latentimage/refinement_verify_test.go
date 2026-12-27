@@ -1,6 +1,8 @@
 package latentimage
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"math"
@@ -9,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/devicelibraries"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
 
@@ -92,6 +96,51 @@ func TestMOSSVerifierFailsExactBoundaries(t *testing.T) {
 	}
 	if mossBoundaryAccepted("latents.3", 0, 0, false) {
 		t.Error("a boundary that did not repeat was accepted")
+	}
+
+	// The two draws must observe the same set exactly once, even where
+	// either value alone would meet the pixel tolerance.
+	data := binary.LittleEndian.AppendUint32(nil, math.Float32bits(1))
+	reader := bytes.NewReader(data)
+	pixels := testcheck.Must(safetensors.NewTensor("shot.pixels", "F32", []uint64{1}, reader, 0, int64(len(data))))(t)
+	var report bytes.Buffer
+	check := mossGenerationCheck{
+		name: "shot", prefix: "shot.", tolerances: contract.Comparison.Tolerances,
+		id:     testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, data))(t),
+		source: &safetensors.Source{Tensors: map[string]safetensors.Tensor{"shot.pixels": pixels, "other.latents.0": {}}},
+		report: json.NewEncoder(&report), first: make(map[string]mossComparison),
+	}
+	draw := func(value float32) error { return check.observe("pixels", []float32{value}) }
+	if check.complete() == nil {
+		t.Fatal("accepted a missing first observation")
+	}
+	testcheck.NoError(t, draw(atBound))
+	if draw(atBound) == nil {
+		t.Fatal("accepted duplicate first observation")
+	}
+	testcheck.NoError(t, check.complete())
+	check.pass = 1
+	if check.complete() == nil {
+		t.Fatal("accepted a missing repeat")
+	}
+	if draw(1) == nil {
+		t.Fatal("accepted a changed repeat within pixel tolerance")
+	}
+	reader.Reset(nil) // an exact repeat must need no second reference read
+	report.Reset()
+	testcheck.NoError(t, draw(atBound))
+	testcheck.NoError(t, check.complete())
+	if draw(atBound) == nil {
+		t.Fatal("accepted duplicate repeat")
+	}
+	var repeated struct {
+		Unequal int
+		Worst   float64 `json:"max_abs"`
+		Equal   bool    `json:"repeat_equal"`
+	}
+	testcheck.NoError(t, json.Unmarshal(report.Bytes(), &repeated))
+	if !repeated.Equal || repeated.Unequal != 1 || repeated.Worst != float64(atBound)-1 {
+		t.Fatalf("repeat lost the original comparison: %s", report.Bytes())
 	}
 
 	// Values of magnitude 1/8 to 1, so that a relative change lies above the contract's atol in each.

@@ -25,7 +25,8 @@ import (
 
 // Film is a script, what was made for it, and what a person chose.
 type Film struct {
-	Sequences map[string][]Segment `json:"sequences,omitzero"`
+	StoryLocks map[string]storyLocks `json:"story_locks,omitzero"`
+	Sequences  map[string][]Segment  `json:"sequences,omitzero"`
 
 	Chain      *clipChain        `json:"chain,omitzero"`
 	Pending    *OutputRequest    `json:"pending,omitzero"`
@@ -472,12 +473,27 @@ func (st *Studio) change(ctx context.Context, id string, change func(*Film) erro
 	if err != nil {
 		return nil, err
 	}
+	locked := len(film.StoryLocks) > 0
 	if err := change(film); err != nil {
 		return nil, err
 	}
 	after, err := json.Marshal(film)
 	if err != nil || bytes.Equal(before, after) {
 		return film, err
+	}
+	// Check the saved script even for whole-script edits and background writes.
+	// A shallow copy would share any beats or cast edited in place.
+	if locked {
+		var old struct {
+			Script Script
+			Locks  map[string]storyLocks `json:"story_locks"`
+		}
+		if err := json.Unmarshal(before, &old); err != nil {
+			return nil, err
+		}
+		if err := old.Script.checkStory(film.Script, old.Locks); err != nil {
+			return nil, err
+		}
 	}
 	link(film, at)
 	return film, st.write(ctx, film, at)

@@ -29,16 +29,6 @@
       "title": "Edit full BookStudio movies, audiobooks and mixed productions from the same workspace.",
       "steps": [
         {
-          "id": "story",
-          "title": "Plan the next shots from an idea or an existing script and preview the changes.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStoryLocks$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Separate free creative direction from faithful adaptation. Let the editor steer a shot, preview proposed changes to action, camera and sound, and lock dialogue, casting and continuity. Use the chosen take as context. Reject changes to locked passages. Test with saved scripts while the separately validated BookStudio writer is pending. Do not replace or duplicate that writer."
-        },
-        {
           "id": "export",
           "title": "Export a range, chapter or full production while keeping finished work reusable.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongExport$'",

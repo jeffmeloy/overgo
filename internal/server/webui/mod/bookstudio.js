@@ -20,10 +20,11 @@ export const studio = (function () {
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
         { performanceEditor, onCamera, speakerTurns }, { mixedTimeline }, { studioCanvas }, { scriptReader },
-        { studioLibrary, studioSource }] = await Promise.all([
+        { studioLibrary, studioSource }, { storyEditor, ideaForm }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
-        import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js")
+        import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js"),
+        import("/studio_story.js")
       ]).finally(overgo.awaited());
       let outline, position, restore;
 
@@ -363,12 +364,14 @@ export const studio = (function () {
           button("Add a beat", () => edit([...path, "beats"], [...beats, {}], beats))];
       });
       const prompt = part((path, now) => [el("pre", { class: "preview-text", "aria-label": "Current shot prompt", text: now || "" }), field("Your own text in its place", [...path, "prompt"], { type: "prose", rows: 6 })]);
-      const shotView = el("div", {}, takes.host, overgo.fold("What happens in the shot", false, words.host), overgo.fold("What the video model is told", false, prompt.host));
+      const story = storyEditor(overgo, { part, grid, pick, button, ask });
+      const shotView = el("div", {}, takes.host, overgo.fold("Plan a shot", false, story.host),
+        overgo.fold("What happens in the shot", false, words.host), overgo.fold("What the video model is told", false, prompt.host));
 
       function showShot() {
         const row = outline.row(shot);
         shotView.hidden = !row;
-        if (!row) { takes.clear(); words.clear(); prompt.clear(); return; }
+        if (!row) { takes.clear(); story.clear(); words.clear(); prompt.clear(); return; }
         if (shot !== row.id) { shot = row.id; watched = ""; }
         outline.show(row, restore === "shot");
         const { scene, each } = row, now = film.shown?.[shot] || {}, taken = film.takes?.[shot];
@@ -379,6 +382,7 @@ export const studio = (function () {
         takes.show(shot, now, taken, film.keep?.[shot], (film.found || []).filter(f => f.shot === shot),
           index >= 0 ? index : (now.take || 0) - 1, film.revision, film.id,
           !film.run.running && film.chain?.review && film.chain.revision === film.revision && film.chain);
+        story.show(film.id, film.revision, each, film.story_locks?.[shot], taken?.[now.take - 1], !!(each.source || each.talk?.length || film.book));
         words.show(path, each, voiced, film.script.voices, scene.place, film.script.places);
         prompt.show(path, now.prompt, each.prompt);
         if (restore === "frame" || restore === "take") {
@@ -429,7 +433,7 @@ export const studio = (function () {
           rehearsal.reset();
           selection.reset();
           for (const player of view.querySelectorAll("video, audio")) player.pause();
-          for (const part of [takes, words, prompt, cast, presenter, reader, timeline, sources, finished]) part.clear();
+          for (const part of [takes, story, words, prompt, cast, presenter, reader, timeline, sources, finished]) part.clear();
           shots.replaceChildren();
         }
         if (now && (!position || now.id !== film?.id)) {
@@ -1090,7 +1094,8 @@ export const studio = (function () {
         const mode = overgo.controlInput({ label: "Production mode", ...pick(listing.choices.modes.map(key => [key, modeNames[key]])) });
         mode.value = saved.mode;
         const title = overgo.controlInput({ type: "string", label: "Title" });
-        const from = overgo.controlInput({ label: "Start with", ...pick([["book", "Book"], ["script", "BookStudio script"], ["recording", "Recording"], ["footage", "Footage"]]) });
+        const from = overgo.controlInput({ label: "Start with", ...pick([["book", "Book"], ["idea", "Idea"], ["script", "BookStudio script"], ["recording", "Recording"], ["footage", "Footage"]]) });
+        const idea = !id && ideaForm(overgo);
         const startWith = overgo.field("Start with", from);
         const movie = id ? null : movieForm();
         const screenplay = overgo.controlInput({ type: "prose", label: "Script JSON", rows: 8, placeholder: "Paste a BookStudio script with its scenes and shots." });
@@ -1123,6 +1128,7 @@ export const studio = (function () {
           startWith.hidden = !!id || !isMovie;
           movieFields.hidden = !isMovie || (!id && from.value !== "book");
           if (finishedScript) finishedScript.hidden = !isMovie || from.value !== "script";
+          if (idea) idea.host.hidden = !isMovie || from.value !== "idea";
           script.hidden = mode.value !== "avatar-script";
           reader.hidden = isMovie;
           recording.host.hidden = mode.value !== "avatar-audio" && !(isMovie && (id || from.value === "recording"));
@@ -1142,6 +1148,7 @@ export const studio = (function () {
           save.disabled = true;
           const result = await act(async signal => {
             if (finishedScript && !finishedScript.hidden) request.script = JSON.parse(screenplay.value);
+            if (idea && !idea.host.hidden) request.idea = idea.value();
             if (!recording.host.hidden && recording.input.files.length) {
               production.sources = await uploadRecording(recording.input.files, signal);
               production.recording = production.sources[0].parts[0];
@@ -1172,7 +1179,7 @@ export const studio = (function () {
           }
         }, id ? "secondary" : "primary");
         const form = el("div", {}, grid(id ? projectTitle.host : overgo.field("Title", title), overgo.field("Production mode", mode), startWith),
-          movieFields, finishedScript, script, reader, recording.host, speechGuide, footage.host, el("div", { class: "row my-s2" }, save));
+          movieFields, idea.host, finishedScript, script, reader, recording.host, speechGuide, footage.host, el("div", { class: "row my-s2" }, save));
         return form;
       }
 

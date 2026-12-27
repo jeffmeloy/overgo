@@ -86,6 +86,7 @@ type (
 	}
 	askCreate struct {
 		Title      string     `json:"title"`
+		Idea       *storyIdea `json:"idea,omitzero" says:"Open a movie with your own first shot, without a book or writing model."`
 		Production Production `json:"production,omitzero" says:"Defaults to a movie."`
 		Book       string     `json:"book,omitzero" says:"The text to make the film of, with a line like Chapter 2 or # The river before each chapter."`
 		Script     *Script    `json:"script,omitzero" says:"A finished script, when there is no book."`
@@ -97,9 +98,10 @@ type (
 		Titles     bool       `json:"titles,omitzero" says:"Whether the film and its chapters open with their titles."`
 	}
 	askRewrite struct {
-		Film string `json:"film"`
-		Shot string `json:"shot"`
-		Wish string `json:"wish" says:"What has to change in the shot, in your own words."`
+		Film  string     `json:"film"`
+		Shot  string     `json:"shot"`
+		Wish  string     `json:"wish,omitzero" says:"What the writing model should change in the shot."`
+		Story *storyPlan `json:"story,omitzero" says:"Preview a directed shot without calling the writer. Return the same plan with its review key to apply."`
 	}
 	askMake struct {
 		Extend   *extension     `json:"extend,omitzero" says:"Start a shot from imported footage or extend a saved take."`
@@ -365,6 +367,13 @@ var Operations = sync.OnceValue(func() []Operation {
 			if asked.Script != nil {
 				film.Script = *asked.Script
 			}
+			if idea := asked.Idea; idea != nil {
+				if asked.Script != nil || asked.Book != "" || strings.TrimSpace(idea.Action) == "" ||
+					cmp.Or(film.Production.Mode, movie) != movie {
+					return nil, errors.New("describe the opening shot of a new movie without a book or script")
+				}
+				film.Script = idea.script()
+			}
 			film.Script.Title = cmp.Or(asked.Title, film.Script.Title)
 			film.Script.Notes = cmp.Or(asked.Notes, film.Script.Notes)
 			film.Script.Look = cmp.Or(asked.Look, film.Script.Look)
@@ -379,7 +388,10 @@ var Operations = sync.OnceValue(func() []Operation {
 		operation("undo", "Takes back or redoes the last change of a film. What was made for the film since then stays.", false, func(ctx context.Context, st *Studio, asked askHistory) (any, error) {
 			return saved(st.history(ctx, asked))
 		}),
-		operation("rewrite", "Has the film's writing model change one shot, and leave the rest of it as it is.", false, func(ctx context.Context, st *Studio, asked askRewrite) (any, error) {
+		operation("rewrite", "Direct a shot with a preview, or ask the film's writing model to change one shot.", false, func(ctx context.Context, st *Studio, asked askRewrite) (any, error) {
+			if asked.Story != nil {
+				return st.directStory(ctx, asked)
+			}
 			return saved(st.Rewrite(ctx, asked.Film, asked.Shot, asked.Wish))
 		}),
 		operation("make", "Starts to make what a film needs, in the background. Ask progress how it goes.", false, func(ctx context.Context, st *Studio, asked askMake) (any, error) {

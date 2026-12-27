@@ -26,7 +26,7 @@ var ErrChanged = errors.New("someone changed it meanwhile, and that change stays
 type Edit struct {
 	Revision int             `json:"revision,omitzero" says:"Require the entire reviewed revision when a field edit depends on other tracks."`
 	Film     string          `json:"film"`
-	At       []string        `json:"at" says:"Names leading to the part, like script, scenes, sc1, shots, sc1-sh02, action. For sequence, shot ID, send the reviewed revision as was and an action as to. Trim takes from and to, split takes from, slip takes offset (all in samples). Move, scene and insert take before (shot ID, empty for end). Caption takes caption."`
+	At       []string        `json:"at" says:"Names leading to the part, like script, scenes, sc1, shots, sc1-sh02, action. For story_locks, shot ID, send the reviewed revision as was and the dialogue, casting, continuity and passage lock flags as to. For sequence, shot ID, send the reviewed revision as was and an action as to. Trim takes from and to, split takes from, slip takes offset (all in samples). Move, scene and insert take before (shot ID, empty for end). Caption takes caption."`
 	Was      json.RawMessage `json:"was" says:"What the part was when the change was made, null for nothing."`
 	To       json.RawMessage `json:"to" says:"What it becomes, null to take it away."`
 }
@@ -36,6 +36,11 @@ var editable = []string{"production", "book", "script", "shots", "models", "reta
 
 // Edit changes one part of a film.
 func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
+	if len(edit.At) == 2 && edit.At[0] == "story_locks" {
+		return st.Change(ctx, edit.Film, func(f *Film) error {
+			return f.lockStory(edit)
+		})
+	}
 	if len(edit.At) == 2 && edit.At[0] == "sequence" {
 		return st.editSequence(ctx, edit)
 	}

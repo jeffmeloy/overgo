@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,9 +54,13 @@ var standInKeys = []string{"tokenizer.ggml.tokens", "tokenizer.ggml.token_type",
 const controlTokenType = 3
 
 func pinnedHeaderFiles(t *testing.T) []headerFile {
+	return readHeaders(t, qwen4Headers)
+}
+
+func readHeaders(t *testing.T, path string) []headerFile {
 	t.Helper()
 	var headers recordedHeaders
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(qwen4Headers))(t), &headers))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &headers))
 	files := make([]headerFile, len(headers.Files))
 	for index, file := range headers.Files {
 		files[index] = decodeHeaderFile(t, file)
@@ -121,14 +126,98 @@ func TestPinnedHyperTrunkBindsWithoutDraftExecution(t *testing.T) {
 	}
 }
 
-// TestQwen4RecipeMatchesPinnedReference binds the Qwen4-35B-A3B recipe (two Unsloth Q8_0 shards, the draft layer the
-// first embeds and the BF16 vision projector) to its recorded headers, laid out as the pinned files (each its pinned
-// size, its tensor bytes absent), and checks what it derives: 40 trunk blocks of three gated-delta layers to an
-// attention layer, the draft layer at block 40, 256 experts of which 8 route beside a shared one, four residual
-// streams, the n-gram table in the second shard, and the upstream control, thinking, tool and image tokens. A missing,
-// mixed or incompatible component is refused from the headers. With OVERGO_RECORD_QWEN4_HEADERS naming the model's
-// folder it records the fixture from the real headers first and logs each file's tensor table for the pin.
-func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
+// Every release replays recorded headers without reading the weights. AtomicChat
+// records its differences from the common capture in checkAtomicChatHeaders.
+func TestPinnedReleasesBindTheirHeaders(t *testing.T) {
+	var families []struct{ Releases []struct{ Name string } }
+	testcheck.NoError(t, json.Unmarshal(pinnedRecipeCatalog, &families))
+	for _, family := range families {
+		for _, release := range family.Releases {
+			t.Run(release.Name, func(t *testing.T) {
+				pin := testcheck.Must(lookupPinnedRecipe(release.Name))(t)
+				switch pin.Name {
+				case "Qwen4-35B-A3B":
+					checkQwen4Headers(t)
+				case "AtomicChat-Qwen4-35B-A3B-Uncensored":
+					control := testcheck.Must(lookupPinnedRecipe("Qwen4-35B-A3B"))(t)
+					files := pinnedHeaderFiles(t)
+					root := layOutRecipe(t, t.TempDir(), "base", control, files, nil)
+					checkAtomicChatHeaders(t, testcheck.Must(OpenPinnedRecipe(control.Name, root))(t), files)
+				default:
+					files := readHeaders(t, filepath.Join("testdata", pin.Name+"_headers.json"))
+					root := layOutRecipe(t, t.TempDir(), "base", pin, files, nil)
+					bound := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
+					if len(bound.Paths()) != len(files) {
+						t.Fatal("incomplete release", bound.Paths())
+					}
+				}
+			})
+		}
+	}
+	t.Run("optional parts", checkOptionalParts)
+}
+
+func checkOptionalParts(t *testing.T) {
+	root := t.TempDir()
+	write := func(dir, name, arch string) pinnedFile {
+		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
+		path := filepath.Join(dir, name)
+		gguftest.WriteGGUF(t, path, gguftest.Entries(arch, "general.file_type", 1, ".embedding_length", 2),
+			[]gguf.TensorData{{Name: name + ".weight", Shape: []uint64{2}, Type: gguf.DTypeF32, Data: bytes.NewReader(make([]byte, 8))}})
+		data := testcheck.Must(os.ReadFile(path))(t)
+		file := testcheck.Must(gguf.Open(path))(t)
+		defer file.Close()
+		count, table := pinnedTensorTable(file, 0)
+		return pinnedFile{Path: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Bytes: int64(len(data)), Tensors: count, Table: table}
+	}
+	base := filepath.Join(root, "release")
+	trunk := write(base, "trunk.gguf", "unregistered")
+	release := pinnedRecipe{Name: "new", Architecture: "unregistered", FileType: 1, HeaderOnly: true, Source: "main", Revision: strings.Repeat("1", 40), Shards: []pinnedFile{trunk}}
+	writeReceipts(t, base, release)
+	refuse := func(reason string) {
+		t.Helper()
+		if _, err := release.open(base); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Fatalf("want refusal naming %s, got %v", reason, err)
+		}
+	}
+	bound := testcheck.Must(release.open(base))(t)
+	if !bound.HeaderOnly() || len(bound.Paths()) != 1 || len(bound.Layers()) != 0 || len(bound.Tokens()) != 0 {
+		t.Fatal("unexpected inferred components")
+	}
+	testcheck.NoError(t, bound.VerifyDigests(t.Context()))
+	release.HeaderOnly = false
+	refuse("trunk spec")
+	release.HeaderOnly = true
+	release.Architecture = "other"
+	refuse("architecture")
+	release.Architecture = "unregistered"
+	folder := filepath.Join(base, "companions")
+	draft := write(folder, "draft.gguf", "different")
+	draft.Publication = &publication{Directory: "companions", Source: "other", Revision: strings.Repeat("1", 40)}
+	release.Drafter = &draft
+	writeReceipts(t, base, release)
+	bound = testcheck.Must(release.open(base))(t)
+	if !slices.Equal(bound.Paths(), []string{filepath.Join(base, trunk.Path), filepath.Join(folder, draft.Path)}) {
+		t.Fatal(bound.Paths())
+	}
+	testcheck.NoError(t, bound.VerifyDigests(t.Context()))
+	draft.Publication.Revision = strings.Repeat("2", 40)
+	refuse("receipt names")
+	draft.Publication.Revision = strings.Repeat("1", 40)
+	table := draft.Table
+	draft.Table = trunk.Table
+	refuse("drafter")
+	draft.Table = table
+	path := bound.Paths()[1]
+	data := testcheck.Must(os.ReadFile(path))(t)
+	data[len(data)-1]++
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
+	if err := bound.VerifyDigests(t.Context()); err == nil || !strings.Contains(err.Error(), "draft.gguf") {
+		t.Fatal("missed changed drafter payload", err)
+	}
+}
+
+func checkQwen4Headers(t *testing.T) {
 	pin := testcheck.Must(lookupPinnedRecipe("Qwen4-35B-A3B"))(t)
 	if folder := os.Getenv("OVERGO_RECORD_QWEN4_HEADERS"); folder != "" {
 		recordQwen4Headers(t, pin, folder)
@@ -172,7 +261,6 @@ func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
 	if paths := recipe.Paths(); len(paths) != 3 || filepath.Base(paths[2]) != "mmproj-BF16.gguf" {
 		t.Fatalf("paths %v", paths)
 	}
-	t.Run("AtomicChat", func(t *testing.T) { checkAtomicChatHeaders(t, recipe, files) })
 
 	trunk, table, projector := 0, 1, len(files)-1
 	refused := []struct {
@@ -192,7 +280,7 @@ func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
 			testcheck.NoError(t, os.Rename(first+".swap", second))
 		}},
 		{name: "a receipt of another revision", want: "the receipt names", lay: func(t *testing.T, directory string) {
-			receipt := pin.receipt()
+			receipt := pin.receipts()[""]
 			receipt.Revision = strings.Repeat("0", len(receipt.Revision))
 			testcheck.NoError(t, os.WriteFile(directory+".source.json", testcheck.Must(json.Marshal(receipt))(t), 0o600))
 		}},
@@ -256,7 +344,7 @@ func checkAtomicChatHeaders(t *testing.T, base Recipe, control []headerFile) {
 	t.Helper()
 	pin := testcheck.Must(lookupPinnedRecipe("AtomicChat-Qwen4-35B-A3B-Uncensored"))(t)
 	files := slices.Clone(control)
-	for i, file := range pin.receipt().Files {
+	for i, file := range pin.receipts()[""].Files {
 		files[i] = files[i].clone()
 		files[i].path = file.Path
 		if i == int(base.TableShard()) {
@@ -297,8 +385,8 @@ func checkAtomicChatHeaders(t *testing.T, base Recipe, control []headerFile) {
 	if _, err := OpenPinnedRecipe(base.pin.Name, dir); err == nil || !strings.Contains(err.Error(), "the receipt names") {
 		t.Fatalf("accepted another release under the original name: %v", err)
 	}
-	for i, other := range base.pin.receipt().Files {
-		mixed := pin.receipt()
+	for i, other := range base.pin.receipts()[""].Files {
+		mixed := pin.receipts()[""]
 		mixed.Files[i].SHA256 = other.SHA256
 		testcheck.NoError(t, os.WriteFile(dir+".source.json", testcheck.Must(json.Marshal(mixed))(t), 0o600))
 		_, err := OpenPinnedRecipe(pin.Name, dir)
@@ -364,9 +452,12 @@ func setMetadata(t *testing.T, file *headerFile, key string, value any) {
 func layOutRecipe(t *testing.T, root, name string, pin pinnedRecipe, files []headerFile, edited map[int]bool) string {
 	t.Helper()
 	directory := filepath.Join(root, name)
-	pinned := append(slices.Clone(pin.Shards), pin.Projector)
+	pinned := pin.files()
+	if len(files) != len(pinned) {
+		t.Fatalf("recorded %d files, pinned %d", len(files), len(pinned))
+	}
 	for index, file := range files {
-		path := filepath.Join(directory, filepath.FromSlash(file.path))
+		path := filepath.Join(directory, pinned[index].folder(), filepath.FromSlash(file.path))
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		if edited != nil && !edited[index] {
 			testcheck.NoError(t, os.Link(filepath.Join(root, "base", filepath.FromSlash(file.path)), path))
@@ -375,8 +466,15 @@ func layOutRecipe(t *testing.T, root, name string, pin pinnedRecipe, files []hea
 		testcheck.NoError(t, os.WriteFile(path, headerBytes(t, file), 0o600))
 		testcheck.NoError(t, os.Truncate(path, pinned[index].Bytes))
 	}
-	testcheck.NoError(t, os.WriteFile(directory+".source.json", testcheck.Must(json.Marshal(pin.receipt()))(t), 0o600))
+	writeReceipts(t, directory, pin)
 	return directory
+}
+
+func writeReceipts(t *testing.T, directory string, pin pinnedRecipe) {
+	t.Helper()
+	for dir, receipt := range pin.receipts() {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, dir)+".source.json", testcheck.Must(json.Marshal(receipt))(t), 0o600))
+	}
 }
 
 // headerBytes is the header gguf writes for the file's metadata and tensor table, up to where its tensor bytes begin.
@@ -496,7 +594,7 @@ func decodeAs[T any](t *testing.T, raw json.RawMessage) T {
 func recordQwen4Headers(t *testing.T, pin pinnedRecipe, folder string) {
 	t.Helper()
 	var headers recordedHeaders
-	for _, pinned := range append(slices.Clone(pin.Shards), pin.Projector) {
+	for _, pinned := range pin.files() {
 		handle := testcheck.Must(os.Open(filepath.Join(folder, filepath.FromSlash(pinned.Path))))(t)
 		info := testcheck.Must(handle.Stat())(t)
 		file := testcheck.Must(gguf.Parse(handle, uint64(info.Size()), gguf.DefaultOptions()))(t)

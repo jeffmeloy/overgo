@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot/readnotes"
 	"overgo/internal/gguf"
+	"overgo/internal/gitauthority"
 	"overgo/internal/hfrepo"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensor"
@@ -24,31 +26,38 @@ import (
 //go:embed pinned_recipes.json
 var pinnedRecipeCatalog []byte
 
-// pinnedRecipe is one model release pinned as a single recipe: the repository revision its files come from, the
-// trunk's GGUF shards in split order, its vision projector, the GGUF file type every shard's quantization belongs to,
-// how many draft layers the trunk embeds, and the upstream reference its tokens are held to. Each file's SHA-256
-// and size are what the download's receipt must name (hfrepo.SourceReceipt), and its tensor table's digest is what
-// its header must hold, so a file of another release, quantization or model is refused from its header alone.
+// HeaderOnly is an explicit intake state. An invalid serving profile never
+// falls back to it. Reference tokens and companion files bind independently.
 type pinnedRecipe struct {
-	Name        string            `json:"name"`
-	Source      string            `json:"source"`
-	Revision    string            `json:"revision"`
-	FileType    uint32            `json:"file_type"`
-	DraftLayers uint32            `json:"draft_layers"`
-	Shards      []pinnedFile      `json:"shards"`
-	Projector   pinnedFile        `json:"projector"`
-	Roles       map[string]string `json:"roles"`
-	Reference   pinnedReference   `json:"-"`
+	Architecture string            `json:"architecture"`
+	HeaderOnly   bool              `json:"header_only"`
+	Drafter      *pinnedFile       `json:"drafter"`
+	Name         string            `json:"name"`
+	Source       string            `json:"source"`
+	Revision     string            `json:"revision"`
+	FileType     uint32            `json:"file_type"`
+	DraftLayers  uint32            `json:"draft_layers"`
+	Shards       []pinnedFile      `json:"shards"`
+	Projector    *pinnedFile       `json:"projector"`
+	Roles        map[string]string `json:"roles"`
+	Reference    pinnedReference   `json:"-"`
 }
 
-// pinnedFile is one file of a pinned recipe: its path in the model's folder, SHA-256 and size as the receipt names
-// them, and its header's tensor count and tensor-table digest (pinnedTensorTable).
+// A separate publication lives under the release directory with its own receipt.
+type publication struct {
+	Directory string `json:"directory"`
+	Source    string `json:"source"`
+	Revision  string `json:"revision"`
+}
+
+// A file path is relative to its publication. Table binds the GGUF tensor inventory.
 type pinnedFile struct {
-	Path    string `json:"path"`
-	SHA256  string `json:"sha256"`
-	Bytes   int64  `json:"bytes"`
-	Tensors int    `json:"tensors"`
-	Table   string `json:"table"`
+	Publication *publication `json:"publication,omitempty"`
+	Path        string       `json:"path"`
+	SHA256      string       `json:"sha256"`
+	Bytes       int64        `json:"bytes"`
+	Tensors     int          `json:"tensors"`
+	Table       string       `json:"table"`
 }
 
 // pinnedReference is the upstream vocabulary shared by releases of the same model.
@@ -59,12 +68,13 @@ type pinnedReference struct {
 	Tokens   map[string]uint32 `json:"tokens"`
 }
 
-// lookupPinnedRecipe returns the pinned recipe of that name.
+type pinnedFamily struct {
+	Reference pinnedReference `json:"reference"`
+	Releases  []pinnedRecipe  `json:"releases"`
+}
+
 func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
-	var families []struct {
-		Reference pinnedReference `json:"reference"`
-		Releases  []pinnedRecipe  `json:"releases"`
-	}
+	var families []pinnedFamily
 	if err := strictjson.DecodeBytes(pinnedRecipeCatalog, &families); err != nil {
 		return pinnedRecipe{}, fmt.Errorf("model: decode pinned recipes: %w", err)
 	}
@@ -74,7 +84,9 @@ func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
 			if pin.Name != name {
 				continue
 			}
-			if selected.Name != "" || len(pin.Shards) == 0 || len(pin.Roles) == 0 || len(family.Reference.Tokens) == 0 {
+			if selected.Name != "" || len(pin.Shards) == 0 || pin.Architecture == "" || (pin.HeaderOnly && pin.DraftLayers != 0) ||
+				(len(pin.Roles) > 0 && len(family.Reference.Tokens) == 0) ||
+				(len(family.Reference.Tokens) > 0 && (family.Reference.Source == "" || !gitauthority.ValidObjectID(family.Reference.Revision))) {
 				return pinnedRecipe{}, fmt.Errorf("model: ambiguous or incomplete pinned recipe %q", name)
 			}
 			pin.Reference = family.Reference
@@ -87,13 +99,61 @@ func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
 	return selected, nil
 }
 
-// receipt is the download receipt the recipe's files must be covered by, in hfrepo's form.
-func (p pinnedRecipe) receipt() hfrepo.SourceReceipt {
-	receipt := hfrepo.SourceReceipt{Source: p.Source, Revision: p.Revision}
-	for _, file := range append(slices.Clone(p.Shards), p.Projector) {
-		receipt.Files = append(receipt.Files, hfrepo.SourceFile{Path: file.Path, SHA256: file.SHA256, Bytes: file.Bytes})
+func (p pinnedRecipe) files() []pinnedFile {
+	files := slices.Clone(p.Shards)
+	for _, part := range []*pinnedFile{p.Projector, p.Drafter} {
+		if part != nil {
+			files = append(files, *part)
+		}
 	}
-	return receipt
+	return files
+}
+
+func (f pinnedFile) folder() string {
+	if f.Publication != nil {
+		return f.Publication.Directory
+	}
+	return ""
+}
+
+func (p pinnedRecipe) validateFiles() error {
+	sources := map[string]publication{"": {Source: p.Source, Revision: p.Revision}}
+	paths := map[string]bool{}
+	for i, f := range p.files() {
+		dir := f.folder()
+		if pub := f.Publication; pub != nil {
+			if i < len(p.Shards) || !filepath.IsLocal(dir) || dir == "." || filepath.Clean(dir) != dir {
+				return fmt.Errorf("invalid publication for %q", f.Path)
+			}
+			if other, ok := sources[dir]; ok && other != *pub {
+				return fmt.Errorf("conflicting publications in %q", dir)
+			}
+			sources[dir] = *pub
+		}
+		src := sources[dir]
+		path := filepath.Join(dir, f.Path)
+		if src.Source == "" || !gitauthority.ValidObjectID(src.Revision) || !filepath.IsLocal(f.Path) || filepath.Clean(f.Path) != f.Path || paths[path] ||
+			!artifact.ValidHexDigest(f.SHA256) || !artifact.ValidHexDigest(f.Table) || f.Bytes <= 0 || f.Tensors <= 0 {
+			return fmt.Errorf("invalid or duplicate pinned file %q", path)
+		}
+		paths[path] = true
+	}
+	return nil
+}
+
+// Each separately published companion uses its own download directory and receipt.
+func (p pinnedRecipe) receipts() map[string]hfrepo.SourceReceipt {
+	result := map[string]hfrepo.SourceReceipt{"": {Source: p.Source, Revision: p.Revision}}
+	for _, file := range p.files() {
+		dir := file.folder()
+		receipt := result[dir]
+		if pub := file.Publication; pub != nil {
+			receipt.Source, receipt.Revision = pub.Source, pub.Revision
+		}
+		receipt.Files = append(receipt.Files, hfrepo.SourceFile{Path: file.Path, SHA256: file.SHA256, Bytes: file.Bytes})
+		result[dir] = receipt
+	}
+	return result
 }
 
 // RecipeLayer is one block of a recipe's execution order: its index, whether it is a recurrent (gated-delta) layer
@@ -115,14 +175,17 @@ type Recipe struct {
 	tableShard uint16
 }
 
-// Spec is the trunk's spec, its embedded draft layers counted apart from its blocks.
+// HeaderOnly reports whether the release was pinned without an execution profile.
+func (r Recipe) HeaderOnly() bool { return r.pin.HeaderOnly }
+
+// Spec returns the profiled trunk geometry or the zero value during intake.
 func (r Recipe) Spec() Spec { return r.spec }
 
-// Paths lists the trunk's shards in split order, then the projector.
+// Paths lists the trunk shards in split order, then any projector and external drafter.
 func (r Recipe) Paths() []string {
-	paths := make([]string, 0, len(r.pin.Shards)+1)
-	for _, file := range append(slices.Clone(r.pin.Shards), r.pin.Projector) {
-		paths = append(paths, filepath.Join(r.directory, filepath.FromSlash(file.Path)))
+	var paths []string
+	for _, file := range r.pin.files() {
+		paths = append(paths, filepath.Join(r.directory, file.folder(), filepath.FromSlash(file.Path)))
 	}
 	return paths
 }
@@ -153,8 +216,41 @@ func (r Recipe) Tokens() map[string]uint32 { return maps.Clone(r.pin.Reference.T
 // VerifyDigests hashes every file of the recipe and holds it to its pinned SHA-256 and size, the download receipt's
 // own verification (hfrepo.SourceReceipt.Verify): the full check behind the headers OpenPinnedRecipe reads.
 func (r Recipe) VerifyDigests(ctx context.Context) error {
-	_, err := r.pin.receipt().Verify(ctx, r.directory)
-	return err
+	receipts := r.pin.receipts()
+	for _, folder := range slices.Sorted(maps.Keys(receipts)) {
+		if _, err := receipts[folder].Verify(ctx, filepath.Join(r.directory, folder)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkPinnedReceipt(name, directory string, pinned hfrepo.SourceReceipt) error {
+	data, err := os.ReadFile(readnotes.Path(filepath.Clean(directory) + ".source.json"))
+	if err != nil {
+		return fmt.Errorf("model: recipe %s has no download receipt: %w", name, err)
+	}
+	var receipt hfrepo.SourceReceipt
+	if err := strictjson.DecodeBytes(data, &receipt); err != nil {
+		return fmt.Errorf("model: recipe %s receipt: %w", name, err)
+	}
+
+	if receipt.Source != pinned.Source || receipt.Revision != pinned.Revision {
+		return fmt.Errorf("model: recipe %s pins %s at %s, the receipt names %s at %s", name, pinned.Source, pinned.Revision, receipt.Source, receipt.Revision)
+	}
+	for _, file := range pinned.Files {
+		if !receipt.Covers(file) {
+			return fmt.Errorf("model: recipe %s file %s: the receipt does not name its pinned SHA-256 and size", name, file.Path)
+		}
+		info, err := os.Stat(readnotes.Path(filepath.Join(directory, filepath.FromSlash(file.Path))))
+		if err != nil {
+			return fmt.Errorf("model: recipe %s: %w", name, err)
+		}
+		if info.Size() != file.Bytes {
+			return fmt.Errorf("model: recipe %s file %s is %d bytes, pinned %d", name, file.Path, info.Size(), file.Bytes)
+		}
+	}
+	return nil
 }
 
 // OpenPinnedRecipe binds the pinned recipe of that name to the files in directory, reading their headers only: the
@@ -166,28 +262,18 @@ func OpenPinnedRecipe(name, directory string) (Recipe, error) {
 	if err != nil {
 		return Recipe{}, err
 	}
-	data, err := os.ReadFile(readnotes.Path(filepath.Clean(directory) + ".source.json"))
-	if err != nil {
-		return Recipe{}, fmt.Errorf("model: recipe %s has no download receipt: %w", name, err)
+	return pin.open(directory)
+}
+
+func (pin pinnedRecipe) open(directory string) (Recipe, error) {
+	name := pin.Name
+	if err := pin.validateFiles(); err != nil {
+		return Recipe{}, fmt.Errorf("model: recipe %s: %w", name, err)
 	}
-	var receipt hfrepo.SourceReceipt
-	if err := strictjson.DecodeBytes(data, &receipt); err != nil {
-		return Recipe{}, fmt.Errorf("model: recipe %s receipt: %w", name, err)
-	}
-	pinned := pin.receipt()
-	if receipt.Source != pinned.Source || receipt.Revision != pinned.Revision {
-		return Recipe{}, fmt.Errorf("model: recipe %s pins %s at %s, the receipt names %s at %s", name, pinned.Source, pinned.Revision, receipt.Source, receipt.Revision)
-	}
-	for _, file := range pinned.Files {
-		if !receipt.Covers(file) {
-			return Recipe{}, fmt.Errorf("model: recipe %s file %s: the receipt does not name its pinned SHA-256 and size", name, file.Path)
-		}
-		info, err := os.Stat(readnotes.Path(filepath.Join(directory, filepath.FromSlash(file.Path))))
-		if err != nil {
-			return Recipe{}, fmt.Errorf("model: recipe %s: %w", name, err)
-		}
-		if info.Size() != file.Bytes {
-			return Recipe{}, fmt.Errorf("model: recipe %s file %s is %d bytes, pinned %d", name, file.Path, info.Size(), file.Bytes)
+	receipts := pin.receipts()
+	for _, dir := range slices.Sorted(maps.Keys(receipts)) {
+		if err := checkPinnedReceipt(name, filepath.Join(directory, dir), receipts[dir]); err != nil {
+			return Recipe{}, err
 		}
 	}
 	recipe := Recipe{pin: pin, directory: directory}
@@ -197,13 +283,26 @@ func OpenPinnedRecipe(name, directory string) (Recipe, error) {
 		return Recipe{}, fmt.Errorf("model: recipe %s trunk: %w", name, err)
 	}
 	defer trunk.Close()
-	projector, err := gguf.Open(paths[len(paths)-1])
-	if err != nil {
-		return Recipe{}, fmt.Errorf("model: recipe %s projector: %w", name, err)
+	if !slices.Equal(trunk.SourcePaths(), paths[:len(pin.Shards)]) {
+		return Recipe{}, fmt.Errorf("model: recipe %s trunk opens %v, pinned %v", name, trunk.SourcePaths(), paths[:len(pin.Shards)])
 	}
-	defer projector.Close()
-	if !slices.Equal(trunk.SourcePaths(), paths[:len(paths)-1]) {
-		return Recipe{}, fmt.Errorf("model: recipe %s trunk opens %v, pinned %v", name, trunk.SourcePaths(), paths[:len(paths)-1])
+	var projector *gguf.File
+	if pin.Projector != nil {
+		projector, err = gguf.Open(paths[len(pin.Shards)])
+		if err != nil {
+			return Recipe{}, fmt.Errorf("model: recipe %s projector: %w", name, err)
+		}
+		defer projector.Close()
+	}
+	if pin.Drafter != nil {
+		draft, err := gguf.Open(paths[len(paths)-1])
+		if err == nil {
+			defer draft.Close()
+			err = matchPinnedFiles(draft, []pinnedFile{*pin.Drafter})
+		}
+		if err != nil {
+			return Recipe{}, fmt.Errorf("model: recipe %s drafter: %w", name, err)
+		}
 	}
 	bound, err := bindPinnedRecipe(pin, trunk, projector)
 	if err != nil {
@@ -224,11 +323,29 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 	if err := matchPinnedFiles(trunk, pin.Shards); err != nil {
 		return fail("trunk: %w", err)
 	}
-	if err := matchPinnedFiles(projector, []pinnedFile{pin.Projector}); err != nil {
-		return fail("projector: %w", err)
+	if v, ok := trunk.MetadataValue("general.architecture"); !ok || v.Data != pin.Architecture {
+		return fail("trunk architecture is %v, pinned %s", v.Data, pin.Architecture)
+	}
+	if pin.Projector != nil {
+		if err := matchPinnedFiles(projector, []pinnedFile{*pin.Projector}); err != nil {
+			return fail("projector: %w", err)
+		}
+		width, _ := trunk.MetadataValue(pin.Architecture + ".embedding_length")
+		length, _ := width.Data.(uint32)
+		if value, ok := projector.MetadataValue("clip.vision.projection_dim"); !ok || length == 0 || value.Data != length {
+			return fail("projector projects to width %v, the trunk is %d wide", value.Data, length)
+		}
 	}
 	if value, ok := trunk.MetadataValue("general.file_type"); !ok || value.Data != pin.FileType {
 		return fail("trunk file type is %v, pinned %d", value.Data, pin.FileType)
+	}
+	if len(pin.Reference.Tokens) > 0 {
+		if err := matchReferenceTokens(trunk, pin); err != nil {
+			return fail("%w", err)
+		}
+	}
+	if pin.HeaderOnly {
+		return Recipe{pin: pin}, nil
 	}
 	spec, err := ReadSpec(trunk)
 	if err != nil {
@@ -255,12 +372,6 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 			return fail("%w", err)
 		}
 		recipe.tableShard = table.Shard
-	}
-	if value, ok := projector.MetadataValue("clip.vision.projection_dim"); !ok || value.Data != spec.EmbeddingLength {
-		return fail("projector projects to width %v, the trunk is %d wide", value.Data, spec.EmbeddingLength)
-	}
-	if err := matchReferenceTokens(trunk, pin); err != nil {
-		return fail("%w", err)
 	}
 	return recipe, nil
 }

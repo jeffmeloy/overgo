@@ -12,15 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "pinned-releases",
-          "title": "Let one pinned-release table hold every GGUF release, with optional parts.",
-          "verify": "go test -count=1 ./internal/model -run '^TestPinnedReleasesBindTheirHeaders$'",
-          "files": [
-            "internal/model"
-          ],
-          "rationale": "internal/model/pinned_recipe.go holds a GGUF release by revision, per-file SHA-256, bytes and tensor-table digest, but requires a projector, reference tokens and a registered profile (bindPinnedRecipe calls ReadSpec). Make all three optional, since both new models are pinned before their profiles exist, and add a separately published drafter file. Replace the Qwen4-only test with one model-neutral test, a subtest per release, so each new model adds a table entry and no new test."
-        },
-        {
           "id": "capture-command",
           "title": "Capture a pinned reference build into the shared record with one command.",
           "verify": "go test -count=1 ./cmd/validate -run '^TestReferenceCaptureWritesARecord$'",
@@ -381,10 +372,7 @@
             "internal/model",
             "internal/modelintake"
           ],
-          "rationale": "Read the OpenMDW-1.1 terms before staging anything. Pin NVIDIA's BF16 GGUF of Dory2.0 4B at revision a08b6fd5, 8,243,634,912 bytes, with the safetensors revision d6a003a0 as its source. Read the architecture figures, the declared loop counts and the publisher's recommended sampling from the file and config into the recipe; type none into code. b13584 has no dory2 model: pin the source of one reference build that loads this file. NVIDIA publishes no Q8_0, so dory/q8 makes the served file.",
-          "depends_on": [
-            "shared-foundations/pinned-releases"
-          ]
+          "rationale": "Read the OpenMDW-1.1 terms before staging anything. Pin NVIDIA's BF16 GGUF of Dory2.0 4B at revision a08b6fd5, 8,243,634,912 bytes, with the safetensors revision d6a003a0 as its source. Read the architecture figures, the declared loop counts and the publisher's recommended sampling from the file and config into the recipe; type none into code. b13584 has no dory2 model: pin the source of one reference build that loads this file. NVIDIA publishes no Q8_0, so dory/q8 makes the served file."
         },
         {
           "id": "reference-capture",
@@ -496,10 +484,7 @@
             "internal/model",
             "internal/modelintake"
           ],
-          "rationale": "Owner decision of 2026-12-26: the model file is the largest standard GGUF under 24 GB. That is bartowski Q6_K at revision 3c3ccdaf, 23,414,442,880 bytes (Q6_K_L is 24,065,845,632). Pin it with its projector and DFlash-2 drafter from ggml-org 4d7120d7 (Q8_0, 2,055,298,080 and 2,959,526,912 bytes), all Apache-2.0. Confirm each count at download. Before it, sum weights, projector, drafter and cache bytes at the file's context length against the card's reported total and record it. Record every tensor type.",
-          "depends_on": [
-            "shared-foundations/pinned-releases"
-          ]
+          "rationale": "Owner decision of 2026-12-26: the model file is the largest standard GGUF under 24 GB. That is bartowski Q6_K at revision 3c3ccdaf, 23,414,442,880 bytes (Q6_K_L is 24,065,845,632). Pin it with its projector and DFlash-2 drafter from ggml-org 4d7120d7 (Q8_0, 2,055,298,080 and 2,959,526,912 bytes), all Apache-2.0. Confirm each count at download. Before it, sum weights, projector, drafter and cache bytes at the file's context length against the card's reported total and record it. Record every tensor type."
         },
         {
           "id": "reference-capture",

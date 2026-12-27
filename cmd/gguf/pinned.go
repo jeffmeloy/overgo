@@ -13,6 +13,7 @@ import (
 // pinnedReport is what gguf pinned reports of a bound recipe: its files, the trunk's geometry, its execution order,
 // the shards holding the draft layer and the n-gram table, and the upstream token ids.
 type pinnedReport struct {
+	HeaderOnly        bool                `json:"headerOnly"`
 	Name              string              `json:"name"`
 	Paths             []string            `json:"paths"`
 	Blocks            uint32              `json:"blocks"`
@@ -52,7 +53,7 @@ func pinnedCommand(flags *flag.FlagSet, arguments []string) error {
 	}
 	spec := recipe.Spec()
 	return clioptions.WritePrettyJSON(os.Stdout, pinnedReport{
-		Name: flags.Arg(0), Paths: recipe.Paths(), Blocks: spec.BlockCount, DraftLayers: spec.NextNPredictLayers,
+		Name: flags.Arg(0), HeaderOnly: recipe.HeaderOnly(), Paths: recipe.Paths(), Blocks: spec.BlockCount, DraftLayers: spec.NextNPredictLayers,
 		Width: spec.EmbeddingLength, Experts: spec.ExpertCount, RoutedExperts: spec.ExpertUsedCount,
 		ExpertWidth: spec.ExpertFeedForward, SharedExpertWidth: spec.SharedExpertFF,
 		Streams: spec.HyperConnectionCount, StreamRank: spec.HyperConnectionRank, Layers: recipe.Layers(),

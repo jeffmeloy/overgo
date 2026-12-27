@@ -44,6 +44,7 @@
         "name": "Qwen4-35B-A3B",
         "source": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF.git",
         "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+        "architecture": "qwen4exp",
         "file_type": 7,
         "draft_layers": 1,
         "shards": [
@@ -80,6 +81,7 @@
         "name": "AtomicChat-Qwen4-35B-A3B-Uncensored",
         "source": "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF.git",
         "revision": "dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd",
+        "architecture": "qwen4exp",
         "file_type": 7,
         "draft_layers": 1,
         "shards": [

@@ -281,6 +281,9 @@ func TestClipExportReuse(t *testing.T) {
 		}, nil
 	}
 	first := testcheck.Must(m.finishClip(ctx, ask))(t)
+	if testcheck.Must(m.alreadyFinished(ctx, source))(t) || !testcheck.Must(m.alreadyFinished(ctx, first.Clip))(t) {
+		t.Fatal("finish receipt did not distinguish the original from its derivative")
+	}
 	again := testcheck.Must(m.finishClip(ctx, ask))(t)
 	if !reflect.DeepEqual(again, first) || first.Frames != 3 || first.Clip == source || renders != 1 {
 		t.Fatalf("first %+v again %+v after %d renders", first, again, renders)

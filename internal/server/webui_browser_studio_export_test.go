@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -27,31 +29,8 @@ import (
 func TestWebUIBrowserStudioLongExport(t *testing.T) {
 	t.Parallel()
 	requireWebUILane(t, "export a saved movie across chapters and resume in Chromium")
-	h, create := studioFixture(t)
+	h, _ := exportMovie(t)
 	ctx := t.Context()
-	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
-	clip := func(colour string, frequency int) artifact.ID {
-		path := filepath.Join(t.TempDir(), "take.mp4")
-		args := []string{"-v", "error", "-f", "lavfi", "-i", "color=s=224x128:r=24:d=2:c=" + colour,
-			"-f", "lavfi", "-i", fmt.Sprintf("sine=f=%d:r=48000:d=2", frequency), "-c:v", "libx264", "-c:a", "aac", path}
-		testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: args}))(t)
-		return shotAttachment(t, h, media.MP4MediaType, testcheck.Must(os.ReadFile(path))(t))
-	}
-	a, b := clip("red", 440), clip("blue", 880)
-	testcheck.Must(h.studio.Change(ctx, "crossing", func(f *bookstudio.Film) error {
-		s := &f.Script
-		shots := s.Scenes[0].Shots
-		shots[0].Beats = shots[0].Beats[:1]
-		shots[1].Beats[0].Line = "The ferry is here."
-		s.Voices = append(s.Voices, bookstudio.Voice{ID: "tomas", Of: "tomas", Name: "Tomas", Sample: "The ferry is here."})
-		s.Chapters = []string{"The bell", "The river"}
-		s.Scenes[0].Shots = shots[:1:1]
-		s.Scenes = append(s.Scenes, bookstudio.Scene{ID: "sc2", Chapter: 2, Place: "jetty", Shots: shots[1:]})
-		f.Takes["a"] = []bookstudio.Take{{Clip: a, Frames: 48}}
-		f.Takes["b"] = []bookstudio.Take{{Clip: b, Frames: 48}}
-		f.Keep["b"] = b.String()
-		return nil
-	}))(t)
 	// Hold the job at a durable checkpoint until the page stops it.
 	waiting, release := context.WithCancel(ctx)
 	defer release()
@@ -265,5 +244,156 @@ func TestWebUIBrowserStudioLongExport(t *testing.T) {
 				t.Fatalf("wrong tone or offset at %d power %g dot %g", i, power, dot)
 			}
 		}
+	}
+}
+
+func exportMovie(t *testing.T) (*Handler, func(string, int) artifact.ID) {
+	t.Helper()
+	h, create := studioFixture(t)
+	ctx := t.Context()
+	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)
+	clip := func(colour string, frequency int) artifact.ID {
+		path := filepath.Join(t.TempDir(), "take.mp4")
+		args := []string{"-v", "error", "-f", "lavfi", "-i", "color=s=224x128:r=24:d=2:c=" + colour,
+			"-f", "lavfi", "-i", fmt.Sprintf("sine=f=%d:r=48000:d=2", frequency), "-c:v", "libx264", "-c:a", "aac", path}
+		testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: args}))(t)
+		return shotAttachment(t, h, media.MP4MediaType, testcheck.Must(os.ReadFile(path))(t))
+	}
+	a, b := clip("red", 440), clip("blue", 880)
+	testcheck.Must(h.studio.Change(ctx, "crossing", func(f *bookstudio.Film) error {
+		s := &f.Script
+		shots := s.Scenes[0].Shots
+		shots[0].Beats = shots[0].Beats[:1]
+		shots[1].Beats[0].Line = "The ferry is here."
+		s.Voices = append(s.Voices, bookstudio.Voice{ID: "tomas", Of: "tomas", Name: "Tomas", Sample: "The ferry is here."})
+		s.Chapters = []string{"The bell", "The river"}
+		s.Scenes[0].Shots = shots[:1:1]
+		s.Scenes = append(s.Scenes, bookstudio.Scene{ID: "sc2", Chapter: 2, Place: "jetty", Shots: shots[1:]})
+		f.Takes["a"] = []bookstudio.Take{{Clip: a, Frames: 48}}
+		f.Takes["b"] = []bookstudio.Take{{Clip: b, Frames: 48}}
+		f.Keep["b"] = b.String()
+		return nil
+	}))(t)
+	return h, clip
+}
+
+func TestWebUIBrowserStudioFinishProduction(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "Finish approved shots once across a stop, resume and override")
+	h, clip := exportMovie(t)
+	ctx := t.Context()
+	before := testcheck.Must(h.studio.Change(ctx, "crossing", func(f *bookstudio.Film) error {
+		f.Keep["a"] = f.Takes["a"][0].Clip.String()
+		return nil
+	}))(t)
+	a, b := before.Takes["a"][0].Clip, before.Takes["b"][0].Clip
+	// Different tones in the processed clips must never replace the mix.
+	green, white := clip("lime", 110), clip("white", 220)
+	started := make(chan struct{})
+	var first, second atomic.Int32
+	h.studio.FinishClip = func(job context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+		enc := media.Encoding{Tool: a, Finish: &media.Finish{Scale: 1, Runtime: []artifact.ID{a}}}
+		return enc, func([]byte) ([]byte, media.Encoding, error) {
+			out := green
+			switch e.Source {
+			case a:
+				if e != (media.ClipEnhancement{Source: a, Denoise: 2}) || fps != 24 || first.Add(1) != 1 {
+					t.Errorf("unexpected first finish %+v at %d fps", e, fps)
+				}
+			case b:
+				if e != (media.ClipEnhancement{Source: b, Deblur: 2}) || fps != 24 {
+					t.Errorf("unexpected second finish %+v at %d fps", e, fps)
+				}
+				if second.Add(1) == 1 {
+					close(started)
+					select {
+					case <-job.Done():
+						return nil, enc, job.Err()
+					case <-ctx.Done():
+						return nil, enc, ctx.Err()
+					}
+				}
+				out = white
+			default:
+				t.Errorf("finished a derivative or unapproved take %v", e.Source)
+			}
+			content, ok, err := artifact.ReadContent(job, h.config.Repository, out)
+			if err != nil || !ok {
+				return nil, enc, errors.Join(err, errors.New("missing finished fixture"))
+			}
+			return content.Data, enc, nil
+		}, nil
+	}
+	server := httptest.NewServer(h)
+	defer server.Close()
+	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?film=crossing")
+	defer browser.Close()
+	open := studioPage(t, check, settle, webuilane.TabBuilt("bookstudio")+` && !!document.querySelector('[aria-label="Project finish"]')`, `
+		window.set=(name,v)=>choose(get(name),v);
+		window.rendered=()=>get("Rendered output")?.readyState>0 && ![...panel.querySelectorAll("button")].find(b=>b.textContent==="Render preview").disabled;
+		return !!get("Finish shot");`)
+	open()
+	check(`get("Project finish").value==="none" && (set("Project finish","denoise"),set("Finish shot","b"),set("Shot finish","deblur"),
+	  get("Finish estimate").textContent.includes("544") && get("Finish estimate").textContent.includes("1 shot override") && (press("Render preview"),true))`)
+	settle(`get("Output progress").textContent==="Finishing take b"`)
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	check(`(press("Stop render"),true)`)
+	settle(`get("Output progress").textContent==="it was stopped"`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	check(`get("Project finish").value==="denoise" && get("Finish shot").value==="b" && get("Shot finish").value==="deblur" && (press("Resume render"),true)`)
+	settle(`rendered()`)
+	state := func() *bookstudio.State { return testcheck.Must(h.studio.State(ctx, "crossing"))(t) }
+	cut := state().Cut
+	if cut.Output.Scope != "production" || first.Load() != 1 || second.Load() != 2 {
+		t.Fatalf("incomplete finish or lost checkpoint %+v %d/%d", cut, first.Load(), second.Load())
+	}
+	home := filepath.Join(h.studio.Folder, "crossing")
+	decode := func(name string, args ...string) []byte {
+		t.Helper()
+		return testcheck.Must(processcontrol.Output(ctx, processcontrol.Command{Path: testcheck.Must(media.FFmpeg())(t), Args: append([]string{"-v", "error", "-i", filepath.Join(home, name)}, args...)}))(t)
+	}
+	sound := func(name string) []byte { return decode(name, "-map", "0:a", "-ac", "1", "-f", "f32le", "pipe:1") }
+	original := sound(cut.Film)
+	subtitles := decode(cut.Film, "-map", "0:s", "-f", "srt", "pipe:1")
+	const join = 77 + 48
+	frame := func(name string, i int) (uint32, uint32, uint32) {
+		t.Helper()
+		frames := testcheck.Must(media.DecodeVideoFileAt(ctx, filepath.Join(home, name), "", 24, 2*join+2, 224, 128))(t)
+		if len(frames) != 2*join {
+			t.Fatalf("finished %d frames", len(frames))
+		}
+		r, g, b, _ := frames[i].At(80, 64).RGBA()
+		return r, g, b
+	}
+	if r, g, b := frame(cut.Film, join-24); g <= r || g <= b {
+		t.Fatal("first shot missed the project finish")
+	}
+	if r, _, b := frame(cut.Film, 2*join-24); r < b/2 {
+		t.Fatal("second shot missed its override")
+	}
+	check(`(window.prior=get("Rendered output").src,set("Finish shot","b"),set("Shot finish","none"),press("Render preview"),true)`)
+	settle(`rendered() && get("Rendered output").src!==prior`)
+	after := state()
+	if r, g, b := frame(after.Cut.Film, 2*join-24); b <= r || b <= g {
+		t.Fatal("original blue take did not return")
+	}
+	check(`get("Finish estimate").textContent.includes("Estimated MP4") &&
+	  (window.prior=get("Rendered output").src,set("Project finish","none"),set("Finish shot","b"),set("Shot finish",""),press("Render preview"),true)`)
+	settle(`rendered() && get("Rendered output").src!==prior`)
+	after = state()
+	check(`get("Project finish").value==="none" && get("Shot finish").value===""`)
+	if r, g, b := frame(after.Cut.Film, join-24); r <= g || r <= b {
+		t.Fatal("original red take did not return")
+	}
+	if !bytes.Equal(original, sound(after.Cut.Film)) || !bytes.Equal(subtitles, decode(after.Cut.Film, "-map", "0:s", "-f", "srt", "pipe:1")) || !bytes.Contains(subtitles, []byte("The ferry is here.")) {
+		t.Fatal("finish changed the original mix or captions")
+	}
+	if !reflect.DeepEqual(before.Keep, after.Keep) || !reflect.DeepEqual(before.Takes, after.Takes) || first.Load() != 1 || second.Load() != 2 || len(h.config.Workflows.(*nativeMediaWorkspace).executed) != 0 {
+		t.Fatal("a finish changed approvals, repeated work or generated another take")
 	}
 }

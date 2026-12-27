@@ -17,6 +17,7 @@ import (
 )
 
 type layer struct {
+	shot  string
 	file  artifact.ID
 	frame int
 	hold  bool
@@ -42,7 +43,7 @@ func (r *rendition) place(screens []Screen) []Screen {
 		// Keep the fractional phase of the take's start on the range clock.
 		end := s.takeStart + s.Offset - s.guideSkip + s.Samples
 		n := framesCovering(end, r.rate, fps) - framesCovering(s.takeStart, r.rate, fps)
-		return layer{s.Clip, n - 1 + framesCovering(s.guideSkip, r.rate, fps), true}
+		return layer{s.Shot, s.Clip, n - 1 + framesCovering(s.guideSkip, r.rate, fps), true}
 	}
 	var held layer
 	// Reader screens are ordered and disjoint. Seek directly to the
@@ -68,6 +69,7 @@ func (r *rendition) place(screens []Screen) []Screen {
 			// The guide may be a sample short of the exact opening.
 			// Remove the held frames as frames, as joinLine does.
 			p.base = source(s.Clip, s.Offset-s.guideSkip+from-s.At)
+			p.base.shot = s.Shot
 			p.base.frame += framesCovering(s.guideSkip, r.rate, fps)
 		}
 		if cut != nil {
@@ -245,6 +247,11 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 	if err != nil {
 		return err
 	}
+	if r.Finish != nil {
+		if err := st.finishOutput(ctx, r, say); err != nil {
+			return err
+		}
+	}
 	var list strings.Builder
 	current := make(map[string]bool)
 	kind, count := "picture", len(r.pictures)
@@ -354,6 +361,11 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		if _, err := ffmpeg(ctx, home, append(args, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movie_timescale", strconv.Itoa(r.rate*limitsNow().FramesPerSecond.count()), "-movflags", "+faststart", temp)...); err != nil {
 			return err
 		}
+		info, err := os.Stat(temp)
+		if err != nil {
+			return err
+		}
+		cut.Bytes = info.Size()
 		return st.record(ctx, s.ID, func(now *Film) error {
 			if now.Revision != pending.Revision {
 				return ErrChanged

@@ -695,6 +695,19 @@ in `$OVERGO_DATA_ROOT/models/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF`
 with its VAE, latent upscaler and configuration files. This path uses
 CUDA independently of the RTX Video Effects libraries.
 
+In BookStudio, expand **Review and Output → Finish approved takes**.
+Choose a project finish and override individual shots, or keep the project
+on **Original take** and finish just one shot. Effects run on the approved
+picture before it is fitted to the delivery resolution. They leave the
+original soundtrack, cuts, captions, titles and inserts intact. Use VSR
+only for single-shot 256×256 takes at 24 fps.
+
+Render a selection with sound before exporting a chapter or the complete
+production. The first size estimate shows uncompressed video. After a
+render at the same resolution and quality, Studio estimates the MP4 from
+its measured size and duration. Allow extra space for cached takes and
+chapters. Resume reuses finished takes, including after a stop.
+
 ### Making a film
 
 BookStudio can use a chat model to write a script, image models to draw the

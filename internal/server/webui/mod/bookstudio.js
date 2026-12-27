@@ -481,7 +481,7 @@ export const studio = (function () {
         presenter.host.hidden = !storyboard.hidden;
         if (storyboard.hidden) presenter.show(film.id, film.production, film.preview, film.revision, film.run.running);
         output.host.hidden = !film.output;
-        if (film.output) output.show(film.id, film.revision, film.output, film.pending, film.cut?.output, film.run);
+        if (film.output) output.show(film.id, film.revision, film.output, film.pending, film.cut, film.run, film.screens);
         finished.host.hidden = storyboard.hidden && !film.cut?.output;
         reader.host.hidden = !film.lines?.length;
         if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,

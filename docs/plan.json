@@ -12,17 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "production",
-          "title": "Finish selected takes, chapters or a complete BookStudio production at export.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioFinishProduction$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server",
-            "internal/media"
-          ],
-          "rationale": "Apply a project finish with shot overrides to approved takes only. Review dimensions, disk estimate and synchronized preview. Avoid double enhancement, preserve cuts, locked dialogue, audio and subtitles, resume interruptions and reuse other shots when one finish changes. Verify no regeneration."
-        },
-        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

@@ -14,14 +14,15 @@ import (
 // OutputRequest selects a half-open interval on the original sample clock.
 // The resolved bounds stay with both the unfinished render and the final cut.
 type OutputRequest struct {
-	Revision int    `json:"revision"`
-	Scope    string `json:"scope" says:"selection, chapter or production"`
-	Chapter  int    `json:"chapter,omitzero" says:"Chapter number starting at 1."`
-	From     int    `json:"from,omitzero"`
-	To       int    `json:"to,omitzero"`
-	Quality  string `json:"quality" says:"draft or final"`
-	Height   int    `json:"height" says:"Output height from the project's resolutions."`
-	Captions bool   `json:"captions"`
+	Finish   *OutputFinish `json:"finish,omitzero" says:"Optional picture effects on approved takes before assembly."`
+	Revision int           `json:"revision"`
+	Scope    string        `json:"scope" says:"selection, chapter or production"`
+	Chapter  int           `json:"chapter,omitzero" says:"Chapter number starting at 1."`
+	From     int           `json:"from,omitzero"`
+	To       int           `json:"to,omitzero"`
+	Quality  string        `json:"quality" says:"draft or final"`
+	Height   int           `json:"height" says:"Output height from the project's resolutions."`
+	Captions bool          `json:"captions"`
 }
 
 type Resolution struct {
@@ -30,6 +31,7 @@ type Resolution struct {
 }
 
 type OutputTimeline struct {
+	FPS          int            `json:"fps"`
 	FrameSamples int            `json:"frame_samples,omitzero"`
 	Blocked      string         `json:"blocked,omitzero"`
 	Review       []outputReview `json:"review,omitzero"`
@@ -50,7 +52,7 @@ type outputReview struct {
 // chapters and selections can be reviewed while later lines are being cast.
 func (s *State) outputTimeline() *OutputTimeline {
 	l := limitsNow()
-	o := &OutputTimeline{Rate: mixRate, Complete: true, Resolutions: []Resolution{
+	o := &OutputTimeline{FPS: l.FramesPerSecond.count(), Rate: mixRate, Complete: true, Resolutions: []Resolution{
 		{l.FirstWidth.count(), l.FirstHeight.count()}, {l.Width.count(), l.Height.count()},
 	}}
 	if s.Production.Mode == movie {
@@ -125,6 +127,11 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 	}
 	if req.Revision != s.Revision {
 		return nil, ErrChanged
+	}
+	if req.Finish != nil {
+		if err := req.Finish.check(s.Screens); err != nil {
+			return nil, err
+		}
 	}
 	if o.Blocked != "" {
 		return nil, errors.New(o.Blocked)

@@ -22,6 +22,7 @@ import (
 
 // Cut is the finished film.
 type Cut struct {
+	Bytes     int64          `json:"bytes,omitzero"`
 	Output    *OutputRequest `json:"output,omitzero"`
 	Asked     string         `json:"asked"` // the digest of what it was put together from
 	Film      string         `json:"film"`  // its file, and that of its subtitles, in the film's folder

@@ -21,7 +21,7 @@
             "internal/latentvideo",
             "internal/bookstudio"
           ],
-          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing."
+          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing. Check framing and reject false openings on the Ines controls (f7a19bfb8) before held trials."
         },
         {
           "id": "guide",
@@ -350,7 +350,7 @@
             "cmd/evaluate",
             "internal/controlvector"
           ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.\n\nNote: Q8_0 negative 8ee866fce (40/42). Require a new candidate, intact dev retention and fresh held prompts."
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes. Q8_0 missed at 1 and 1/16 (b0467d713). Require a new candidate, intact dev retention and fresh held prompts."
         }
       ]
     },

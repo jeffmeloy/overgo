@@ -12,6 +12,16 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
+          "id": "vsr-codec",
+          "title": "Compare the native Kandinsky video autoencoder with the CUDA reference on RGB input and final samples.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestKandinskyVideoSRCodec$'",
+          "files": [
+            "internal/latentvideo",
+            "cmd/validate"
+          ],
+          "rationale": "Isolate causal downsampling and reconstruction from transformer error. Verify encoder means and decoded pixels at all three scales before exposing the full pipeline in vsr."
+        },
+        {
           "id": "vsr",
           "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",

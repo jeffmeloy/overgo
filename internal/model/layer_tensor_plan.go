@@ -68,7 +68,40 @@ const (
 	gatedDeltaSeparateSigmoid
 )
 
-func applyRoPEPairWithOptions(
+func compileRoPEOptions(
+	spec Spec,
+	positions []uint32,
+	width uint32,
+	layout tensor.RoPELayout,
+	factors *tensor.Tensor,
+	yarn bool,
+) tensor.RoPEOptions {
+	options := tensor.RoPEOptions{
+		Layout: layout, Positions: positions, FrequencyFactors: factors,
+		RotaryDimensions: width, FrequencyBase: spec.RopeFrequencyBase,
+		FrequencyScale: spec.ropeFrequencyScale(),
+	}
+	if yarn {
+		options.YaRN, options.OriginalContext = true, spec.OriginalContextLength
+		options.ExtFactor, options.AttentionFactor = spec.YaRNExtFactor, spec.YaRNAttentionFactor
+		options.BetaFast, options.BetaSlow = spec.YaRNBetaFast, spec.YaRNBetaSlow
+	}
+	return options
+}
+
+// The hybrid and post-normalized causal blocks always use unit frequency
+// scale, even when another block of the same model uses scaled positions.
+func (a AttentionSpec) unitRoPE(positions []uint32, factors *tensor.Tensor) tensor.RoPEOptions {
+	return tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions,
+		FrequencyFactors: factors, RotaryDimensions: a.RopeDimensionCount,
+		FrequencyBase: a.RopeFrequencyBase, FrequencyScale: tensor.UnitFrequencyScale}
+}
+
+func causalAttention(scale float32, queryStart uint32) tensor.AttentionOptions {
+	return tensor.AttentionOptions{Scale: scale, Causal: true, QueryStart: queryStart}
+}
+
+func applyRoPEPair(
 	builder *tensor.Builder,
 	query, key *tensor.Tensor,
 	options tensor.RoPEOptions,

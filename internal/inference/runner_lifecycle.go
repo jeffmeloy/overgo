@@ -364,7 +364,7 @@ func (r *Runner) readyCard(ctx context.Context) error {
 // what it holds on the host; every operation after it is refused until its restore. It waits for an operation in
 // progress. Once the runner has left the card it answers the restore that loads it back (restoreDevice), whether or not
 // the release gave back all it held; a release refused before, on a runner already parked or closed, answers none.
-func (r *Runner) ReleaseDevice(ctx context.Context) (restore func(context.Context) error, err error) {
+func (r *Runner) ReleaseDevice(_ context.Context) (restore func(context.Context) error, err error) {
 	held, err := r.lockOpen()
 	if err != nil {
 		return nil, err
@@ -665,6 +665,8 @@ func (r *Runner) Close() error {
 	}
 	r.closed, r.parked = true, true
 	cardErr := held.releaseCardLocked()
+	// Complete any first metadata read before detaching its file.
+	r.ModelProperties()
 	host := r.preparedModel.detachHost()
 	r.mu.Unlock()
 	return errors.Join(cardErr, host.close())

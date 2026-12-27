@@ -119,17 +119,17 @@ func runSmoke(ctx context.Context, output io.Writer, storeRoot string, budget ti
 	return nil
 }
 
-func serve(ctx context.Context, store string, entry discovery.Entry, oracle smokeOracle, reference []smokeReferenceCase) (smokeObservation, error) {
+func serve(ctx context.Context, store string, entry discovery.Entry, oracle smokeOracle, reference []smokeReferenceCase) (_ smokeObservation, err error) {
 	runner, err := modelcli.OpenRunner(ctx, store, entry.Location, inference.OpenOptions{})
 	if err != nil {
 		return smokeObservation{}, err
 	}
+	defer func() { err = errors.Join(err, runner.Close()) }()
 	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil || description.Identity.Model != entry.Model || description.Identity.Recipe != entry.Recipe {
-		return smokeObservation{}, errors.Join(fmt.Errorf("smoke: runtime activation differs: %v", err), runner.Close())
+		return smokeObservation{}, errors.Join(errors.New("smoke: runtime activation differs"), err)
 	}
-	observation, err := executeSmoke(ctx, runner, oracle, reference)
-	return observation, errors.Join(err, runner.Close())
+	return executeSmoke(ctx, runner, oracle, reference)
 }
 
 // smokeEnding is how a smoke run that ended in err is recorded: cancelled where it was stopped, which says nothing of the

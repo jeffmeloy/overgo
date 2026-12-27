@@ -18,11 +18,6 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-const (
-	hermeticVocab   = uint64(8)
-	hermeticContext = uint32(16)
-)
-
 func TestHermeticCUDAContinuousCacheParity(t *testing.T) {
 	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
 	runner, err := openF32FixtureRunner(t, path, OpenOptions{})

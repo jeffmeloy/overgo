@@ -37,7 +37,7 @@ type projectedTranscriptionRuntime struct {
 	maxTokens, sampleRate int
 }
 
-func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repository, request recipecontract.TranscriptionLoad) (evaluation.TranscriptionRuntime, error) {
+func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repository, request recipecontract.TranscriptionLoad) (_ evaluation.TranscriptionRuntime, err error) {
 	if request.Prompt == "" {
 		return speechrecognition.LoadTranscription(ctx, repository, request)
 	}
@@ -66,29 +66,31 @@ func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repositor
 	if err != nil {
 		return nil, err
 	}
+	// The loaded program owns the file until OpenWithProgram takes it.
+	defer func() { err = errors.Join(err, loaded.Close()) }()
 	identity, err := loaded.Identity()
 	if err != nil || identity.Model != modelID || identity.Definition != request.ModelDefinition || identity.Recipe != request.DecodeRecipe {
-		return nil, errors.Join(errors.New("evaluation: active language model differs from transcription plan"), err, loaded.Close())
+		return nil, errors.Join(errors.New("evaluation: active language model differs from transcription plan"), err)
 	}
 	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory, memo.Claim)
 	if err != nil {
-		return nil, errors.Join(err, loaded.Close())
+		return nil, err
 	}
 	boundProcessor, hasProcessor := definition.PrimaryDependency(recipe.DependencyProcessorProfile)
 	processor, err = projector.ResolvePreprocessProfile(ctx, repository, definition, processor)
 	if err != nil {
-		return nil, errors.Join(err, loaded.Close())
+		return nil, err
 	}
 	if inventory.Manifest.ID != projectorID || hasProcessor != (processor != nil) || processor != nil && processor.ID != boundProcessor {
-		return nil, errors.Join(errors.New("evaluation: projector or preprocessing differs from recipe"), loaded.Close())
+		return nil, errors.New("evaluation: projector or preprocessing differs from recipe")
 	}
 	expected, err := modelrecipe.ProjectionDefinition(modelID, projectorID, boundProcessor, media...)
 	if err != nil || expected.ID != definition.ID {
-		return nil, errors.Join(errors.New("evaluation: projection execution graph differs from declared artifact semantics"), err, loaded.Close())
+		return nil, errors.Join(errors.New("evaluation: projection execution graph differs from declared artifact semantics"), err)
 	}
 	runner, err := inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{})
 	if err != nil {
-		return nil, errors.Join(err, loaded.Close())
+		return nil, err
 	}
 	projection, err := projector.OpenSession(ctx, projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: processor, Directory: hfconvert.OpenProjectorDirectory})
 	if err != nil {

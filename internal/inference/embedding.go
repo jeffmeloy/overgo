@@ -19,11 +19,11 @@ import (
 // EmbeddingPrompt renders the sentence transformer's instruction and terminal
 // token, reporting whether the published model supplies such a contract.
 func (r *Runner) EmbeddingPrompt(text string, ids []tokenizer.TokenID) (string, bool, error) {
-	instruction := metadataString(r.file, "embedding.instruction")
+	instruction := model.MetadataString(r.file, "embedding.instruction")
 	if instruction == "" {
 		return text, false, nil
 	}
-	terminal := metadataString(r.file, "embedding.terminal")
+	terminal := model.MetadataString(r.file, "embedding.terminal")
 	if terminal == "" {
 		return "", true, errors.New("inference: missing embedding terminal")
 	}

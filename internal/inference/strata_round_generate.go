@@ -297,7 +297,7 @@ func (r heldRunner) generateStrataRound(
 	// itself.
 	if loopErr == nil {
 		loopErr = r.worker.Spin(ctx, true)
-		defer func() { _ = r.worker.Spin(context.WithoutCancel(ctx), false) }()
+		defer func() { _ = r.worker.Spin(ctx, false) }()
 	}
 	out := make([]int32, strataRoundMaxTokens)
 	// adapting is the adaptive tier's answer while its goroutine runs, nil otherwise.
@@ -433,7 +433,7 @@ func (r heldRunner) generateStrataRound(
 		loopErr = errors.Join(loopErr, <-adapting)
 	}
 	// the open swaps land with the request's end, whatever ended it
-	loopErr = errors.Join(loopErr, r.strataClose(context.WithoutCancel(ctx), round))
+	loopErr = errors.Join(loopErr, r.strataClose(ctx, round))
 	// every token delivered before the request ends
 	if pipe != nil {
 		close(pipe)

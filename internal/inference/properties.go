@@ -3,7 +3,8 @@ package inference
 import (
 	"fmt"
 
-	"overgo/internal/gguf"
+	"overgo/internal/checked"
+	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
@@ -14,11 +15,16 @@ func (r *Runner) ModelProperties() modelapi.ModelProperties {
 	if r == nil {
 		return modelapi.ModelProperties{}
 	}
+	r.propertiesOnce.Do(func() { r.properties = r.readProperties() })
+	return r.properties
+}
+
+func (r *Runner) readProperties() modelapi.ModelProperties {
 	properties := modelapi.ModelProperties{
 		Path:              r.path,
 		Name:              r.spec.Name,
 		Architecture:      r.spec.Architecture,
-		FileType:          metadataFileType(r.file),
+		FileType:          model.MetadataFileType(r.file),
 		ContextLength:     r.spec.ContextLength,
 		EmbeddingLength:   r.spec.EmbeddingLength,
 		FeedForwardLength: r.spec.FeedForwardLength,
@@ -26,9 +32,23 @@ func (r *Runner) ModelProperties() modelapi.ModelProperties {
 		HeadCount:         r.spec.HeadCount,
 		HeadCountKV:       r.spec.HeadCountKV,
 		VocabularySize:    r.spec.VocabularySize,
-		ParameterCount:    modelParameterCount(r.file),
-		ModelSize:         modelTensorBytes(r.file),
-		ChatTemplate:      metadataString(r.file, "tokenizer.chat_template"),
+		ChatTemplate:      r.chatTemplateSource(nil),
+	}
+	if r.file != nil {
+		parametersOK, bytesOK := true, true
+		for _, tensor := range r.file.Tensors {
+			count, err := tensor.ElementCount()
+			if err != nil {
+				// The GGUF reader refuses tensors without a valid element count.
+				panic(fmt.Errorf("inference: a read model's tensor has no element count: %w", err))
+			}
+			if parametersOK {
+				properties.ParameterCount, parametersOK = checked.Add64(properties.ParameterCount, count)
+			}
+			if bytesOK {
+				properties.ModelSize, bytesOK = checked.Add64(properties.ModelSize, tensor.Size)
+			}
+		}
 	}
 	if r.vocab != nil {
 		properties.VocabularyType = r.vocab.Model
@@ -41,87 +61,10 @@ func (r *Runner) ModelProperties() modelapi.ModelProperties {
 	return properties
 }
 
-func modelParameterCount(file *gguf.File) uint64 {
-	if file == nil {
-		return 0
-	}
-	var total uint64
-	for _, tensor := range file.Tensors {
-		count, err := tensor.ElementCount()
-		if err != nil {
-			// gguf's reader refuses a tensor whose element count it cannot form: every tensor of a read file has one.
-			panic(fmt.Errorf("inference: a read model's tensor has no element count: %w", err))
-		}
-		if total > ^uint64(0)-count {
-			return 0
-		}
-		total += count
-	}
-	return total
-}
-
-func modelTensorBytes(file *gguf.File) uint64 {
-	if file == nil {
-		return 0
-	}
-	var total uint64
-	for _, tensor := range file.Tensors {
-		if total > ^uint64(0)-tensor.Size {
-			return 0
-		}
-		total += tensor.Size
-	}
-	return total
-}
-
-func metadataString(file *gguf.File, key string) string {
-	if file == nil {
-		return ""
-	}
-	value, ok := modelMetadataValue(file, key)
-	if !ok || value.Type != gguf.ValueTypeString {
-		return ""
-	}
-	result, _ := value.Data.(string)
-	return result
-}
-
 func vocabularyTokenText(vocab *tokenizer.Vocab, id tokenizer.TokenID) string {
 	token, ok := vocab.Token(id)
 	if !ok {
 		return ""
 	}
 	return token.Text
-}
-
-func metadataFileType(file *gguf.File) string {
-	if file == nil {
-		return ""
-	}
-	value, ok := modelMetadataValue(file, "general.file_type")
-	if !ok || value.Type != gguf.ValueTypeUint32 {
-		return ""
-	}
-	fileType, ok := value.Data.(uint32)
-	if !ok {
-		return ""
-	}
-	return gguf.FileTypeName(fileType)
-}
-
-func modelMetadataValue(file *gguf.File, key string) (gguf.Value, bool) {
-	if file == nil {
-		return gguf.Value{}, false
-	}
-	if value, ok := file.MetadataValue(key); ok {
-		return value, true
-	}
-	// Parsed GGUF files have index; linear fallback also makes detached
-	// metadata snapshots and unit fixtures behave like parsed files
-	for _, metadata := range file.Metadata {
-		if metadata.Key == key {
-			return metadata.Value, true
-		}
-	}
-	return gguf.Value{}, false
 }

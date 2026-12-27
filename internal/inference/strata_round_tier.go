@@ -316,8 +316,8 @@ func (r heldRunner) strataClose(ctx context.Context, round *strataRound) error {
 	if len(round.tier.open) == 0 {
 		return nil
 	}
-	return r.worker.Do(ctx, func(state *device.State) error {
-		open, err := round.tier.end(strataDeviceResidency{ctx, state, r.rawWeights})
+	return r.worker.Cleanup(func(state *device.State) error {
+		open, err := round.tier.end(strataDeviceResidency{context.WithoutCancel(ctx), state, r.rawWeights})
 		round.swapping = round.swapping || open
 		return err
 	})

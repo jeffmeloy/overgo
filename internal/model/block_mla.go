@@ -8,31 +8,6 @@ import (
 	"overgo/internal/tensor"
 )
 
-func compileRoPEOptions(
-	spec Spec,
-	positions []uint32,
-	width uint32,
-	layout tensor.RoPELayout,
-	factors *tensor.Tensor,
-	yarn bool,
-) tensor.RoPEOptions {
-	options := tensor.RoPEOptions{
-		Layout: layout, Positions: positions, FrequencyFactors: factors,
-		RotaryDimensions: width, FrequencyBase: spec.RopeFrequencyBase,
-		FrequencyScale: spec.ropeFrequencyScale(),
-	}
-	if yarn {
-		options.YaRN, options.OriginalContext = true, spec.OriginalContextLength
-		options.ExtFactor, options.AttentionFactor = spec.YaRNExtFactor, spec.YaRNAttentionFactor
-		options.BetaFast, options.BetaSlow = spec.YaRNBetaFast, spec.YaRNBetaSlow
-	}
-	return options
-}
-
-func applyRoPEPair(builder *tensor.Builder, query, key *tensor.Tensor, options tensor.RoPEOptions) (*tensor.Tensor, *tensor.Tensor) {
-	return builder.RoPEWithOptions(query, options), builder.RoPEWithOptions(key, options)
-}
-
 // buildLatentAttentionMixCached: compressed-query/KV attention.
 func buildLatentAttentionMixCached(
 	builder *tensor.Builder,
@@ -223,7 +198,7 @@ func buildLatentAttentionMixCached(
 	if usesSparseIndexer {
 		attention = builder.SparseAttentionWithOffset(query, cacheKey, cacheValue, topK, attentionScale, true, queryStart)
 	} else {
-		attention = builder.AttentionWithOptions(query, cacheKey, cacheValue, tensor.AttentionOptions{Scale: attentionScale, Causal: true, QueryStart: queryStart})
+		attention = builder.AttentionWithOptions(query, cacheKey, cacheValue, causalAttention(attentionScale, queryStart))
 	}
 	if weights.AttentionVB != nil {
 		attention = builder.GroupedMulMat(weights.AttentionVB, attention)

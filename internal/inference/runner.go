@@ -85,6 +85,8 @@ type preparedModel struct {
 	promptBoundaryTokens int
 	// promptChunkTokens: the most tokens a prompt's read appends a chunk (devicePromptChunkTokens).
 	promptChunkTokens  int
+	properties         modelapi.ModelProperties
+	propertiesOnce     sync.Once
 	modelSignature     [32]byte
 	modelSignatureErr  error
 	modelSignatureOnce sync.Once
@@ -566,7 +568,7 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 	capture *layerInputCapture,
 ) (reference.Value, *KVCache, error) {
 	if _, catalog, ok := r.lookupSingleHeadMTP(); ok && catalog.MTPOnly {
-		return reference.Value{}, nil, fmt.Errorf("inference: %s-only model requires a paired target session", mtpLabel)
+		return reference.Value{}, nil, errors.New("inference: MTP-only model requires a paired target session")
 	}
 	if r.forwardProgram().Session == model.ForwardSessionPairedProjection {
 		return reference.Value{}, nil, errors.New("inference: paired-projection session requires shared target context")

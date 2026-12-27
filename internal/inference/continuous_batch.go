@@ -340,7 +340,7 @@ func (b *ContinuousBatch) stepDeviceLocked(
 }
 
 // Remove: releases one sequence cache.
-func (b *ContinuousBatch) Remove(ctx context.Context, id SequenceID) error {
+func (b *ContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 	if b == nil {
 		return errors.New("inference: continuous batch is nil")
 	}

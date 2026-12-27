@@ -117,7 +117,7 @@ func (d *fakeExpertDevice) available(context.Context) (uint64, error) {
 	return d.freeBytes, nil
 }
 
-func (d *fakeExpertDevice) free(ctx context.Context, pointers []driver.DevicePtr) error {
+func (d *fakeExpertDevice) free(pointers []driver.DevicePtr) error {
 	if d.trackFreeCard {
 		d.mu.Lock()
 		var reclaimed uint64
@@ -127,7 +127,7 @@ func (d *fakeExpertDevice) free(ctx context.Context, pointers []driver.DevicePtr
 		d.freeBytes += reclaimed
 		d.mu.Unlock()
 	}
-	return d.fakeDevice.free(ctx, pointers)
+	return d.fakeDevice.free(pointers)
 }
 
 func newFakeExpertDevice() *fakeExpertDevice {
@@ -739,7 +739,7 @@ func TestExpertResidencyFillsTheCardWhenItFrees(t *testing.T) {
 	const lentBytes = expertSpareSlots * (gateStride + downStride)
 	loan := testcheck.Must(mem.alloc(t.Context(), lentBytes))(t)
 	t.Cleanup(func() {
-		if err := mem.free(context.Background(), []driver.DevicePtr{loan}); err != nil {
+		if err := mem.free([]driver.DevicePtr{loan}); err != nil {
 			t.Error(err)
 		}
 	})

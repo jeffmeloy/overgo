@@ -33,3 +33,43 @@ func readRequiredMetadataFields[T any](
 	}
 	return nil
 }
+
+// MetadataString reads an optional string from a GGUF header or a detached catalog.
+func MetadataString(file *gguf.File, key string) string {
+	value, ok := modelMetadataValue(file, key)
+	if !ok || value.Type != gguf.ValueTypeString {
+		return ""
+	}
+	result, _ := value.Data.(string)
+	return result
+}
+
+// MetadataFileType names the declared GGUF quantization, if present.
+func MetadataFileType(file *gguf.File) string {
+	value, ok := modelMetadataValue(file, "general.file_type")
+	if !ok || value.Type != gguf.ValueTypeUint32 {
+		return ""
+	}
+	fileType, ok := value.Data.(uint32)
+	if !ok {
+		return ""
+	}
+	return gguf.FileTypeName(fileType)
+}
+
+func modelMetadataValue(file *gguf.File, key string) (gguf.Value, bool) {
+	if file == nil {
+		return gguf.Value{}, false
+	}
+	if value, ok := file.MetadataValue(key); ok {
+		return value, true
+	}
+	// Parsed GGUF files have index; linear fallback also makes detached
+	// metadata snapshots and unit fixtures behave like parsed files
+	for _, metadata := range file.Metadata {
+		if metadata.Key == key {
+			return metadata.Value, true
+		}
+	}
+	return gguf.Value{}, false
+}

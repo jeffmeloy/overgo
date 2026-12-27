@@ -12,17 +12,18 @@ import (
 )
 
 // deviceMemory is the device surface a load needs: allocate, copy host bytes
-// in, free. The worker is the only implementation outside tests.
+// in, free. Only allocation and transfer can be cancelled. The worker
+// runs every free as cleanup after ownership has been relinquished.
 type deviceMemory interface {
 	alloc(ctx context.Context, size uint64) (driver.DevicePtr, error)
 	write(ctx context.Context, destination driver.DevicePtr, data []byte) error
-	free(ctx context.Context, pointers []driver.DevicePtr) error
+	free(pointers []driver.DevicePtr) error
 }
 
 // hostMappedMemory is pinned host memory the card maps, which a mapped route places a tensor in.
 type hostMappedMemory interface {
 	hostAlloc(ctx context.Context, size uint64) ([]byte, driver.DevicePtr, error)
-	freeHosted(ctx context.Context, data [][]byte) error
+	freeHosted(data [][]byte) error
 }
 
 type workerMemory struct{ worker *device.Worker }
@@ -38,8 +39,8 @@ func (m workerMemory) hostAlloc(ctx context.Context, size uint64) ([]byte, drive
 	return host, pointer, err
 }
 
-func (m workerMemory) freeHosted(ctx context.Context, data [][]byte) error {
-	return m.worker.Do(ctx, func(state *device.State) error {
+func (m workerMemory) freeHosted(data [][]byte) error {
+	return m.worker.Cleanup(func(state *device.State) error {
 		var errs []error
 		for _, host := range data {
 			errs = append(errs, state.Driver.MemFreeHost(host))
@@ -64,15 +65,9 @@ func (m workerMemory) write(ctx context.Context, destination driver.DevicePtr, d
 	})
 }
 
-func (m workerMemory) free(ctx context.Context, pointers []driver.DevicePtr) error {
-	return m.worker.Do(ctx, func(state *device.State) error {
-		var errs []error
-		for _, pointer := range pointers {
-			if err := state.Driver.MemFree(pointer); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		return errors.Join(errs...)
+func (m workerMemory) free(pointers []driver.DevicePtr) error {
+	return m.worker.Cleanup(func(state *device.State) error {
+		return stateMemory{state}.free(pointers)
 	})
 }
 
@@ -120,7 +115,7 @@ func (s *deviceTensorStore) place(ctx context.Context, info gguf.TensorInfo, dat
 		return err
 	}
 	release := func(err error) error {
-		return errors.Join(err, s.mem.free(context.WithoutCancel(ctx), []driver.DevicePtr{pointer}))
+		return errors.Join(err, s.mem.free([]driver.DevicePtr{pointer}))
 	}
 	if err := s.mem.write(ctx, pointer, data); err != nil {
 		return release(err)
@@ -161,9 +156,9 @@ func (s *deviceTensorStore) Close() error {
 	clear(s.hosted)
 	clear(s.pooled)
 	s.blocks = nil
-	err := s.mem.free(context.Background(), pointers)
+	err := s.mem.free(pointers)
 	if len(hosted) != 0 {
-		err = errors.Join(err, s.mem.(hostMappedMemory).freeHosted(context.Background(), hosted))
+		err = errors.Join(err, s.mem.(hostMappedMemory).freeHosted(hosted))
 	}
 	return err
 }

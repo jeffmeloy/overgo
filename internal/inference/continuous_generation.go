@@ -15,14 +15,15 @@ import (
 
 // ContinuousGenerator: dynamic token-step scheduler.
 type ContinuousGenerator struct {
-	runner  *Runner
-	batch   continuousBatchAPI
-	options modelapi.ContinuousGeneratorOptions
-	ctx     context.Context
-	cancel  context.CancelFunc
-	submit  chan continuousGenerateRequest
-	done    chan struct{}
-	close   sync.Once
+	runner   *Runner
+	batch    continuousBatchAPI
+	options  modelapi.ContinuousGeneratorOptions
+	ctx      context.Context
+	cancel   context.CancelFunc
+	submit   chan continuousGenerateRequest
+	done     chan struct{}
+	close    sync.Once
+	closeErr error // published by closing done
 }
 
 type continuousBatchAPI interface {
@@ -167,12 +168,12 @@ func (g *ContinuousGenerator) Close() error {
 	}
 	g.close.Do(g.cancel)
 	<-g.done
-	return nil
+	return g.closeErr
 }
 
 func (g *ContinuousGenerator) run() {
 	defer close(g.done)
-	defer g.batch.Close()
+	defer func() { g.closeErr = g.batch.Close() }()
 	active := make(map[SequenceID]*continuousGenerateState)
 	stateIDs := make([]SequenceID, 0, g.options.MaxSequences)
 	inputs := make([]SequenceBatchInput, 0, g.options.MaxSequences)
@@ -200,7 +201,9 @@ func (g *ContinuousGenerator) run() {
 		}
 	admitted:
 		if g.ctx.Err() != nil {
-			g.failAll(active, g.ctx.Err())
+			for _, state := range active {
+				g.finish(active, state, continuousGenerateResult{err: g.ctx.Err()})
+			}
 			g.rejectQueued(g.ctx.Err())
 			return
 		}
@@ -210,9 +213,7 @@ func (g *ContinuousGenerator) run() {
 		for _, id := range stateIDs {
 			state := active[id]
 			if err := state.request.ctx.Err(); err != nil {
-				_ = g.batch.Remove(context.Background(), id)
-				g.respond(state, continuousGenerateResult{err: err})
-				delete(active, id)
+				g.finish(active, state, continuousGenerateResult{err: err})
 				continue
 			}
 			tokens := state.ids
@@ -245,7 +246,9 @@ func (g *ContinuousGenerator) run() {
 			outputs, err = g.batch.Step(g.ctx, inputs)
 		}
 		if err != nil {
-			g.failStates(active, stepping, err)
+			for _, state := range stepping {
+				g.finish(active, state, continuousGenerateResult{err: err})
+			}
 			continue
 		}
 		for index, output := range outputs {
@@ -255,7 +258,7 @@ func (g *ContinuousGenerator) run() {
 				if callback := state.request.options.OnPromptEvaluated; callback != nil {
 					finished, err := processmeasure.Counter()
 					if err != nil {
-						g.failStates(active, []*continuousGenerateState{state}, err)
+						g.finish(active, state, continuousGenerateResult{err: err})
 						continue
 					}
 					callback(modelapi.PromptEvaluation{
@@ -275,9 +278,7 @@ func (g *ContinuousGenerator) run() {
 			if !complete {
 				continue
 			}
-			_ = g.batch.Remove(context.Background(), state.id)
-			delete(active, state.id)
-			g.respond(state, result)
+			g.finish(active, state, result)
 		}
 	}
 }
@@ -415,29 +416,6 @@ func sortedContinuousStateIDs(
 	return ids
 }
 
-func (g *ContinuousGenerator) failStates(
-	active map[SequenceID]*continuousGenerateState,
-	states []*continuousGenerateState,
-	err error,
-) {
-	for _, state := range states {
-		_ = g.batch.Remove(context.Background(), state.id)
-		delete(active, state.id)
-		g.respond(state, continuousGenerateResult{err: err})
-	}
-}
-
-func (g *ContinuousGenerator) failAll(
-	active map[SequenceID]*continuousGenerateState,
-	err error,
-) {
-	states := make([]*continuousGenerateState, 0, len(active))
-	for _, state := range active {
-		states = append(states, state)
-	}
-	g.failStates(active, states, err)
-}
-
 func (g *ContinuousGenerator) rejectQueued(err error) {
 	for {
 		select {
@@ -449,12 +427,14 @@ func (g *ContinuousGenerator) rejectQueued(err error) {
 	}
 }
 
-func (g *ContinuousGenerator) respond(
-	state *continuousGenerateState,
-	result continuousGenerateResult,
-) {
-	select {
-	case state.request.response <- result:
-	default:
+// A successful first step commits the sequence. Release it before replying,
+// even when the request stopped waiting or the scheduler is shutting down.
+func (g *ContinuousGenerator) finish(active map[SequenceID]*continuousGenerateState, state *continuousGenerateState, result continuousGenerateResult) {
+	if state.evaluated {
+		if err := g.batch.Remove(context.Background(), state.id); err != nil {
+			result.err = errors.Join(result.err, err)
+		}
 	}
+	delete(active, state.id)
+	state.request.response <- result
 }

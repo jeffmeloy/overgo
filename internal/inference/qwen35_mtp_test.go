@@ -87,11 +87,11 @@ func TestSingleHeadMTPRequiresCompiledCatalog(t *testing.T) {
 		weights: model.Weights{SingleCatalogDraft: &model.SingleDraftWeights{}}},
 	}
 	runner = attachFixtureProgram(runner)
-	if _, _, err := runner.singleHeadMTP(); err != nil {
-		t.Fatal(err)
+	if _, _, ok := runner.lookupSingleHeadMTP(); !ok {
+		t.Fatal("missing single-head catalog")
 	}
 	runner.weights.SingleCatalogDraft = nil
-	if _, _, err := runner.singleHeadMTP(); err == nil {
+	if _, _, ok := runner.lookupSingleHeadMTP(); ok {
 		t.Fatal("missing Qwen3.5 MTP metadata was accepted")
 	}
 }

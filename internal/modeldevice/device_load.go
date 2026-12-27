@@ -218,14 +218,14 @@ type heldTensor struct {
 }
 
 // free frees the upload: a mapped tensor's host bytes, another's card allocation; a pooled one's block frees it.
-func (h heldTensor) free(ctx context.Context) error {
+func (h heldTensor) free() error {
 	switch {
 	case h.pooled:
 		return nil
 	case h.host != nil:
-		return h.store.mem.(hostMappedMemory).freeHosted(ctx, [][]byte{h.host})
+		return h.store.mem.(hostMappedMemory).freeHosted([][]byte{h.host})
 	}
-	return h.store.mem.free(ctx, []driver.DevicePtr{h.value.Pointer})
+	return h.store.mem.free([]driver.DevicePtr{h.value.Pointer})
 }
 
 // heldBlock is the one card allocation a load makes for a store's tensors, no store has adopted yet.
@@ -705,10 +705,10 @@ func (r *loadRun) publish(ctx context.Context) error {
 func (r *loadRun) release() error {
 	var errs []error
 	for _, upload := range r.held {
-		errs = append(errs, upload.free(context.Background()))
+		errs = append(errs, upload.free())
 	}
 	for _, pool := range r.pools {
-		errs = append(errs, pool.store.mem.free(context.Background(), []driver.DevicePtr{pool.pointer}))
+		errs = append(errs, pool.store.mem.free([]driver.DevicePtr{pool.pointer}))
 	}
 	r.held, r.pools = nil, nil
 	if residency := r.experts; residency != nil {

@@ -55,8 +55,8 @@ func (r xmemRecord) probe(ctx context.Context, out io.Writer, m liveMemory, dir 
 		}
 	}
 	fmt.Fprintf(out, "load %s\n", time.Since(start))
-	width := int(runner.Spec().EmbeddingLength)
-	cols := int(runner.Spec().VocabularySize)
+	spec := runner.Spec()
+	width, cols := int(spec.EmbeddingLength), int(spec.VocabularySize)
 	if width != len(data["hidden_norm"]) || cols != 248320 {
 		return nil, errors.New("xmemtransfer: unexpected model shape")
 	}

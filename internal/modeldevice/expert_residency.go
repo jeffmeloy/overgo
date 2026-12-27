@@ -577,7 +577,7 @@ func (w *DeviceWeights) HomeExperts(ctx context.Context, state *device.State) (E
 func (c *expertResidency) home(ctx context.Context, budget uint64) (ExpertHomes, error) {
 	// Copies in flight land first: a promoted expert keeps the copy it was promoted from.
 	if err := c.land(ctx, true); err != nil {
-		return ExpertHomes{}, errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return ExpertHomes{}, c.publishAfterFailure(ctx, err)
 	}
 	var homes ExpertHomes
 	var keys []expertKey
@@ -1035,7 +1035,7 @@ func (w *DeviceWeights) SettleExpertCopies(ctx context.Context, state *device.St
 	}
 	c := w.experts
 	if err := c.start(ctx); err != nil {
-		return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return c.publishAfterFailure(ctx, err)
 	}
 	if len(c.promoting) == 0 {
 		return nil
@@ -1068,7 +1068,7 @@ func (w *DeviceWeights) RefillExperts(ctx context.Context, state *device.State) 
 		return 0, nil
 	}
 	if err := c.spare(ctx, keys); err != nil {
-		return 0, errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return 0, c.publishAfterFailure(ctx, err)
 	}
 	queued := 0
 	for _, key := range keys {
@@ -1084,7 +1084,7 @@ func (w *DeviceWeights) RefillExperts(ctx context.Context, state *device.State) 
 		queued++
 	}
 	if err := c.start(ctx); err != nil {
-		return queued, errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return queued, c.publishAfterFailure(ctx, err)
 	}
 	return queued, c.publish(ctx)
 }
@@ -1118,7 +1118,7 @@ func (w *DeviceWeights) StartExpertCopies(ctx context.Context, state *device.Sta
 func (c *expertResidency) advance(ctx context.Context, prompt bool) error {
 	prompt = prompt || c.tiered
 	if err := c.land(ctx, true); err != nil {
-		return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return c.publishAfterFailure(ctx, err)
 	}
 	if c.probing {
 		clear(c.routed)
@@ -1180,12 +1180,12 @@ func (c *expertResidency) advance(ctx context.Context, prompt bool) error {
 	}
 	missed = admitMisses(missed)
 	if err := c.spare(ctx, missed); err != nil {
-		return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+		return c.publishAfterFailure(ctx, err)
 	}
 	for _, key := range missed {
 		if err := c.promote(ctx, key); err != nil {
 			// The tables still name where each expert's bytes are.
-			return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+			return c.publishAfterFailure(ctx, err)
 		}
 	}
 	return c.publish(ctx)
@@ -1381,6 +1381,12 @@ func (c *expertResidency) demote(entry *list.Element) {
 	bank := key.bank
 	c.classes[bank.stride].order.Remove(entry)
 	c.placeOnHost(bank.blob, key.index, bank.home[key.index])
+}
+
+// A failed move can leave earlier moves to publish. Complete those writes
+// even if cancellation stopped the move, before another request sees the tables.
+func (c *expertResidency) publishAfterFailure(ctx context.Context, err error) error {
+	return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
 }
 
 // publish writes the tables whose experts moved as one copy, from the first such table through the last: the tables
@@ -1671,7 +1677,7 @@ func (c *expertResidency) drop(ctx context.Context, leaves func(expertChunk) boo
 				continue
 			}
 			if err := c.mem.copyOnCard(ctx, slot, key.bank.pointers[key.index], key.bank.blob.bytes); err != nil {
-				return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+				return c.publishAfterFailure(ctx, err)
 			}
 			if victim != nil {
 				out(victim)
@@ -1687,7 +1693,7 @@ func (c *expertResidency) drop(ctx context.Context, leaves func(expertChunk) boo
 			keys[at] = entry.Value.(*residentExpert).key
 		}
 		if err := c.giveCopies(ctx, keys); err != nil {
-			return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+			return c.publishAfterFailure(ctx, err)
 		}
 		for _, entry := range leavingAlone {
 			out(entry)
@@ -1709,7 +1715,7 @@ func (c *expertResidency) drop(ctx context.Context, leaves func(expertChunk) boo
 	if len(freed) == 0 {
 		return nil
 	}
-	return c.mem.free(ctx, freed)
+	return c.mem.free(freed)
 }
 
 // coldestFirst is the first k of entries a stable sort by colder gives, in that order. A reclaim that moves fewer
@@ -1859,12 +1865,12 @@ func (c *expertResidency) close() error {
 	}
 	for _, chunk := range c.cards {
 		if chunk.lent == nil {
-			errs = append(errs, c.mem.free(context.Background(), []driver.DevicePtr{chunk.pointer}))
+			errs = append(errs, c.mem.free([]driver.DevicePtr{chunk.pointer}))
 		}
 	}
 	for _, pointer := range []driver.DevicePtr{c.tables, c.onHostFlags, c.resident} {
 		if pointer != 0 {
-			errs = append(errs, c.mem.free(context.Background(), []driver.DevicePtr{pointer}))
+			errs = append(errs, c.mem.free([]driver.DevicePtr{pointer}))
 		}
 	}
 	for _, host := range c.pinned {
@@ -1897,10 +1903,12 @@ func (m stateMemory) write(ctx context.Context, pointer driver.DevicePtr, data [
 	}
 	return m.state.Driver.MemcpyHtoD(pointer, data)
 }
-func (m stateMemory) free(_ context.Context, pointers []driver.DevicePtr) error {
+func (m stateMemory) free(pointers []driver.DevicePtr) error {
 	var errs []error
 	for _, pointer := range pointers {
-		errs = append(errs, m.state.Driver.MemFree(pointer))
+		if err := m.state.Driver.MemFree(pointer); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -52,7 +52,7 @@ func (r *Runner) deviceSpeculationReady(options modelapi.GenerateOptions) bool {
 		!r.hasPreloadedWeights() {
 		return false
 	}
-	if r.hyperDraft != nil || r.hasNextNMTP() {
+	if r.hyperDraft != nil {
 		return true
 	}
 	_, catalog, ok := r.lookupSingleHeadMTP()
@@ -315,23 +315,16 @@ func (r *Runner) newDeviceMTPSessionLocked(
 	hidden reference.Value,
 	position uint32,
 ) (*MTPSession, error) {
-	var err error
 	session := &MTPSession{
-		PendingHidden: hidden, MTPStart: position, Position: position, deviceTrunk: true,
+		PendingHidden: hidden, MTPStart: position, Position: position,
 	}
-	switch {
-	case r.hyperDraft != nil:
+	if r.hyperDraft != nil {
 		// A hyper draft's cell sits at its streams' position, one before the token they selected; the draft step checks the streams.
 		if position == 0 {
 			return nil, errors.New("inference: hyper-connection draft seed has no position")
 		}
 		session.MTPStart, session.Position = position-1, position-1
-	case r.hasNextNMTP():
-		err = r.validateNextNMTPSession(session)
-	default:
-		err = r.validateMTPSession(session)
-	}
-	if err != nil {
+	} else if _, _, err := r.mtpProgram(session); err != nil {
 		return nil, err
 	}
 	return session, nil
@@ -347,11 +340,7 @@ func (r heldRunner) draftDeviceTokenLocked(
 	if r.hyperDraft != nil {
 		return r.advanceHyperDraftLocked(ctx, tokenID, session)
 	}
-	advance := r.advanceMTPLocked
-	if r.hasNextNMTP() {
-		advance = r.advanceNextNMTPLocked
-	}
-	logits, next, err := advance(ctx, tokenID, session)
+	logits, next, err := r.advanceMTPLocked(ctx, tokenID, session)
 	if err != nil {
 		return 0, nil, err
 	}

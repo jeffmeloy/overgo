@@ -37,11 +37,9 @@ func buildPairedCausalProjectionMixCached(
 	query := builder.Reshape(builder.MulMat(weights.AttentionQ, input), uint64(spec.KeyLength), uint64(spec.HeadCount), tokens)
 	key := builder.Reshape(builder.MulMat(weights.AttentionK, input), uint64(spec.KeyLength), uint64(spec.HeadCountKV), tokens)
 	value := builder.Reshape(builder.MulMat(weights.AttentionV, input), uint64(spec.ValueLength), uint64(spec.HeadCountKV), tokens)
-	query, key = applyRoPEPairWithOptions(builder, query, key, tensor.RoPEOptions{
-		Layout: tensor.RoPELayoutNormal, Positions: positions,
-		FrequencyFactors: weights.RopeFactors, RotaryDimensions: spec.RopeDimensionCount,
-		FrequencyBase: spec.RopeFrequencyBase, FrequencyScale: spec.ropeFrequencyScale(),
-	})
+	query, key = applyRoPEPair(builder, query, key, compileRoPEOptions(
+		spec, positions, spec.RopeDimensionCount, tensor.RoPELayoutNormal, weights.RopeFactors, false,
+	))
 	cacheKey, cacheValue := key, value
 	var queryStart uint32
 	if pastKey != nil {
@@ -58,10 +56,8 @@ func buildPairedCausalProjectionMixCached(
 		cacheKey = builder.WriteCache(pastKey, key, keyAxis, cacheWrite)
 		cacheValue = builder.WriteCache(pastValue, value, valueAxis, cacheWrite)
 	}
-	attention := builder.AttentionWithOptions(query, cacheKey, cacheValue, tensor.AttentionOptions{
-		Scale: float32(1 / math.Sqrt(float64(spec.KeyLength))), Causal: true,
-		QueryStart: queryStart,
-	})
+	scale := float32(1 / math.Sqrt(float64(spec.KeyLength)))
+	attention := builder.AttentionWithOptions(query, cacheKey, cacheValue, causalAttention(scale, queryStart))
 	attention = builder.Reshape(attention, uint64(spec.HeadCount)*uint64(spec.ValueLength), tokens)
 	attention = builder.MulMat(weights.AttentionOutput, attention)
 	if err := builder.Err(); err != nil {

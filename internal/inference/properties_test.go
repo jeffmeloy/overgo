@@ -98,11 +98,16 @@ func TestModelPropertyCountsRejectOverflow(t *testing.T) {
 		Shape:      [gguf.MaxDimensions]uint64{1},
 		Size:       1,
 	}}}
-	if modelParameterCount(file) != 0 {
-		t.Fatal("overflowing parameter count was accepted")
-	}
-	if modelTensorBytes(file) != 0 {
-		t.Fatal("overflowing tensor byte count was accepted")
+	for _, test := range []struct{ shape, size, parameters, bytes uint64 }{
+		{^uint64(0), ^uint64(0), 0, 0},
+		{^uint64(0), 2, 0, 3},
+		{2, ^uint64(0), 3, 0},
+	} {
+		file.Tensors[0].Shape[0], file.Tensors[0].Size = test.shape, test.size
+		got := (&Runner{preparedModel: preparedModel{file: file}}).ModelProperties()
+		if got.ParameterCount != test.parameters || got.ModelSize != test.bytes {
+			t.Fatalf("counts for %+v = %d, %d", test, got.ParameterCount, got.ModelSize)
+		}
 	}
 	// A tensor whose own element count overflows is one gguf's reader refuses, so a read model never holds one.
 	defer func() {
@@ -110,5 +115,6 @@ func TestModelPropertyCountsRejectOverflow(t *testing.T) {
 			t.Fatal("a tensor without an element count was counted")
 		}
 	}()
-	modelParameterCount(&gguf.File{Tensors: []gguf.TensorInfo{{Dimensions: 2, Shape: [gguf.MaxDimensions]uint64{^uint64(0), 2}}}})
+	file.Tensors[0] = gguf.TensorInfo{Dimensions: 2, Shape: [gguf.MaxDimensions]uint64{^uint64(0), 2}}
+	(&Runner{preparedModel: preparedModel{file: file}}).ModelProperties()
 }

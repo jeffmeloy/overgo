@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"overgo/internal/model"
 	"overgo/internal/modelapi"
 )
 
@@ -17,9 +18,9 @@ func (r *Runner) ParseChatOutput(
 }
 
 func (r *Runner) chatTemplateSource(tools []modelapi.ChatTool) string {
-	source := metadataString(r.file, "tokenizer.chat_template")
+	source := model.MetadataString(r.file, "tokenizer.chat_template")
 	if len(tools) != 0 {
-		if toolSource := metadataString(
+		if toolSource := model.MetadataString(
 			r.file,
 			"tokenizer.chat_template.tool_use",
 		); toolSource != "" {

@@ -57,11 +57,9 @@ func buildBidirectionalEncoderAttentionMix(
 	key = builder.Reshape(key, uint64(spec.KeyLength), uint64(spec.HeadCountKV), tokens)
 	value = builder.Reshape(value, uint64(spec.ValueLength), uint64(spec.HeadCountKV), tokens)
 	if encoder.usesRoPE() {
-		query, key = applyRoPEPairWithOptions(builder, query, key, tensor.RoPEOptions{
-			Layout: tensor.RoPELayoutNeoX, Positions: positions,
-			RotaryDimensions: spec.RopeDimensionCount,
-			FrequencyBase:    spec.RopeFrequencyBase, FrequencyScale: spec.ropeFrequencyScale(),
-		})
+		query, key = applyRoPEPair(builder, query, key, compileRoPEOptions(
+			spec, positions, spec.RopeDimensionCount, tensor.RoPELayoutNeoX, nil, false,
+		))
 	}
 	attentionScale := hostmath.InvSqrt32(uint64(spec.KeyLength))
 	attentionOptions := tensor.AttentionOptions{Scale: attentionScale}
@@ -161,6 +159,19 @@ func buildEncoderFeedForwardMix(
 	return feedForward, nil
 }
 
+// The two sliding encoders share the rotation and mask. Only the fused
+// projection scales attention here. The normalized one scales the query first.
+func (s Spec) encoderOptions(positions []uint32, sliding bool, scale float32) (tensor.RoPEOptions, tensor.AttentionOptions) {
+	rope := compileRoPEOptions(s, positions, s.RopeDimensionCount, tensor.RoPELayoutNeoX, nil, false)
+	attention := tensor.AttentionOptions{Scale: scale}
+	if sliding {
+		rope.FrequencyBase = s.RopeFrequencySWA
+		attention.SymmetricWindow = true
+		attention.Window = s.SlidingWindow
+	}
+	return rope, attention
+}
+
 func buildBidirectionalFusedQKVMix(
 	builder *tensor.Builder,
 	input *tensor.Tensor,
@@ -213,21 +224,8 @@ func buildBidirectionalFusedQKVMix(
 	query = builder.Reshape(query, uint64(spec.KeyLength), uint64(spec.HeadCount), tokens)
 	key = builder.Reshape(key, uint64(spec.KeyLength), uint64(spec.HeadCountKV), tokens)
 	value = builder.Reshape(value, uint64(spec.ValueLength), uint64(spec.HeadCountKV), tokens)
-	frequencyBase := spec.RopeFrequencyBase
-	if plan.Sliding {
-		frequencyBase = spec.RopeFrequencySWA
-	}
-	query, key = applyRoPEPairWithOptions(builder, query, key, tensor.RoPEOptions{
-		Layout: tensor.RoPELayoutNeoX, Positions: positions,
-		RotaryDimensions: spec.RopeDimensionCount,
-		FrequencyBase:    frequencyBase, FrequencyScale: spec.ropeFrequencyScale(),
-	})
-	attentionScale := hostmath.InvSqrt32(uint64(spec.KeyLength))
-	attentionOptions := tensor.AttentionOptions{Scale: attentionScale}
-	if plan.Sliding {
-		attentionOptions.SymmetricWindow = true
-		attentionOptions.Window = spec.SlidingWindow
-	}
+	rope, attentionOptions := spec.encoderOptions(positions, plan.Sliding, hostmath.InvSqrt32(uint64(spec.KeyLength)))
+	query, key = applyRoPEPair(builder, query, key, rope)
 	attention := builder.AttentionWithOptions(query, key, value, attentionOptions)
 	attention = builder.Reshape(attention, width, tokens)
 	attention = builder.MulMat(weights.AttentionOutput, attention)
@@ -291,21 +289,9 @@ func buildBidirectionalQKNormMix(
 	value = builder.Reshape(value, uint64(spec.ValueLength), kvHeadCount, tokens)
 	query = builder.WeightedRMSNorm(query, weights.AttentionQNorm, spec.RMSNormEpsilon)
 	key = builder.WeightedRMSNorm(key, weights.AttentionKNorm, spec.RMSNormEpsilon)
-	frequencyBase := spec.RopeFrequencyBase
-	if plan.Sliding {
-		frequencyBase = spec.RopeFrequencySWA
-	}
-	query, key = applyRoPEPairWithOptions(builder, query, key, tensor.RoPEOptions{
-		Layout: tensor.RoPELayoutNeoX, Positions: positions,
-		RotaryDimensions: spec.RopeDimensionCount,
-		FrequencyBase:    frequencyBase, FrequencyScale: spec.ropeFrequencyScale(),
-	})
+	rope, attentionOptions := spec.encoderOptions(positions, plan.Sliding, tensor.UnitScale)
+	query, key = applyRoPEPair(builder, query, key, rope)
 	query = builder.Scale(query, hostmath.InvSqrt32(uint64(spec.KeyLength)))
-	attentionOptions := tensor.AttentionOptions{Scale: tensor.UnitScale}
-	if plan.Sliding {
-		attentionOptions.SymmetricWindow = true
-		attentionOptions.Window = spec.SlidingWindow
-	}
 	attention := builder.AttentionWithOptions(query, key, value, attentionOptions)
 	attention = builder.Reshape(attention, headCount*uint64(spec.ValueLength), tokens)
 	attention = builder.MulMat(weights.AttentionOutput, attention)
@@ -366,8 +352,7 @@ func buildCausalPostQKNormMixCached(
 	query = builder.Reshape(query, uint64(spec.KeyLength), headCount, tokens)
 	key = builder.Reshape(key, uint64(spec.KeyLength), kvHeadCount, tokens)
 	value = builder.Reshape(value, uint64(spec.ValueLength), kvHeadCount, tokens)
-	query = builder.RoPEWithOptions(query, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: spec.RopeDimensionCount, FrequencyBase: spec.RopeFrequencyBase, FrequencyScale: tensor.UnitFrequencyScale})
-	key = builder.RoPEWithOptions(key, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: spec.RopeDimensionCount, FrequencyBase: spec.RopeFrequencyBase, FrequencyScale: tensor.UnitFrequencyScale})
+	query, key = applyRoPEPair(builder, query, key, spec.unitRoPE(positions, nil))
 	query = builder.WeightedRMSNorm(query, weights.AttentionQNorm, spec.RMSNormEpsilon)
 	key = builder.RMSNorm(key, spec.RMSNormEpsilon)
 
@@ -385,7 +370,7 @@ func buildCausalPostQKNormMixCached(
 		cacheValue = builder.Concat(pastValue, value, valueAxis)
 	}
 	attention := builder.AttentionWithOptions(
-		query, cacheKey, cacheValue, tensor.AttentionOptions{Scale: hostmath.InvSqrt32(uint64(spec.KeyLength)), Causal: true, QueryStart: queryStart})
+		query, cacheKey, cacheValue, causalAttention(hostmath.InvSqrt32(uint64(spec.KeyLength)), queryStart))
 
 	attention = builder.Reshape(attention, headCount*uint64(spec.ValueLength), tokens)
 	attention = builder.MulMat(weights.AttentionOutput, attention)
@@ -481,14 +466,9 @@ func buildRelativeSelfAttentionMix(
 		cacheKey = builder.Concat(pastKey, key, keyAxis)
 		cacheValue = builder.Concat(pastValue, value, valueAxis)
 	}
-	var attention *tensor.Tensor
-	if causal {
-		attention = builder.AttentionWithOptions(
-			query, cacheKey, cacheValue, tensor.AttentionOptions{Bias: weights.AttentionRelativeBias, Scale: tensor.UnitScale, Causal: true, QueryStart: queryStart})
-
-	} else {
-		attention = builder.AttentionWithOptions(query, cacheKey, cacheValue, tensor.AttentionOptions{Bias: weights.AttentionRelativeBias, Scale: tensor.UnitScale, RelativeBidirectional: true})
-	}
+	attention := builder.AttentionWithOptions(query, cacheKey, cacheValue, tensor.AttentionOptions{
+		Bias: weights.AttentionRelativeBias, Scale: tensor.UnitScale, Causal: causal, QueryStart: queryStart, RelativeBidirectional: !causal,
+	})
 	attention = builder.Reshape(attention, uint64(spec.HeadCount)*uint64(spec.ValueLength), tokens)
 	result := DenseBlockResult{Output: builder.MulMat(weights.AttentionOutput, attention)}
 	if causal {

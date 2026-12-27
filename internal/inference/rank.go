@@ -28,7 +28,7 @@ func (r *Runner) RankPair(
 	if r == nil || r.vocab == nil {
 		return modelapi.RankResult{}, errRunnerNil
 	}
-	prompt := metadataString(r.file, "tokenizer.chat_template.rerank")
+	prompt := model.MetadataString(r.file, "tokenizer.chat_template.rerank")
 	if prompt != "" {
 		ids, err := r.vocab.Encode(rankTemplatePrompt(prompt, query, document), tokenizer.EncodeOptions{
 			ParseSpecial: true,

@@ -625,11 +625,12 @@ func (p CompiledLayerProgram) BuildActivationProjection(
 	laurel = builder.Add(laurel, normalized)
 	query := builder.Reshape(builder.MulMat(weights.AttentionQ, normalized), keyLength, headCount, tokens)
 	query = builder.WeightedRMSNorm(query, weights.AttentionQNorm, spec.RMSNormEpsilon)
-	frequencyBase := spec.RopeFrequencyBase
+	rope := spec.unitRoPE(positions, nil)
+	rope.RotaryDimensions = spec.LayerRopeDimensionCount(layerIndex)
 	if p.plan.Sliding {
-		frequencyBase = spec.RopeFrequencySWA
+		rope.FrequencyBase = spec.RopeFrequencySWA
 	}
-	query = builder.RoPEWithOptions(query, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: spec.LayerRopeDimensionCount(layerIndex), FrequencyBase: frequencyBase, FrequencyScale: tensor.UnitFrequencyScale})
+	query = builder.RoPEWithOptions(query, rope)
 	cacheKey, cacheValue := pastKey, pastValue
 	var queryStart uint32
 	if p.plan.HasKV {
@@ -637,7 +638,7 @@ func (p CompiledLayerProgram) BuildActivationProjection(
 		value := builder.Reshape(builder.MulMat(weights.AttentionV, normalized), valueLength, kvHeadCount, tokens)
 		key = builder.WeightedRMSNorm(key, weights.AttentionKNorm, spec.RMSNormEpsilon)
 		value = builder.RMSNorm(value, spec.RMSNormEpsilon)
-		key = builder.RoPEWithOptions(key, tensor.RoPEOptions{Layout: tensor.RoPELayoutNeoX, Positions: positions, RotaryDimensions: spec.LayerRopeDimensionCount(layerIndex), FrequencyBase: frequencyBase, FrequencyScale: tensor.UnitFrequencyScale})
+		key = builder.RoPEWithOptions(key, rope)
 		cacheKey, cacheValue = key, value
 		if pastKey != nil {
 			pastTokens, cacheAxis, keyOK := tensor.TrailingExtent(pastKey.Shape, keyLength, kvHeadCount)
@@ -657,16 +658,13 @@ func (p CompiledLayerProgram) BuildActivationProjection(
 		}
 		queryStart = uint32(pastTokens - tokens)
 	}
-	var attention *tensor.Tensor
-	attentionScale := spec.resolvedAttentionScale(keyLength)
-	query = builder.Scale(query, attentionScale)
+	query = builder.Scale(query, spec.resolvedAttentionScale(keyLength))
+	options := causalAttention(tensor.UnitScale, queryStart)
+	options.TensorCores = spec.Profile().Runtime.PromptTensorCores
 	if p.plan.Sliding {
-		attention = builder.AttentionWithOptions(
-			query, cacheKey, cacheValue, tensor.AttentionOptions{Scale: tensor.UnitScale, Causal: true, QueryStart: queryStart, Window: spec.SlidingWindow, TensorCores: spec.Profile().Runtime.PromptTensorCores})
-
-	} else {
-		attention = builder.AttentionWithOptions(query, cacheKey, cacheValue, tensor.AttentionOptions{Scale: tensor.UnitScale, Causal: true, QueryStart: queryStart, TensorCores: spec.Profile().Runtime.PromptTensorCores})
+		options.Window = spec.SlidingWindow
 	}
+	attention := builder.AttentionWithOptions(query, cacheKey, cacheValue, options)
 	attention = builder.MulMat(weights.AttentionOutput, builder.Reshape(attention, headCount*valueLength, tokens))
 	attention = builder.WeightedRMSNorm(attention, weights.AttentionPostNorm, spec.RMSNormEpsilon)
 	residual := builder.Scale(builder.Add(builder.Add(input, attention), laurel), spec.Profile().Runtime.ActivationResidualScale)

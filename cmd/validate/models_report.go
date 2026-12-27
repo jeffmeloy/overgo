@@ -19,6 +19,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
+	"overgo/internal/model"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -288,15 +289,7 @@ func ggufPrototype(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
-	for _, item := range file.Metadata {
-		if item.Key == "general.architecture" {
-			if value, ok := item.Value.Data.(string); ok {
-				return value, nil
-			}
-		}
-	}
-	return "", nil
+	return model.MetadataString(file, "general.architecture"), file.Close()
 }
 
 // strongestClaims reduces one specification to a single claim per

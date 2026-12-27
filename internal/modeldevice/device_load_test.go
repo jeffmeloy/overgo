@@ -80,7 +80,7 @@ func (d *fakeDevice) write(_ context.Context, destination driver.DevicePtr, data
 	return fmt.Errorf("write of %d bytes at %#x leaves every allocation", len(data), uint64(destination))
 }
 
-func (d *fakeDevice) free(_ context.Context, pointers []driver.DevicePtr) error {
+func (d *fakeDevice) free(pointers []driver.DevicePtr) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var errs []error
@@ -568,7 +568,7 @@ func (d *mappingDevice) hostAlloc(_ context.Context, size uint64) ([]byte, drive
 	return host, pointer, nil
 }
 
-func (d *mappingDevice) freeHosted(_ context.Context, data [][]byte) error {
+func (d *mappingDevice) freeHosted(data [][]byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, host := range data {

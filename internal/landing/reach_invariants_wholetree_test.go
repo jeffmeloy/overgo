@@ -100,6 +100,13 @@ func InvariantCycles(t *testing.T) []CycleLane {
 func TestReachInvariants(t *testing.T) {
 	t.Parallel()
 	repo := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
+	// The document census and lane builds read the same checkout independently.
+	// readers keeps both the census and its error for the assertions below.
+	readers := checkoutCensus(repo)
+	var censusWork sync.WaitGroup
+	censusWork.Go(func() { readers() })
+	defer censusWork.Wait()
+
 	// A saved comparison alone can never qualify a changed renderer.
 	archives := map[string]bool{}
 	for _, pair := range stillDraws {
@@ -139,6 +146,7 @@ func TestReachInvariants(t *testing.T) {
 	// alone holds none of them and no row would hold an edit off it. The gate's are those it runs, the cycle's those the
 	// re-test runs.
 	everyLane := testcheck.Must(invariantLanes())(t)
+	lookup := testcheck.Must(discoverBuilds(repo, everyLane...))(t)
 	gates := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return !candidate.gateOnly })
 	cycles := slices.DeleteFunc(slices.Clone(everyLane), func(candidate lane) bool { return candidate.gateOnly })
 	for _, name := range slices.Concat(servingLanes, kernelLanes, hostOnlyLanes) {
@@ -182,8 +190,6 @@ func TestReachInvariants(t *testing.T) {
 		{"docs/verification/exact-pins/adaptiveparity.json", slices.Concat(servingLanes, kernelLanes), false, "models", "LiveEdit reads its own pins without running other users of the recorder"},
 		{"fixtures/rae/raw/decoder_latent.f32le", servingLanes, false, "models", "a manifest-named golden tensor reaches only the models lane that tests its manifest, never a serving lane via a bare word (SQA-544, SQA-549)"},
 	}
-	// One census of what reads each document serves both tables, as one landing's serves its stages.
-	readers := checkoutCensus(repo)
 	for _, document := range testcheck.Must(readers())(t).documents {
 		switch {
 		case strings.HasPrefix(document.Path, "assets/"):
@@ -218,7 +224,6 @@ func TestReachInvariants(t *testing.T) {
 		t.Errorf("unexpected dataset fixture readers: %v", dataset.Production)
 	}
 	provenReadersComplete(t, repo, readers)
-	lookup := testcheck.Must(discoverBuilds(repo, everyLane...))(t)
 	reaches := func(candidate lane, paths []string) reach { return lookup(readers, candidate, paths) }
 	// The -test listing includes dependencies imported only by test files.
 	// An independent production build keeps that distinction observable.

@@ -12,18 +12,6 @@
       "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
       "steps": [
         {
-          "id": "whole-tree",
-          "title": "Replay whole-tree checks only when every relevant input is unchanged and prove equivalence.",
-          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/validate",
-            "cmd/loop"
-          ],
-          "rationale": "Measure ReachInvariants, restoration, unrelated-commit reuse and diffusion credit on matching trees. Narrow only with full replay agreement on affected packages, generated files, data, build flags, toolchain, shared helpers and stale maps. Prove planted failures still fail. Keep broad execution on uncertainty. Rely on Go cache inputs for simple file readers. Keep mechanical checks in landing and test behavior at the consumer elsewhere."
-        },
-        {
           "id": "validation-width",
           "title": "Reduce validate rebuilds only if lane scheduling still dominates after scratch and README fixes.",
           "verify": "go test -count=1 ./internal/landing -run '^TestLaneSelectionUsesSharedScheduling$'",

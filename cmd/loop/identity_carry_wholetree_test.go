@@ -176,6 +176,12 @@ func TestMeasurementRunsNoCaseAgainAfterAnUnrelatedCommit(t *testing.T) {
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		testcheck.NoError(t, os.WriteFile(path, content, 0o644))
 	}
+	// Git lists the files in a child process. Let go test also see the
+	// directories so a new source invalidates the pass, even when only
+	// the stand-in builds it and the previous run never opened it.
+	for _, name := range carryTree {
+		testcheck.NoError(t, filepath.WalkDir(filepath.Join(root, name), func(_ string, _ os.DirEntry, err error) error { return err }))
+	}
 	// The files a commit of this tree would hold, without its tests, which no build of a command reads.
 	listed := gitFixture(t, root, append([]string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, carryTree...)...)
 	var thought string

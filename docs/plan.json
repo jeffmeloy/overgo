@@ -12,17 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "bundles",
-          "title": "Resolve the two pinned Kandinsky GGUF bundles with the existing Go artifact and tensor readers.",
-          "verify": "go test -count=1 ./internal/modelartifact -run '^TestKandinskySuperResolutionBundles$'",
-          "files": [
-            "internal/modelartifact",
-            "internal/gguf",
-            "internal/mediacapability"
-          ],
-          "rationale": "Pin https://github.com/kandinskylab/kandinsky-image-sr at f8119222e190be41486adda7c5153751c198ff39 and https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF at 0bbbd2f4d6bdd2bb80b8c5151a0a95ab7b05023c. Pin https://github.com/kandinskylab/kandinsky-video-sr at 7bbb6024f9a06b34d40103fc11df562a96e2c03f and https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF at 5932d05392420b67c1dac144d74212c442f0079e. Check licenses, digests, shapes and companions. Reject mixed bundles."
-        },
-        {
           "id": "rtx-still",
           "title": "Share the existing RTX frame pipeline with stills and add optional sharpening.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestAClipIsFinishedOnTheCardBeforeItIsEncoded$'",
@@ -46,10 +35,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Read kandinsky-imagesr with the original 50 visual blocks, baked conditioning and modulation, FLUX.1-schnell VAE and Q8_0 projections. Validate native-size restoration, 2× and 4× using the same x1 file, creativity 0–8 (default 4), pinned noise, timestep selection, tiles, color and seams. Compare intermediate tensors and full outputs with independent upstream fixtures. Share compatible primitives only after parity. Explain possible invented detail and gate controls on a verified local recipe.",
-          "depends_on": [
-            "studio-enhancement/bundles"
-          ]
+          "rationale": "Read kandinsky-imagesr with the original 50 visual blocks, baked conditioning and modulation, FLUX.1-schnell VAE and Q8_0 projections. Validate native-size restoration, 2× and 4× using the same x1 file, creativity 0–8 (default 4), pinned noise, timestep selection, tiles, color and seams. Compare intermediate tensors and full outputs with independent upstream fixtures. Share compatible primitives only after parity. Explain possible invented detail and gate controls on a verified local recipe."
         },
         {
           "id": "saved-clip",
@@ -76,7 +62,6 @@
           ],
           "rationale": "Run kandinsky-vsr Q8_0 with its BF16 KVAE, required latent upscaler paths and exactly two π-Flow steps. Verify 2×, 9/4× and 4× geometry independently. Begin at 24 fps on 1+4k frames. Test temporal masks, overlap, tail padding and trim, cuts, lip timing and exact soundtrack against the pinned reference. Refuse unsupported clocks explicitly. Avoid unrelated weights and carry no temporal state across shots. Expose only measured routes.",
           "depends_on": [
-            "studio-enhancement/bundles",
             "studio-enhancement/saved-clip"
           ]
         },

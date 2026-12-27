@@ -30,14 +30,24 @@ type PipelineComponent struct {
 // ReadPipelineComponents validates and sorts the present component declarations.
 // Optional null pairs are absent and component paths must remain inside the root.
 func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
+	_, components, err := readPipeline(directory)
+	return components, err
+}
+
+func readPipeline(directory string) (string, []PipelineComponent, error) {
 	index, err := pipelineConfig(filepath.Join(directory, "model_index.json"))
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	var class string
 	if err := strictjson.DecodeBytes(index["_class_name"], &class); err != nil || class == "" {
-		return nil, errors.Join(err, errors.New("model artifact: pipeline requires a nonempty _class_name"))
+		return "", nil, errors.Join(err, errors.New("model artifact: pipeline requires a nonempty _class_name"))
 	}
+	components, err := pipelineComponents(directory, index)
+	return class, components, err
+}
+
+func pipelineComponents(directory string, index map[string]json.RawMessage) ([]PipelineComponent, error) {
 	var components []PipelineComponent
 	for name, encoded := range index {
 		if strings.HasPrefix(name, "_") {
@@ -94,11 +104,17 @@ func ReadPipelineComponents(directory string) ([]PipelineComponent, error) {
 }
 
 // fromHFPipeline inventories declared components without importing their source.
-// A config.json component requires safetensors and every shard index is checked by FromFiles.
+// A config.json component normally requires safetensors. Kandinsky SR
+// publishes the transformer at the root alongside its Diffusers components.
 func fromHFPipeline(ctx context.Context, directory string, identify Identifier) (Inventory, error) {
-	components, err := ReadPipelineComponents(directory)
+	class, components, err := readPipeline(directory)
 	if err != nil {
 		return Inventory{}, err
+	}
+	if class == "KandinskyImageSRPipeline" || class == "Kandinsky6SRPipeline" {
+		if inventory, found, err := kandinskyGGUF(ctx, directory, class, components, identify); found || err != nil {
+			return inventory, err
+		}
 	}
 	files := map[string]artifact.ComponentRole{"model_index.json": artifact.ComponentConfig}
 	for _, component := range components {

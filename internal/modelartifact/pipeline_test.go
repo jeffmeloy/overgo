@@ -1,14 +1,86 @@
 package modelartifact
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/gguf"
+	"overgo/internal/quant"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
+
+func TestKandinskySuperResolutionBundles(t *testing.T) {
+	const imageIndex = `{"_class_name":"KandinskyImageSRPipeline","transformer":["kandinsky_image_sr","KandinskyImageSRBakedTransformer3DModel"],"vae":["diffusers","AutoencoderKL"]}`
+	const videoIndex = `{"_class_name":"Kandinsky6SRPipeline","transformer":["diffusers","Kandinsky6SRTransformer3DModel"],"vae":["diffusers","Kandinsky6SRVAE"],"scheduler":["diffusers","PiflowScheduler"],"latent_upscaler":["diffusers","Kandinsky6SRLatentUpscalerBank"]}`
+	const projection = "visual_transformer_blocks.0.self_attention.to_query.weight"
+	for _, tc := range []struct {
+		arch, index, decoder string
+		count                int
+	}{
+		{"kandinsky-imagesr", imageIndex, "decoder.conv_in.weight", 5},
+		{"kandinsky-vsr", videoIndex, "decoder.conv_in.conv.weight", 8},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			root := t.TempDir()
+			pipelineWrite(t, root, "model_index.json", tc.index)
+			pipelineWrite(t, root, "transformer/config.json", `{"model_dim":32,"in_visual_dim":1,"num_visual_blocks":1}`)
+			writeTransformer := func(arch string) {
+				data := testcheck.Must(quant.Quantize(gguf.DTypeQ8_0, make([]float32, 32*32)))(t)
+				testcheck.NoError(t, gguf.WriteFileExclusive(filepath.Join(root, "sr.gguf"),
+					[]gguf.Metadata{{Key: "general.architecture", Value: gguf.Value{Type: gguf.ValueTypeString, Data: arch}}},
+					[]gguf.TensorData{{Name: projection, Shape: []uint64{32, 32}, Type: gguf.DTypeQ8_0, Data: bytes.NewReader(data)}}, gguf.WriteOptions{}))
+			}
+			companion := func(dir string, channels int, names ...string) {
+				pipelineWrite(t, root, dir+"/config.json", "{}")
+				values, shapes, types := map[string][]float32{}, map[string][]int{}, map[string]string{}
+				for _, name := range names {
+					shape, size := []int{1, channels, 3, 3}, channels*9
+					if tc.index == videoIndex {
+						shape, size = append(shape, 3), size*3
+					}
+					values[name], shapes[name], types[name] = make([]float32, size), shape, "BF16"
+				}
+				testcheck.NoError(t, safetensors.SaveTyped(filepath.Join(root, dir, "diffusion_pytorch_model.safetensors"), values, shapes, types, nil))
+			}
+			if tc.index == videoIndex {
+				pipelineWrite(t, root, "scheduler/scheduler_config.json", `{"_class_name":"PiflowScheduler","nfe":2}`)
+				companion("latent_upscaler", 1, "_models.0.input_proj.0.weight", "_models.1.input_proj.0.weight")
+			}
+			writeTransformer(tc.arch)
+			companion("vae", 1, tc.decoder)
+			inv := testcheck.Must(FromHFPath(root))(t)
+			q, ok := inv.TensorInventory.Tensor("sr.gguf/" + projection)
+			if !ok || q.Storage != "q8_0" || inv.TensorInventory.Format != TensorFormatMixed || len(inv.Components) != tc.count {
+				t.Fatalf("wrong mixed bundle: %+v", inv)
+			}
+			reject := func(reason string) {
+				t.Helper()
+				if _, err := FromHFPath(root); err == nil {
+					t.Fatal("accepted " + reason)
+				}
+			}
+			pipelineWrite(t, root, "vae/config.json", `{"scaling_factor":0.5}`)
+			if testcheck.Must(FromHFPath(root))(t).Manifest.ID == inv.Manifest.ID {
+				t.Fatal("changed companion retained identity")
+			}
+			companion("vae", 2, tc.decoder)
+			reject("incompatible VAE channels")
+			companion("vae", 1, tc.decoder)
+			writeSafetensor(t, filepath.Join(root, "transformer", "model.safetensors"), "extra")
+			reject("two transformer sources")
+			testcheck.NoError(t, os.Remove(filepath.Join(root, "transformer", "model.safetensors")))
+			testcheck.NoError(t, os.Remove(filepath.Join(root, "sr.gguf")))
+			reject("missing GGUF")
+			writeTransformer("other")
+			reject("wrong GGUF architecture")
+		})
+	}
+}
 
 func pipelineFixture(t *testing.T) string {
 	t.Helper()

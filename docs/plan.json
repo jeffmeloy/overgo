@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "cut-color",
+          "title": "Keep one BT.709 picture format across portrait cutaways and recorded takes.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestRecordingPictureColor$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "A production-size PNG to H3 join changed matrix tags and reset an FFmpeg contact sheet at frame 30. Convert each picture layer before composition, tag black gaps consistently, and check decoded color and every frame across still, moving and empty ranges. Recheck the original mix, exact join and checkpoint reuse."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

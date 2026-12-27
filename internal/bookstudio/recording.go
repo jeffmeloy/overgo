@@ -183,7 +183,7 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		if r.Overlap != "" && (r.Speaker == "" || r.Speaker == r.Overlap || p.presenter(r.Overlap) == nil || r.Performance.Listener != "") {
 			return errors.New("choose two different speaking presenters without a silent listener for an overlap")
 		}
-		if r.Speaker == "" && (r.Performance.Listener != "" || len(r.Performance.Cues) != 0) {
+		if r.Speaker == "" && (r.Performance.Listener != "" || r.Performance.NeutralPrompt || len(r.Performance.Cues) != 0) {
 			return errors.New("choose a speaker before directing a range")
 		}
 		if err := p.checkPerformance(r.Performance, r.Speaker, r.To-r.From); err != nil {
@@ -813,7 +813,7 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 // longLine uses the accepted audition as a recording. Keep each completed
 // draw in the film so interruption or a layout change costs no redraw.
 // Only the joined performance gets a background and an approval.
-func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio artifact.ID, cues []PerformanceCue, say func(string)) (Take, error) {
+func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio artifact.ID, performance Performance, say func(string)) (Take, error) {
 	data, _, err := st.file(ctx, audio)
 	if err != nil {
 		return Take{}, err
@@ -828,8 +828,9 @@ func (st *Studio) longLine(ctx context.Context, f *Film, p Presenter, audio arti
 	line.Production.Presenters = []Presenter{p}
 	// Script directions count 48 kHz samples. Convert once before the
 	// recording planner clips cues against each draw and its held opening.
-	r := AudioRange{Speaker: p.ID, To: track.Samples}
-	for _, c := range cues {
+	// The listener is composed once after joining the speaker's takes.
+	r := AudioRange{Speaker: p.ID, To: track.Samples, Performance: Performance{NeutralPrompt: performance.NeutralPrompt}}
+	for _, c := range performance.Cues {
 		c.From = (c.From*track.Rate + mixRate/2) / mixRate
 		c.To = (c.To*track.Rate + mixRate/2) / mixRate
 		r.Performance.Cues = append(r.Performance.Cues, c)

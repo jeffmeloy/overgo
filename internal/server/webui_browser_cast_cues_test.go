@@ -55,9 +55,10 @@ func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
 })()`)
 	}
 	open()
-	check(`(get("Silent listener").value==="Red" && get("Camera").textContent.includes("bust"))`)
+	check(`(get("Silent listener").value==="Red" && get("Camera").textContent.includes("bust") && get("Neutral camera prompt")?.checked===false)`)
 	check(`(() => {
   answer(); set("Active presenter","Red"); set("Silent listener","Blue");
+  get("Neutral camera prompt").click();
   if (!get("Camera").textContent.includes("headshot")) return false;
   const seek = get("Scrub timeline");
   seek.value = 11025; seek.dispatchEvent(new Event("input"));
@@ -87,7 +88,7 @@ func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
 		}
 	}
 	request(0, blue, mix, "directly to camera")
-	request(1, red, reply, "From 0.250000 to 1.000000 seconds, expression: smile. gaze: left. gesture: wave.")
+	request(1, red, reply, "Steady front-facing headshot of the person in <Picture 1> looking directly at the camera. From 0.250000 to 1.000000 seconds, expression: smile. gaze: left. gesture: wave.")
 	settle(`get("Current performance").textContent.startsWith("Blue speaking") && get("Source recording").readyState>0`)
 	// Two paused samples twenty milliseconds apart straddle frame six.
 	// Wait for the audio seek to reach the monitor before checking the
@@ -119,7 +120,7 @@ func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
   get("Current performance").textContent.includes("Blue held") && get("Current performance").textContent.includes("wave")`)
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
-	check(`(answer(),get("Silent listener").value==="Blue" && get("Gesture").value==="wave" && get("Original picture").muted && !get("Timeline sound").muted)`)
+	check(`(answer(),get("Neutral camera prompt").checked && get("Silent listener").value==="Blue" && get("Gesture").value==="wave" && get("Original picture").muted && !get("Timeline sound").muted)`)
 	check(`(set("Gesture","nod"),press("Save performance"),true)`)
 	settle(`statusOfFilm().includes("shots 1") && !get("Original picture").src`)
 	edited := testcheck.Must(h.studio.State(ctx, "exchange"))(t)
@@ -144,13 +145,13 @@ func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
 	settle(`get("Line audio")?.readyState>0`)
 	check(`(press("Accept line"),true)`)
 	settle(`get("Line status")?.textContent.startsWith("Accepted")`)
-	check(`(press("Add visual cue"),set("Cue word","1"),set("Gaze","down"),press("Save line"),true)`)
+	check(`(get("Neutral camera prompt").click(),press("Add visual cue"),set("Cue word","1"),set("Gaze","down"),press("Save line"),true)`)
 	settle(`!get("Script line").disabled && get("Gaze")?.value==="down" && get("Line status").textContent.startsWith("Accepted")`)
 	check(`(press("Render this line"),true)`)
 	settle(`get("Line take")?.readyState>0`)
 	if len(ws.inputs) != 5 {
 		t.Fatal(ws.executed)
 	}
-	request(4, blue, mix, "From 0.750000 to 1.500021 seconds, gaze: down.")
+	request(4, blue, mix, "looking directly at the camera. From 0.750000 to 1.500021 seconds, gaze: down.")
 	check(`!overgo.errors.length`)
 }

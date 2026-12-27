@@ -14,6 +14,8 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
     const fallback = saved.overrides?.find(o => o.scene === group)?.presenter || saved.presenter;
     const prompts = supported(saved.avatar);
     const camera = el("p", { class: "note", "aria-label": "Camera" });
+    const neutral = controlInput({ label: "Neutral camera prompt", type: "check", attrs: { type: "checkbox" } });
+    neutral.checked = !!performance.neutral_prompt;
     const listener = controlInput({ label: "Silent listener", ...pick(cast.map(p => p.id), "Speaker alone") });
     listener.value = performance.listener || "";
     if (overlap) {
@@ -92,10 +94,12 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
         }
         last = c.to;
       }
-      return { listener: listener.value, cues: cues.length ? cues : undefined };
+      return { listener: listener.value, neutral_prompt: neutral.checked || undefined, cues: cues.length ? cues : undefined };
     }
     const host = el("fieldset", { class: "control-group" },
       el("legend", { text: playhead ? "Timeline performance" : "Line performance" }), grid(field("Silent listener", listener), camera),
+      prompts && field("Neutral camera prompt", neutral),
+      prompts && el("p", { class: "note", text: "Ask the presenter to look at the camera without asking them to speak. Preview pauses, the first words and any camera movement." }),
       el("p", { class: "note", text: prompts ?
         "Visual prompts use seconds from the start of this " + (group ? "line" : "recorded range") + ". Word estimates divide the duration evenly." :
         "Choose an avatar recipe with a prompt to direct gaze, gestures and facial expressions." }),

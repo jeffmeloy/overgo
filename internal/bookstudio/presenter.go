@@ -152,7 +152,7 @@ type PresenterPreview struct {
 	pictureKey, audioKey string
 	raw, asked           string
 	request              shotRequest
-	cues                 []PerformanceCue
+	performance          Performance
 	other                *Presenter
 }
 
@@ -268,7 +268,7 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 			return nil
 		}
 		out.request = f.presenterRequest(p, out.Portrait, out.Audio)
-		out.cues = performance.Cues
+		out.performance = performance
 		out.request.Prompt = performance.Prompt(p.Framing, from, to, rate)
 		if shot == previewShot && f.Production.Mode == followAudio && len(f.Soundtrack.Guides[p.ID]) > 0 {
 			out.raw, err = digest(out.request, f.Soundtrack.Guides[p.ID], f.Production.Preview.From)
@@ -488,7 +488,7 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			if raw == nil {
 				var take Take
 				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
-					take, err = st.longLine(ctx, f, *p, out.Audio, out.cues, say)
+					take, err = st.longLine(ctx, f, *p, out.Audio, out.performance, say)
 				} else {
 					if out.Guide.Valid() {
 						out.request.DrivingAudio = out.Guide

@@ -186,6 +186,7 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 		{From: quiet - rate/2, To: quiet + rate/2, Gaze: "up"},
 		{From: quiet + rate, To: quiet + 2*rate, Gesture: "wave"},
 	}
+	f.Production.Ranges[0].Performance.NeutralPrompt = true
 	id := m.create(f).ID
 	testcheck.NoError(t, m.run(id, Filming))
 	st := testcheck.Must(m.State(t.Context(), id))(t)
@@ -193,6 +194,11 @@ func TestRecordedSpeechCarriesItsOwnOpening(t *testing.T) {
 		t.Fatalf("recording %+v, requests %d", st.Recorded, len(m.filmed))
 	}
 	a, b := st.Recorded[0], st.Recorded[1]
+	for _, draw := range m.filmed {
+		if !strings.HasPrefix(draw.Prompt, "Steady front-facing headshot of the person in <Picture 1> looking directly at the camera.") {
+			t.Fatal("lost the neutral direction across a continuation", draw.Prompt)
+		}
+	}
 	skip := 22 * rate / 24
 	// This cue starts within the repeated frames. Measure both clipped
 	// prompts from their own first frame, including the continuation.
@@ -423,8 +429,14 @@ func TestRecordedPreviewCues(t *testing.T) {
 	if b.other == nil || b.other.Portrait != other.Portrait || b.asked == b.raw {
 		t.Fatal("missing silent listener")
 	}
+	f.Production.Ranges[0].Performance.NeutralPrompt = true
+	neutral := preview()
+	if neutral.Audio != b.Audio || neutral.raw == b.raw || neutral.other == nil || *neutral.other != *b.other ||
+		neutral.request.Prompt != strings.Replace(b.request.Prompt, "speaking in time with the recording.", "looking directly at the camera.", 1) {
+		t.Fatal("neutral direction should change only the preview prompt", neutral.request.Prompt)
+	}
 	f.Production.Presenter = other.ID
-	if c := preview(); c.other != nil || c.Waits != "" || strings.Contains(c.request.Prompt, "smile") {
+	if c := preview(); c.other != nil || c.Waits != "" || c.request.Prompt != "Steady front-facing headshot of the person in <Picture 1> speaking directly to camera." {
 		t.Fatal("borrowed another speaker's directions")
 	}
 }

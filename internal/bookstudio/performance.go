@@ -12,8 +12,9 @@ import (
 // containing range or accepted line. A listener is a held portrait, never
 // another subject driven by the speaker's track.
 type Performance struct {
-	Listener string           `json:"listener,omitzero" says:"A different presenter to hold beside the speaker."`
-	Cues     []PerformanceCue `json:"cues,omitzero" says:"Ordered visual prompts in samples relative to the range (source rate) or line (48000 Hz)."`
+	NeutralPrompt bool             `json:"neutral_prompt,omitzero" says:"Direct the presenter to look at the camera without asking for continuous speech."`
+	Listener      string           `json:"listener,omitzero" says:"A different presenter to hold beside the speaker."`
+	Cues          []PerformanceCue `json:"cues,omitzero" says:"Ordered visual prompts in samples relative to the range (source rate) or line (48000 Hz)."`
 }
 
 type PerformanceCue struct {
@@ -67,11 +68,14 @@ func (v Performance) Prompt(framing string, from, to, rate int) string {
 			fmt.Fprintf(&cues, " At %.6f seconds the person finishes the gesture and returns to a relaxed resting pose.", float64(end-from)/float64(rate))
 		}
 	}
-	opening := "Steady front-facing " + framing + " of the person in <Picture 1> speaking"
-	if cues.Len() == 0 {
-		return opening + " directly to camera."
+	opening := "Steady front-facing " + framing + " of the person in <Picture 1>"
+	if v.NeutralPrompt {
+		return opening + " looking directly at the camera." + cues.String()
 	}
-	return opening + " in time with the recording." + cues.String()
+	if cues.Len() == 0 {
+		return opening + " speaking directly to camera."
+	}
+	return opening + " speaking in time with the recording." + cues.String()
 }
 
 // The same two cast IDs always occupy the same sides, even on a reverse

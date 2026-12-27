@@ -772,7 +772,8 @@ export const studio = (function () {
             prev?.to === r.from && start !== r.from && start > prev.from && end === r.to ||
             next?.from === r.to && end !== r.to && end < next.to && start === r.from);
           merge.disabled = !unchanged || !next || start !== r.from || end !== r.to || r.to !== next.from ||
-            r.speaker !== next.speaker || r.overlap !== next.overlap || r.performance?.listener !== next.performance?.listener;
+            r.speaker !== next.speaker || r.overlap !== next.overlap || r.performance?.listener !== next.performance?.listener ||
+            !!r.performance?.neutral_prompt !== !!next.performance?.neutral_prompt;
           if (Object.values(production.locks || {}).some(Boolean)) {
             save.disabled = split.disabled = move.disabled = merge.disabled = remove.disabled = true;
             status.textContent = "Unlock the timeline tracks to edit speaker ranges.";

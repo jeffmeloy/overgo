@@ -240,14 +240,15 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
     let direction = turn?.speaker ? "Preview a phrase and the pause that follows before rendering the whole recording." :
       "Picture held. Assign a performer to this range to animate a voice.";
     if (turn?.overlap) {
-      // Match recordingLayers on decoded files, even for differently named uploads.
+      // Older projects have only file identifiers. Match recordingLayers.
       if (!lead?.length || !other?.length) {
         timing = "Guides needed";
         const missing = active.filter(id => !track.guides?.[id]?.length);
         direction = "Save a separate voice guide for " + missing.join(" and ") + " before previewing the overlap.";
-      } else if (lead.length === other.length && lead.every((p, i) => p.file === other[i].file)) {
+      } else if (lead.length === other.length && lead.every((p, i) => p.file === other[i].file ||
+        p.mono_signal && p.mono_signal === other[i].mono_signal)) {
         timing = "Identical guides";
-        direction = "Both voices use the same audio. Replace one guide with the other speaker’s isolated voice.";
+        direction = "Both guides carry the same audio, even if one has reversed polarity. Replace one with the other speaker’s isolated voice.";
       } else {
         timing = "Separate guides";
         direction = "Preview both voices together and check each entrance before rendering the overlap.";

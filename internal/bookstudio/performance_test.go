@@ -235,7 +235,15 @@ func TestDuetGuidesStayOnTheMixClock(t *testing.T) {
 	if err := m.run(id, Filming); err == nil || len(m.filmed) != 0 {
 		t.Fatalf("same guide twice: %v", err)
 	}
-	testcheck.NoError(t, m.edit(id, path, quoted(red), quoted(save(2*rate, rate+2))))
+	// Inverting a microphone gives the same timing in a different file.
+	inverted := make([]float32, 2*rate)
+	inverted[rate] = -.5
+	opposite := m.keep(testcheck.Must(media.EncodeWAVPCM16(inverted, rate))(t), media.WAVMediaType)
+	testcheck.NoError(t, m.edit(id, path, quoted(red), quoted(opposite)))
+	if err := m.run(id, Filming); err == nil || !strings.Contains(err.Error(), "separate guides") || len(m.filmed) != 0 {
+		t.Fatalf("inverted copy treated as another presenter: %v, %d draws", err, len(m.filmed))
+	}
+	testcheck.NoError(t, m.edit(id, path, quoted(opposite), quoted(save(2*rate, rate+2))))
 	testcheck.NoError(t, m.run(id, Filming))
 	after := testcheck.Must(m.State(ctx, id))(t)
 	if len(m.filmed) != 1 || m.filmed[0].Pictures[0].Label != "blue" || after.Recorded[0].Raw != before.Raw || after.Recorded[0].TakeKey == before.TakeKey || after.Screens[0].Sound != mix || after.Screens[0].SoundOffset != rate/2 {

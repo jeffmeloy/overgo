@@ -119,7 +119,8 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	}
 	testcheck.NoError(t, browser.Reload(ctx))
 	open()
-	check(`previewShows("Separate guides")`)
+	// Channel two is the first microphone with reversed polarity.
+	check(`previewShows("Identical guides")`)
 	track := testcheck.Must(h.studio.State(ctx, "podcast"))(t).Soundtrack
 	if track.Mix[0].File != mix || len(ws.inputs) != 0 {
 		t.Fatal("choosing microphones changed the mix or ran a model")

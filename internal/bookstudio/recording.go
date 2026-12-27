@@ -66,6 +66,7 @@ type AudioPiece struct {
 	Channels    int         `json:"channels,omitzero"`
 	Offset      int         `json:"offset,omitzero"` // first source sample after conversion to the output rate
 	File        artifact.ID `json:"file"`
+	MonoSignal  string      `json:"mono_signal,omitzero" says:"Digest of mono samples with the first nonzero sample made positive for polarity-independent guide comparison."`
 	From        int         `json:"from"`
 	To          int         `json:"to"`
 	Peaks       []int       `json:"peaks,omitzero"`
@@ -313,12 +314,28 @@ func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifac
 	piece := AudioPiece{SourceRate: rate, SourceStart: track.Samples, Channels: channels, File: file, From: track.Samples, To: track.Samples + n}
 	// One peak per output pixel, across channels so opposite phases never cancel.
 	piece.Peaks = make([]int, min(n, limitsNow().Width.count()))
+	var polarity float32
 	for i, x := range audio.Samples {
 		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
 			return errors.New("the recording contains a non-finite sample")
 		}
 		bin := i / channels * len(piece.Peaks) / n
 		piece.Peaks[bin] = max(piece.Peaks[bin], int(math.Round(100*min(1, math.Abs(float64(x))))))
+		// The decoded slice is private. Change only this comparison copy,
+		// preserving relative signs and treating either signed zero alike.
+		if channels == 1 {
+			if x == 0 {
+				audio.Samples[i] = 0
+				continue
+			}
+			if polarity == 0 {
+				polarity = float32(math.Copysign(1, float64(x)))
+			}
+			audio.Samples[i] = x * polarity
+		}
+	}
+	if channels == 1 {
+		piece.MonoSignal = media.SamplesSHA256(audio.Samples)
 	}
 	// Published speech is an output. The video client needs a file even
 	// for a complete selection. Production keeps the original output ID.
@@ -708,7 +725,9 @@ func (f *Film) recordingLayers(r AudioRange) ([]recordingLayer, error) {
 	t := f.Soundtrack
 	if r.Overlap != "" {
 		a, b := t.Guides[r.Speaker], t.Guides[r.Overlap]
-		if len(a) == 0 || len(b) == 0 || slices.EqualFunc(a, b, func(a, b AudioPiece) bool { return a.File == b.File }) {
+		if len(a) == 0 || len(b) == 0 || slices.EqualFunc(a, b, func(a, b AudioPiece) bool {
+			return a.File == b.File || a.MonoSignal != "" && a.MonoSignal == b.MonoSignal
+		}) {
 			return nil, fmt.Errorf("save separate guides for %s and %s before animating their overlap", r.Speaker, r.Overlap)
 		}
 	}

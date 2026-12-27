@@ -2,6 +2,53 @@ import { studioMenu } from "./studio_navigation.js";
 import { joinReview } from "./join_review.js";
 import { sectionDirection } from "./recording_sections.js";
 
+function syncPicture(overgo, video, time, paused) {
+  if (!video.src) return;
+  if (paused || Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = time;
+  if (paused) video.pause();
+  else if (video.paused && !video.ended) overgo.quiet(video.play(), "A scrub or new shot can interrupt muted playback.");
+}
+
+// The timeline and the source recording use different clocks. Each caller
+// passes cuts and samples in its own clock. Only the picture is replaced.
+export function pictureMonitor(overgo, base, refresh, alt, label) {
+  const { el, contentURL } = overgo;
+  let still = el("img", { alt, hidden: true });
+  const movie = el("video", { "aria-label": label, playsInline: true, hidden: true });
+  movie.muted = true;
+  movie.onloadedmetadata = () => refresh();
+  const display = el("div", { class: "studio-monitor" }, still, movie, base);
+  function showCut(c, sample, rate, paused, hasBase) {
+    base.hidden = !hasBase || !!c && !c.inset;
+    base.style.width = (c?.inset || 100) + "%";
+    if (!c) {
+      if (still.dataset.id) {
+        still.dataset.id = "";
+        still.hidden = movie.hidden = true;
+        movie.pause();
+      }
+      return;
+    }
+    if (still.dataset.id !== c.picture) {
+      const previous = still;
+      still = el("img", { alt, src: contentURL(c.picture) });
+      previous.replaceWith(still);
+      still.dataset.id = c.picture;
+      movie.pause();
+      movie.hidden = true;
+      still.onartifact = blob => {
+        if (!blob.type.startsWith("video/") || still.dataset.id !== c.picture) return;
+        still.hidden = true;
+        movie.src = still.src;
+        movie.hidden = false;
+      };
+    }
+    still.style.filter = movie.style.filter = c.intensity ? "brightness(" + c.intensity + "%)" : "";
+    if (!movie.hidden) syncPicture(overgo, movie, (sample - c.from + (c.offset || 0)) / rate, paused);
+  }
+  return { display, showCut };
+}
+
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
@@ -51,11 +98,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const wave = label("canvas", "Timeline waveform", { width: 720, height: 54 });
       const base = label("video", "Original picture", { playsInline: true, src: s.clip && s.clip !== s.sound ? contentURL(s.clip) : null });
       base.onloadedmetadata = () => show();
-      let still = el("img", { alt: "Cutaway", hidden: true });
-      const movie = label("video", "Cutaway movie", { playsInline: true, hidden: true });
-      base.muted = movie.muted = true;
-      movie.onloadedmetadata = () => show();
-      const display = el("div", { class: "studio-monitor" }, still, movie, base);
+      base.muted = true;
+      const { display, showCut } = pictureMonitor(overgo, base, show, "Cutaway", "Cutaway movie");
       const position = el("output");
       const start = s.sound_offset || 0;
       const line = lines?.find(l => l.id === (s.source || s.shot));
@@ -87,12 +131,6 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         apply.disabled = linked;
         return el("div", {}, field("Active presenter", speaker), performance.host, apply);
       }
-      function sync(video, time) {
-        if (!video.src) return;
-        if (sound.paused || Math.abs(video.currentTime - time) > 1 / 24) video.currentTime = time;
-        if (sound.paused) video.pause();
-        else if (video.paused && !video.ended) overgo.quiet(video.play(), "A scrub or new shot can interrupt muted playback.");
-      }
       let pictures = s.pictures || [];
       function show() {
         const sample = Math.max(0, Math.round(sound.currentTime * s.rate) - start);
@@ -100,32 +138,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         seek.value = sample;
         position.textContent = ((s.at + Number(seek.value)) / s.rate).toFixed(3) + " s";
         const c = pictures.find(p => p.from <= sample && sample < p.to);
-        base.hidden = !s.clip || !!c && !c.inset;
-        base.style.width = (c?.inset || 100) + "%";
-        sync(base, (sample + (s.offset || 0)) / s.rate);
-        if (c) {
-          if (still.dataset.id !== c.picture) {
-            const oldStill = still;
-            still = el("img", { alt: "Cutaway", src: contentURL(c.picture) });
-            oldStill.replaceWith(still);
-            still.dataset.id = c.picture;
-            still.hidden = false;
-            movie.pause();
-            movie.hidden = true;
-            still.onartifact = blob => {
-              if (!blob.type.startsWith("video/") || still.dataset.id !== c.picture) return;
-              still.hidden = true;
-              movie.src = still.src;
-              movie.hidden = false;
-            };
-          }
-          still.style.filter = movie.style.filter = c.intensity ? "brightness(" + c.intensity + "%)" : "";
-          if (!movie.hidden) sync(movie, (sample - c.from + (c.offset || 0)) / s.rate);
-        } else {
-          still.dataset.id = "";
-          still.hidden = movie.hidden = true;
-          movie.pause();
-        }
+        showCut(c, sample, s.rate, sound.paused, !!s.clip);
+        syncPicture(overgo, base, (sample + (s.offset || 0)) / s.rate, sound.paused);
       }
       const jump = sample => { sound.currentTime = (start + sample) / s.rate; show(); };
       const snap = controlInput({ label: "Snap to", ...pick([...(saved.mode === "movie" ? [] : ["Sample"]), "Frame", ["Word", "Word (estimated)"], "Chapter"]) });

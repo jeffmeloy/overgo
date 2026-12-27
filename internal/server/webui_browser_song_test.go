@@ -121,6 +121,16 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
 	check(`(set("Recording section","3"),get("Beat offsets").value==="0, 10, 20" && !!btn("Unlock sound") &&
   [...get("Recording section").options].map(o => o.text.split(" · ")[0]).join("/") === "New section/Solo/Chorus/Instrumental/Chorus/Outro")`)
 	settle(`get("Current transcript")?.textContent==="Shared beacon" && get("Source recording")?.duration===180`)
+	// The main monitor follows the saved picture cuts without changing the mix.
+	check(`(window.originalMix=get("Source recording"),cards[2].click(),true)`)
+	settle(`get("Lip sync preview").querySelector('img[alt="Section picture"]')?.naturalWidth===64 &&
+  originalMix.currentTime===60 && get("Lip sync preview").textContent.includes("Cutaway")`)
+	check(`(originalMix.currentTime=131,true)`)
+	settle(`laneShown(get("Section movie")) && get("Section movie").readyState>0 && get("Section movie").muted &&
+  Math.abs(get("Section movie").currentTime-131)<.05`)
+	check(`(originalMix.currentTime=140,true)`)
+	settle(`get("Section movie").hidden && get("Section movie").paused && get("Source recording")===originalMix &&
+  !originalMix.muted && get("Lip sync preview").textContent.includes("Guides needed")`)
 	check(`(set("Timeline shot","recording/960000"),true)`)
 	settle(`panel.querySelector('img[alt="Cutaway"]')?.naturalWidth===64`)
 	check(`(set("Timeline shot","recording/1920000"),true)`)

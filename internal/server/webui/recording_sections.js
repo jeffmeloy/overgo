@@ -133,11 +133,27 @@ export function sectionDirection(overgo, { button, grid, pick }, production, rat
     preview, el("div", { class: "row" }, suggest, save));
 }
 
+// A moved shot keeps its original sample position here. Where two edits
+// reuse the same audio, only Timeline knows which occurrence to display.
+function recordingPictures(screens) {
+  const start = s => s.source ? s.source_at || 0 : s.at;
+  const ordered = screens.slice().sort((a, b) => start(a) - start(b));
+  let end = 0;
+  return ordered.flatMap((s, i) => {
+    const at = start(s), next = ordered[i + 1];
+    const repeated = at < end || next && start(next) < at + s.samples;
+    end = Math.max(end, at + s.samples);
+    if (repeated || !s.pictures) return [];
+    return s.pictures.map(c => ({ ...c, from: at + c.from, to: at + c.to }));
+  });
+}
+
 // One monitor for the original recording. Section cards operate the same
 // sample handles as the detailed editor, including for repeated titles.
-export function recordingStage(overgo, production, track, { title, portrait, screen, canvas, player, playhead, button, choose }) {
+export function recordingStage(overgo, production, track, { title, portrait, screen, screens, canvas, player, playhead, button, choose }) {
   const { el, action, contentURL } = overgo;
   const { rate, samples, chapters } = track;
+  const pictures = recordingPictures(screens);
   const sections = production.sections?.length ? production.sections : chapters.map((c, i) =>
     ({ title: c.title, from: c.at, to: chapters[i + 1]?.at ?? samples }));
   const clock = sample => {
@@ -159,7 +175,7 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
   const time = el("span", { class: "mono" });
   const pages = el("div");
   const byStart = new Map(sections.map((s, i) => [s.from, i]));
-  let selected = -1, first = -1, lastTurn, lastShot, lastStamp, lastSection, image;
+  let selected = -1, first = -1, lastTurn, lastShot, lastStamp, lastSection, lastCut, image;
   function cards(page, start) {
     first = start;
     strip.replaceChildren(...page.map((s, i) =>
@@ -199,12 +215,14 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
       time.textContent = now + " / " + clock(samples);
       lastStamp = second;
     }
-    if (lastTurn === turn && lastShot === shot && facts.firstChild) return;
+    const cut = atSample(pictures, at);
+    if (lastTurn === turn && lastShot === shot && lastCut === cut && facts.firstChild) return cut;
+    lastCut = cut;
     lastTurn = turn;
     lastShot = shot;
     const who = turn?.speaker || production.presenter;
     const performer = production.presenters?.find(p => p.id === who);
-    const source = performer?.portrait || (who === production.presenter && portrait);
+    const source = cut ? null : performer?.portrait || (who === production.presenter && portrait);
     if (source !== image) {
       image = source;
       reference.replaceChildren(...(source ? [el("img", { alt: "Source portrait", src: contentURL(source) })] : []));
@@ -213,7 +231,7 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
       compare.setAttribute("aria-pressed", "false");
     }
     compare.hidden = !source || !shot;
-    empty.hidden = !!source || !!shot;
+    empty.hidden = !!source || !!shot || !!cut;
     reference.hidden = !source || !!shot && !screen.hidden;
     const active = [who, turn?.overlap].filter(Boolean);
     const names = active.join(" + ");
@@ -237,7 +255,8 @@ export function recordingStage(overgo, production, track, { title, portrait, scr
     }
     facts.replaceChildren(overgo.stat("Soundtrack", production.locks?.sound ? "Full mix · locked" : "Full mix"),
       overgo.stat("Mouth timing", timing), overgo.stat("Performer", names || "Unassigned"));
-    advice.textContent = direction;
+    advice.textContent = cut ? (cut.inset ? "Presenter inset" : "Cutaway") + " · The original mix continues. Edit the picture in Timeline." : direction;
+    return cut;
   }
   return { stage, range, show };
 }

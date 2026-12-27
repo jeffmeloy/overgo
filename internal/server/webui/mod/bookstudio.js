@@ -19,7 +19,7 @@ export const studio = (function () {
       // Native module loads are pending work even between API calls.
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
-        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline }, { studioCanvas }, { scriptReader },
+        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline, pictureMonitor }, { studioCanvas }, { scriptReader },
         { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage, firstAfter, atSample }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
@@ -460,7 +460,7 @@ export const studio = (function () {
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
         const recorded = film.production.mode === "avatar-audio" && film.soundtrack;
-        if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait);
+        if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait, film.production.cuts?.length ? film.screens : undefined);
         if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
         sources.show(film.production, film.id, film.soundtrack, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length && !film.sequence_error;
@@ -580,7 +580,7 @@ export const studio = (function () {
 
       // A single audio element plays the mix in file order. The picture follows
       // its clock and holds through gaps. Guide comparison is confined to the audition below.
-      function audioReader(id, production, track, shots = [], title, portrait) {
+      function audioReader(id, production, track, shots = [], title, portrait, screens = []) {
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
@@ -655,7 +655,8 @@ export const studio = (function () {
         const from = boundary("Start"), to = boundary("End");
         const sections = recordingSections(overgo, { button, grid, edit, importText }, production,
           { rate, seconds, from, to, select, speaker, overlap, pause: () => audio.pause(), playhead: () => playhead.value });
-        const monitor = recordingStage(overgo, production, track, { title, portrait, screen, canvas, player, playhead, button,
+        const layer = pictureMonitor(overgo, screen, sync, "Section picture", "Section movie");
+        const monitor = recordingStage(overgo, production, track, { title, portrait, screen: layer.display, screens, canvas, player, playhead, button,
           choose(section, i) {
             if (!production.sections?.length) return select(section.from, section.to);
             for (const menu of [sections.querySelector('[aria-label="Recording section"]'), timeline.host.querySelector('[aria-label="Direct section"]')]) {
@@ -820,7 +821,8 @@ export const studio = (function () {
             if (video) { video.muted = true; video.onloadedmetadata = sync; }
             screen.replaceChildren(...(video ? [video] : []));
           }
-          monitor.show(at, turn, shot);
+          const cut = monitor.show(at, turn, shot);
+          layer.showCut(cut, at, rate, audio.paused, !!shot);
           if (!video?.readyState) return;
           const hold = audio.paused || at < shot.from || at >= shot.to;
           const time = Math.max(0, (Math.min(at, shot.to) - shot.from + (shot.skip || 0)) / rate);

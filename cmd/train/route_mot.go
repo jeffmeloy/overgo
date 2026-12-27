@@ -10,10 +10,10 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
-	"overgo/internal/fixtureasset"
 	"overgo/internal/jsonfile"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
+	"overgo/internal/parity"
 	"overgo/internal/patchtower"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
@@ -50,23 +50,10 @@ type motPrefillGolden struct {
 	} `json:"prefill_tensors"`
 }
 
-type motGoldenTensor struct {
-	Sha256 string `json:"sha256"`
-	Shape  []int  `json:"shape"`
-}
-
 type motVisionGolden struct {
-	ImageGridTHW   []int                      `json:"image_grid_thw"`
-	BlockLastAsset string                     `json:"block_last_asset"`
-	VisionTensors  map[string]motGoldenTensor `json:"vision_tensors"`
-}
-
-func loadMotTensorAsset(fixturesDir, asset string, golden motGoldenTensor) ([]float32, error) {
-	elements := 1
-	for _, dim := range golden.Shape {
-		elements *= dim
-	}
-	return fixtureasset.LoadF32(fixturesDir, asset, golden.Sha256, elements)
+	ImageGridTHW   []int                    `json:"image_grid_thw"`
+	BlockLastAsset string                   `json:"block_last_asset"`
+	VisionTensors  map[string]parity.Tensor `json:"vision_tensors"`
 }
 
 // trainMot is the mot route: full modality-transformer training as a
@@ -146,7 +133,7 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return err
 	}
-	blockLast, err := loadMotTensorAsset(*fixturesDir, vg.BlockLastAsset, vg.VisionTensors["block_last"])
+	blockLast, err := vg.VisionTensors["block_last"].Load(*fixturesDir, vg.BlockLastAsset)
 	if err != nil {
 		return err
 	}

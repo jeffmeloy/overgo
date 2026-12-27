@@ -12,11 +12,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// roundoffAllowance is, by file, how many epsilon writes still stand outside roundoffHome (writtenRoundoffs), each
-// file's count only falling: cmd/validate/parity_bounds.go's f32Ulp and f64Ulp move to the home once the row changing
-// cmd/validate lands (its gamma and testcheck's are then one function, which a command reaches).
-var roundoffAllowance = map[string]int{"cmd/validate/parity_bounds.go": 2}
-
 // toleranceAllowance is, by package directory, how many comparison tolerances its tests still set without saying
 // where they come from, as the census reads them (decidingNumbers, its tolerance place, a test helper's tolerance
 // argument among them). A package is finished when it is not listed: each of its tolerances is derived (the operation's
@@ -85,7 +80,7 @@ var toleranceAllowance = map[string]int{
 // TestEveryToleranceSaysWhereItComesFrom holds every package's tests to the tolerances toleranceAllowance leaves them:
 // a package not listed sets none without provenance, a listed one exactly its count, so a new unexplained tolerance
 // anywhere fails, and a migrated one must lower the count. It holds the rounding arithmetic to its one home: no file
-// outside roundoffHome but the files roundoffAllowance lists writes a format's unit roundoff or epsilon, as a literal (2^-24, 2^-23, 2^-53, 2^-52) or as
+// outside roundoffHome writes a format's unit roundoff or epsilon, as a literal (2^-24, 2^-23, 2^-53, 2^-52) or as
 // math.Nextafter(1, 2) - 1. The fixture pins the epsilon forms the rule reads.
 func TestEveryToleranceSaysWhereItComesFrom(t *testing.T) {
 	t.Parallel()
@@ -121,22 +116,8 @@ var half = 0x1p-1
 		t.Fatalf("the fixture's epsilons outside the home = %v, want %v", got, want)
 	}
 
-	written := map[string][]string{}
 	for _, site := range testcheck.Must(writtenRoundoffs(testcheck.Must(liveTree())(t)))(t) {
-		written[site.file] = append(written[site.file], fmt.Sprintf("%s:%d", site.file, site.line))
-	}
-	for _, file := range slices.Sorted(maps.Keys(written)) {
-		switch count, allowed := len(written[file]), roundoffAllowance[file]; {
-		case count > allowed:
-			t.Errorf("%s writes a float format's unit roundoff or epsilon (%d allowed): read roundoff.F32, roundoff.F64 or their epsilons (%s)", strings.Join(written[file], ", "), allowed, roundoffHome)
-		case count < allowed:
-			t.Errorf("%s writes %d epsilons, fewer than the %d allowed: lower its allowance to %d", file, count, allowed, count)
-		}
-	}
-	for file, allowed := range roundoffAllowance {
-		if _, open := written[file]; !open {
-			t.Errorf("%s writes no epsilon: remove its allowance of %d", file, allowed)
-		}
+		t.Errorf("%s:%d writes a float format's unit roundoff or epsilon: read the definition from %s", site.file, site.line, roundoffHome)
 	}
 
 	sites := map[string][]string{}

@@ -12,8 +12,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
-	"overgo/internal/fixtureasset"
 	"overgo/internal/jsonfile"
+	"overgo/internal/parity"
 )
 
 type acceptanceClass string
@@ -123,35 +123,26 @@ func measure(budget measurementBudget, run func() error) (time.Duration, error) 
 
 // Golden fixture schemas (adaptive_new fixtures/rxbrain_vqa_*.json).
 
-type goldenTensor struct {
-	Shape      []int     `json:"shape"`
-	Sha256     string    `json:"sha256"`
-	ProbeIndex []int     `json:"probe_index"`
-	ProbeValue []float64 `json:"probe_value"`
-	L2         float64   `json:"l2"`
-	Mean       float64   `json:"mean"`
-}
-
 type processorGolden struct {
 	Request struct {
 		Images   []string `json:"images"`
 		Question string   `json:"question"`
 	} `json:"request"`
-	InputIDs           []int        `json:"input_ids"`
-	ImageGridTHW       []int        `json:"image_grid_thw"`
-	ImageMaskPositions []int        `json:"image_mask_positions"`
-	NumImageMaskTokens int          `json:"num_image_mask_tokens"`
-	PixelValues        goldenTensor `json:"pixel_values"`
-	PixelValuesAsset   string       `json:"pixel_values_asset"`
+	InputIDs           []int         `json:"input_ids"`
+	ImageGridTHW       []int         `json:"image_grid_thw"`
+	ImageMaskPositions []int         `json:"image_mask_positions"`
+	NumImageMaskTokens int           `json:"num_image_mask_tokens"`
+	PixelValues        parity.Tensor `json:"pixel_values"`
+	PixelValuesAsset   string        `json:"pixel_values_asset"`
 }
 
 type visionGolden struct {
-	Block0QKVAsset string                  `json:"block0_qkv_asset"`
-	PreBlock0Asset string                  `json:"pre_block0_asset"`
-	BlockLastAsset string                  `json:"block_last_asset"`
-	ImageGridTHW   []int                   `json:"image_grid_thw"`
-	PixelValues    goldenTensor            `json:"pixel_values"`
-	VisionTensors  map[string]goldenTensor `json:"vision_tensors"`
+	Block0QKVAsset string                   `json:"block0_qkv_asset"`
+	PreBlock0Asset string                   `json:"pre_block0_asset"`
+	BlockLastAsset string                   `json:"block_last_asset"`
+	ImageGridTHW   []int                    `json:"image_grid_thw"`
+	PixelValues    parity.Tensor            `json:"pixel_values"`
+	VisionTensors  map[string]parity.Tensor `json:"vision_tensors"`
 }
 
 type prefillGolden struct {
@@ -159,19 +150,19 @@ type prefillGolden struct {
 	PromptLen      int   `json:"prompt_len"`
 	ImageGridTHW   []int `json:"image_grid_thw"`
 	PrefillTensors struct {
-		LanguageInputsEmbeds    goldenTensor `json:"language_inputs_embeds"`
-		ModalityMask            []int        `json:"modality_mask"`
-		InputImageMaskPositions []int        `json:"input_image_mask_positions"`
+		LanguageInputsEmbeds    parity.Tensor `json:"language_inputs_embeds"`
+		ModalityMask            []int         `json:"modality_mask"`
+		InputImageMaskPositions []int         `json:"input_image_mask_positions"`
 	} `json:"prefill_tensors"`
 }
 
 type motGolden struct {
-	InputIDs         []int                   `json:"input_ids"`
-	PromptLen        int                     `json:"prompt_len"`
-	ImageGridTHW     []int                   `json:"image_grid_thw"`
-	LayerIndex       int                     `json:"layer_index"`
-	LayerOutputAsset string                  `json:"layer_output_asset"`
-	MoTTensors       map[string]goldenTensor `json:"mot_tensors"`
+	InputIDs         []int                    `json:"input_ids"`
+	PromptLen        int                      `json:"prompt_len"`
+	ImageGridTHW     []int                    `json:"image_grid_thw"`
+	LayerIndex       int                      `json:"layer_index"`
+	LayerOutputAsset string                   `json:"layer_output_asset"`
+	MoTTensors       map[string]parity.Tensor `json:"mot_tensors"`
 }
 
 type logitsGolden struct {
@@ -199,20 +190,20 @@ func (g logitsGolden) check(name string, selected []float32, policy acceptanceCl
 }
 
 type terminalGolden struct {
-	InputIDs        []int                   `json:"input_ids"`
-	PromptLen       int                     `json:"prompt_len"`
-	ImageGridTHW    []int                   `json:"image_grid_thw"`
-	TerminalTensors map[string]goldenTensor `json:"terminal_tensors"`
-	LastLogits      logitsGolden            `json:"last_logits"`
+	InputIDs        []int                    `json:"input_ids"`
+	PromptLen       int                      `json:"prompt_len"`
+	ImageGridTHW    []int                    `json:"image_grid_thw"`
+	TerminalTensors map[string]parity.Tensor `json:"terminal_tensors"`
+	LastLogits      logitsGolden             `json:"last_logits"`
 }
 
 type decodeStepRecord struct {
-	Step        int          `json:"step"`
-	Position    int          `json:"position"`
-	TokenIn     int          `json:"token_in"`
-	NextToken   int          `json:"next_token"`
-	FinalHidden goldenTensor `json:"final_hidden"`
-	Logits      logitsGolden `json:"logits"`
+	Step        int           `json:"step"`
+	Position    int           `json:"position"`
+	TokenIn     int           `json:"token_in"`
+	NextToken   int           `json:"next_token"`
+	FinalHidden parity.Tensor `json:"final_hidden"`
+	Logits      logitsGolden  `json:"logits"`
 }
 
 type decodeStepsGolden struct {
@@ -233,18 +224,8 @@ func loadGoldenJSON[T any](fixturesDir, name string) (T, error) {
 	return out, nil
 }
 
-// loadTensorAsset: raw little-endian f32 asset checked against the golden
-// sha256 and shape product.
-func loadTensorAsset(fixturesDir, asset string, tensor goldenTensor) ([]float32, error) {
-	elements, ok := checked.ProductInt(tensor.Shape...)
-	if !ok || elements <= 0 {
-		return nil, fmt.Errorf("%s has invalid shape %v", asset, tensor.Shape)
-	}
-	return fixtureasset.LoadF32(fixturesDir, asset, tensor.Sha256, elements)
-}
-
 // probeCheck samples the computed tensor in the order of the golden probes.
-func probeCheck(name string, values []float32, tensor goldenTensor, policy acceptanceClass) (string, error) {
+func probeCheck(name string, values []float32, tensor parity.Tensor, policy acceptanceClass) (string, error) {
 	if n, ok := checked.ProductInt(tensor.Shape...); !ok || len(tensor.Shape) == 0 || n != len(values) {
 		return "", fmt.Errorf("%s: got %d values for golden shape %v", name, len(values), tensor.Shape)
 	}

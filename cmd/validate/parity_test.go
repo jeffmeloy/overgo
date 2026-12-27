@@ -10,8 +10,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
+	"overgo/internal/parity"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -86,5 +90,32 @@ func TestParityInputsAreReads(t *testing.T) {
 		if plan.DataReadDigest(path) == held {
 			t.Errorf("a pass that found no %s is still held as %q once it is there", path, held)
 		}
+	}
+}
+
+// TestParityCompareUsesRequestedModel binds replay to the caller's model,
+// even when both saved indexes agree with each other.
+func TestParityCompareUsesRequestedModel(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	model := artifact.SHA256Hex([]byte("checkpoint"))
+	write := func(build string) string {
+		raw := make([]byte, 4)
+		name := build + ".f32"
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), raw, 0600))
+		index := filepath.Join(dir, build+".json")
+		testcheck.NoError(t, jsonfile.Write(index, parity.Record{
+			ModelSHA256: model, Build: build, Precision: "f32", Hardware: "host", CapturedAt: time.Unix(1, 0), Wall: time.Second, PeakBytes: 4, TokenIDs: []uint32{1},
+			Stages: []parity.RecordStage{{Name: "out", Asset: name, Bound: parity.Bound{Bits: true}, Tensor: parity.Tensor{Shape: []int{1}, Sha256: artifact.SHA256Hex(raw)}}},
+		}, 0600))
+		return index
+	}
+	ref, got := write("ref"), write("got")
+	compare := func(pin string) error {
+		return runParity([]string{"compare", "-model-sha256", pin, "-reference", ref, "-candidate", got, "-log", filepath.Join(dir, "compare.log")}, io.Discard)
+	}
+	testcheck.NoError(t, compare(model))
+	if err := compare(artifact.SHA256Hex(nil)); err == nil || !strings.Contains(err.Error(), "model digest") {
+		t.Fatalf("different model: %v", err)
 	}
 }

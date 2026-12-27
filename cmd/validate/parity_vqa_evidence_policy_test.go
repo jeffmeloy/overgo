@@ -3,6 +3,8 @@ package main
 import (
 	"math"
 	"testing"
+
+	"overgo/internal/parity"
 )
 
 func TestCampaignEvidenceCoversTypedContracts(t *testing.T) {
@@ -55,7 +57,7 @@ func TestEveryProbeMeetsItsOwnLimit(t *testing.T) {
 			t.Errorf("accepted %v against %v", p.got, p.want)
 		}
 	}
-	ref := goldenTensor{Shape: []int{2}, ProbeIndex: []int{1, 0}, ProbeValue: []float64{-large, 0}}
+	ref := parity.Tensor{Shape: []int{2}, ProbeIndex: []int{1, 0}, ProbeValue: []float64{-large, 0}}
 	if _, err := probeCheck("reordered", []float32{0, -near}, ref, acceptNorm); err != nil {
 		t.Fatal(err)
 	}

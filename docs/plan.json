@@ -12,18 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "reference-records",
-          "title": "Give every reference capture one record format and one stage comparison.",
-          "verify": "go test -count=1 ./internal/parity -run '^TestReferenceRecordsCompareByStage$'",
-          "files": [
-            "internal/parity",
-            "internal/fixtureasset",
-            "cmd/train",
-            "cmd/validate"
-          ],
-          "rationale": "Captures and layer-compare need one record. Add to internal/parity a JSON index: model digest, build, precision, hardware, date, wall time, peak memory, token ids, and per stage a name, shape, SHA-256 and bound. Blobs load through fixtureasset.LoadF32. One function turns index and reader into parity.Campaign stages, a subtest per record. A bound is bit equality, a counted rounding span, or twice the reference's card-to-host distance. Move cmd/train motGoldenTensor and cmd/validate goldenTensor onto it."
-        },
-        {
           "id": "paired-verdict",
           "title": "Give every two-arm comparison one count, one cost and one verdict.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestPairedArmVerdictAndCost$'",
@@ -69,10 +57,7 @@
             "cmd/validate",
             "internal/parity"
           ],
-          "rationale": "Add one cmd/validate mode that runs a pinned reference binary on the card and on the host over a prompt list and writes the shared index, blobs and each stage's distance between the two; a second card run records whether the build repeats. A float stage's bound is twice that distance; drama3's check holds about twice (8598f6fe6: bar 9% where llama.cpp's card and host part by 4.3%). A template that prints the date gets a fixed one, kept in the record. Build the b13584 tools the stages need. No Python.",
-          "depends_on": [
-            "shared-foundations/reference-records"
-          ]
+          "rationale": "Add one cmd/validate mode that runs a pinned reference binary on the card and on the host over a prompt list and writes the shared index, blobs and each stage's distance between the two; a second card run records whether the build repeats. A float stage's bound is twice that distance; drama3's check holds about twice (8598f6fe6: bar 9% where llama.cpp's card and host part by 4.3%). A template that prints the date gets a fixed one, kept in the record. Build the b13584 tools the stages need. No Python."
         },
         {
           "id": "served-taps",
@@ -373,7 +358,6 @@
           ],
           "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible.",
           "depends_on": [
-            "shared-foundations/reference-records",
             "shared-foundations/served-taps"
           ]
         },

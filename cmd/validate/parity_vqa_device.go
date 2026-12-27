@@ -52,7 +52,7 @@ func vqaDevice(l *campaignContext) error {
 	if err != nil {
 		return err
 	}
-	layer31, err := loadTensorAsset(l.fixturesDir, lg.LayerOutputAsset, lg.MoTTensors["layer31_output"])
+	layer31, err := lg.MoTTensors["layer31_output"].Load(l.fixturesDir, lg.LayerOutputAsset)
 	if err != nil {
 		return err
 	}

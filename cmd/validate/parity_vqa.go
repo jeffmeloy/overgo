@@ -177,7 +177,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		if len(positions) != pg.NumImageMaskTokens {
 			return "", fmt.Errorf("image mask token count %d != golden %d", len(positions), pg.NumImageMaskTokens)
 		}
-		refPV, err := loadTensorAsset(l.fixturesDir, pg.PixelValuesAsset, pg.PixelValues)
+		refPV, err := pg.PixelValues.Load(l.fixturesDir, pg.PixelValuesAsset)
 		if err != nil {
 			return "", err
 		}
@@ -206,7 +206,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	})
 
 	// ---- vision tower -------------------------------------------------
-	pixelValues, err := loadTensorAsset(l.fixturesDir, pg.PixelValuesAsset, pg.PixelValues)
+	pixelValues, err := pg.PixelValues.Load(l.fixturesDir, pg.PixelValuesAsset)
 	if err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		return probeCheck("pre_block0", preBlock0, vg.VisionTensors["pre_block0"], acceptNorm)
 	})
 
-	preAsset, err := loadTensorAsset(l.fixturesDir, vg.PreBlock0Asset, vg.VisionTensors["pre_block0"])
+	preAsset, err := vg.VisionTensors["pre_block0"].Load(l.fixturesDir, vg.PreBlock0Asset)
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 
 	// ---- merger + prefill (from the golden block_last, the reference
 	// ladder discipline: each stage restarts from the previous fixture) ---
-	blockLast, err := loadTensorAsset(l.fixturesDir, vg.BlockLastAsset, vg.VisionTensors["block_last"])
+	blockLast, err := vg.VisionTensors["block_last"].Load(l.fixturesDir, vg.BlockLastAsset)
 	if err != nil {
 		return err
 	}
@@ -404,7 +404,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 				return "", err
 			}
 			prevKey := "layer" + strconv.Itoa(layer-tensor.SingletonExtent) + "_output"
-			prevHidden, err := loadTensorAsset(l.fixturesDir, prev.LayerOutputAsset, prev.MoTTensors[prevKey])
+			prevHidden, err := prev.MoTTensors[prevKey].Load(l.fixturesDir, prev.LayerOutputAsset)
 			if err != nil {
 				return "", err
 			}
@@ -439,7 +439,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		if err != nil {
 			return "", err
 		}
-		layer31, err := loadTensorAsset(l.fixturesDir, lg.LayerOutputAsset, lg.MoTTensors["layer31_output"])
+		layer31, err := lg.MoTTensors["layer31_output"].Load(l.fixturesDir, lg.LayerOutputAsset)
 		if err != nil {
 			return "", err
 		}
@@ -500,7 +500,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 					return "", err
 				}
 				prevKey := "layer" + strconv.Itoa(layer-tensor.SingletonExtent) + "_output"
-				hidden, err = loadTensorAsset(l.fixturesDir, prev.LayerOutputAsset, prev.MoTTensors[prevKey])
+				hidden, err = prev.MoTTensors[prevKey].Load(l.fixturesDir, prev.LayerOutputAsset)
 				if err != nil {
 					return "", err
 				}

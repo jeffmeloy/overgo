@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/roundoff"
 	"overgo/internal/routedlm"
 	"overgo/internal/tensor/dtype"
 )
@@ -25,9 +26,9 @@ import (
 const (
 	// f32Ulp is one F32 unit in the last place at one (F32 keeps 23 fraction bits): no faithfully rounded F32 operation
 	// errs by more than f32Ulp times its result, and a round-to-nearest one by half of it.
-	f32Ulp = 0x1p-23
+	f32Ulp = roundoff.F32Epsilon
 	// f64Ulp is one F64 unit in the last place at one (F64 keeps 52 fraction bits).
-	f64Ulp = 0x1p-52
+	f64Ulp = roundoff.F64Epsilon
 	// f32MinNormal is the smallest normal F32, 2^-126: what a flush-to-zero kernel loses on a subnormal operand or result.
 	f32MinNormal = math.SmallestNonzeroFloat32 / f32Ulp
 )
@@ -55,15 +56,6 @@ func (s span) bf16Rounded() span {
 
 // hull is the smallest span holding both.
 func (s span) hull(other span) span { return span{min(s.lo, other.lo), max(s.hi, other.hi)} }
-
-// gamma is the classic bound on n rounded operations of the given unit: n*unit/(1-n*unit).
-func gamma(n int, unit float64) float64 {
-	nu := float64(n) * unit
-	if nu >= 1 {
-		return math.Inf(1)
-	}
-	return nu / (1 - nu)
-}
 
 func pointSpans(values []float32) []span {
 	out := make([]span, len(values))
@@ -93,7 +85,7 @@ func linearSpans(w routedlm.BF16Matrix, x []span, bias []float32, rows int) []sp
 		weights[i] = float64(dtype.BF16ToFloat32(bits))
 	}
 	// The device's F32 accumulation, the host's F64 one and this bound's own F64 sums.
-	accumulation := gamma(w.In, f32Ulp) + 2*gamma(w.In+1, f64Ulp)
+	accumulation := checked.Gamma(w.In, f32Ulp) + 2*checked.Gamma(w.In+1, f64Ulp)
 	out := make([]span, rows*w.Out)
 	for r := range rows {
 		row := inputs[r*w.In : (r+1)*w.In]
@@ -156,8 +148,8 @@ func activationSpans(x []span, f gatedActivation) []span {
 		lipschitz := 1 + s.magnitude()*f.slope
 		center := f.host(mid)
 		// Either form takes at most six F64 operations, each erring by at most f64Ulp of its operands.
-		image := span{center, center}.widened(lipschitz*half + gamma(6, f64Ulp)*(math.Abs(mid)+math.Abs(center)))
-		host := gamma(6, f64Ulp)*(s.magnitude()+image.magnitude()) + f32Ulp/2*image.magnitude()
+		image := span{center, center}.widened(lipschitz*half + checked.Gamma(6, f64Ulp)*(math.Abs(mid)+math.Abs(center)))
+		host := checked.Gamma(6, f64Ulp)*(s.magnitude()+image.magnitude()) + f32Ulp/2*image.magnitude()
 		out[i] = image.widened(max(host, f.device(s.magnitude(), image.magnitude())))
 	}
 	return out
@@ -195,7 +187,7 @@ func flowHeadSpans(w routedlm.FlowMLPWeights, hidden, z []float32, rows int, den
 	for i, s := range out {
 		d := float64(denominator)
 		exact := span{(s.lo - float64(z[i])) / d, (s.hi - float64(z[i])) / d}
-		velocity[i] = exact.widened(gamma(3, f32Ulp/2)*exact.magnitude() + 3*f32MinNormal)
+		velocity[i] = exact.widened(checked.Gamma(3, f32Ulp/2)*exact.magnitude() + 3*f32MinNormal)
 	}
 	return bf16Spans(velocity)
 }

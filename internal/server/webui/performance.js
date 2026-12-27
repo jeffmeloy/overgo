@@ -146,8 +146,11 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
   const guide = source({}, "guide", "Presenter guide", formats);
   const count = track.mix.reduce((n, piece) => Math.min(n, piece.channels || 1), track.mix[0]?.channels || 1);
   const stereo = count === 2 && track.mix.every(piece => piece.channels === 2);
-  const channel = controlInput({ label: "Guide source", ...pick(Array.from({ length: count }, (_, i) =>
-    [String(i + 1), "Channel " + (i + 1) + (stereo ? (i ? " · Right" : " · Left") : "")]), "Upload files") });
+  const choices = Array.from({ length: count }, (_, i) =>
+    [String(i + 1), "Channel " + (i + 1) + (stereo ? (i ? " · Right" : " · Left") : "")]);
+  if (stereo) choices.push(["difference", "Stereo difference · Left minus right"]);
+  const channel = controlInput({ label: "Guide source", ...pick(choices, "Upload files") });
+  const warning = el("p", { class: "note", text: "Use this when the voice is on one side and the same backing plays on both. Shared voices cancel too. Listen to the guide before animating." });
   guide.input.multiple = true;
   const without = who => guides.filter(g => g.speaker !== who);
   const remove = button("Remove guide", () => edit(["production", "guides"], without(presenter.value), guides), "quiet");
@@ -155,19 +158,22 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
     const speaker = presenter.value, files = [...guide.input.files];
     save.disabled = true;
     return act(async signal => {
-      const input = channel.value ? { channel: Number(channel.value) } : { sources: await uploadRecording(files, signal) };
+      const input = channel.value === "difference" ? { stereo_difference: true } :
+        channel.value ? { channel: Number(channel.value) } : { sources: await uploadRecording(files, signal) };
       return api.post("/bookstudio/edit", { film: id, at: ["production"], was: production,
         to: { ...production, guides: [...without(speaker), { speaker, ...input }] } }, { signal });
     }).finally(update);
   });
   function update() {
     guide.host.hidden = !!channel.value;
+    warning.hidden = channel.value !== "difference";
     save.disabled = !channel.value && !guide.input.files.length;
     remove.hidden = !guides.some(g => g.speaker === presenter.value);
   }
   presenter.onchange = () => {
     guide.input.value = ""; guide.name.textContent = "";
-    channel.value = guides.find(g => g.speaker === presenter.value)?.channel || "";
+    const saved = guides.find(g => g.speaker === presenter.value);
+    channel.value = saved?.stereo_difference ? "difference" : saved?.channel || "";
     update();
   };
   channel.onchange = update;
@@ -176,7 +182,8 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
   host.append(el("details", {}, el("summary", { text: "Presenter guides" }),
     el("p", { class: "note", text: "For an overlap, supply a separate voice track for each performer from sample zero through the end of the mix. These guides also drive their solo turns. Only the original mix plays." }),
     count > 1 && el("p", { class: "note", text: "If each microphone has its own channel, choose that channel instead. Voices mixed together on one channel stay together." }),
-    grid(field("Guide presenter", presenter), count > 1 && field("Guide source", channel), guide.host), el("div", { class: "row" }, save, remove)),
-    ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " + (g.channel ? "Channel " + g.channel : g.sources.map(s => s.title).join(" → ")) })));
+    grid(field("Guide presenter", presenter), count > 1 && field("Guide source", channel), guide.host), warning, el("div", { class: "row" }, save, remove)),
+    ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " +
+      (g.stereo_difference ? "Stereo difference" : g.channel ? "Channel " + g.channel : g.sources.map(s => s.title).join(" → ")) })));
   return host;
 }

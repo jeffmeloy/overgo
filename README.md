@@ -633,6 +633,13 @@ the two speakers. The channel must be present throughout the recording.
 Voices mixed on one channel stay together. You can still upload a
 separate guide for any speaker. Only the original mix plays in the export.
 
+If the voice is on one side and the backing is identical on both,
+choose **Stereo difference** under **Guide source**. It halves the
+difference between left and right to leave room for loud peaks.
+Any voice shared by both channels also cancels. Use **Listen to guide**
+to check a phrase and a pause before animating. If the wrong voice
+remains, choose a single channel or upload an isolated track.
+
 With a newly imported guide, use **Waveform source** to see the speech
 stem or a presenter's voice against the same timeline. The stem includes
 your timing offset. Switching the display keeps the zoom and selection

@@ -28,9 +28,10 @@ type AudioSource struct {
 }
 
 type SpeakerGuide struct {
-	Speaker string        `json:"speaker"`
-	Sources []AudioSource `json:"sources,omitzero"`
-	Channel int           `json:"channel,omitzero" says:"One-based microphone channel from the original mix instead of separate guide files."`
+	Speaker          string        `json:"speaker"`
+	Sources          []AudioSource `json:"sources,omitzero"`
+	Channel          int           `json:"channel,omitzero" says:"One-based microphone channel from the original mix instead of separate guide files."`
+	StereoDifference bool          `json:"stereo_difference,omitzero" says:"Use half the left channel minus half the right as a mono guide."`
 }
 
 // Every position counts sample frames from the start of the complete mix.
@@ -67,6 +68,7 @@ type AudioPiece struct {
 	Offset      int         `json:"offset,omitzero"` // first source sample after conversion to the output rate
 	File        artifact.ID `json:"file"`
 	MonoSignal  string      `json:"mono_signal,omitzero" says:"Digest of mono samples with the first nonzero sample made positive for polarity-independent guide comparison."`
+	Silent      bool        `json:"silent,omitzero" says:"Every sample of this mono piece is zero."`
 	From        int         `json:"from"`
 	To          int         `json:"to"`
 	Peaks       []int       `json:"peaks,omitzero"`
@@ -148,15 +150,16 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		guides = make(map[string][]AudioPiece, len(p.Guides))
 	}
 	for _, g := range p.Guides {
-		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || (len(g.Sources) > 0) == (g.Channel != 0) {
-			return errors.New("choose guide files or one recording channel per saved presenter")
+		fromMix := g.Channel != 0 || g.StereoDifference
+		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || (len(g.Sources) > 0) == fromMix || g.Channel != 0 && g.StereoDifference {
+			return errors.New("choose one guide source per saved presenter")
 		}
 		old := find(before.Guides, func(old *SpeakerGuide) bool { return old.Speaker == g.Speaker })
 		pieces := track.Guides[g.Speaker]
 		if pieces == nil || old == nil || !reflect.DeepEqual(g, *old) {
 			var err error
-			if g.Channel != 0 {
-				pieces, err = st.channelGuide(ctx, track, g.Channel)
+			if fromMix {
+				pieces, err = st.channelGuide(ctx, track, g)
 			} else {
 				pieces, err = aligned("guide for "+g.Speaker, g.Sources)
 			}
@@ -336,6 +339,7 @@ func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifac
 	}
 	if channels == 1 {
 		piece.MonoSignal = media.SamplesSHA256(audio.Samples)
+		piece.Silent = polarity == 0
 	}
 	// Published speech is an output. The video client needs a file even
 	// for a complete selection. Production keeps the original output ID.
@@ -466,14 +470,23 @@ func (st *Studio) importAudio(ctx context.Context, in recordingInput, track *Sou
 	return nil
 }
 
-// Extract one microphone from each decoded piece. These are already on
+// Extract a mono guide from each decoded piece. These are already on
 // the project clock, including container delay and resampling.
-func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, channel int) ([]AudioPiece, error) {
-	if channel < 1 || slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels < max(2, channel) }) {
-		return nil, errors.New("choose a channel present throughout the multichannel recording")
+func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, source SpeakerGuide) ([]AudioPiece, error) {
+	var filter string
+	if source.StereoDifference {
+		if slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels != 2 }) {
+			return nil, errors.New("stereo difference needs two channels throughout the recording")
+		}
+		// Keep the peak bounded even for opposite full-scale inputs.
+		filter = "pan=mono|c0=0.5*c0-0.5*c1"
+	} else {
+		if source.Channel < 1 || slices.ContainsFunc(track.Mix, func(p AudioPiece) bool { return p.Channels < max(2, source.Channel) }) {
+			return nil, errors.New("choose a channel present throughout the multichannel recording")
+		}
+		filter = fmt.Sprintf("pan=mono|c0=c%d", source.Channel-1)
 	}
 	guide := &Soundtrack{Rate: track.Rate}
-	filter := fmt.Sprintf("pan=mono|c0=c%d", channel-1)
 	for _, piece := range track.Mix {
 		err := st.stored(ctx, []artifact.ID{piece.File}, func(dir string) error {
 			return st.audioPieces(ctx, guide, dir, 1, []string{"-i", piece.File.DigestHex()}, filter)
@@ -484,6 +497,9 @@ func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, channel i
 		if guide.Samples != piece.To {
 			return nil, errors.New("channel guide changed the recording length")
 		}
+	}
+	if source.StereoDifference && !slices.ContainsFunc(guide.Mix, func(p AudioPiece) bool { return !p.Silent }) {
+		return nil, errors.New("the stereo channels cancel completely. Choose one channel or upload a guide")
 	}
 	return guide.Mix, nil
 }

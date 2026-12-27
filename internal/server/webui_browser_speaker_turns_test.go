@@ -138,7 +138,18 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 			t.Fatalf("wrong microphone or sample clock for %s", who)
 		}
 	}
-	check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","Blue"),get("Guide source").value==="2" && (press("Remove guide"),true))`)
+	check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","Blue"),get("Guide source").value==="2" &&
+ (set("Guide source","difference"),get("Guide presenter").closest("details").innerText.includes("Shared voices cancel") && (press("Save guide"),true)))`)
+	settle(`panel.textContent.includes("Blue · Guide saved · Stereo difference")`)
+	testcheck.NoError(t, browser.Reload(ctx))
+	open()
+	// Half the difference of opposite channels must reproduce the left
+	// microphone exactly. The overlap still needs a second voice.
+	diff := testcheck.Must(h.studio.State(ctx, "podcast"))(t).Soundtrack
+	if diff.Guides["Blue"][0].MonoSignal != track.Guides["Red"][0].MonoSignal || diff.Mix[0].File != mix || len(ws.inputs) != 0 {
+		t.Fatal("stereo difference changed the signal, mix or model run count")
+	}
+	check(`(get("Guide presenter").closest("details").open=true,set("Guide presenter","Blue"),get("Guide source").value==="difference" && previewShows("Identical guides") && (press("Remove guide"),true))`)
 	settle(`previewShows("Guides needed")`)
 	for _, g := range []struct {
 		name string

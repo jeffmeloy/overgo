@@ -58,9 +58,26 @@ func TestStudioSoundtrackSources(t *testing.T) {
 		t.Fatal("the stereo pulse moved or vanished")
 	}
 	// Isolate the right microphone after the container delay, exactly once.
-	right := testcheck.Must(m.channelGuide(ctx, track, 2))(t)
+	right := testcheck.Must(m.channelGuide(ctx, track, SpeakerGuide{Channel: 2}))(t)
 	if samples := decode(right[0].File).Samples; len(samples) != track.Samples || samples[5760] != -.75 || slices.Min(samples) != -.75 {
 		t.Fatal("the channel guide lost the source offset or mixed microphones")
+	}
+	// A common pulse cancels. Quiet pieces are valid when another
+	// piece carries a voice. Keep the final sample and half its level.
+	common := save("common.mov", "-f", "lavfi", "-i", strings.Replace(pulse, "|-", "|", 1), "-c:a", "pcm_f32le")
+	side := SpeakerGuide{StereoDifference: true}
+	centered := m.create(project(common)).Soundtrack
+	if _, err := m.channelGuide(ctx, centered, side); err == nil || !strings.Contains(err.Error(), "cancel") {
+		t.Fatalf("accepted complete cancellation: %v", err)
+	}
+	oneSide := save("left.mov", "-f", "lavfi", "-i", "aevalsrc=0.25+if(eq(n\\,4799)\\,0.5\\,0)|0.25:s=48000:d=0.1", "-c:a", "pcm_f32le")
+	pair := testcheck.Must(m.soundtrack(ctx, []AudioSource{{Parts: []artifact.ID{common}}, {Parts: []artifact.ID{oneSide}}}, 0))(t)
+	diff := testcheck.Must(m.channelGuide(ctx, pair, side))(t)
+	if len(diff) != 2 || !diff[0].Silent || diff[1].From != 4800 || diff[1].To != 9600 {
+		t.Fatal("stereo difference lost a piece or its position")
+	}
+	if tail := decode(diff[1].File).Samples; len(tail) != 4800 || tail[4799] != .25 || slices.Max(tail[:4799]) != 0 || slices.Min(tail) != 0 {
+		t.Fatal("wrong difference, gain or tail")
 	}
 	compressed := save("aac.mp4", "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", pulse, "-c:a", "aac")
 	aac := m.create(project(compressed)).Soundtrack
@@ -108,7 +125,10 @@ func TestStudioSoundtrackSources(t *testing.T) {
 		t.Fatalf("mixed-rate selection lost audio, stereo separation or silence: %v, %d scalar samples", joined.Format, len(joined.Samples))
 	}
 	f.Production.Stem = guide(17639)
-	if _, err := m.channelGuide(ctx, mixed.Soundtrack, 2); err == nil {
+	if _, err := m.channelGuide(ctx, mixed.Soundtrack, side); err == nil {
+		t.Fatal("subtracted a missing channel")
+	}
+	if _, err := m.channelGuide(ctx, mixed.Soundtrack, SpeakerGuide{Channel: 2}); err == nil {
 		t.Fatal("accepted a channel missing from part of the book")
 	}
 	if _, err := m.Create(ctx, f, ""); err == nil || !strings.Contains(err.Error(), "must match") {

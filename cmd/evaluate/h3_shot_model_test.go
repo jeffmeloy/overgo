@@ -464,7 +464,7 @@ func requireSourceAudio(t *testing.T, wave func(string) []float32, clip, line st
 	}
 }
 
-// TestStudioSpeechTimingControls calibrates only the pinned 480×576
+// TestStudioSpeechTimingControls calibrates only the pinned frontal
 // Ines crops. A mouth held open can pass the adjacent-motion check.
 // A delayed phrase has to move its closure AND keep the added pause.
 func TestStudioSpeechTimingControls(t *testing.T) {
@@ -488,12 +488,11 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	}
 	requireSourceAudio(t, wave, first, earlyWave)
 	requireSourceAudio(t, wave, late, lateWave)
-	// On these two registered crops the dark oral cavity is visible
-	// below the nose. Use the fourth percentile (about 430 pixels):
+	// On these fixed crops the dark oral cavity is visible
+	// below the nose. Use the fourth percentile:
 	// the closed lip line also contains isolated black pixels.
-	aperture := func(path string) []byte {
-		const plane = 128 * 84
-		crop := chainDecode(t, path, "-an", "-vf", "crop=128:84:172:272", "-pix_fmt", "gray", "-f", "rawvideo")
+	aperture := func(path, region string, plane int) []byte {
+		crop := chainDecode(t, path, "-an", "-vf", "crop="+region, "-pix_fmt", "gray", "-f", "rawvideo")
 		if len(crop) != frames*plane {
 			t.Fatal("short mouth trace", path)
 		}
@@ -504,7 +503,8 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 		}
 		return trace
 	}
-	early, delayed := aperture(first), aperture(late)
+	const refined = "128:84:172:272"
+	early, delayed := aperture(first, refined, 128*84), aperture(late, refined, 128*84)
 	// Frame-by-frame annotations of the early clip: first vowel 0–7,
 	// closure 9–11, lips at rest 28–55. Fit only on this clip.
 	open, closed := slices.Max(early[:8]), slices.Min(early[28:])
@@ -520,14 +520,59 @@ func TestStudioSpeechTimingControls(t *testing.T) {
 	// The delayed control is an observed failure. It gets the closure
 	// right but opens in digital silence. A quiet pose must not pass
 	// just because consecutive open-mouth frames hardly change.
-	falseOpen := 0
-	for _, v := range delayed[:shift] {
-		if v <= cut {
-			falseOpen++
+	openings := func(trace []byte, threshold byte) int {
+		n := 0
+		for _, v := range trace {
+			if v <= threshold {
+				n++
+			}
 		}
+		return n
 	}
+	falseOpen := openings(delayed[:shift], cut)
 	t.Logf("closure %d to %d, mouth open in %d of %d added silent frames", from, to, falseOpen, shift)
 	if falseOpen != 24 || slices.Min(delayed[:6]) <= cut || slices.Max(delayed[6:shift]) > cut {
 		t.Fatal("the control must detect the annotated early opening on frames 6–29")
+	}
+
+	// Realita at 320×384, seed 42, same portrait and directions as
+	// TestCausalAvatarWindows. Only the audio changes. Silence alone
+	// catches speech-like motion that a relative shift cannot exclude.
+	stream := filepath.Join(filepath.Dir(dir), "studio-realita-77aa7a697")
+	take := func(name, digest string) (string, []byte) {
+		path := filepath.Join(stream, name, "clip.mp4")
+		pinShotFixtures(t, map[string]string{path: digest})
+		return path, aperture(path, "84:40:118:152", 84*40)
+	}
+	immediate, lead := take("early", "aab482d2ec960746403bfdcb0e1f1e94eb30b12fe6bc3e3be91f317cf43c4064")
+	shifted, lag := take("late", "8d775652838507508c313c25dae969bc73744244eaf396b3e5ea72911331e038")
+	silent, rest := take("silent", "a5fe1bd476e1c781f62fae25d3ed6d902554718b2517901b4eb6c4614aa049ae")
+	requireSourceAudio(t, wave, immediate, earlyWave)
+	requireSourceAudio(t, wave, shifted, lateWave)
+	if !slices.Equal(wave(silent), make([]float32, len(a))) {
+		t.Fatal("silent recording changed length or gained sound")
+	}
+	// Fit only on the early vowels and trailing rest. The brightest
+	// mouth sample in the phrase estimates closure to within a frame.
+	open, closed = max(slices.Max(lead[5:9]), slices.Max(lead[12:18])), slices.Min(lead[28:])
+	if open >= closed {
+		t.Fatal("streaming vowels no longer separate from rest")
+	}
+	cut = open + (closed-open)/2
+	from, to = closure(lead[:18]), shift+closure(lag[shift:shift+18])
+	if from != 10 || to-from < shift-1 || to-from > shift+1 {
+		t.Fatalf("streaming closure moved from %d to %d, expected 10 to 40 within one frame", from, to)
+	}
+	for i, trace := range [][]byte{lead, lag[shift:]} {
+		if slices.Max(trace[9:12]) <= cut ||
+			slices.Min(trace[5:9]) > cut || slices.Min(trace[12:18]) > cut {
+			t.Fatalf("streaming take %d lost the two vowels around the closure: %v", i, trace)
+		}
+	}
+	before, quiet := openings(lag[:shift], cut), openings(rest, cut)
+	t.Logf("streaming closure %d to %d, apparent openings in %d/%d leading and %d/%d silent frames",
+		from, to, before, shift, quiet, frames)
+	if before != 7 || quiet != 37 {
+		t.Fatal("the fixed controls must expose both early opening and movement without speech")
 	}
 }

@@ -8,6 +8,28 @@
   },
   "items": [
     {
+      "id": "acestep-inputs",
+      "title": "Read the pinned conditioning inputs with the existing native tensor readers.",
+      "steps": [
+        {
+          "id": "silence",
+          "title": "Inventory the ACE-Step silence tensor and verify its actual float32 payload.",
+          "verify": "go test -count=1 ./internal/modelrecipe -run '^TestACEStepRecipeAndInventory$'",
+          "files": [
+            "internal/modelrecipe/ace_step.go",
+            "internal/modelrecipe/generation_source_test.go",
+            "internal/pytorchzip/pytorchzip.go",
+            "internal/pytorchzip/pytorchzip_test.go",
+            "internal/testutil/torch.go",
+            "internal/mediacapability/pair_identity_test.go",
+            "internal/mediacapability/video_liveedit_test.go",
+            "internal/mediacapability/wan_fun_wiring_test.go"
+          ],
+          "rationale": "All 24 downloaded files match the pinned release. The silence input is a standalone tensor that ReadCatalog rejects for having no dictionary name. Recognize a single tensor at the pickle root without accepting unnamed members of containers. Read it as weights through the shared inventory, verify shape, stride and all values against the archive and retain the four stages. Keep reference capture and activation separate."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

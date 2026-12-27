@@ -120,13 +120,13 @@ func (f *Film) presenterSpeech(p *Presenter, text string) speechRequest {
 
 // The recording is sliced on its own sample clock. Neither a voice-sample
 // duration limit nor speech synthesis applies to this performance.
-func (st *Studio) previewRange(ctx context.Context, f *Film, guide bool) (Made, error) {
-	sel, track := f.Production.Preview, f.Soundtrack
+func (st *Studio) previewRange(ctx context.Context, f *Film, speaker string) (Made, error) {
+	sel, track := f.Production.Preview, f.Soundtrack.forSpeaker(speaker)
 	from, to := int(math.Round(sel.From*float64(track.Rate))), track.Samples
 	if sel.To != 0 {
 		to = int(math.Round(sel.To * float64(track.Rate)))
 	}
-	return st.selection(ctx, track, from, to, guide)
+	return st.selection(ctx, &track, from, to, speaker != "")
 }
 
 // A preview only exposes files that still match the selected inputs. Each
@@ -232,7 +232,9 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		out.request = f.presenterRequest(p, out.Portrait, out.Audio)
 		out.cues = performance.Cues
 		out.request.Prompt = performance.Prompt(p.Framing, 0, int(math.Round(made.Seconds*mixRate)), mixRate)
-		if shot == previewShot && f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {
+		if shot == previewShot && f.Production.Mode == followAudio && len(f.Soundtrack.Guides[p.ID]) > 0 {
+			out.raw, err = digest(out.request, f.Soundtrack.Guides[p.ID], f.Production.Preview.From)
+		} else if shot == previewShot && f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {
 			out.raw, err = digest(out.request, f.Production.Stem, f.Production.GuideOffset, f.Production.Preview.From)
 		} else {
 			out.raw, err = digest(out.request)
@@ -281,33 +283,50 @@ func (f *Film) presenterRequest(p *Presenter, portrait, audio artifact.ID) shotR
 // take sets the duration and is the sole audio source. A still or the
 // final frame of shorter footage holds through the end of the performance.
 func (st *Studio) PlacePresenter(ctx context.Context, take Take, p *Presenter, other *Presenter) (Take, error) {
+	return st.placePresenter(ctx, take, p, other, artifact.ID{}, artifact.ID{})
+}
+
+// A duet replaces the still listener with a second moving picture. Map
+// only the original mix into the composed take, never either isolated voice.
+func (st *Studio) placePresenter(ctx context.Context, take Take, p, other *Presenter, partner, mix artifact.ID) (Take, error) {
 	files := []artifact.ID{take.Clip}
 	if p.Background.Valid() {
 		files = append(files, p.Background)
 	}
-	if other != nil {
+	otherIndex := len(files)
+	movement := "trim=end_frame=1"
+	if partner.Valid() {
+		files = append(files, partner)
+		movement = "setpts=PTS-STARTPTS"
+	} else if other != nil {
 		files = append(files, other.Portrait)
+	}
+	sound := []string{"-map", "0:a:0", "-c:a", "copy"}
+	if mix.Valid() {
+		sound = []string{"-map", fmt.Sprintf("%d:a:0", len(files)), "-c:a", "aac"}
+		files = append(files, mix)
 	}
 	err := st.stored(ctx, files, func(folder string) error {
 		l := limitsNow()
 		w, h := l.Width.count(), l.Height.count()
 		size := fmt.Sprintf("%d:%d", w, h)
-		args := []string{"-i", take.Clip.DigestHex()}
+		var args []string
+		for _, file := range files {
+			args = append(args, "-i", file.DigestHex())
+		}
 		base := fmt.Sprintf("color=black:s=%dx%d:r=%d", w, h, l.FramesPerSecond.count())
 		if p.Background.Valid() {
-			args = append(args, "-i", p.Background.DigestHex())
 			base = fmt.Sprintf("[1:v]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=-1,fps=%d,scale=%s:force_original_aspect_ratio=increase,crop=%s,setsar=1", l.FramesPerSecond.count(), size, size)
 		}
 		position := "(W-w)/2:(H-h)/2"
 		if other != nil {
-			args = append(args, "-i", other.Portrait.DigestHex())
 			size = fmt.Sprintf("%d:%d", w/2, h)
 			held := "(3*W/2-w)/2:(H-h)/2"
 			position = "(W/2-w)/2:(H-h)/2"
 			if other.ID < p.ID {
 				position, held = held, position
 			}
-			base += fmt.Sprintf("[scene];[%d:v]trim=end_frame=1,scale=%s:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[still];[scene][still]overlay=%s", len(files)-1, size, held)
+			base += fmt.Sprintf("[scene];[%d:v]%s,scale=%s:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[other];[scene][other]overlay=%s", otherIndex, movement, size, held)
 		} else if p.Layout == "pip" {
 			size = fmt.Sprintf("%d:%d", w/3, h/3)
 			position = "W-w:H-h"
@@ -315,7 +334,8 @@ func (st *Studio) PlacePresenter(ctx context.Context, take Take, p *Presenter, o
 			size = fmt.Sprintf("%d:%d", h, h)
 		}
 		filter := base + "[base];[0:v]scale=" + size + ":force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[reader];[base][reader]overlay=" + position + ":shortest=1[v]"
-		args = append(args, "-filter_complex", filter, "-map", "[v]", "-map", "0:a:0", "-c:a", "copy")
+		args = append(args, "-filter_complex", filter, "-map", "[v]")
+		args = append(args, sound...)
 		args = append(args, strings.Fields(encode)...)
 		if _, err := ffmpeg(ctx, folder, append(args, "preview.mp4")...); err != nil {
 			return err
@@ -413,7 +433,7 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 			if f.Production.Mode == readScript {
 				made, err = st.speak(ctx, out.speech)
 			} else {
-				made, err = st.previewRange(ctx, f, false)
+				made, err = st.previewRange(ctx, f, "")
 			}
 		case Filming:
 			if out.Clip.Valid() {
@@ -425,8 +445,8 @@ func (st *Studio) startPerformance(ctx context.Context, ask askMake, f *Film, p 
 				if ask.Shot != previewShot && f.Made[out.audioKey].Seconds > limitsNow().room(false) {
 					take, err = st.longLine(ctx, f, *p, out.Audio, out.cues, say)
 				} else {
-					if f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {
-						guide, e := st.previewRange(ctx, f, true)
+					if f.Production.Mode == followAudio && (len(f.Production.Stem) > 0 || len(f.Soundtrack.Guides[p.ID]) > 0) {
+						guide, e := st.previewRange(ctx, f, p.ID)
 						if e != nil {
 							return e
 						}

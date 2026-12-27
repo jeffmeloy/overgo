@@ -66,7 +66,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         speaker.value = recording ? recording.speaker : line.presenter || "";
         const offset = sourceAt - (recording ? recording.from : line.start);
         const performance = direct(saved, speaker, {
-          group: line?.group, performance: turn.performance, words: s.caption || "", rate: s.rate,
+          group: line?.group, performance: turn.performance, overlap: recording?.overlap, words: s.caption || "", rate: s.rate,
           samples: recording ? recording.to - recording.from : line.samples, playhead: () => offset + Number(seek.value)
         });
         const save = () => {

@@ -100,18 +100,6 @@
           "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing."
         },
         {
-          "id": "speakers",
-          "title": "Suggest speaker turns and let the editor correct them before rendering.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSpeakerTurns$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/speechactivity",
-            "internal/speechrecognition"
-          ],
-          "rationale": "Reuse existing activity and diarization results when available. Keep manual casting usable even with no detections. Split, merge, reassign, label overlaps and retain manual edits on reanalysis. Exercise a podcast, background noise, an unknown voice and a duet. Support simultaneous performers via separate aligned guides and picture layers. Never guess identities from a voice."
-        },
-        {
           "id": "audition",
           "title": "Audition the aligned shared or personal voice guide against the original recording.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGuideAudition$'",
@@ -119,10 +107,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Switch on the same sample interval using the exact guide supplied to the model. Check offset changes, speaker priority, removal, and restore the mix on normal playback. This is a local stem workflow. Automatic separation and downstream quality remain in guide.",
-          "depends_on": [
-            "studio-performance/speakers"
-          ]
+          "rationale": "Switch on the same sample interval using the exact guide supplied to the model. Check offset changes, speaker priority, removal, and restore the mix on normal playback. This is a local stem workflow. Automatic separation and downstream quality remain in guide."
         },
         {
           "id": "guide",

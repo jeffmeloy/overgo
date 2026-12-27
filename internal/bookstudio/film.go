@@ -66,6 +66,7 @@ type Production struct {
 	Sources     []AudioSource       `json:"sources,omitzero" says:"Ordered source files, starting with recording."`
 	GuideOffset int                 `json:"guide_offset,omitzero" says:"Signed delay of the speech stem in project samples. Positive delays the mouth."`
 	Stem        []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
+	Guides      []SpeakerGuide      `json:"guides,omitzero" says:"Full-length isolated recordings by presenter, aligned to the original mix."`
 	Ranges      []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
 	Still       artifact.ID         `json:"still,omitzero" says:"Stored image for editing."`
 	Footage     artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
@@ -646,7 +647,18 @@ func (f *Film) files() []artifact.ID {
 			files = append(files, src.Parts...)
 		}
 	}
+	for _, guide := range f.Production.Guides {
+		for _, src := range guide.Sources {
+			files = append(files, src.Parts...)
+		}
+	}
 	if f.Soundtrack != nil {
+		for _, guide := range f.Production.Guides {
+			pieces := f.Soundtrack.Guides[guide.Speaker]
+			for _, piece := range pieces {
+				files = append(files, piece.File)
+			}
+		}
 		for _, pieces := range [][]AudioPiece{f.Soundtrack.Mix, f.Soundtrack.Guide} {
 			for _, piece := range pieces {
 				files = append(files, piece.File)

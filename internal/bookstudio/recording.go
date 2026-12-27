@@ -27,6 +27,11 @@ type AudioSource struct {
 	Parts []artifact.ID `json:"parts"`
 }
 
+type SpeakerGuide struct {
+	Speaker string        `json:"speaker"`
+	Sources []AudioSource `json:"sources"`
+}
+
 // Every position counts sample frames from the start of the complete mix.
 // Ranges are half-open. Gaps hold the picture while the mix keeps playing.
 type AudioRange struct {
@@ -34,6 +39,7 @@ type AudioRange struct {
 	From        int         `json:"from"`
 	To          int         `json:"to"`
 	Speaker     string      `json:"speaker,omitzero" says:"Presenter ID, empty for a hold."`
+	Overlap     string      `json:"overlap,omitzero" says:"A second presenter speaking simultaneously, with a separate guide."`
 	Text        string      `json:"text,omitzero"`
 }
 
@@ -44,6 +50,7 @@ type AudioChapter struct {
 
 type AudioPiece struct {
 	// Native source frame n lies at SourceStart + n * Rate / SourceRate on the project clock.
+	Native      artifact.ID `json:"native,omitzero"` // single-file source before decoding or resampling
 	SourceStart int         `json:"source_start,omitzero"`
 	SourceRate  int         `json:"source_rate,omitzero"`
 	Channels    int         `json:"channels,omitzero"`
@@ -57,18 +64,19 @@ type AudioPiece struct {
 // Soundtrack is measured on import, never supplied by an edit. Decoded pieces
 // keep each seek bounded. Only the mix is heard, including during a hold.
 type Soundtrack struct {
-	Rate     int            `json:"rate"`
-	Samples  int            `json:"samples"`
-	Mix      []AudioPiece   `json:"mix"`
-	Guide    []AudioPiece   `json:"guide,omitzero"`
-	Chapters []AudioChapter `json:"chapters"`
+	Rate     int                     `json:"rate"`
+	Samples  int                     `json:"samples"`
+	Mix      []AudioPiece            `json:"mix"`
+	Guide    []AudioPiece            `json:"guide,omitzero"`
+	Guides   map[string][]AudioPiece `json:"guides,omitzero"`
+	Chapters []AudioChapter          `json:"chapters"`
 }
 
 func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production) error {
 	p := &f.Production
 	if !p.Recording.Valid() && len(p.Sources) == 0 {
 		f.Soundtrack = nil
-		if len(p.Stem)+len(p.Ranges) != 0 || p.GuideOffset != 0 {
+		if len(p.Stem)+len(p.Ranges)+len(p.Guides) != 0 || p.GuideOffset != 0 {
 			return errors.New("choose a recording before adding a speech stem or ranges")
 		}
 		return nil
@@ -90,18 +98,45 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 	if p.GuideOffset != 0 && (len(p.Stem) == 0 || p.GuideOffset <= -track.Samples || p.GuideOffset >= track.Samples) {
 		return errors.New("choose a speech stem and a guide offset shorter than the recording")
 	}
+	aligned := func(name string, sources []AudioSource) ([]AudioPiece, error) {
+		guide, err := st.soundtrack(ctx, sources, track.Rate)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if guide.Rate != track.Rate || guide.Samples != track.Samples {
+			return nil, fmt.Errorf("the %s must match the mix (%d samples at %d Hz)", name, track.Samples, track.Rate)
+		}
+		return guide.Mix, nil
+	}
 	if len(p.Stem) == 0 {
 		track.Guide = nil
 	} else if track.Guide == nil || !reflect.DeepEqual(p.Stem, before.Stem) {
-		guide, err := st.soundtrack(ctx, p.Stem, track.Rate)
+		guide, err := aligned("speech stem", p.Stem)
 		if err != nil {
-			return fmt.Errorf("speech stem: %w", err)
+			return err
 		}
-		if guide.Rate != track.Rate || guide.Samples != track.Samples {
-			return fmt.Errorf("the speech stem must match the mix (%d samples at %d Hz)", track.Samples, track.Rate)
-		}
-		track.Guide = guide.Mix
+		track.Guide = guide
 	}
+	var guides map[string][]AudioPiece
+	if len(p.Guides) != 0 {
+		guides = make(map[string][]AudioPiece, len(p.Guides))
+	}
+	for _, g := range p.Guides {
+		if p.presenter(g.Speaker) == nil || g.Speaker == "" || guides[g.Speaker] != nil || len(g.Sources) == 0 {
+			return errors.New("choose one guide per saved presenter")
+		}
+		old := find(before.Guides, func(old *SpeakerGuide) bool { return old.Speaker == g.Speaker })
+		pieces := track.Guides[g.Speaker]
+		if pieces == nil || old == nil || !reflect.DeepEqual(g.Sources, old.Sources) {
+			var err error
+			pieces, err = aligned("guide for "+g.Speaker, g.Sources)
+			if err != nil {
+				return err
+			}
+		}
+		guides[g.Speaker] = pieces
+	}
+	track.Guides = guides
 	// Move only the guide index. Recompute from its current origin on every
 	// edit so repeated offsets, undo and a fresh import are equivalent.
 	if len(track.Guide) > 0 {
@@ -120,6 +155,9 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		}
 		if r.Speaker != "" && p.presenter(r.Speaker) == nil {
 			return fmt.Errorf("choose a saved presenter for speaker %q", r.Speaker)
+		}
+		if r.Overlap != "" && (r.Speaker == "" || r.Speaker == r.Overlap || p.presenter(r.Overlap) == nil || r.Performance.Listener != "") {
+			return errors.New("choose two different speaking presenters without a silent listener for an overlap")
 		}
 		if r.Speaker == "" && (r.Performance.Listener != "" || len(r.Performance.Cues) != 0) {
 			return errors.New("choose a speaker before directing a range")
@@ -170,8 +208,14 @@ func (st *Studio) soundtrack(ctx context.Context, sources []AudioSource, rate in
 		}
 		for i, in := range inputs {
 			track.Chapters = append(track.Chapters, AudioChapter{track.Samples, cmp.Or(sources[i].Title, "Recording")})
+			first := len(track.Mix)
 			if err := st.importAudio(ctx, in, track, waveform); err != nil {
 				return fmt.Errorf("file %d: %w", i+1, err)
+			}
+			if parts := sources[i].Parts; waveform && len(parts) == 1 && parts[0] != track.Mix[first].File && (in.wav.Valid() || in.Streams[0].Codec == "flac") {
+				for j := first; j < len(track.Mix); j++ {
+					track.Mix[j].Native = parts[0]
+				}
 			}
 			if err := os.RemoveAll(in.dir); err != nil {
 				return err
@@ -461,6 +505,7 @@ type RecordedShot struct {
 	From     int         `json:"from"`
 	To       int         `json:"to"`
 	Raw      artifact.ID `json:"raw,omitzero"`
+	Overlap  artifact.ID `json:"overlap,omitzero"`
 	Clip     artifact.ID `json:"clip,omitzero"`
 	Skip     int         `json:"skip,omitzero"` // samples repeated at the front of this clip
 }
@@ -501,6 +546,72 @@ func (track *Soundtrack) takeEnd(r AudioRange, start int) (int, int) {
 	return r.From + clock.SampleAt(best), best
 }
 
+// A personal guide overrides the shared stem for this performer only.
+func (t Soundtrack) forSpeaker(id string) Soundtrack {
+	if guide := t.Guides[id]; len(guide) > 0 {
+		t.Guide = guide
+	}
+	return t
+}
+
+// Bind just the selected audio. Waveform columns and unrelated files
+// outside the interval don't affect the request.
+func (t *Soundtrack) selectionKey(begin, to int, guide bool, request any) (string, error) {
+	var files []artifact.ID
+	pieces := t.pieces(begin, to, guide)
+	for _, piece := range pieces {
+		files = append(files, piece.File)
+	}
+	offset := t.Rate // a fully silent guide needs only the rate and length
+	if len(pieces) > 0 {
+		offset = begin - pieces[0].From
+	}
+	return digest(files, offset, to-begin, request)
+}
+
+// Each performer has an independent continuation. Both use the same mix
+// boundaries, even when one guide is silent at the join.
+type recordingLayer struct {
+	presenter   *Presenter
+	portrait    artifact.ID
+	track       Soundtrack
+	performance Performance
+	raw         *Take
+}
+
+func (f *Film) recordingLayers(r AudioRange) ([]recordingLayer, error) {
+	t := f.Soundtrack
+	if r.Overlap != "" {
+		a, b := t.Guides[r.Speaker], t.Guides[r.Overlap]
+		if len(a) == 0 || len(b) == 0 || slices.EqualFunc(a, b, func(a, b AudioPiece) bool { return a.File == b.File }) {
+			return nil, fmt.Errorf("save separate guides for %s and %s before animating their overlap", r.Speaker, r.Overlap)
+		}
+	}
+	var layers []recordingLayer
+	for _, who := range []string{r.Speaker, r.Overlap} {
+		if who == "" {
+			continue
+		}
+		p := f.Production.presenter(who)
+		if p == nil {
+			return nil, fmt.Errorf("no presenter %q", who)
+		}
+		portrait, _, _, err := f.presenterPicture(p)
+		if err != nil {
+			return nil, fmt.Errorf("portrait for %s: %w", who, err)
+		}
+		if !portrait.Valid() || f.Production.Avatar == "" {
+			return nil, fmt.Errorf("choose a portrait and an avatar video recipe for %s", who)
+		}
+		layer := recordingLayer{presenter: p, portrait: portrait, track: t.forSpeaker(who)}
+		if who == r.Speaker {
+			layer.performance = r.Performance
+		}
+		layers = append(layers, layer)
+	}
+	return layers, nil
+}
+
 func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 	track := f.Soundtrack
 	var shots []RecordedShot
@@ -509,104 +620,123 @@ func (f *Film) recorded() ([]RecordedShot, []Step, error) {
 		if r.Speaker == "" {
 			continue
 		}
-		p := f.Production.presenter(r.Speaker)
-		if p == nil {
-			return nil, nil, fmt.Errorf("no presenter %q", r.Speaker)
+		layers, err := f.recordingLayers(r)
+		var other *Presenter
+		if err == nil {
+			other, err = f.listener(layers[0].presenter, r.Performance.Listener)
 		}
-		portrait, _, _, err := f.presenterPicture(p)
-		if err != nil || !portrait.Valid() || f.Production.Avatar == "" {
-			steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: "Choose a portrait and an avatar video recipe for " + r.Speaker + "."})
-			continue
-		}
-		other, err := f.listener(p, r.Performance.Listener)
 		if err != nil {
 			steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: err.Error()})
 			continue
 		}
-		var previous *Take
 		for next, frame := r.From, 0; next < r.To; {
 			from := next
-			request := f.presenterRequest(p, portrait, artifact.ID{})
-			if previous != nil {
-				if !previous.Tail.Valid() || previous.Drift == nil {
-					return nil, nil, errors.New("the previous shot did not save its continuation")
-				}
-				request.Mode, request.Overlap, request.Tail, request.Drift = "continue", limitsNow().HeldFrames.count(), previous.Tail, previous.Drift
+			overlap := 0
+			if frame > 0 {
+				overlap = limitsNow().HeldFrames.count()
 			}
-			start := frame - request.Overlap
+			start := frame - overlap
 			to, last := track.takeEnd(r, start)
 			// Both ends are on the range clock. Where fractional samples
 			// straddle a draw, shorten only the repeated guide by one
 			// sample so the decoder never rounds up to an extra frame.
-			skip := min(request.Overlap*track.Rate/request.FPS, (last-start)*track.Rate/request.FPS-(to-from))
+			fps := limitsNow().FramesPerSecond.count()
+			skip := min(overlap*track.Rate/fps, (last-start)*track.Rate/fps-(to-from))
 			begin := from - skip
-			frame = last
-			request.Prompt = r.Performance.Prompt(p.Framing, begin-r.From, to-r.From, track.Rate)
-			next = to
-			request.SaveTail = to < r.To
-			var files []artifact.ID
-			pieces := track.pieces(begin, to, true)
-			for _, piece := range pieces {
-				files = append(files, piece.File)
-			}
-			offset := track.Rate // a fully silent guide needs only the rate and length
-			if len(pieces) > 0 {
-				offset = begin - pieces[0].From
-			}
-			rawKey, err := digest(files, offset, to-begin, request)
-			if err != nil {
-				return nil, nil, err
-			}
+			frame, next = last, to
 			key := fmt.Sprintf("recording/%d", from)
 			shot := RecordedShot{From: from, To: to, Skip: skip}
-			asked := rawKey
-			raw := find(f.Takes[key], func(t *Take) bool { return t.Asked == rawKey })
-			if raw != nil {
-				shot.Raw = raw.Clip
-				asked, err = p.placement(rawKey, other)
-				if err != nil {
-					return nil, nil, err
-				}
-				if placed := find(f.Takes[key], func(t *Take) bool { return t.Asked == asked }); placed != nil {
-					shot.Clip = placed.Clip
-				}
-			}
-			shot.TakeKey = key + "/" + asked
-			shot.Approved = shot.Clip.Valid() && f.Keep[shot.TakeKey] == shot.Clip.String()
-			shots = append(shots, shot)
-			if !shot.Clip.Valid() {
-				step := Step{Stage: Filming, Name: fmt.Sprintf("%s · samples %d–%d", r.Speaker, from, to), key: key + asked}
-				if raw == nil {
-					step.visual = request.work(framesCovering(to-begin, track.Rate, request.FPS))
-				}
-				step.do = func(ctx context.Context, st *Studio, film *Film, _ func(string)) (func(*Film) error, error) {
-					var take Take
-					var err error
-					if raw != nil {
-						take, err = st.PlacePresenter(ctx, *raw, p, other)
-					} else {
-						audio, e := st.selection(ctx, track, begin, to, true)
-						if e != nil {
-							return nil, e
-						}
-						request.DrivingAudio = audio.File
-						take, err = st.film(ctx, request)
-					}
+			stepFor := func(name, asked string, draw func(context.Context, *Studio) (Take, error)) Step {
+				step := Step{Stage: Filming, Name: fmt.Sprintf("%s · samples %d–%d", name, from, to), key: key + asked}
+				step.do = func(ctx context.Context, st *Studio, _ *Film, _ func(string)) (func(*Film) error, error) {
+					take, err := draw(ctx, st)
 					if err != nil {
 						return nil, err
 					}
 					take.Asked = asked
-					return func(now *Film) error {
-						now.Takes[key] = append(now.Takes[key], take)
-						return nil
-					}, nil
+					return func(now *Film) error { now.Takes[key] = append(now.Takes[key], take); return nil }, nil
 				}
-				steps = append(steps, step)
+				return step
 			}
-			if raw == nil {
-				break
-			} // the next shot's key includes this take's actual tail
-			previous = raw
+			for i, layer := range layers {
+				request := f.presenterRequest(layer.presenter, layer.portrait, artifact.ID{})
+				if previous := layer.raw; previous != nil {
+					if !previous.Tail.Valid() || previous.Drift == nil {
+						return nil, nil, errors.New("the previous shot did not save its continuation")
+					}
+					request.Mode, request.Overlap, request.Tail, request.Drift = "continue", overlap, previous.Tail, previous.Drift
+				}
+				request.Prompt = layer.performance.Prompt(layer.presenter.Framing, begin-r.From, to-r.From, track.Rate)
+				request.SaveTail = to < r.To
+				rawKey, err := layer.track.selectionKey(begin, to, true, request)
+				if err != nil {
+					return nil, nil, err
+				}
+				raw := f.previewTake(key, rawKey)
+				layers[i].raw = raw
+				if raw == nil {
+					shot.TakeKey = key + "/" + rawKey
+					step := stepFor(layer.presenter.ID, rawKey, func(ctx context.Context, st *Studio) (Take, error) {
+						audio, err := st.selection(ctx, &layer.track, begin, to, true)
+						if err != nil {
+							return Take{}, err
+						}
+						request.DrivingAudio = audio.File
+						return st.film(ctx, request)
+					})
+					step.visual = request.work(framesCovering(to-begin, track.Rate, request.FPS))
+					steps = append(steps, step)
+					break
+				}
+				if i == 0 {
+					shot.Raw = raw.Clip
+				} else {
+					shot.Overlap = raw.Clip
+				}
+			}
+			if shot.TakeKey != "" {
+				shots = append(shots, shot)
+				break // the next shot's key includes both actual tails
+			}
+			p, raw := layers[0].presenter, layers[0].raw
+			var asked string
+			if len(layers) == 2 {
+				other = layers[1].presenter
+				asked, err = digest(raw.Asked, raw.Clip, layers[1].raw.Asked, shot.Overlap, other.ID < p.ID, p.Background.String())
+			} else {
+				asked, err = p.placement(raw.Asked, other)
+			}
+			personal := len(track.Guides[p.ID]) > 0
+			if err == nil && personal {
+				asked, err = track.selectionKey(begin, to, false, asked)
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(layers) == 2 && raw.Frames != layers[1].raw.Frames {
+				steps = append(steps, Step{Stage: Filming, Name: r.Speaker, Waits: "The overlapping takes have different frame counts. Check the presenter guides."})
+			} else if placed := f.previewTake(key, asked); placed != nil {
+				shot.Clip = placed.Clip
+			} else {
+				steps = append(steps, stepFor(r.Speaker, asked, func(ctx context.Context, st *Studio) (Take, error) {
+					if !personal {
+						return st.PlacePresenter(ctx, *raw, p, other)
+					}
+					mix, err := st.selection(ctx, track, begin, to, false)
+					if err != nil {
+						return Take{}, err
+					}
+					if other == nil && p.Layout != "pip" && !p.Background.Valid() {
+						take := *raw
+						err := st.restoreMix(ctx, &take, mix.File)
+						return take, err
+					}
+					return st.placePresenter(ctx, *raw, p, other, shot.Overlap, mix.File)
+				}))
+			}
+			shot.TakeKey = key + "/" + asked
+			shot.Approved = shot.Clip.Valid() && f.Keep[shot.TakeKey] == shot.Clip.String()
+			shots = append(shots, shot)
 		}
 	}
 	if len(shots) == 0 && len(steps) == 0 {

@@ -178,6 +178,9 @@ func (s *State) readerScreens() {
 				end = min(end, track.Chapters[chapter+1].At)
 			}
 			screen := Screen{Scene: "recording/" + strconv.Itoa(r.From), Shot: "recording/" + strconv.Itoa(at), Speaker: r.Speaker, Caption: r.Text, At: at, Rate: track.Rate, Sound: part.File, SoundOffset: at - part.From}
+			if r.Overlap != "" {
+				screen.Speaker += " + " + r.Overlap
+			}
 			if len(track.Chapters) > 0 {
 				screen.Chapter = track.Chapters[chapter].Title
 			}

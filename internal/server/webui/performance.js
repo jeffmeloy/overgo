@@ -1,4 +1,5 @@
-export function onCamera(p, listener) {
+export function onCamera(p, listener, overlap) {
+  if (p && overlap) return p.id + " + " + overlap + " speaking · Side by side";
   return p ? p.id + " speaking · Steady front-facing " + p.framing +
     (listener ? " · " + listener + " held in frame as a silent portrait" : p.layout === "pip" ? " · Picture in picture" : " · Full screen") :
     "Choose a presenter to direct this performance.";
@@ -8,19 +9,24 @@ export function onCamera(p, listener) {
 // screen starts partway through it. Only the playhead needs that offset.
 export function performanceEditor(overgo, { grid, pick, button, supported }) {
   const { el, field, controlInput } = overgo;
-  return (saved, speaker, { group, performance = {}, words, rate, samples, playhead }) => {
+  return (saved, speaker, { group, performance = {}, overlap, words, rate, samples, playhead }) => {
     const cast = saved.presenters || [];
     const fallback = saved.overrides?.find(o => o.scene === group)?.presenter || saved.presenter;
     const prompts = supported(saved.avatar);
     const camera = el("p", { class: "note", "aria-label": "Camera" });
     const listener = controlInput({ label: "Silent listener", ...pick(cast.map(p => p.id), "Speaker alone") });
     listener.value = performance.listener || "";
+    if (overlap) {
+      listener.disabled = true;
+      listener.options[0].text = "Two active speakers";
+      for (const option of speaker.options) option.disabled = option.value === overlap;
+    }
     function frame() {
       const who = speaker.value || fallback;
       const p = cast.find(p => p.id === who);
       for (const option of listener.options) option.disabled = !!who && option.value === who;
       if (listener.value === who) listener.value = "";
-      camera.textContent = onCamera(p, listener.value);
+      camera.textContent = onCamera(p, listener.value, overlap);
     }
     speaker.addEventListener("change", frame);
     listener.onchange = frame;
@@ -88,4 +94,63 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
       }));
     return { host, value };
   };
+}
+
+// Suggestions are a read-only view over gaps. Selecting one only moves the
+// handles. The same range editor saves manual and suggested intervals.
+export function speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
+  { id, production, select, seconds, current }) {
+  const { el, field, controlInput, api } = overgo;
+  const suggestions = el("div", { "aria-label": "Turn suggestions", role: "status" });
+  const suggest = button("Suggest turns", async () => {
+    suggest.disabled = true;
+    try {
+      const { revision, turns } = await api.get("/bookstudio/film?turns=true&film=" + encodeURIComponent(id), { signal: overgo.signal });
+      if (!current(revision)) {
+        suggestions.textContent = "The recording has changed. Refresh the project first.";
+        return;
+      }
+      if (!turns?.length) {
+        suggestions.textContent = "No saved detections in unassigned intervals. Choose a range and cast it manually.";
+        return;
+      }
+      suggestions.replaceChildren(studioPages(overgo, button, turns, 12, page => el("div", { class: "row" },
+        ...page.map(t => button(t.label + " · " + seconds(t.from) + " – " + seconds(t.to), () => select(t.from, t.to))))));
+    } catch (err) {
+      suggestions.textContent = overgo.friendlyError(err);
+    } finally {
+      suggest.disabled = false;
+    }
+  });
+  const host = el("div", {}, el("div", { class: "row" }, suggest, el("span", { class: "note",
+    text: "Check saved speech analysis. Voice numbers apply only within each analysis. Choose a turn, then assign its speakers." })), suggestions);
+  const cast = production.presenters || [];
+  if (!cast.length) return host;
+  const guides = production.guides || [];
+  const presenter = controlInput({ label: "Guide presenter", ...pick(cast.map(p => p.id)) });
+  const guide = source({}, "guide", "Presenter guide", formats);
+  guide.input.multiple = true;
+  const without = who => guides.filter(g => g.speaker !== who);
+  const remove = button("Remove guide", () => edit(["production", "guides"], without(presenter.value), guides), "quiet");
+  const save = button("Save guide", () => {
+    const speaker = presenter.value, files = [...guide.input.files];
+    save.disabled = true;
+    return act(async signal => {
+      const sources = await uploadRecording(files, signal);
+      return api.post("/bookstudio/edit", { film: id, at: ["production"], was: production,
+        to: { ...production, guides: [...without(speaker), { speaker, sources }] } }, { signal });
+    }).finally(update);
+  });
+  function update() {
+    save.disabled = !guide.input.files.length;
+    remove.hidden = !guides.some(g => g.speaker === presenter.value);
+  }
+  presenter.onchange = () => { guide.input.value = ""; guide.name.textContent = ""; update(); };
+  guide.input.addEventListener("change", update);
+  update();
+  host.append(el("details", {}, el("summary", { text: "Presenter guides" }),
+    el("p", { class: "note", text: "For an overlap, supply a separate voice track for each performer from sample zero through the end of the mix. These guides also drive their solo turns. Only the original mix plays." }),
+    grid(field("Guide presenter", presenter), guide.host), el("div", { class: "row" }, save, remove)),
+    ...guides.map(g => el("div", { class: "note", text: g.speaker + " · Guide saved · " + g.sources.map(s => s.title).join(" → ") })));
+  return host;
 }

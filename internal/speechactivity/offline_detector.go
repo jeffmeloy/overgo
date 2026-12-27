@@ -77,8 +77,12 @@ func CarriedRequest(ctx context.Context, reader artifact.Reader, raw string) (st
 	if !strings.HasPrefix(content.Descriptor.MediaType, "audio/") {
 		return "", fmt.Errorf("speech activity: recording %s is %s, not sound", named.Recording, content.Descriptor.MediaType)
 	}
-	carried, err := json.Marshal(DetectionRequest{Audio: content.Data, MaximumSamples: PageSamples, MemoryBytes: PageMemoryBytes})
+	carried, err := json.Marshal(pageDetection(content.Data))
 	return string(carried), err
+}
+
+func pageDetection(audio []byte) DetectionRequest {
+	return DetectionRequest{Audio: audio, MaximumSamples: PageSamples, MemoryBytes: PageMemoryBytes}
 }
 
 // pageRequest is the stored recording a page's request names, and whether raw is such a request.

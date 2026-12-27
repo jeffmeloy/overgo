@@ -37,7 +37,7 @@ func (w *heldDraw) ExecuteWorkflow(ctx context.Context, kind WorkflowKind, c Wor
 }
 
 func TestWebUIBrowserStudioRenderQueue(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio render queue uses Chromium through cmd/webui-lane")
 	h, create := studioFixture(t)
 	ws := &heldDraw{nativeMediaWorkspace: h.config.Workflows.(*nativeMediaWorkspace)}

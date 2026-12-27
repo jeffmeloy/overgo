@@ -62,7 +62,7 @@ func alternateEditors(t *testing.T, ws *nativeMediaWorkspace) (*WorkflowCapabili
 }
 
 func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio compares saved edits in Chromium")
 	h, create := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
@@ -280,7 +280,7 @@ func TestWebUIBrowserBookStudioAlternateTakes(t *testing.T) {
 }
 
 func TestWebUIBrowserBookStudioPerformanceEdits(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio fits portraits and clothes to saved video selections in Chromium")
 	h, create := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
@@ -424,7 +424,7 @@ func selectionPage(t *testing.T, check, settle func(string), controls string) fu
 }
 
 func TestWebUIBrowserStudioTrackedEdits(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Studio compares masked replacements on imported footage in Chromium")
 	h, _ := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)

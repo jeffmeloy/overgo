@@ -14,7 +14,7 @@ import (
 )
 
 func TestWebUIBrowserStudioStoryLocks(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "direct a saved script and a new idea without a writing model")
 	h, create := studioFixture(t)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)

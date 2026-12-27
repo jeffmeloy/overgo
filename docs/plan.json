@@ -142,21 +142,6 @@
       ]
     },
     {
-      "id": "studio-fixtures",
-      "title": "Keep independent Studio test projects off the process environment.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use the package media root and run isolated Studio and Fantasi checks in parallel.",
-          "verify": "go test -count=1 ./internal/server -run '^Test(AvatarClientRoundTrip|BookStudioIntegratedSlices)$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "The server test entry point already provides an isolated FFmpeg lookup root. The fixture needs a temporary store per project but no process-wide directory switch. Prove the affected tests can run together with the race detector and shuffled order. Keep every original browser assertion, HTTP route and media check."
-        }
-      ]
-    },
-    {
       "id": "agent-connect",
       "title": "Check a running Overgo server and configure coding agents without replacing existing settings.",
       "steps": [

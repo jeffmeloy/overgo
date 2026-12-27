@@ -18,7 +18,7 @@ import (
 )
 
 func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "cast anonymous turns and render a duet in Chromium")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, raw := avatarStudioFixture(t, png, wav, clip)

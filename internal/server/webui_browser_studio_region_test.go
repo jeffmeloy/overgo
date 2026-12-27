@@ -21,7 +21,7 @@ import (
 )
 
 func TestWebUIBrowserStudioImageRegion(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Edit the project image through a local reference recipe")
 	h, create := studioFixture(t)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)

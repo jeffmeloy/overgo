@@ -84,7 +84,7 @@ const maskControls = `  window.panel = document.querySelector('#panel-bookstudio
 `
 
 func TestWebUIBrowserBookStudioTrackedSelection(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio mask review and correction use Chromium")
 	h, create := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)

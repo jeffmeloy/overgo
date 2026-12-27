@@ -22,7 +22,7 @@ import (
 // The presenter follows a selection in the second file, after more silence
 // than a voice reference can contain. Only the complete original mix is heard.
 func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "the recording editor uses Chromium through cmd/webui-lane")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, output := avatarStudioFixture(t, png, wav, clip)
@@ -190,7 +190,7 @@ const rememberPlayed = `(() => {
 })()`
 
 func TestWebUIBrowserStudioPerformFromTrack(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "Studio audition, guide timing and selected audio in Chromium")
 	png, voice, clip := avatarClipFixture(t)
 	h, _, _ := avatarStudioFixture(t, png, voice, clip)
@@ -296,7 +296,7 @@ func TestWebUIBrowserStudioPerformFromTrack(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioGuideAudition(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "compare a personal guide and a shifted shared guide in Chromium")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, _ := avatarStudioFixture(t, png, wav, clip)

@@ -25,7 +25,7 @@ import (
 )
 
 func TestWebUIBrowserStudioLongExport(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "export a saved movie across chapters and resume in Chromium")
 	h, create := studioFixture(t)
 	ctx := t.Context()

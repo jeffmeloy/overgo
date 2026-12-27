@@ -24,7 +24,7 @@ import (
 // in words, and the other's stays. A take comes to show frames past the ones it showed by writing its two fields in
 // their order.
 func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
-	// Serial: FFmpeg is looked up where the environment says the data root is.
+	t.Parallel()
 	requireWebUILane(t, "the BookStudio leg uses Chromium through cmd/webui-lane")
 	handler, create := studioFixture(t)
 	server := httptest.NewServer(handler)
@@ -120,7 +120,7 @@ func TestWebUIBrowserBookStudioMakesAFilm(t *testing.T) {
 // A saved movie can lend its project to a reading and come back with the same storyboard and approved clip.
 // Only the browser and stored files are involved, including when a recipe for ordinary video is available.
 func TestWebUIBrowserBookStudioProductionModes(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio project settings use Chromium through cmd/webui-lane")
 	handler, create := studioFixture(t)
 	handler.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
@@ -265,7 +265,7 @@ const projectControls = `  window.inputOf = (form, label) => form.querySelector(
 // The form edits an existing cast without touching its movie. A new composition uses
 // the audio heard in the browser, even after changing just the presenter's appearance.
 func TestWebUIBrowserBookStudioPresenterPreview(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "the presenter card uses Chromium through cmd/webui-lane")
 	png, wav, clip := avatarClipFixture(t)
 	h, create, output := avatarStudioFixture(t, png, wav, clip)
@@ -416,7 +416,7 @@ func TestWebUIBrowserBookStudioPresenterPreview(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioCompareTakes(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Studio compares and branches saved takes in Chromium")
 	h, create := studioFixture(t)
 	post := func(path, body string) *httptest.ResponseRecorder {
@@ -492,7 +492,7 @@ func TestWebUIBrowserStudioCompareTakes(t *testing.T) {
 }
 
 func TestWebUIBrowserBookStudioMixedTimeline(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "BookStudio mixed timeline uses the browser lane")
 	h, create := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
@@ -548,7 +548,7 @@ func TestWebUIBrowserBookStudioMixedTimeline(t *testing.T) {
 
 // A gallery visit previews an immutable asset. Only starting an edit creates a film.
 func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "Studio opens saved media in Chromium")
 	png, wav, clip := avatarClipFixture(t)
 	h, create, video := avatarStudioFixture(t, png, wav, clip)
@@ -590,7 +590,7 @@ func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioActions(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "Studio selects a compatible performance in Chromium")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, video := avatarStudioFixture(t, png, wav, clip)
@@ -657,7 +657,7 @@ func TestWebUIBrowserStudioActions(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioJoinReview(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "review source joins in Chromium")
 	h, create := studioFixture(t)
 	portrait, _, clip := avatarClipFixture(t)

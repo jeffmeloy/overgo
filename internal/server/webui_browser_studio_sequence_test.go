@@ -20,7 +20,7 @@ import (
 )
 
 func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "edit a two-speaker sequence in Chromium and decode the exported cut")
 	h, _ := studioFixture(t)
 	ctx := t.Context()

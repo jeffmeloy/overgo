@@ -16,7 +16,7 @@ import (
 )
 
 func TestWebUIBrowserStudioLongProject(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "navigate a saved book with Chromium")
 	h, create := studioFixture(t)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)

@@ -16,7 +16,6 @@ import (
 	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
-	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
@@ -49,7 +48,6 @@ func studioFixture(t *testing.T) (*Handler, string) {
 	t.Helper()
 	fixture, workspace, _, audio := nativeMediaProtocolFixture(t)
 	store := fixture.config.Repository
-	t.Setenv(dataroot.Env, filepath.Dir(workspace.root)) // where FFmpeg is looked up
 	filming, run := testutil.ArtifactID(t, artifact.KindRecipe, "studio-filming"), testutil.ArtifactID(t, artifact.KindRun, "studio-run")
 	other := testutil.ArtifactID(t, artifact.KindRecipe, "studio-other")
 	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "studio/filming", Artifacts: []artifact.Descriptor{{ID: filming}, {ID: other}, {ID: run}}}))(t)
@@ -139,7 +137,7 @@ func studioRun(t *testing.T, handler *Handler) string {
 // server runs: a script becomes pictures, a voice, two takes and a film with its subtitles and its export. Two callers
 // who change the same shot, a page of another site, and an agent through the MCP client that Overgo's agents have.
 func TestBookStudioIntegratedSlices(t *testing.T) {
-	// Serial: FFmpeg is looked up where the environment says the data root is.
+	t.Parallel()
 	handler, create := studioFixture(t)
 	post := func(path, body string) *httptest.ResponseRecorder {
 		return serveTestRequest(handler, http.MethodPost, "/bookstudio/"+path, body)

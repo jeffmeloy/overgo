@@ -23,7 +23,7 @@ import (
 )
 
 func TestWebUIBrowserStudioImageToShot(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Finish a masked still and reuse the approved pixels in Chromium")
 	h, create := studioFixture(t)
 	requireStatus(t, serveTestRequest(h, http.MethodPost, "/bookstudio/create", create), http.StatusOK)

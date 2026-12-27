@@ -16,7 +16,7 @@ import (
 )
 
 func TestWebUIBrowserBookStudioCastCues(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "direct an exchange in Chromium with saved performances")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, raw := avatarStudioFixture(t, png, wav, clip)

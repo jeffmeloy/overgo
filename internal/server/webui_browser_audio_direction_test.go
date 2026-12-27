@@ -15,7 +15,7 @@ import (
 )
 
 func TestWebUIBrowserStudioAudioDirection(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "direct a recording in Chromium without rendering")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, _ := avatarStudioFixture(t, png, wav, clip)

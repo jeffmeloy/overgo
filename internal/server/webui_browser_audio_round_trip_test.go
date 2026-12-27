@@ -20,7 +20,7 @@ import (
 )
 
 func TestWebUIBrowserStudioAudioRoundTrip(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "stop and resume a recording export in Chromium")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, raw := avatarStudioFixture(t, png, wav, clip)

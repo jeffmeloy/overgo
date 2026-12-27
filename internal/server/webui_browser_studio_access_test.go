@@ -16,7 +16,7 @@ import (
 )
 
 func TestWebUIBrowserStudioAccess(t *testing.T) {
-	// Serial: studioFixture sets OVERGO_DATA_ROOT for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "keyboard and narrow-screen review of saved media")
 	image, sound, clip := avatarClipFixture(t)
 	h, _, source := avatarStudioFixture(t, image, sound, clip)

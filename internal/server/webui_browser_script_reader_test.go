@@ -19,7 +19,7 @@ import (
 )
 
 func TestWebUIBrowserBookStudioScriptReader(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "Script Studio uses Chromium through cmd/webui-lane")
 	png, wav, clip := avatarClipFixture(t)
 	h, _, output := avatarStudioFixture(t, png, wav, clip)

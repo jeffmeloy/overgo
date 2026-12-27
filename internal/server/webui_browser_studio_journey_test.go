@@ -28,7 +28,7 @@ import (
 )
 
 func TestWebUIBrowserStudioCrossMediaProject(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "continue and export a saved performance across a Studio restart")
 	ctx := t.Context()
 	voice := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/pockettts/_go_generated.wav")))(t)

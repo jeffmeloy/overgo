@@ -17,7 +17,7 @@ import (
 )
 
 func TestWebUIBrowserStudioSoundCues(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "review a synthetic drum hit in Chromium and decode the cutaway")
 	h, _ := studioFixture(t)
 	ctx := t.Context()

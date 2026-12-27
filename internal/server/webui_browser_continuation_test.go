@@ -20,7 +20,7 @@ import (
 )
 
 func TestWebUIBrowserStudioContinuation(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Studio extends saved video in Chromium")
 	h, _ := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)
@@ -154,7 +154,7 @@ func TestWebUIBrowserStudioContinuation(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioApprovedChain(t *testing.T) {
-	// Serial: studioFixture sets the media root.
+	t.Parallel()
 	requireWebUILane(t, "Studio saves a bounded continuation in Chromium")
 	h, _ := studioFixture(t)
 	h.config.FFmpegPath = testcheck.Must(media.FFmpeg())(t)

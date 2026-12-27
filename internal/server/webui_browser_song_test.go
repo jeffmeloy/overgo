@@ -15,7 +15,7 @@ import (
 )
 
 func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	requireWebUILane(t, "arrange a supplied recording and direct its pictures in Chromium")
 	h, _ := studioFixture(t)
 	const rate = 16000

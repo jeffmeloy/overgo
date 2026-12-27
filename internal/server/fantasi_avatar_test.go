@@ -30,7 +30,7 @@ import (
 )
 
 func TestAvatarClientRoundTrip(t *testing.T) {
-	// Serial: studioFixture sets the data root for FFmpeg.
+	t.Parallel()
 	png, wav, clip := avatarClipFixture(t)
 	sound, _, err := media.DecodeAudio(t.Context(), wav, uint64(len(wav)))
 	testcheck.NoError(t, err)

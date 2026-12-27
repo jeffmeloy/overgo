@@ -38,7 +38,6 @@ type avatarPage struct {
 // replay saved colours and the supplied recording on the real SSE clock.
 func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
 	t.Helper()
-	// Serial: the studio fixture sets the data root for its software encoder.
 	requireWebUILane(t, "avatar turns use Chromium and saved host media")
 	const rate, samples = 16000, 16001
 	pcm := make([]float32, samples)
@@ -138,7 +137,7 @@ func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
 ` + projectControls + `
   window.button = text => [...panel.querySelectorAll("button")].find(b => b.textContent === text);
   window.get = label => inputOf(panel, label);
-  window.probe = {starts:[], stops:0, live:0, pictures:[], requests:[], speech:[], videoUploads:0, audioUploads:0, mic:0};
+  window.probe = {starts:[], stops:0, live:0, pictures:[], requests:[], speech:[], videoUploads:0, audioUploads:0, mic:0, turn:0};
   const Native = window.AudioContext;
   window.AudioContext = class extends Native {
     createBufferSource() {
@@ -152,6 +151,7 @@ func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
   const draw = CanvasRenderingContext2D.prototype.putImageData;
   CanvasRenderingContext2D.prototype.putImageData = function(p,...args) { if(this.canvas.matches('.live-avatar')) probe.pictures.push(p.data[0]); return draw.call(this,p,...args); };
   navigator.mediaDevices.getUserMedia = async () => {
+    probe.turn++;
     const c = new Native(); await c.resume();
     const sound = c.createOscillator(), out = c.createMediaStreamDestination();
     sound.connect(out); sound.start(); probe.mic++;
@@ -163,7 +163,11 @@ func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
   window.fetch = async (url, opts) => {
     if (url === '/v1/audio/transcriptions') return new Response(JSON.stringify({text:"Another question"}));
     if (url === '/v1/videos/generations') probe.requests.push({body:JSON.parse(opts.body),signal:opts.signal});
-    if (url === '/generation/run' && JSON.parse(opts.body).task === 'speech') probe.speech.push(JSON.parse(opts.body).input);
+    if (url === '/generation/run') {
+      const request = JSON.parse(opts.body);
+      if (request.task === 'speech') probe.speech.push(request.input);
+      if (request.task === 'activity-detection') await probe.onVoice?.[probe.turn];
+    }
     if (url === '/artifacts/intake' && opts.body.type === 'video/mp4') probe.videoUploads++;
     if (url === "/artifacts/intake" && opts.body.type === "audio/wav") probe.audioUploads++;
     return real(url,opts);
@@ -175,7 +179,7 @@ func openAvatarPage(t *testing.T, held int32, failPreview bool) *avatarPage {
 }
 
 func TestWebUIBrowserAvatarTurns(t *testing.T) {
-	// Serial: the fixture changes the process data root.
+	t.Parallel()
 	page := openAvatarPage(t, 2, true)
 	ctx, browser, check, settle := t.Context(), page.browser, page.check, page.settle
 	say(t, ctx, browser, "Text alone")
@@ -189,12 +193,23 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
     button("Stop avatar").click();
     return !probe.live && probe.stops && probe.requests[0].signal.aborted && get("Live presenter").hidden;
   })()`)
-	// Detection ends the first microphone turn, interrupts the reply, then sends after silence.
-	check(`(() => { button("Voice turns").click(); window.mic = panel.querySelector('.dictate-button'); mic.click(); return true; })()`)
+	// Let the second utterance interrupt a visible reply, even if encoding
+	// its first pictures takes longer than the microphone's first chunk.
+	// Keep the next detection behind switching voice turns off.
+	check(`(() => {
+    probe.onVoice = {
+      2:new Promise(resolve => probe.interrupt = resolve),
+      3:new Promise(resolve => probe.finish = resolve)
+    };
+    button("Voice turns").click();
+    panel.querySelector('.dictate-button').click();
+    return true;
+  })()`)
 	settle(`probe.requests.length === 2 && !get("Live presenter").hidden`)
+	check(`(probe.interrupt(), true)`)
 	settle(`probe.requests[1].signal.aborted && !probe.live && get("Live presenter").hidden`)
 	settle(`probe.requests.length === 3 && probe.mic === 1`)
-	check(`(() => { button('Voice turns').click(); return true; })()`)
+	check(`(() => { button('Voice turns').click(); probe.finish(); return true; })()`)
 	settle(`probe.requests.length === 4 && !probe.live && button("Stop avatar").hidden`)
 	check(`probe.requests.every(r => !r.body.record && r.body.width === 288 && r.body.height === 384) && probe.speech.map(s=>s.text).join('|') === 'Good morning.|Good morning.|Good morning.|Welcome!' &&
     probe.starts.slice(-25).every((s,i)=>s.n === (i===24?1:Math.floor((i+1)*16000/24)-Math.floor(i*16000/24)) && s.first === (Math.floor(i*16000/24)%64)/128) &&
@@ -219,7 +234,7 @@ func TestWebUIBrowserAvatarTurns(t *testing.T) {
 }
 
 func TestWebUIBrowserStudioLiveInsert(t *testing.T) {
-	// Serial: the fixture changes the process data root.
+	t.Parallel()
 	const rate = 16000
 	page := openAvatarPage(t, 1, false)
 	check, settle := page.check, page.settle

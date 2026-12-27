@@ -137,18 +137,18 @@ func TestParameterizedDecodeCapacityStaysWithinPageClass(t *testing.T) {
 	if !ok || beyond != 8 || beyondSource != 8 {
 		t.Fatalf("beyond-band past = capacity %d source %d ok %t, want 8/8", beyond, beyondSource, ok)
 	}
-	var lora [32]byte
-	compiledBeyond := decodeSessionIdentity{capacity: beyond, source: beyondSource, branches: 1, tokenCount: 1, output: plan, lora: lora}
-	if compiledBeyond.matches(onBand, onBandSource, 1, plan, false, lora) {
+	var adapters [32]byte
+	compiledBeyond := decodeSessionIdentity{capacity: beyond, source: beyondSource, branches: 1, tokenCount: 1, output: plan, adapters: adapters}
+	if compiledBeyond.matches(onBand, onBandSource, 1, plan, false, adapters) {
 		t.Fatal("a session compiled over the larger page matched the on-band past")
 	}
-	if !compiledBeyond.matches(beyond, beyondSource, 1, plan, false, lora) {
+	if !compiledBeyond.matches(beyond, beyondSource, 1, plan, false, adapters) {
 		t.Fatal("the session does not match its own past class")
 	}
-	if compiledBeyond.matches(contextTokens, beyondSource, 1, plan, false, lora) {
+	if compiledBeyond.matches(contextTokens, beyondSource, 1, plan, false, adapters) {
 		t.Fatal("a different target capacity matched")
 	}
-	if compiledBeyond.matches(beyond, beyondSource, 1, plan, true, lora) {
+	if compiledBeyond.matches(beyond, beyondSource, 1, plan, true, adapters) {
 		t.Fatal("a session compiled without block selection matched a step that selects blocks")
 	}
 	multiple := appendFor(2)

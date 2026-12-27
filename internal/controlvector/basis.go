@@ -5,7 +5,7 @@ import (
 	"errors"
 	"math"
 
-	"overgo/internal/hostoptimizer"
+	"overgo/internal/hostmath"
 	"overgo/internal/roundoff"
 )
 
@@ -27,7 +27,7 @@ func Basis(width int, directions, protected []float32) ([]float32, error) {
 	fp64Tolerance := roundoff.F32Epsilon * math.Sqrt(roundoff.F32Epsilon)
 	p, d := widen(protected), widen(directions)
 	if len(p) > 0 {
-		if !independentRows(p, width) || !hostoptimizer.OrthonormalRows(p, width, fp64Tolerance) {
+		if !independentRows(p, width) || !hostmath.OrthonormalRows(p, width, fp64Tolerance) {
 			return nil, errors.New("invalid protected basis")
 		}
 		for i := 0; i < len(d); i += width {
@@ -46,7 +46,7 @@ func Basis(width int, directions, protected []float32) ([]float32, error) {
 			}
 		}
 	}
-	if !independentRows(d, width) || !hostoptimizer.OrthonormalRows(d, width, fp64Tolerance) {
+	if !independentRows(d, width) || !hostmath.OrthonormalRows(d, width, fp64Tolerance) {
 		return nil, errors.New("invalid or ill-conditioned residual directions")
 	}
 	out := make([]float32, len(d))

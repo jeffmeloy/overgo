@@ -94,11 +94,15 @@ func loRAStaticSignature(adapter *model.LoRAAdapter) [32]byte {
 	return result
 }
 
-func (r *Runner) currentLoRASignature() [32]byte {
-	if r == nil || len(r.loraAdapters) == 0 {
+func (r *Runner) currentAdapterSignature() [32]byte {
+	if r == nil || len(r.loraAdapters) == 0 && r.control == nil {
 		return [32]byte{}
 	}
 	hasher := sha256.New()
+	if r.control != nil {
+		control := r.control.Signature()
+		_, _ = hasher.Write(control[:])
+	}
 	for _, loaded := range r.loraAdapters {
 		signature := loaded.signature
 		if signature == ([32]byte{}) {
@@ -155,7 +159,7 @@ func (r *Runner) newGraphBuilder() *tensor.Builder {
 	if r != nil {
 		builder.SetFreshPromptCells(r.card.projections.Cache == FreshCellCache)
 	}
-	if r == nil || len(r.loraAdapters) == 0 {
+	if r == nil || len(r.loraAdapters) == 0 && r.control == nil {
 		return builder
 	}
 	bindings := make(map[string][]tensor.LoRADefinition)

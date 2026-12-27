@@ -16,6 +16,7 @@ import (
 
 const (
 	cacheStateMagic        = "L2GKV003"
+	controlledCacheMagic   = "L2GKV004"
 	cacheStateHeaderSize   = 20
 	cacheLayerCountBytes   = 4
 	cacheRecordPrefixBytes = 8
@@ -89,6 +90,9 @@ func materializeCompressedCachePositions(cache *KVCache) {
 func (r *Runner) validateCacheBounds(cache *KVCache) error {
 	if cache == nil {
 		return errors.New("inference: KV cache is nil")
+	}
+	if cache.controlSignature != r.control.Signature() {
+		return errors.New("inference: KV cache belongs to a different residual control")
 	}
 	if cache.Tokens == 0 {
 		return errors.New("inference: KV cache token count is zero")
@@ -282,9 +286,10 @@ func (r *Runner) RemoveCacheRange(
 	}
 	remaining := cache.Tokens - discard
 	result := &KVCache{
-		Layers:   make([]LayerCache, len(cache.Layers)),
-		Tokens:   remaining,
-		Position: effectiveCachePosition(cache),
+		controlSignature: cache.controlSignature,
+		Layers:           make([]LayerCache, len(cache.Layers)),
+		Tokens:           remaining,
+		Position:         effectiveCachePosition(cache),
 	}
 	if r.forwardProgram().Session == model.ForwardSessionEncoderDecoder {
 		// T5 relative positions: translation-invariant; compact rows.
@@ -459,9 +464,10 @@ func effectiveCachePosition(cache *KVCache) uint32 {
 
 func cloneCache(cache *KVCache) *KVCache {
 	result := &KVCache{
-		Layers:   make([]LayerCache, len(cache.Layers)),
-		Tokens:   cache.Tokens,
-		Position: effectiveCachePosition(cache),
+		controlSignature: cache.controlSignature,
+		Layers:           make([]LayerCache, len(cache.Layers)),
+		Tokens:           cache.Tokens,
+		Position:         effectiveCachePosition(cache),
 	}
 	for index, layer := range cache.Layers {
 		result.Layers[index] = LayerCache{
@@ -499,6 +505,10 @@ func marshalCache(cache *KVCache) ([]byte, error) {
 		return nil, errors.New("inference: KV cache is nil")
 	}
 	total := uint64(cacheStateHeaderSize)
+	controlled := cache.controlSignature != [32]byte{}
+	if controlled {
+		total += uint64(len(cache.controlSignature))
+	}
 	for index, layer := range cache.Layers {
 		var ok bool
 		total, ok = checked.Add64(total, cacheLayerCountBytes)
@@ -533,7 +543,12 @@ func marshalCache(cache *KVCache) ([]byte, error) {
 		return nil, errors.New("inference: KV cache state exceeds addressable memory")
 	}
 	encoder := statecodec.NewEncoderCapacity(uint64(math.MaxInt), total)
-	encoder.Raw([]byte(cacheStateMagic))
+	if controlled {
+		encoder.Raw([]byte(controlledCacheMagic))
+		encoder.Raw(cache.controlSignature[:])
+	} else {
+		encoder.Raw([]byte(cacheStateMagic))
+	}
 	encoder.U32(cache.Tokens)
 	encoder.U32(effectiveCachePosition(cache))
 	encoder.U32(uint32(len(cache.Layers)))
@@ -582,7 +597,13 @@ func writeCacheValue(encoder *statecodec.Encoder, value reference.Value) {
 func unmarshalCache(data []byte) (*KVCache, error) {
 	decoder := statecodec.NewDecoder(data, uint64(math.MaxInt))
 	magic := string(decoder.Raw(8))
-	if magic != cacheStateMagic {
+	var signature [32]byte
+	if magic == controlledCacheMagic {
+		copy(signature[:], decoder.Raw(uint64(len(signature))))
+		if signature == [32]byte{} {
+			return nil, errors.New("inference: controlled KV cache has no identity")
+		}
+	} else if magic != cacheStateMagic {
 		return nil, errors.New("inference: KV cache state has invalid magic or version")
 	}
 	tokens := decoder.U32()
@@ -595,9 +616,10 @@ func unmarshalCache(data []byte) (*KVCache, error) {
 		return nil, errors.New("inference: KV cache state layer count exceeds payload")
 	}
 	result := &KVCache{
-		Layers:   make([]LayerCache, int(layers)),
-		Tokens:   tokens,
-		Position: position,
+		controlSignature: signature,
+		Layers:           make([]LayerCache, int(layers)),
+		Tokens:           tokens,
+		Position:         position,
 	}
 	// SaveCache writes a cache's effective position, never zero for one that holds tokens: a zero is no state it wrote.
 	if result.Position == 0 {

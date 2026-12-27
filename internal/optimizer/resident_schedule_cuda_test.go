@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/hostoptimizer"
+	"overgo/internal/schulz"
 	"overgo/internal/testcheck"
 )
 
@@ -77,7 +77,7 @@ func TestResidentScheduleIsRecordedAndJudged(t *testing.T) {
 		short[index], full[index] = float64(value), float64(value)
 	}
 	hostNewtonSchulz(short, rows, cols, residentNewtonSchulzStage1Iterations)
-	hostNewtonSchulz(full, rows, cols, hostoptimizer.NewtonSchulzStage1Iterations)
+	hostNewtonSchulz(full, rows, cols, schulz.Stage1Iterations)
 	var difference, shortSquared, fullSquared float64
 	for index := range short {
 		difference += math.Pow(float64(got[index])-short[index], 2)

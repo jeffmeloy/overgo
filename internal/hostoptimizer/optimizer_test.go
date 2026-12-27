@@ -69,11 +69,11 @@ func TestMuonOwnsEveryTrainableGeometry(t *testing.T) {
 		Momentum:         0.9,
 		Schedule:         ScheduleConstant,
 	}))(t)
-	if muon.scratch.input != nil {
+	if muon.scratch.Input != nil {
 		t.Fatal("constructor allocated step scratch")
 	}
 	result := muon.Step()
-	if len(muon.scratch.input) != plan.maxMatrix || len(muon.scratch.gram) != plan.maxSquare {
+	if len(muon.scratch.Input) != plan.maxMatrix || len(muon.scratch.Gram) != plan.maxSquare {
 		t.Fatal("first live step did not allocate planned scratch")
 	}
 	if result.Step != 1 || result.LearningRate != 0.01 {

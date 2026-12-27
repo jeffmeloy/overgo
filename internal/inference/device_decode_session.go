@@ -54,7 +54,7 @@ type decodeSessionIdentity struct {
 	output     deviceOutputPlan
 	// blockSelection holds whether the step's block-sparse layers select attention blocks, which changes the graph's structure.
 	blockSelection bool
-	lora           [32]byte
+	adapters       [32]byte
 	// checkpoints are the span's token counts after which its layers keep their fixed state, each adding a scan and
 	// outputs.
 	checkpoints [maxSpanCheckpoints]uint32
@@ -68,10 +68,10 @@ func (i decodeSessionIdentity) matches(
 	capacity, source, tokenCount uint32,
 	output deviceOutputPlan,
 	blockSelection bool,
-	lora [32]byte,
+	adapters [32]byte,
 ) bool {
 	return i.capacity == capacity && i.source == source && i.branches > 0 && i.tokenCount == tokenCount &&
-		i.output == output && i.blockSelection == blockSelection && i.lora == lora
+		i.output == output && i.blockSelection == blockSelection && i.adapters == adapters
 }
 
 type decodeSessionBranchPlan struct {

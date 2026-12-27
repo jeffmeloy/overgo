@@ -274,7 +274,7 @@ func (r heldRunner) generateHeld(
 				Hidden:              hidden,
 				Cache:               cache,
 				Device:              deviceCache,
-				LoRASignature:       r.currentLoRASignature(),
+				AdapterSignature:    r.currentAdapterSignature(),
 				ProjectionSignature: projectionSignature,
 				HasProjection:       options.ProjectedInputs != nil,
 			}

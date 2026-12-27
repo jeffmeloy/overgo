@@ -1,22 +1,10 @@
-package hostoptimizer
+package hostmath
 
 import (
 	"math"
 
-	"overgo/internal/hostmath"
+	"overgo/internal/schulz"
 	"overgo/internal/scratch"
-)
-
-// The two-stage Newton-Schulz iteration the host and device orthogonalizers
-// share: stage 1 iterations, stage 2 iterations, the Frobenius norm below
-// which a matrix is left untouched, and the polynomial coefficients.
-const (
-	// NewtonSchulzStage1Iterations counts the aggressive first-stage steps.
-	NewtonSchulzStage1Iterations = 8
-	// NewtonSchulzStage2Iterations counts the refining second-stage steps.
-	NewtonSchulzStage2Iterations = 2
-	// NewtonSchulzFrobeniusGuard is the norm floor for a nonzero matrix.
-	NewtonSchulzFrobeniusGuard = 1e-12
 )
 
 var (
@@ -26,28 +14,31 @@ var (
 	NewtonSchulzStage2 = [3]float64{2, -1.5, 0.5}
 )
 
-type newtonSchulzScratch struct {
-	input      []float64
-	transposed []float64
-	gram       []float64
-	square     []float64
-	output     []float64
+// NewtonSchulzScratch holds reusable row-major matrices for one caller.
+type NewtonSchulzScratch struct {
+	Input      []float64
+	Transposed []float64
+	Gram       []float64
+	Square     []float64
+	Output     []float64
 }
 
-func (s *newtonSchulzScratch) ensure(maxMatrix, maxSquare int) {
-	s.input = scratch.Resize(s.input, maxMatrix)
-	s.transposed = scratch.Resize(s.transposed, maxMatrix)
-	s.gram = scratch.Resize(s.gram, maxSquare)
-	s.square = scratch.Resize(s.square, maxSquare)
-	s.output = scratch.Resize(s.output, maxMatrix)
+// Ensure sizes the buffers for the largest input and its smaller Gram matrix.
+func (s *NewtonSchulzScratch) Ensure(maxMatrix, maxSquare int) {
+	s.Input = scratch.Resize(s.Input, maxMatrix)
+	s.Transposed = scratch.Resize(s.Transposed, maxMatrix)
+	s.Gram = scratch.Resize(s.Gram, maxSquare)
+	s.Square = scratch.Resize(s.Square, maxSquare)
+	s.Output = scratch.Resize(s.Output, maxMatrix)
 }
 
+// NewtonSchulz applies the fixed two-stage iteration in place.
 // Every output element sums its products in one fixed order on one worker,
 // so the fan-out and the contiguous read orders are bit-identical to the
 // serial loops. It reports false, input as it was, for a matrix whose norm is
 // not finite: such a matrix has no direction, and the guard below reads false
 // for a NaN.
-func newtonSchulz(input []float64, rows, cols, stage1 int, scratch *newtonSchulzScratch) bool {
+func NewtonSchulz(input []float64, rows, cols, stage1 int, scratch *NewtonSchulzScratch) bool {
 	var normSquared float64
 	for _, value := range input {
 		normSquared += value * value
@@ -56,13 +47,13 @@ func newtonSchulz(input []float64, rows, cols, stage1 int, scratch *newtonSchulz
 	if math.IsNaN(norm) || math.IsInf(norm, 0) {
 		return false
 	}
-	if norm < NewtonSchulzFrobeniusGuard {
+	if norm < schulz.FrobeniusGuard {
 		return true
 	}
 	for index := range input {
 		input[index] /= norm
 	}
-	for iteration := range stage1 + NewtonSchulzStage2Iterations {
+	for iteration := range stage1 + schulz.Stage2Iterations {
 		coefficients := NewtonSchulzStage1
 		if iteration >= stage1 {
 			coefficients = NewtonSchulzStage2
@@ -72,13 +63,13 @@ func newtonSchulz(input []float64, rows, cols, stage1 int, scratch *newtonSchulz
 	return true
 }
 
-func (s *newtonSchulzScratch) iterate(input []float64, rows, cols int, coefficients [3]float64) {
+func (s *NewtonSchulzScratch) iterate(input []float64, rows, cols int, coefficients [3]float64) {
 	tall := rows >= cols
 	dimension := min(rows, cols)
-	gram := s.gram[:dimension*dimension]
-	square := s.square[:dimension*dimension]
-	output := s.output[:rows*cols]
-	transposed := s.transposed[:rows*cols]
+	gram := s.Gram[:dimension*dimension]
+	square := s.Square[:dimension*dimension]
+	output := s.Output[:rows*cols]
+	transposed := s.Transposed[:rows*cols]
 	if tall {
 		transpose(transposed, input, rows, cols)
 		gramRows(gram, transposed, cols, rows)
@@ -95,7 +86,7 @@ func (s *newtonSchulzScratch) iterate(input []float64, rows, cols int, coefficie
 }
 
 func transpose(dst, matrix []float64, rows, cols int) {
-	hostmath.ParallelRangeF64(cols, rows, func(start, end int) {
+	ParallelRangeF64(cols, rows, func(start, end int) {
 		for col := start; col < end; col++ {
 			for row := range rows {
 				dst[col*rows+row] = matrix[row*cols+col]
@@ -107,7 +98,7 @@ func transpose(dst, matrix []float64, rows, cols int) {
 // gramRows fills the symmetric rows by rows Gram of a row-major matrix; a
 // tall matrix passes its transpose so both operands read contiguously.
 func gramRows(dst, matrix []float64, rows, cols int) {
-	hostmath.ParallelRangeF64(rows, rows*cols/2, func(start, end int) {
+	ParallelRangeF64(rows, rows*cols/2, func(start, end int) {
 		for upper := start; upper < end; upper++ {
 			left := matrix[upper*cols : (upper+1)*cols]
 			for lower := upper; lower < rows; lower++ {
@@ -126,7 +117,7 @@ func gramRows(dst, matrix []float64, rows, cols int) {
 // symmetricSquare squares a symmetric matrix; the column operand is read as
 // its equal row.
 func symmetricSquare(dst, matrix []float64, dimension int) {
-	hostmath.ParallelRangeF64(dimension, dimension*dimension/2, func(start, end int) {
+	ParallelRangeF64(dimension, dimension*dimension/2, func(start, end int) {
 		for row := start; row < end; row++ {
 			left := matrix[row*dimension : (row+1)*dimension]
 			for col := row; col < dimension; col++ {
@@ -158,7 +149,7 @@ func polynomial(dst, gram []float64, dimension int, coefficients [3]float64) {
 // matrixMultiplySymmetric multiplies a rows by cols matrix by a symmetric
 // cols by cols matrix, reading the symmetric operand's column as its row.
 func matrixMultiplySymmetric(dst, left []float64, rows, cols int, symmetric []float64) {
-	hostmath.ParallelRangeF64(rows, cols*cols, func(start, end int) {
+	ParallelRangeF64(rows, cols*cols, func(start, end int) {
 		for row := start; row < end; row++ {
 			source := left[row*cols : (row+1)*cols]
 			for col := range cols {
@@ -174,7 +165,7 @@ func matrixMultiplySymmetric(dst, left []float64, rows, cols int, symmetric []fl
 }
 
 func matrixMultiply(dst, left []float64, leftRows, shared int, right []float64, rightCols int) {
-	hostmath.ParallelRangeF64(leftRows, shared*rightCols, func(start, end int) {
+	ParallelRangeF64(leftRows, shared*rightCols, func(start, end int) {
 		for row := start; row < end; row++ {
 			for col := range rightCols {
 				var sum float64
@@ -200,19 +191,19 @@ func OrthonormalRows(input []float64, width int, tolerance float64) bool {
 	if rows > width {
 		return false
 	}
-	var s newtonSchulzScratch
-	s.ensure(len(input), rows*rows)
-	if !newtonSchulz(input, rows, width, NewtonSchulzStage1Iterations, &s) {
+	var s NewtonSchulzScratch
+	s.Ensure(len(input), rows*rows)
+	if !NewtonSchulz(input, rows, width, schulz.Stage1Iterations, &s) {
 		return false
 	}
 	previous := 1.0
 	for {
-		gramRows(s.gram, input, rows, width)
+		gramRows(s.Gram, input, rows, width)
 		var residual float64
 		for i := range rows {
-			s.gram[i*rows+i]--
+			s.Gram[i*rows+i]--
 			var sum float64
-			for _, value := range s.gram[i*rows : (i+1)*rows] {
+			for _, value := range s.Gram[i*rows : (i+1)*rows] {
 				sum += math.Abs(value)
 			}
 			residual = max(residual, sum)

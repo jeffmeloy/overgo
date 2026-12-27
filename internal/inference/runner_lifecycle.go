@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"overgo/internal/checked"
+	"overgo/internal/controlvector"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
@@ -67,6 +68,16 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 	var draft *hyperDraft
 	fail := func(openErr error) (*Runner, error) {
 		return nil, errors.Join(openErr, draft.close(), file.Close())
+	}
+	// Bind only the single residual stream of a dense causal decoder. A draft
+	// or alternate stream needs its own proven control boundary.
+	if options.Control.Strength != 0 && (!program.Model.Forward().LayerCapture() || program.Model.CachedGraph() != model.CachedGraphDense ||
+		spec.NonCausalAttention || spec.NextNPredictLayers != 0 || options.Draft != "" || len(weights.Layers) != int(spec.BlockCount)) {
+		return fail(errors.New("inference: residual controls require a dense causal decoder without a draft"))
+	}
+	control, err := controlvector.Compile(options.Control, spec.Architecture, len(weights.Layers), int(spec.EmbeddingLength))
+	if err != nil {
+		return fail(err)
 	}
 	// A served open asks for Strata's round (OpenOptions.StrataRound), which a model takes where its facts are the
 	// round's: Flash-Next's geometry, its experts offloaded natively, and a qwen4exp-mtp draft whose experts the pack
@@ -150,7 +161,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		hostWeights = model.NewHostTensorStore()
 	}
 	runner := &Runner{preparedModel: preparedModel{
-		file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
+		control: control, file: file, path: path, spec: spec, program: program, runtimePolicy: runtimePolicy, modelState: modelState,
 		weights: weights, vocab: vocab,
 		hostWeights:         hostWeights,
 		hyperDraft:          draft,

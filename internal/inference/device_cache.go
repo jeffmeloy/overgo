@@ -861,7 +861,7 @@ func (r heldRunner) executeParameterizedDecodeSession(
 			session.program.identity.tokenCount,
 			session.program.identity.output,
 			session.program.identity.blockSelection,
-			r.currentLoRASignature(),
+			r.currentAdapterSignature(),
 		) {
 		return nil, errors.New("inference: parameterized decode session is invalid")
 	}
@@ -1086,7 +1086,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 			capacity: capacity, source: source,
 			branches: uint32(len(appends)), tokenCount: tokenCount, output: plan,
 			blockSelection: r.program.Model.SelectsAttentionBlocks(appendPlan.ActiveTokens + tokenCount),
-			lora:           r.currentLoRASignature(),
+			adapters:       r.currentAdapterSignature(),
 			checkpoints:    spanCheckpointIdentity(appends[0].Checkpoints),
 			window:         appends[0].Window,
 			ownRow:         ownRow,
@@ -1955,7 +1955,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		if buildErr != nil {
 			return fail(buildErr)
 		}
-		current, streams = result.Output, result.Streams
+		current, streams = r.control.Apply(builder, hostFeeds, prefix, layerIndex+1, result.Output), result.Streams
 		current = addDeepstackRows(builder, prefix+fmt.Sprintf("blk.%d.deepstack_output", layerIndex), current, plan.DeepstackAfter, projected.DeepstackEmbeddings, hostFeeds)
 		if encoder != nil {
 			encoder.tap(builder, r.spec, layerIndex+1, current)
@@ -2212,7 +2212,7 @@ func (r heldRunner) downloadDeviceCache(ctx context.Context, cache *deviceKVCach
 	if err != nil {
 		return nil, err
 	}
-	host := &KVCache{Layers: make([]LayerCache, len(cache.Keys)), Tokens: cache.Tokens, Position: cache.Position}
+	host := &KVCache{controlSignature: r.control.Signature(), Layers: make([]LayerCache, len(cache.Keys)), Tokens: cache.Tokens, Position: cache.Position}
 	read := 0
 	for layer := range host.Layers {
 		if plan := r.layerProgram(layer).Layer(); plan.SharedKV {
@@ -2242,8 +2242,8 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
-	if host == nil || len(host.Layers) != len(r.weights.Layers) {
-		return nil, errors.New("inference: host cache layer count differs from the device layers")
+	if host == nil || len(host.Layers) != len(r.weights.Layers) || host.controlSignature != r.control.Signature() {
+		return nil, errors.New("inference: host cache layer count or residual control differs from the device")
 	}
 	capacity := uint64(cachePageCapacity(host.Tokens, r.spec.ContextLength, r.program.Decode.Session))
 	layers := len(host.Layers)

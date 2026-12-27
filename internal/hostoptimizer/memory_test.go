@@ -22,7 +22,7 @@ func TestHostStateBytesMatchesAllocations(t *testing.T) {
 		}
 		state := testcheck.Must(New(weights, gradients, plan, fixtureConfig))(t)
 		state.Step()
-		actual := uint64(cap(state.momentum)+cap(state.scratch.input)+cap(state.scratch.transposed)+cap(state.scratch.output)+cap(state.scratch.gram)+cap(state.scratch.square)) * binaryschema.Uint64Bytes
+		actual := uint64(cap(state.momentum)+cap(state.scratch.Input)+cap(state.scratch.Transposed)+cap(state.scratch.Output)+cap(state.scratch.Gram)+cap(state.scratch.Square)) * binaryschema.Uint64Bytes
 		if admitted != actual {
 			t.Fatalf("frozen=%v admitted=%d, actual numeric storage=%d", frozen, admitted, actual)
 		}

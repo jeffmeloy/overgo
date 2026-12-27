@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"overgo/internal/artifact"
+	"overgo/internal/controlvector"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/devicestats"
@@ -50,7 +51,8 @@ type LayerState = model.CacheState[reference.Value]
 type LayerStates = model.CacheStates[reference.Value]
 
 type KVCache struct {
-	Layers []LayerCache
+	controlSignature [32]byte
+	Layers           []LayerCache
 	// SparseTopK: transient sparse-attention MTP handoff.
 	SparseTopK *reference.Value
 	// Tokens: number of active attention tokens retained in Layers
@@ -68,6 +70,7 @@ type EncoderDecoderSession struct {
 
 // preparedModel: loaded assets; model-wide execution config.
 type preparedModel struct {
+	control             *controlvector.Program
 	file                *gguf.File
 	path                string
 	spec                model.Spec
@@ -220,7 +223,7 @@ type cachedPrompt struct {
 	Hidden              reference.Value
 	Cache               *KVCache
 	Device              *deviceKVCache
-	LoRASignature       [32]byte
+	AdapterSignature    [32]byte
 	ProjectionSignature [32]byte
 	HasProjection       bool
 	// Decoded: the entry ends in generated tokens, and its Hidden holds only
@@ -244,6 +247,8 @@ func (p *cachedPrompt) deviceCaches() []*deviceKVCache {
 }
 
 type OpenOptions struct {
+	// Control is fixed for the lifetime of this runner, including restores.
+	Control       controlvector.Config
 	DeviceOrdinal int
 	// PromptCacheEntries: bounds independently reusable prompt states
 	// Zero: selects default capacity of one
@@ -682,9 +687,10 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 		}
 	}
 	nextCache := &KVCache{
-		Layers:   make([]LayerCache, len(r.weights.Layers)),
-		Tokens:   pastTokens + uint32(len(tokenIDs)),
-		Position: cachePosition,
+		controlSignature: r.control.Signature(),
+		Layers:           make([]LayerCache, len(r.weights.Layers)),
+		Tokens:           pastTokens + uint32(len(tokenIDs)),
+		Position:         cachePosition,
 	}
 	if r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense {
 		return r.forwardDenseLayersPreloaded(

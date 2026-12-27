@@ -113,7 +113,7 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		if err != nil {
 			return reference.Value{}, nil, err
 		}
-		current = result.Output
+		current = r.control.Apply(builder, hostFeeds, "", layerIndex+1, result.Output)
 		if stream := deepstackInputForLayer(plan.DeepstackAfter, deepstackBase, deepstackInputs); stream != nil {
 			deepstack := builder.Input(
 				fmt.Sprintf("blk.%d.deepstack_output", layerIndex), dtype.F32, stream.Shape,
@@ -315,9 +315,9 @@ func (r heldRunner) runLayerCached(
 	if err != nil {
 		return reference.Value{}, LayerCache{}, err
 	}
-	outputTensor := result.Output
+	outputTensor := r.control.Apply(builder, hostFeeds, "", layerIndex+1, result.Output)
 	if r.hasPreloadedWeights() && layerIndex == len(r.weights.Layers)-1 {
-		outputTensor, err = r.applyDeviceOutputNorm(builder, result.Output, &deviceFeeds)
+		outputTensor, err = r.applyDeviceOutputNorm(builder, outputTensor, &deviceFeeds)
 		if err != nil {
 			return reference.Value{}, LayerCache{}, err
 		}

@@ -155,18 +155,6 @@
       "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
       "steps": [
         {
-          "id": "runtime-residual-projection",
-          "title": "Apply add, project and project-pos on selected residual layers in host and CUDA inference.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestResidualControlVector$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestResidualControlVectorProjection$'",
-          "files": [
-            "internal/controlvector",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel"
-          ],
-          "rationale": "Zero strength or disabled control must produce the stock graph, cache keys and logits. For active layers bind the vector digest, mode, strength and inclusive layer range to all prefill, draft, session, answer and KV cache entries. Match scalar reference calculations on mixed-sign and zero coefficients. Refuse unsupported architectures, invalid scales and incompatible dimensions. Keep an explicit ordered basis for project-pos because clipping coefficients depends on the basis."
-        },
-        {
           "id": "extract-and-serve",
           "title": "Extract from supplied examples and bind a named map to one session or request.",
           "verify": "go test -count=1 ./internal/server -run '^TestControlVectorServeAndExtract$'",
@@ -176,10 +164,7 @@
             "cmd/server",
             "internal/apimanifest"
           ],
-          "rationale": "Reuse hidden-state capture and the model catalog with supplied contrast and preservation examples. Store maps and provenance in OvergoDB. Resolve by artifact ID through the serving policy and confine local file import to the operator. Test cancellation, invalid metadata, concurrent requests and resetting a control. Leave the base file unchanged.",
-          "depends_on": [
-            "control-vectors/runtime-residual-projection"
-          ]
+          "rationale": "Reuse hidden-state capture and the model catalog with supplied contrast and preservation examples. Store maps and provenance in OvergoDB. Resolve by artifact ID through the serving policy and confine local file import to the operator. Test cancellation, invalid metadata, concurrent requests and resetting a control. Leave the base file unchanged."
         },
         {
           "id": "capability-preservation-check",

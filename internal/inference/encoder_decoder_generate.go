@@ -81,9 +81,9 @@ func (r heldRunner) generateEncoderDecoderHeld(
 		}
 		if options.CachePrompt {
 			if err := r.storePromptCache(&cachedPrompt{
-				Tokens:        slices.Clone(sourceIDs),
-				Hidden:        encoder,
-				LoRASignature: r.currentLoRASignature(),
+				Tokens:           slices.Clone(sourceIDs),
+				Hidden:           encoder,
+				AdapterSignature: r.currentAdapterSignature(),
 			}); err != nil {
 				return nil, "", nil, err
 			}

@@ -5,6 +5,9 @@ import (
 	"math/rand/v2"
 	"slices"
 	"testing"
+
+	"overgo/internal/hostmath"
+	"overgo/internal/schulz"
 )
 
 // serialNewtonSchulz is the orthogonalizer's original serial form: the
@@ -15,7 +18,7 @@ func serialNewtonSchulz(input []float64, rows, cols int) {
 		normSquared += value * value
 	}
 	norm := math.Sqrt(normSquared)
-	if norm < NewtonSchulzFrobeniusGuard {
+	if norm < schulz.FrobeniusGuard {
 		return
 	}
 	for index := range input {
@@ -26,10 +29,10 @@ func serialNewtonSchulz(input []float64, rows, cols int) {
 	gram := make([]float64, dimension*dimension)
 	square := make([]float64, dimension*dimension)
 	output := make([]float64, rows*cols)
-	for iteration := range NewtonSchulzStage1Iterations + NewtonSchulzStage2Iterations {
-		coefficients := NewtonSchulzStage1
-		if iteration >= NewtonSchulzStage1Iterations {
-			coefficients = NewtonSchulzStage2
+	for iteration := range schulz.Stage1Iterations + schulz.Stage2Iterations {
+		coefficients := hostmath.NewtonSchulzStage1
+		if iteration >= schulz.Stage1Iterations {
+			coefficients = hostmath.NewtonSchulzStage2
 		}
 		if tall {
 			for left := range cols {
@@ -64,7 +67,12 @@ func serialNewtonSchulz(input []float64, rows, cols int) {
 				square[col*dimension+row] = sum
 			}
 		}
-		polynomial(square, gram, dimension, coefficients)
+		for i, v := range gram {
+			square[i] = coefficients[1]*v + coefficients[2]*square[i]
+			if i%(dimension+1) == 0 {
+				square[i] += coefficients[0]
+			}
+		}
 		if tall {
 			for row := range rows {
 				for col := range cols {
@@ -103,7 +111,7 @@ func TestNewtonSchulzMatchesSerialForm(t *testing.T) {
 		}
 		reference := slices.Clone(input)
 		serialNewtonSchulz(reference, shape.rows, shape.cols)
-		runNewtonSchulz(input, shape.rows, shape.cols, NewtonSchulzStage1Iterations)
+		runNewtonSchulz(input, shape.rows, shape.cols, schulz.Stage1Iterations)
 		if !slices.Equal(input, reference) {
 			t.Fatalf("%dx%d: parallel orthogonalizer differs from the serial form", shape.rows, shape.cols)
 		}
@@ -132,15 +140,15 @@ func TestNewtonSchulzMatchesSerialForm(t *testing.T) {
 		}
 	}
 	zero := make([]float64, 6)
-	runNewtonSchulz(zero, 2, 3, NewtonSchulzStage1Iterations)
+	runNewtonSchulz(zero, 2, 3, schulz.Stage1Iterations)
 	if slices.ContainsFunc(zero, func(value float64) bool { return value != 0 }) {
 		t.Fatal("a matrix under the Frobenius guard changed")
 	}
 }
 
 func runNewtonSchulz(input []float64, rows, cols, stage1 int) {
-	var s newtonSchulzScratch
+	var s hostmath.NewtonSchulzScratch
 	square := min(rows, cols)
-	s.ensure(rows*cols, square*square)
-	newtonSchulz(input, rows, cols, stage1, &s)
+	s.Ensure(rows*cols, square*square)
+	hostmath.NewtonSchulz(input, rows, cols, stage1, &s)
 }

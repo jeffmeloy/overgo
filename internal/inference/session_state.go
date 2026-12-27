@@ -144,13 +144,13 @@ func (r *Runner) sessionModelSignature() ([32]byte, error) {
 		}
 		copy(r.modelSignature[:], hasher.Sum(nil))
 	})
-	if r.modelSignatureErr != nil || len(r.loraAdapters) == 0 {
+	if r.modelSignatureErr != nil || len(r.loraAdapters) == 0 && r.control == nil {
 		return r.modelSignature, r.modelSignatureErr
 	}
 	hasher := sha256.New()
 	_, _ = hasher.Write(r.modelSignature[:])
-	loraSignature := r.currentLoRASignature()
-	_, _ = hasher.Write(loraSignature[:])
+	adapterSignature := r.currentAdapterSignature()
+	_, _ = hasher.Write(adapterSignature[:])
 	var result [32]byte
 	copy(result[:], hasher.Sum(nil))
 	return result, nil

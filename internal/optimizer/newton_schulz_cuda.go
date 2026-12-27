@@ -11,7 +11,8 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
-	"overgo/internal/hostoptimizer"
+	"overgo/internal/hostmath"
+	"overgo/internal/schulz"
 )
 
 const deviceF32Bytes = uint64(4)
@@ -226,7 +227,7 @@ const (
 
 // newtonSchulz matches the host 8+2 FP32 oracle.
 func (o *deviceOps) newtonSchulz(b nsBuffers, rows, cols int) (driver.DevicePtr, error) {
-	return o.runNewtonSchulz(b, rows, cols, o.handle, hostoptimizer.NewtonSchulzStage1Iterations)
+	return o.runNewtonSchulz(b, rows, cols, o.handle, schulz.Stage1Iterations)
 }
 
 // newtonSchulzResident runs the measured 4+2 TF32 training schedule.
@@ -263,18 +264,18 @@ func (o *deviceOps) runNewtonSchulz(
 	if math.IsNaN(norm) || math.IsInf(norm, 0) {
 		return 0, ErrNonfiniteDirection
 	}
-	if norm < hostoptimizer.NewtonSchulzFrobeniusGuard {
+	if norm < schulz.FrobeniusGuard {
 		return dX, nil
 	}
 	if err := o.scale(dX, dX, float32(1/norm), n); err != nil {
 		return 0, err
 	}
 
-	iterations := stage1Iterations + hostoptimizer.NewtonSchulzStage2Iterations
+	iterations := stage1Iterations + schulz.Stage2Iterations
 	for iteration := range iterations {
-		coefficients := hostoptimizer.NewtonSchulzStage1
+		coefficients := hostmath.NewtonSchulzStage1
 		if iteration >= stage1Iterations {
-			coefficients = hostoptimizer.NewtonSchulzStage2
+			coefficients = hostmath.NewtonSchulzStage2
 		}
 		c0 := float32(coefficients[0])
 		c1 := float32(coefficients[1])

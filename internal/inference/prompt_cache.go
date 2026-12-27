@@ -54,8 +54,8 @@ func (r heldRunner) savePromptStateHeld(ctx context.Context) ([]byte, int, error
 	if entry.HasProjection || (entry.Cache == nil && entry.Device == nil) {
 		return nil, 0, fmt.Errorf("%w: the latest entry is projected or encoder-only", modelapi.ErrPromptStateRefused)
 	}
-	if entry.LoRASignature != r.currentLoRASignature() {
-		return nil, 0, fmt.Errorf("%w: the latest entry was computed under other LoRA scales", modelapi.ErrPromptStateRefused)
+	if entry.AdapterSignature != r.currentAdapterSignature() {
+		return nil, 0, fmt.Errorf("%w: the latest entry was computed under other adapter settings", modelapi.ErrPromptStateRefused)
 	}
 	cache := entry.Cache
 	if entry.Device != nil {
@@ -118,7 +118,7 @@ func (r heldRunner) restorePromptStateHeld(ctx context.Context, data []byte) (in
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", modelapi.ErrPromptStateRefused, err)
 	}
-	entry := &cachedPrompt{Tokens: tokens, Cache: cache, LoRASignature: r.currentLoRASignature(), Decoded: true}
+	entry := &cachedPrompt{Tokens: tokens, Cache: cache, AdapterSignature: r.currentAdapterSignature(), Decoded: true}
 	if r.persistentDeviceCache() {
 		if entry.Device, err = r.uploadDeviceCache(ctx, cache); err != nil {
 			return 0, err
@@ -186,11 +186,11 @@ func (r heldRunner) selectPromptCache(
 	var selected *cachedPrompt
 	selectedIndex := -1
 	best := 0
-	signature := r.currentLoRASignature()
+	signature := r.currentAdapterSignature()
 	for index, candidate := range r.promptCaches {
 		if candidate == nil ||
 			candidate.HasProjection ||
-			candidate.LoRASignature != signature ||
+			candidate.AdapterSignature != signature ||
 			(device && (candidate.Device == nil || candidate.Device.staleLive() || candidate.Device.staleCells())) ||
 			(!device && candidate.Cache == nil) {
 			continue
@@ -222,10 +222,10 @@ func (r heldRunner) selectProjectedPromptCache(
 	if len(requested) < minimum {
 		return nil, 0
 	}
-	lora := r.currentLoRASignature()
+	adapters := r.currentAdapterSignature()
 	for index, candidate := range r.promptCaches {
 		if candidate == nil || !candidate.HasProjection || candidate.Cache == nil ||
-			candidate.LoRASignature != lora || candidate.ProjectionSignature != projection ||
+			candidate.AdapterSignature != adapters || candidate.ProjectionSignature != projection ||
 			!slices.Equal(candidate.Tokens, requested) {
 			continue
 		}
@@ -241,11 +241,11 @@ func (r heldRunner) selectEncoderSourceCache(
 	if len(requested) < minimum {
 		return nil, 0
 	}
-	signature := r.currentLoRASignature()
+	signature := r.currentAdapterSignature()
 	for index, candidate := range r.promptCaches {
 		if candidate == nil ||
 			candidate.HasProjection ||
-			candidate.LoRASignature != signature ||
+			candidate.AdapterSignature != signature ||
 			candidate.Cache != nil ||
 			!slices.Equal(candidate.Tokens, requested) {
 			continue
@@ -430,7 +430,7 @@ func (r heldRunner) storePromptCache(
 		if candidate == nil {
 			continue
 		}
-		if candidate.LoRASignature == next.LoRASignature &&
+		if candidate.AdapterSignature == next.AdapterSignature &&
 			candidate.HasProjection == next.HasProjection &&
 			candidate.ProjectionSignature == next.ProjectionSignature &&
 			slices.Equal(candidate.Tokens, next.Tokens) {
@@ -574,7 +574,7 @@ func (r heldRunner) retainDecodedPromptCache(
 	}
 	return r.storePromptCache(&cachedPrompt{
 		Tokens: slices.Clone(ids[:decoded]), Hidden: hidden, Cache: host, Device: device,
-		LoRASignature: r.currentLoRASignature(), Decoded: true,
+		AdapterSignature: r.currentAdapterSignature(), Decoded: true,
 	})
 }
 

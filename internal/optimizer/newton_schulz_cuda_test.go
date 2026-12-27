@@ -12,7 +12,8 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
-	"overgo/internal/hostoptimizer"
+	"overgo/internal/hostmath"
+	"overgo/internal/schulz"
 	"overgo/internal/testcheck"
 )
 
@@ -56,9 +57,9 @@ func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
 					input[i] = float32(i%tc.cols + 1)
 				}
 			case "below-guard":
-				input[0] = float32(hostoptimizer.NewtonSchulzFrobeniusGuard / 2)
+				input[0] = float32(schulz.FrobeniusGuard / 2)
 			case "threshold-below", "threshold-above":
-				guard := hostoptimizer.NewtonSchulzFrobeniusGuard
+				guard := schulz.FrobeniusGuard
 				value := float32(guard)
 				below := distribution == "threshold-below"
 				// The old branch consumes the rounded FP32 reduction, not a FP64 sum.
@@ -81,7 +82,7 @@ func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
 				t.Run(tc.name+"/"+distribution+"/"+schedule, func(t *testing.T) {
 					got, squared, err := deviceNewtonSchulz(worker, ops, buffers, input, tc.rows, tc.cols, tf32)
 					testcheck.NoError(t, err)
-					guarded := math.Sqrt(float64(squared)) < hostoptimizer.NewtonSchulzFrobeniusGuard
+					guarded := math.Sqrt(float64(squared)) < schulz.FrobeniusGuard
 					for i, v := range got {
 						if guarded && math.Float32bits(v) != math.Float32bits(input[i]) {
 							t.Fatalf("guarded direction[%d]=%g, input %g", i, v, input[i])
@@ -98,7 +99,7 @@ func TestDeviceNewtonSchulzMatchesHost(t *testing.T) {
 						for i, v := range input {
 							host[i] = float64(v)
 						}
-						hostNewtonSchulz(host, tc.rows, tc.cols, hostoptimizer.NewtonSchulzStage1Iterations)
+						hostNewtonSchulz(host, tc.rows, tc.cols, schulz.Stage1Iterations)
 						// Retain the established FP32 versus FP64 host-oracle bound.
 						const tolerance = 1e-5
 						for i, v := range got {
@@ -134,7 +135,7 @@ func deviceNewtonSchulz(worker *device.Worker, ops *deviceOps, buffers nsBuffers
 		if err := ops.lib.MemcpyHtoD(buffers.dX, driver.Bytes(result)); err != nil {
 			return err
 		}
-		handle, iterations := ops.handle, hostoptimizer.NewtonSchulzStage1Iterations
+		handle, iterations := ops.handle, schulz.Stage1Iterations
 		if tf32 {
 			handle, iterations = ops.tf32, residentNewtonSchulzStage1Iterations
 		}
@@ -163,7 +164,7 @@ func hostNewtonSchulz(input []float64, rows, cols, stage1 int) {
 		normSquared += value * value
 	}
 	norm := math.Sqrt(normSquared)
-	if math.IsNaN(norm) || math.IsInf(norm, 0) || norm < hostoptimizer.NewtonSchulzFrobeniusGuard {
+	if math.IsNaN(norm) || math.IsInf(norm, 0) || norm < schulz.FrobeniusGuard {
 		return
 	}
 	for index := range input {
@@ -174,10 +175,10 @@ func hostNewtonSchulz(input []float64, rows, cols, stage1 int) {
 	gram := make([]float64, dim*dim)
 	square := make([]float64, dim*dim)
 	output := make([]float64, rows*cols)
-	for iteration := range stage1 + hostoptimizer.NewtonSchulzStage2Iterations {
-		coeffs := hostoptimizer.NewtonSchulzStage1
+	for iteration := range stage1 + schulz.Stage2Iterations {
+		coeffs := hostmath.NewtonSchulzStage1
 		if iteration >= stage1 {
-			coeffs = hostoptimizer.NewtonSchulzStage2
+			coeffs = hostmath.NewtonSchulzStage2
 		}
 		if tall {
 			for left := range cols {

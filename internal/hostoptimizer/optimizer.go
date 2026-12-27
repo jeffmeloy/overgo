@@ -8,6 +8,8 @@ import (
 	"math"
 
 	"overgo/internal/checked"
+	"overgo/internal/hostmath"
+	"overgo/internal/schulz"
 )
 
 // State is the portable optimizer progress and momentum. The momentum keeps
@@ -53,7 +55,7 @@ type Optimizer struct {
 	received  func(Group) bool
 	momentum  []float64
 	step      int
-	scratch   newtonSchulzScratch
+	scratch   hostmath.NewtonSchulzScratch
 }
 
 // New binds an optimizer to caller-owned weights and gradients under a plan and config.
@@ -111,8 +113,8 @@ func (o *Optimizer) StepGroups(include func(Group) bool) StepResult {
 
 func (o *Optimizer) stepMuon(group Group, rate float64) (gradientSquared, updateSquared float64, finite bool) {
 	length := group.End - group.Start
-	o.scratch.ensure(o.plan.maxMatrix, o.plan.maxSquare)
-	direction := o.scratch.input[:length]
+	o.scratch.Ensure(o.plan.maxMatrix, o.plan.maxSquare)
+	direction := o.scratch.Input[:length]
 	for offset := range length {
 		index := group.Start + offset
 		gradient := float64(o.gradients[index])
@@ -121,7 +123,7 @@ func (o *Optimizer) stepMuon(group Group, rate float64) (gradientSquared, update
 		o.momentum[index] = momentum
 		direction[offset] = nesterovDirection
 	}
-	if !newtonSchulz(direction, group.Rows, group.Cols, NewtonSchulzStage1Iterations, &o.scratch) {
+	if !hostmath.NewtonSchulz(direction, group.Rows, group.Cols, schulz.Stage1Iterations, &o.scratch) {
 		clear(o.gradients[group.Start:group.End])
 		return gradientSquared, 0, false
 	}

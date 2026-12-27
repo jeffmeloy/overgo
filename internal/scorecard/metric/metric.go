@@ -27,6 +27,9 @@ const Load Name = "load-time"
 // PeakMemory is the most device memory the model held.
 const PeakMemory Name = "peak-device-memory"
 
+// PeakHostMemory is informational and stays outside the columns that file gaps.
+const PeakHostMemory Name = "peak-host-memory"
+
 // SetupSteps is how many steps took the model from registration to active.
 const SetupSteps Name = "setup-steps"
 

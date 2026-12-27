@@ -196,7 +196,7 @@ func measuredFixtureHolding(t *testing.T, hole int64) (directory, path string, m
 // its longer prompts and warm requests live in the scorecard (SQA-739).
 func TestInferenceMeasurement(t *testing.T) {
 	t.Parallel()
-	directory, path, model, _, _ := measuredFixture(t)
+	directory, path, model, _, first := measuredFixture(t)
 	model.context = uint32(evaluation.PromptLengths[1] - 1)
 	handoff := filepath.Join(t.TempDir(), "attempts.json")
 	ctx := handingOffTo(t.Context(), handoff)
@@ -208,6 +208,15 @@ func TestInferenceMeasurement(t *testing.T) {
 	for index, observation := range observed {
 		published[index] = observation.ID
 		loaded := slices.ContainsFunc(observation.Phases, func(phase runrecord.PhaseMetric) bool { return phase.Phase == runrecord.PhaseLoad })
+		if (observation.Resources.PeakHostBytes > 0) != loaded {
+			t.Fatalf("attempt %d loaded %t and recorded host peak %d, want only the first request's process peak", index, loaded, observation.Resources.PeakHostBytes)
+		}
+		if loaded {
+			want := testcheck.Must(artifact.JSONID(artifact.KindProfile, map[string]any{"Input": first.Prompt, "MaxTokens": first.MaxTokens}))(t)
+			if observation.Resources.HostPeakRequest != want || !strings.Contains(observation.Resources.HostPeakMethod, processmeasure.SelfPeakMethod) {
+				t.Fatalf("process peak lost the verified request or accounting: %+v", observation.Resources)
+			}
+		}
 		if loaded != (index == 0) || observation.SessionReused == (index == 0) {
 			t.Fatalf("attempt %d of %d loaded %t and reused its session %t; want the first alone loaded and every other timed again on it", index+1, len(observed), loaded, observation.SessionReused)
 		}

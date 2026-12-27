@@ -452,6 +452,9 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 				t.Fatalf("serving attempts = %+v; want one %s attempt of the capability", observed, outcome)
 			}
 			attempt := observed[0]
+			if attempt.Resources.PeakHostBytes == 0 || !attempt.Resources.HostPeakRequest.Valid() {
+				t.Fatalf("capability measurement lost its process peak or request: %+v", attempt.Resources)
+			}
 			var phases []runrecord.PhaseMetric
 			if test.loads {
 				phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load)}}

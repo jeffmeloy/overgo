@@ -59,7 +59,7 @@ func TestScorecardRowsEveryServableModel(t *testing.T) {
 		for index := range cells {
 			cells[index] = strings.TrimSpace(cells[index])
 		}
-		if len(cells) == 2+len(scorecardHeadings) && (cells[1] == string(recipe.TaskForecast) || cells[1] == string(recipe.TaskImageGen)) {
+		if len(cells) == 3+len(scorecardHeadings) && (cells[1] == string(recipe.TaskForecast) || cells[1] == string(recipe.TaskImageGen)) {
 			rows[cells[1]] = cells
 		}
 	}
@@ -68,7 +68,11 @@ func TestScorecardRowsEveryServableModel(t *testing.T) {
 		t.Fatalf("scorecard lacks an activation row:\n%s", text)
 	}
 	// Columns: model, task, first output, throughput, quality, failures,
-	// load, peak memory, setup steps.
+	// load, peak device memory, setup steps, peak host memory.
+	if !strings.Contains(text, "| Peak device memory | Setup steps | Peak host memory |") ||
+		!strings.Contains(forecastRow[9], "GiB (prior ") || imageRow[9] != "unknown" {
+		t.Errorf("expected separate host readings with only the forecast measured:\n%s", text)
+	}
 	if got := forecastRow[2]; got != "25 ms" {
 		t.Errorf("first output = %q, want 25 ms, midway between its two successes' samples of 30 and 20 ms", got)
 	}
@@ -640,6 +644,7 @@ func scorecardFixtureAt(t *testing.T, commit string) dataroot.Roots {
 		}
 		if attempt.prefill != 0 {
 			observation.Hardware = []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: uint64(attempt.prefill)}}
+			observation.Resources.SampleHostPeak("forecast", 0)
 		}
 		if _, err := runrecord.PublishServingObservation(ctx, store, observation); err != nil {
 			t.Fatal(err)

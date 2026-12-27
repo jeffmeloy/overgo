@@ -605,9 +605,14 @@ func attemptCapability(
 	process := processDevicePeak(ctx)
 	peak, peakMeasured := devicePeak(process, measured, err)
 	parts, unstaged := stagedParts(stages, end-begin)
+	var measuredRequest string
+	if stages != nil {
+		measuredRequest = input
+	}
 	defer processmeasure.Stage(ctx, "serving attempt recorded")()
 	recorded, recordErr := servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), store, servingattempt.WholeOutput{
-		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
+		MeasuredRequest: measuredRequest,
+		Model:           modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
 		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: parts,
 		LoadCache: cache, Lost: slices.DeleteFunc(append(lostOf(unstaged), executorPeakLost(process, measured)), func(lost string) bool { return lost == "" }), Cause: err,

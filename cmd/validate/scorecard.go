@@ -249,6 +249,7 @@ func baselineRows(record scorecard.Record, chosen []string) []scorecard.Row {
 			return slices.DeleteFunc(slices.Clone(cells), func(c scorecard.Cell) bool { return !keeps(c) })
 		}
 		row.Lengths, row.Warm, row.Heldout = retain(row.Lengths), retain(row.Warm), nil
+		row.HostPeaks = retain(row.HostPeaks)
 		row.Cells = maps.Clone(row.Cells)
 		measured := len(row.Lengths)+len(row.Warm) > 0
 		for _, column := range metric.Columns {
@@ -875,9 +876,13 @@ func printScorecard(ctx context.Context, record scorecard.Record, root string, o
 	var table strings.Builder
 	table.WriteString("| Model | Task |")
 	for _, column := range metric.Columns {
-		table.WriteString(" " + scorecardHeadings[column] + " |")
+		if column == metric.PeakMemory {
+			table.WriteString(" Peak device memory |")
+		} else {
+			table.WriteString(" " + scorecardHeadings[column] + " |")
+		}
 	}
-	table.WriteString("\n| --- | --- |" + strings.Repeat(" --- |", len(metric.Columns)) + "\n")
+	table.WriteString(" Peak host memory |\n| --- | --- | --- |" + strings.Repeat(" --- |", len(metric.Columns)) + "\n")
 	var gaps, inapplicable []string
 	for _, row := range rows {
 		name := row.Name
@@ -908,8 +913,9 @@ func printScorecard(ctx context.Context, record scorecard.Record, root string, o
 				gaps = append(gaps, line)
 			}
 		}
-		table.WriteString("\n")
+		fmt.Fprintf(&table, " %s |\n", hostPeakText(row.HostPeaks))
 	}
+	table.WriteString("\nPeak host memory covers the recipe process from startup through its first request, excluding child processes. Prior values are from matching attempts.\n")
 	for _, trial := range record.AvatarPlayback {
 		fmt.Fprintf(&table, "\nAvatar playback %s at %.12s, %s, %s, %s, %s, machine hold %q",
 			trial.Test, trial.Commit, trial.Ended.Format(time.RFC3339), trial.Machine, trial.Device, trial.Browser, trial.Hold)
@@ -945,6 +951,27 @@ func printScorecard(ctx context.Context, record scorecard.Record, root string, o
 	}
 	_, err = io.WriteString(output, text)
 	return err
+}
+
+func hostPeakText(peaks []scorecard.Cell) string {
+	var readings []string
+	for _, peak := range peaks {
+		text := "unknown"
+		if peak.Measured() {
+			text = cellText(metric.PeakHostMemory, peak)
+			if len(peak.Repeats) > 1 {
+				text += fmt.Sprintf(" (prior %.3g GiB)", peak.Repeats[1]/bytesPerGiB)
+			}
+		}
+		if peak.AtUserSize() {
+			text += " at the size a person asks for"
+		}
+		readings = append(readings, text)
+	}
+	if len(readings) == 0 {
+		return "unknown"
+	}
+	return strings.Join(readings, ", ")
 }
 
 // choiceProtocols says how the text models' multiple-choice readings were

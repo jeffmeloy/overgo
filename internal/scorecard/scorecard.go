@@ -499,6 +499,9 @@ type Row struct {
 	Heldout      []Cell               `json:"heldout,omitempty"`
 	Lengths      []Cell               `json:"lengths,omitempty"`
 	Warm         []Cell               `json:"warm,omitempty"`
+	// HostPeaks reports the recipe process separately at the verified request
+	// and, where measured, at user size. These readings never file gaps.
+	HostPeaks []Cell `json:"host_peaks,omitempty"`
 	// Stages are where the newest attempt at the size a person asks for spent its wall: each part its path names and
 	// what none names, which sum to it. None for a row whose attempts were timed at no person's size.
 	Stages   []processmeasure.Part `json:"stages,omitempty"`
@@ -545,7 +548,7 @@ const (
 
 // AtUserSize says the cell reads the request of the size a person asks for.
 func (c Cell) AtUserSize() bool {
-	return c.Contract.Metric == userSizeTimeMetric || c.Contract.Metric == userSizeMemoryMetric
+	return c.Contract.Metric == userSizeTimeMetric || c.Contract.Metric == userSizeMemoryMetric || c.Contract.Metric == userSizeHostPeak
 }
 
 // Served says the cell was read from serving attempts, not from a benchmark's or an evaluation's record.
@@ -747,6 +750,7 @@ func machineRows(ctx context.Context, store *overgodb.Store, entries []discovery
 			row.Cells[metric.Failures] = failureCell(observed)
 			row.Cells[metric.Load] = loadCell(benchmark, measured, observed)
 			row.Cells[metric.PeakMemory] = peakMemoryCell(benchmark, measured, observed)
+			row.HostPeaks = hostPeaks(observed)
 			row.Cells[metric.SetupSteps] = setupCell(ctx, store, entry.Model, capability.Task)
 			stateNotApplicable(&row)
 			rows = append(rows, row)
@@ -1075,6 +1079,9 @@ type servingSample struct {
 	commit            string
 	took              [timingCount]float64
 	peak, workingPeak float64
+	hostBytes         uint64
+	hostMethod        string
+	hostRequest       artifact.ID
 	// rate, of a reading at a longer prompt, is the prompt tokens it read uncached per second of its prefill, and tokens
 	// how many it read so.
 	rate, tokens float64
@@ -1150,6 +1157,9 @@ func (summary *servingSummary) reachesLimit(commit string) bool {
 func sampleOf(observation runrecord.ServingObservation) servingSample {
 	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS, commit: observation.CodeCommit, lost: lostBy(observation)}
 	sample.peak = float64(observedPeak(observation))
+	sample.hostBytes = observation.Resources.PeakHostBytes
+	sample.hostMethod = observation.Resources.HostPeakMethod
+	sample.hostRequest = observation.Resources.HostPeakRequest
 	// The final ledger must cover the whole attempt. Never infer a peak by subtracting a live snapshot.
 	for _, stage := range observation.Hardware {
 		if stage.Stage == runrecord.ServingHardwareFinish && float64(stage.DevicePeakBytes) == sample.peak {
@@ -1243,7 +1253,7 @@ func newestOfRun(run []float64) (value float64, named int, spread float64) { ret
 // readingOf is how a serving cell of column is read from its run (runReading): a peak memory is its newest attempt's,
 // every timing the median of its run's.
 func readingOf(column metric.Name) runReading {
-	if column == metric.PeakMemory {
+	if column == metric.PeakMemory || column == metric.PeakHostMemory {
 		return newestOfRun
 	}
 	return medianOfRun

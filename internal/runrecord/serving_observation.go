@@ -71,7 +71,11 @@ type ServingUsage struct {
 
 // ServingResources defines observed memory and transfer facts.
 type ServingResources struct {
-	PeakHostBytes     uint64 `json:"peak_host_bytes,omitzero"`
+	// A legacy peak without its accounting or request has no comparison.
+	PeakHostBytes   uint64      `json:"peak_host_bytes,omitzero"`
+	HostPeakMethod  string      `json:"host_peak_method,omitzero"`
+	HostPeakRequest artifact.ID `json:"host_peak_request,omitzero"`
+
 	PeakDeviceBytes   uint64 `json:"peak_device_bytes,omitzero"`
 	HostToDeviceBytes uint64 `json:"host_to_device_bytes,omitzero"`
 	DeviceToHostBytes uint64 `json:"device_to_host_bytes,omitzero"`

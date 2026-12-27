@@ -554,7 +554,7 @@ func (c Cell) Served() bool { return c.Contract.Origin == originServing }
 // warmColumn is the column a warm cell measures, by its measure.
 func warmColumn(cell Cell) metric.Name {
 	switch cell.Contract.Metric {
-	case warmRateMetric:
+	case warmRateMetric, familyRateMetric:
 		return metric.Throughput
 	case userSizeMemoryMetric:
 		return metric.PeakMemory
@@ -729,6 +729,7 @@ func machineRows(ctx context.Context, store *overgodb.Store, entries []discovery
 			row.Cells[metric.FirstOutput] = firstOutputCell(capability.Task, benchmark, measured, observed)
 			row.Lengths = lengthCells(capability.Task, observed)
 			row.Warm, row.Stages = userSizeCells(observed), userSizeStages(observed)
+			row.Warm = append(row.Warm, familyCells(observed)...)
 			row.Cells[metric.Throughput] = throughputCell(capability.Task, benchmark, measured, observed)
 			row.Cells[metric.Quality], row.Heldout = qualityCell(capability.Task, earned(index.EvaluationsByRecipe[capability.Recipe], entry.State), descriptors)
 			if record, found := heldout[capability.Recipe]; found {
@@ -983,7 +984,9 @@ type servingSummary struct {
 	// userSize reads, the same way, the successes at the size a person asks for.
 	userSize *servingSummary
 	// warm reads, the same way, the successes timed again on the model they had loaded and served.
-	warm *servingSummary
+	warm     *servingSummary
+	mix      artifact.ID
+	families map[string]*familyWindow
 }
 
 // failureTally is what a recipe's attempts, read newest first, say of how it fails (tally). It is the recipe's, not the
@@ -1590,6 +1593,10 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		if !summary.tally(observation) {
 			return nil
 		}
+		if observation.FamilyRequest != nil {
+			summary.readFamily(observation)
+			return nil
+		}
 		// An attempt at the size a person asks for counts as an attempt, and is timed as that size's alone.
 		if observation.UserSize {
 			if observation.Outcome == runrecord.OutcomeSucceeded {
@@ -1655,6 +1662,7 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 			return nil
 		}
 		measured.failureTally, measured.latest, measured.recipe = summary.failureTally, summary.latest, summary.recipe
+		measured.mix, measured.families = summary.mix, summary.families
 		measured.join(timings)
 		*summary = measured
 		return nil

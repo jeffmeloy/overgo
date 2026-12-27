@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/benchmarkrecord"
 	"overgo/internal/clioptions"
 	"overgo/internal/devicestats"
 	"overgo/internal/evaluation"
@@ -175,6 +176,12 @@ func measureInference(ctx context.Context, repository, path string, open func(co
 			warm, warmErr := observeWarm(ctx, loaded, os.Stderr)
 			lengths, prepared = append(lengths, warm...), errors.Join(prepared, warmErr)
 		}
+		// Keep the historical word-list timings on their original requests.
+		// Each rendered family has its own warm series and its own handoff.
+		if model, ok := loaded.(benchmarkrecord.FamilyModel); ok && model.ModelProperties().ChatTemplate != "" && ctx.Err() == nil && prepared == nil {
+			mix, err := evaluation.MeasureFamilyMix(ctx, repository, model, os.Stderr)
+			lengths, prepared = append(lengths, mix...), err
+		}
 	})
 	cause = errors.Join(cause, prepared)
 	// The first attempt timed the load; the others ran on the model it loaded.
@@ -281,7 +288,7 @@ func (model throughEnd) Generate(ctx context.Context, prompt string, options mod
 // 128-token requests decode at 48.6).
 const (
 	warmPromptTokens = 256
-	warmTokens       = 128
+	warmTokens       = benchmarkrecord.FamilyTokens
 )
 
 // observeWarm runs, on a model loaded and served, a request of warmTokens on a

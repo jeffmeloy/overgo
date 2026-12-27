@@ -481,6 +481,9 @@ func controlFallback(observation runrecord.ServingObservation) string {
 
 // ControlReading identifies a restoration's exact scorecard measure on one historical attempt.
 func (restoration Restoration) ControlReading(observation runrecord.ServingObservation) runrecord.RestorationReading {
+	if observation.FamilyRequest != nil {
+		return ""
+	}
 	source := restoration.Sources[0]
 	switch {
 	case restoration.Column == metric.Load:
@@ -511,6 +514,9 @@ func (restoration Restoration) ControlReading(observation runrecord.ServingObser
 // AttemptReading reads one request in the scorecard's units. A missing
 // sample, an unknown measurement or a request of another kind gives no value.
 func AttemptReading(observation runrecord.ServingObservation, reading runrecord.RestorationReading) float64 {
+	if observation.FamilyRequest != nil {
+		return 0
+	}
 	switch reading {
 	case runrecord.ReadingWholeOutput:
 		return milliseconds(observation.MeasuredNS)

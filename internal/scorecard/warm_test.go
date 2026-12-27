@@ -31,7 +31,8 @@ func TestSpeedIsReadWarmAtStatedLengths(t *testing.T) {
 	served := testutil.ArtifactID(t, artifact.KindRecipe, "warm-recipe")
 	coldOnly := testutil.ArtifactID(t, artifact.KindRecipe, "cold-recipe")
 	here := testutil.ArtifactID(t, artifact.KindEvidence, "warm-environment")
-	if _, err := store.Commit(ctx, artifact.Batch{Key: "warm/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: coldOnly}, {ID: here}}}); err != nil {
+	shard := testutil.ArtifactID(t, artifact.KindDatasetShard, "case")
+	if _, err := store.Commit(ctx, artifact.Batch{Key: "warm/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: coldOnly}, {ID: here}, {ID: shard}}}); err != nil {
 		t.Fatal(err)
 	}
 	started := int64(0)
@@ -69,8 +70,32 @@ func TestSpeedIsReadWarmAtStatedLengths(t *testing.T) {
 	attempt(reading{served: served, warm: true, input: uint64(prompt), firstMS: 1610, tokens: 24, decodeMS: 180})
 	attempt(reading{served: served, warm: true, input: 256, firstMS: 50, tokens: 128, decodeMS: 941})
 	attempt(reading{served: coldOnly, loaded: true, input: 1, firstMS: 1742, tokens: 100, decodeMS: 1496})
+	// Even a newer family reading in the same length bucket cannot replace
+	// either the historical word list or a restoration control's reading.
+	for i, tokens := range []int{256, prompt} {
+		request := runrecord.FamilyRequest{Family: []string{"bbh", "musr"}[i], Case: shard,
+			Template: testutil.ArtifactID(t, artifact.KindProfile, "template"), Prompt: testutil.ArtifactID(t, artifact.KindEvidence, "prompt"),
+			Tokens: testutil.ArtifactID(t, artifact.KindEvidence, "tokens"), InputTokens: tokens, MaxTokens: 128,
+			Protocol: "greedy", Mix: testutil.ArtifactID(t, artifact.KindProfile, "mix")}
+		started++
+		o := testcheck.Must(runrecord.PublishServingObservation(ctx, store, runrecord.ServingObservation{
+			Model: model, Recipe: served, Environment: here, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded,
+			StartedUnixNS: started, SessionReused: true, FamilyRequest: &request, MeasuredNS: uint64(time.Second), FirstTokenNS: uint64(time.Millisecond),
+			Usage:    runrecord.ServingUsage{InputTokens: uint64(tokens), OutputTokens: 128},
+			Phases:   []runrecord.PhaseMetric{{Phase: runrecord.PhaseDecode, DurationNS: uint64(time.Second)}},
+			Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwarePrefill, ElapsedNS: 1}},
+		}))(t)
+		if AttemptReading(o, runrecord.ReadingWarmRate) != 0 || AttemptReading(o, runrecord.ReadingPromptPrefill) != 0 {
+			t.Fatal("restoration accepted a different request")
+		}
+	}
 	summaries := testcheck.Must(servingByRecipe(ctx, store, onMachine{here: true}))(t)
 	summary := summaries[served]
+	families := familyCells(summary)
+	if len(families) != 4 || families[0].Contract.Suite != "bbh" || families[2].Contract.Suite != "musr" ||
+		families[0].Value != 1 || warmColumn(families[1]) != metric.Throughput || families[1].Contract.measures(families[3].Contract) {
+		t.Fatalf("missing or pooled family readings: %+v", families)
+	}
 	first := firstOutputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, summary)
 	rate := throughputCell(recipe.TaskInference, evaluation.BenchmarkSummary{}, false, summary)
 	if first.Value != 50 || first.Contract.Metric != warmFirstMetric || math.Abs(rate.Value-128/0.941) > 1e-6 || rate.Contract.Metric != warmRateMetric {

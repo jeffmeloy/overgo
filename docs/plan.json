@@ -12,6 +12,16 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "continued-guide",
+          "title": "Evaluate a recorded performance across H3 continuation windows.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRef2VAVideoRequest$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo"
+          ],
+          "rationale": "The evaluation command rejected the saved Ines tail with its drift and next guide before the second window ran. Share the serving audio clock and tail checks, keep source attribution and reject invalid joins before output. Replay the used delayed whisper before any held trials."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

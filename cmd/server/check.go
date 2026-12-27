@@ -47,6 +47,25 @@ type agentProbe struct {
 func runAgentCommand(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("server "+args[0], flag.ContinueOnError)
 	flags.SetOutput(out)
+	protocols := agentProtocols
+	var target agentConfig
+	if args[0] == "connect" {
+		if len(args) < 2 {
+			return errors.New("usage: server connect <claude-code|opencode|codex> [options]")
+		}
+		protocols = nil
+		for _, protocol := range agentProtocols {
+			if protocol.agent == args[1] {
+				protocols = []agentProtocol{protocol}
+				target.agent = protocol.agent
+			}
+		}
+		if protocols == nil {
+			return errors.New("choose claude-code, opencode or codex")
+		}
+		args = args[1:]
+		target.flags(flags)
+	}
 	server := flags.String("server", "http://127.0.0.1:8080", "Overgo origin or /v1 URL (HTTP only on loopback)")
 	keyFile := flags.String("api-key-file", "", "read bearer token from file (default OVERGO_API_KEY)")
 	budget := flags.Duration("budget", 0, "required time limit across all HTTP requests, e.g. 2m")
@@ -57,7 +76,18 @@ func runAgentCommand(args []string, out io.Writer) error {
 		}
 		return err
 	}
-	if flags.NArg() != 0 || *budget <= 0 || clioptions.ExplicitOverrides(flags).Has("max-tokens") && *tokens <= 0 {
+	if flags.NArg() != 0 {
+		return errors.New("unexpected positional arguments after options")
+	}
+	if target.agent != "" {
+		if err := target.resolve(); err != nil {
+			return err
+		}
+		if target.undo {
+			return target.restore(out)
+		}
+	}
+	if *budget <= 0 || clioptions.ExplicitOverrides(flags).Has("max-tokens") && *tokens <= 0 {
 		return errors.New("supply a positive -budget duration, and a positive -max-tokens if specified")
 	}
 	endpoint, err := url.Parse(strings.TrimRight(*server, "/"))
@@ -79,7 +109,13 @@ func runAgentCommand(args []string, out io.Writer) error {
 	defer stop()
 	ctx, cancel := probeContext(parent, *budget)
 	defer cancel()
-	return probe.check(ctx, agentProtocols, out)
+	if err := probe.check(ctx, protocols, out); err != nil {
+		return err
+	}
+	if target.agent != "" {
+		return target.connect(out, agentSettings{probe.model, probe.root, probe.key != ""})
+	}
+	return nil
 }
 
 func (p *agentProbe) request(ctx context.Context, path string, body any, answer any) error {

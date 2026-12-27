@@ -123,22 +123,6 @@
       ]
     },
     {
-      "id": "agent-connect",
-      "title": "Check a running Overgo server and configure coding agents without replacing existing settings.",
-      "steps": [
-        {
-          "id": "connect",
-          "title": "Preview, apply and undo local agent configuration against the advertised server.",
-          "verify": "go test -count=1 ./cmd/server -run '^TestServerConnect$'",
-          "files": [
-            "cmd/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Share check discovery. Preview by default and require explicit write and destination before modifying any agent settings. Preserve unrelated values, permissions and exact previous bytes. Never print credentials. Undo offline, including removal of a file created by connect, and refuse if either the update or its backup changed. Verify each agent with temporary files only."
-        }
-      ]
-    },
-    {
       "id": "interface-runtime",
       "title": "Reduce repeated runtime and result mapping across evaluation, projection and inference.",
       "steps": [

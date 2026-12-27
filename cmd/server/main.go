@@ -80,7 +80,7 @@ func rewardTrainer(path, store string) func(context.Context, trainingworkflow.Re
 }
 
 func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "check" {
+	if len(os.Args) > 1 && (os.Args[1] == "check" || os.Args[1] == "connect") {
 		return runAgentCommand(os.Args[1:], os.Stdout)
 	}
 	var o serverCommand
@@ -89,7 +89,7 @@ func run() error {
 	flag.Parse()
 	o.explicit = clioptions.ExplicitOverrides(flag.CommandLine)
 	if flag.NArg() != 1 {
-		return errors.New("usage: server [options] <model-reference> | server check -budget duration [options]")
+		return errors.New("usage: server [options] <model-reference> | server check -budget duration [options] | server connect <claude-code|opencode|codex> [options]")
 	}
 	if err := o.checkAccess(); err != nil {
 		return err

@@ -459,7 +459,9 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		if readsCandidate(check.name) {
 			if err := l.checkOut(ctx); err != nil {
-				return "", fmt.Errorf("%scandidate worktree: %w", stagePrefix, err)
+				failures = append(failures, fmt.Errorf("%scandidate worktree: %w", stagePrefix, err))
+				failed = cmp.Or(failed, gateClass)
+				break
 			}
 		}
 		// The stage is the outcome from before its card turn is taken, so a wait for the turn, and a refusal in it, is
@@ -490,7 +492,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 				fmt.Fprintf(options.Log, "land: %s failed; the dry run goes on to the stages after it\n", check.name)
 				continue
 			}
-			return "", refused(errors.Join(failures...))
+			break
 		}
 		entry := check.name + " " + wall.String()
 		if detail := l.details[check.name]; detail != "" {
@@ -500,11 +502,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		// What a stage measured is said as it passes, so a preflight shows it too.
 		fmt.Fprintf(options.Log, "land: %s ok %s\n", check.name, strings.TrimPrefix(entry, check.name+" "))
 	}
+	if len(failures) != 0 {
+		l.spent.Outcome = failed
+		return "", refused(errors.Join(failures...))
+	}
 	if options.Preflight {
-		if len(failures) != 0 {
-			l.spent.Outcome = failed
-			return "", refused(errors.Join(failures...))
-		}
 		l.spent.Outcome = outcomePreflight
 		return "", nil
 	}
@@ -1213,6 +1215,8 @@ func (l *landing) test(ctx context.Context) error {
 	return nil
 }
 
+const analysisPackage = "./internal/repoanalysis"
+
 // invariantPackages are the packages whose tests hold the repository to its
 // own rules: what may be written where, which commands and documents refer to
 // what, and how a landing and the plan are shaped. A preflight runs them as a
@@ -1222,7 +1226,7 @@ func (l *landing) test(ctx context.Context) error {
 // internal/testutil, among them for it alone: met only in a landing's test stage, it refused a commit after that commit
 // had waited for the machine's test turn (2026-11-25, page-baseline/load). internal/webuilane is among them for the
 // rules its tests hold over the page's scripts and stylesheet.
-var invariantPackages = []string{"./internal/repoanalysis", "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/webuilane"}
+var invariantPackages = []string{analysisPackage, "./internal/commanddoc", "./internal/landing", "./internal/plan", "./internal/webuilane"}
 
 // invariants runs the whole-tree tests (WholeTreeRun), which the test stage's ./... does not build, in a tree that has
 // the invariant packages: a tree without them, a fixture's, has no invariant to hold. A preflight, which has no test

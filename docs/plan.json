@@ -12,17 +12,6 @@
       "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
       "steps": [
         {
-          "id": "early-findings",
-          "title": "Report all independent rule violations together and surface expensive Go test refusals sooner.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestGateReportsIndependentFindingsOnce$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis",
-            "cmd/loop"
-          ],
-          "rationale": "Classify refusals from the actual failed stage. Return all independent rules findings once via the dry-run collector. Put repoanalysis ahead of ./... on the same go test command, preserving caching and package coverage. Plant two violations plus a later failure. Compare time to first actionable error, repeat refusals and successful wall. Preserve first cause and give one recovery action. Reproduce unrelated failures on the unchanged base before attributing them."
-        },
-        {
           "id": "readme-input",
           "title": "Move the live README marker count into the suite already reading it and preserve generated table verification.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadmeScorecardMarkersAreUnique$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestTheReadmesServedModelsAreTheScorecards$'",

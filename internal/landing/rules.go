@@ -37,9 +37,6 @@ func (l *landing) rules(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := repoanalysis.ValidateGoStyleDelta(candidate, base); err != nil {
-		return err
-	}
 	origin := map[string]string{}
 	for _, entry := range l.entries {
 		if entry.OriginalPath != "" {
@@ -47,32 +44,12 @@ func (l *landing) rules(ctx context.Context) error {
 		}
 	}
 	weakened, err := weakenedChecks(ctx, base, candidate, origin)
-	if err != nil {
-		return err
+	findings := []error{repoanalysis.ValidateGoStyleDelta(candidate, base), err}
+	for _, finding := range append(newLegacyForms(base, candidate), weakened...) {
+		findings = append(findings, errors.New(finding))
 	}
-	findings := append(newLegacyForms(base, candidate), weakened...)
-	strays, err := strayDocuments(ctx, l.Repo)
-	if err != nil {
-		return err
-	}
-	if len(strays) != 0 {
-		named, err := rows(l.Ref)
-		if err != nil {
-			return err
-		}
-		row := PlanOnlyRef
-		if len(named) > 0 {
-			row = named[0].item
-		}
-		fmt.Fprintln(l.Log, "land: "+strayNote(strays, row))
-	}
-	if len(findings) != 0 {
-		return errors.New(strings.Join(findings, "; "))
-	}
-	if err := l.sourceRules(ctx, candidate, base); err != nil {
-		return err
-	}
-	if err := l.kernelManifest(ctx); err != nil {
+	findings = append(findings, l.sourceRules(ctx, candidate, base), l.kernelManifest(ctx), l.noteStrays(ctx))
+	if err := errors.Join(findings...); err != nil {
 		return err
 	}
 	baselineNote := ""
@@ -89,6 +66,23 @@ func (l *landing) rules(ctx context.Context) error {
 	}
 	l.details["rules"] = fmt.Sprintf("record schemas %+d, %s%s",
 		recordSchemas(candidate)-recordSchemas(base), outside, baselineNote)
+	return nil
+}
+
+func (l *landing) noteStrays(ctx context.Context) error {
+	strays, err := strayDocuments(ctx, l.Repo)
+	if err != nil || len(strays) == 0 {
+		return err
+	}
+	named, err := rows(l.Ref)
+	if err != nil {
+		return err
+	}
+	row := PlanOnlyRef
+	if len(named) > 0 {
+		row = named[0].item
+	}
+	fmt.Fprintln(l.Log, "land: "+strayNote(strays, row))
 	return nil
 }
 
@@ -249,6 +243,7 @@ func newLegacyForms(base, candidate gosyntax.Snapshot) []string {
 			findings = append(findings, key)
 		}
 	}
+	slices.Sort(findings)
 	return findings
 }
 
@@ -312,6 +307,7 @@ var startCaptures = map[string]string{
 // checkInitializers reports state that runs at process start. The whole-tree
 // check also accounts for the intended captures across all packages.
 func checkInitializers(name string, file *ast.File, line func(token.Pos) int, captured map[string]bool) error {
+	var findings []error
 	for _, declaration := range file.Decls {
 		general, ok := declaration.(*ast.GenDecl)
 		if !ok || general.Tok != token.VAR {
@@ -324,14 +320,13 @@ func checkInitializers(name string, file *ast.File, line func(token.Pos) int, ca
 			names := strings.Join(declaredNames(single), ", ")
 			key := name + " " + names
 			if _, intended := startCaptures[key]; !intended {
-				return fmt.Errorf("%s:%d: %s runs the module's code as its package initializes, edit: use sync.OnceValue at first use, plain data or a constant", name, line(single.Pos()), names)
-			}
-			if captured != nil {
+				findings = append(findings, fmt.Errorf("%s:%d: %s runs the module's code as its package initializes, edit: use sync.OnceValue at first use, plain data or a constant", name, line(single.Pos()), names))
+			} else if captured != nil {
 				captured[key] = true
 			}
 		}
 	}
-	return nil
+	return errors.Join(findings...)
 }
 
 // sourceRules checks the changed packages and supplies their direct imports
@@ -341,6 +336,7 @@ func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snap
 		return nil
 	}
 	imports := map[string]bool{}
+	var findings []error
 	for _, file := range candidate.Files {
 		if strings.Contains("/"+file.Path, "/testdata/") {
 			continue
@@ -351,7 +347,7 @@ func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snap
 		}
 		if !file.Test {
 			if err := checkInitializers(file.Path, syntax, file.Line, nil); err != nil {
-				return err
+				findings = append(findings, err)
 			}
 		}
 		for _, spec := range syntax.Imports {
@@ -365,7 +361,8 @@ func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snap
 	}
 	dependencies, err := l.packageSource(imports)
 	if err != nil {
-		return err
+		return errors.Join(append(findings, err)...)
 	}
-	return repoanalysis.ValidateSourceDelta(ctx, l.Repo, l.stageRoot(), l.builtOn(), l.candidate, candidate, base, dependencies)
+	delta := repoanalysis.ValidateSourceDelta(ctx, l.Repo, l.stageRoot(), l.builtOn(), l.candidate, candidate, base, dependencies)
+	return errors.Join(append(findings, delta)...)
 }

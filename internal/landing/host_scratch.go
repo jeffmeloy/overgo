@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -76,11 +77,19 @@ func (l *landing) holdHostScratch() (_ GateTemp, err error) {
 // determines the entire package set. Durability tests, the read control and new packages stay on disk.
 // Use two go commands because -exec disables Go's test log and cache. Never retry a failed test on disk.
 func (l *landing) hostTests(ctx context.Context, env []string) (_ string, err error) {
-	disk := func() (string, error) { return l.runGoTests(ctx, env, []string{"./..."}) }
-	if l.Free == nil || envLookup(env, "GOFLAGS") != "" {
+	// Put the repository checks first in the same package list. Go deduplicates
+	// the overlap with ./... and replays cache hits for both. Fixtures may lack them.
+	packages := []string{"./..."}
+	if _, present, err := pathidentity.Present(filepath.Join(l.stageRoot(), analysisPackage)); err != nil {
+		return "", err
+	} else if present {
+		packages = append([]string{analysisPackage}, packages...)
+	}
+	disk := func() (string, error) { return l.runGoTests(ctx, env, packages) }
+	if l.Free == nil || customBuildFlags(env) != "" {
 		return disk()
 	}
-	list, err := l.runIn(ctx, l.stageRoot(), env, "go", "list", "./...")
+	list, err := l.runIn(ctx, l.stageRoot(), env, "go", append([]string{"list"}, packages...)...)
 	if err != nil {
 		return disk()
 	}

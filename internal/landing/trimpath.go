@@ -1,6 +1,9 @@
 package landing
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 // trimmedBuilds is the go flag every go command a landing, a run of the cycle's lanes and a measurement run starts
 // builds with: go keys a build without it on the package's directory, so each tree a landing made fresh (the undo
@@ -21,4 +24,14 @@ const untrimmedBuilds = trimmedBuilds + "=false"
 // that names untrimmedBuilds itself (go fix and go vet) keeps its own.
 func TrimBuilds() error {
 	return os.Setenv("GOFLAGS", trimmedBuilds)
+}
+
+// customBuildFlags returns only settings that can make a test differ
+// from the normal gate build. The gate itself always sets -trimpath.
+func customBuildFlags(env []string) string {
+	flags := strings.TrimSpace(envLookup(env, "GOFLAGS"))
+	if flags == trimmedBuilds {
+		return ""
+	}
+	return flags
 }

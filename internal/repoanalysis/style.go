@@ -65,7 +65,7 @@ func ValidateGoStyleDelta(candidate, baseline gosyntax.Snapshot) error {
 	if len(parts) == 0 {
 		return nil
 	}
-	return fmt.Errorf("new Go style findings: %s", strings.Join(parts, ", "))
+	return fmt.Errorf("new Go style findings: %s", strings.Join(parts, "\n"))
 }
 
 // edit is the change that clears the finding, a command where one does.

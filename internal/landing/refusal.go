@@ -59,6 +59,8 @@ var stageRules = []struct{ name, phrase string }{
 	{"error-branch", "unanswered error branch"},
 	{"number-provenance", "has no provenance (written at "},
 	{"roundoff", "duplicate roundoff"},
+	{"test-layer", "external tests import "},
+	{"real-weights", "loads real weights ("},
 	{"import-boundary", "drop the first import of the chain"},
 	{"kernel-manifest", "kernel manifest: "},
 }
@@ -74,34 +76,42 @@ const (
 	quarantined syscall.Errno = 225
 )
 
-// Classify classes a refusal from the text the gate, or its build, reported.
+// Classify reads only stage refusals, skipping the progress that can precede
+// them in a tool's output. Keep each stage's diagnostics with its own heading.
 func Classify(reference, refusal string) Refusal {
-	if strings.Contains(refusal, quarantined.Error()) {
-		return Refusal{Reference: reference, Class: quarantineClass, Probe: "go build -o <scratch>/gate ./cmd/gate",
-			External: "Windows Defender quarantined a binary the landing built; an exclusion or a false-positive submission is the owner's action"}
-	}
 	classified := Refusal{Reference: reference, Class: gateClass}
-	_, stage, _ := strings.Cut(refusal, stagePrefix)
-	cause, rest, _ := strings.Cut(cmp.Or(stage, refusal), "\n")
-	classified.Cause = saidFirst(strings.TrimSpace(cause), rest)
-	// The stage space is none of checks, and what it refuses is the machine, not the change.
-	if strings.HasPrefix(stage, spaceClass+":") {
-		classified.Class, classified.Probe = spaceClass, "go run ./cmd/gate -plan <item>/<step> -message-file - -preflight"
-		classified.External = "the volume a commit's checks write to has less free space than their floor, or its free space could not be read; freeing it is the owner's action, and go run ./cmd/loop -leftovers lists what can be removed"
-	}
-	for _, check := range (&landing{}).checks() {
-		if strings.HasPrefix(stage, check.name+":") {
-			classified.Class = check.name
-		}
-	}
-	if classified.Class == "rules" {
-		for _, rule := range stageRules {
-			if strings.Contains(stage, rule.phrase) && !slices.Contains(classified.Rules, rule.name) {
-				classified.Rules = append(classified.Rules, rule.name)
+	stages := (&landing{}).checks()
+	var stage string
+	var report strings.Builder
+	for line := range strings.Lines(refusal) {
+		said, heading := strings.CutPrefix(strings.TrimPrefix(line, "gate: "), stagePrefix)
+		if heading {
+			classified.madeBy(stage, report.String())
+			report.Reset()
+			stage = ""
+			name, _, ok := strings.Cut(said, ":")
+			if ok && (name == spaceClass || slices.ContainsFunc(stages, func(check check) bool { return check.name == name })) {
+				stage = name
 			}
 		}
+		if stage != "" {
+			report.WriteString(said)
+		}
 	}
-	classified.By = madeBy(refusal)
+	classified.madeBy(stage, report.String())
+	classified.By = rolledUp(classified.By)
+	switch classified.Class {
+	case spaceClass:
+		classified.Probe = "go run ./cmd/gate -plan <item>/<step> -message-file - -preflight"
+		classified.External = "the volume a commit's checks write to has less free space than their floor, or its free space could not be read; freeing it is the owner's action, and go run ./cmd/loop -leftovers lists what can be removed"
+	case gateClass:
+		if strings.Contains(refusal, quarantined.Error()) {
+			return Refusal{Reference: reference, Class: quarantineClass, Probe: "go build -o <scratch>/gate ./cmd/gate",
+				External: "Windows Defender quarantined a binary the landing built; an exclusion or a false-positive submission is the owner's action"}
+		}
+		first, rest, _ := strings.Cut(refusal, "\n")
+		classified.Cause = saidFirst(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(first, "gate: "), stagePrefix)), rest)
+	}
 	return classified
 }
 
@@ -121,49 +131,38 @@ func styleKinds(said string) []string {
 	return kinds
 }
 
-// madeBy names what made a refusal, from every line of its text that a stage opens: of the rules stage each rule it
-// names, a style finding by its kind (style initialism); of a stage whose run failed tests each of them, as "package:
-// test", or the package where more than one of its tests failed (rolledUp); and a stage that names neither by its own
-// name. A dry run that went on past a failure has a line for each stage that failed, and each is read.
-func madeBy(refusal string) []string {
-	var by []string
-	add := func(name string) {
-		if !slices.Contains(by, name) {
-			by = append(by, name)
-		}
+// madeBy keeps the first failed stage and its clearing edit, and names every
+// rule or failed test for the worklist. A later stage cannot supply the first
+// stage's assertion or turn a quoted diagnostic into a rule violation.
+func (r *Refusal) madeBy(stage, report string) {
+	if stage == "" {
+		return
 	}
-	stages := (&landing{}).checks()
-	for line := range strings.Lines(refusal) {
-		_, said, found := strings.Cut(line, stagePrefix)
-		if !found {
-			continue
+	first, rest, _ := strings.Cut(report, "\n")
+	if r.Class == gateClass {
+		r.Class, r.Cause = stage, saidFirst(strings.TrimSpace(first), rest)
+	}
+	named := len(r.By)
+	if stage == "rules" {
+		for _, kind := range styleKinds(report) {
+			r.By = append(r.By, "style "+kind)
 		}
-		at := slices.IndexFunc(stages, func(check check) bool { return strings.HasPrefix(said, check.name+":") })
-		if at < 0 {
-			continue
-		}
-		named := len(by)
-		if stages[at].name == "rules" {
-			for _, kind := range styleKinds(said) {
-				add("style " + kind)
-			}
-			for _, rule := range stageRules {
-				if strings.Contains(said, rule.phrase) && !(rule.name == "style" && len(by) > named) {
-					add(rule.name)
+		for _, rule := range stageRules {
+			if strings.Contains(report, rule.phrase) {
+				r.Rules = append(r.Rules, rule.name)
+				if rule.name != "style" || len(r.By) == named {
+					r.By = append(r.By, rule.name)
 				}
 			}
 		}
-		if _, failed, tests := strings.Cut(said, testevidence.FailedTests); tests {
-			names, _ := testevidence.SummaryTests(failed)
-			for _, name := range names {
-				add(name)
-			}
-		}
-		if len(by) == named {
-			add(stages[at].name)
-		}
 	}
-	return rolledUp(by)
+	if _, failed, tests := strings.Cut(first, testevidence.FailedTests); tests {
+		names, _ := testevidence.SummaryTests(failed)
+		r.By = append(r.By, names...)
+	}
+	if len(r.By) == named {
+		r.By = append(r.By, stage)
+	}
 }
 
 // rolledUp is what made one refusal, names, with the failing tests of each package that failed more than one test

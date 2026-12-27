@@ -231,13 +231,13 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 	// does every test where the lanes' tests cannot be told from the rest, none of what ran kept.
 	var unkept string
 	var lanes laneSelection
-	flags := strings.TrimSpace(envLookup(env, "GOFLAGS"))
+	flags := customBuildFlags(env)
 	switch {
 	case envLookup(env, clioptions.RecordExactPinsEnvironment) != "":
 		unkept = "recording exact pins cannot verify them"
 	case !clean:
 		unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + commit + "'s"
-	case flags != "" && flags != trimmedBuilds:
+	case flags != "":
 		// The caller's build flags decide what is compiled as its uncommitted changes do: a failing overlay had put a
 		// failure under HEAD, and one asserting nothing a pass (SQA-1030).
 		unkept = "GOFLAGS holds " + flags + ", so what ran is not kept as " + commit + "'s"

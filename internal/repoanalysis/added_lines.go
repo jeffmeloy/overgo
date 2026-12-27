@@ -89,6 +89,7 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 	if err != nil {
 		return err
 	}
+	var findings []error
 	prior := map[string]gosyntax.File{}
 	for _, file := range base.Files {
 		prior[file.Path] = file
@@ -106,42 +107,51 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 		if len(lines) == 0 {
 			continue
 		}
-		at := slices.IndexFunc(lines, func(line int) bool { return added.has(file.Path, line) })
-		if at < 0 && before.ContentID != "" {
+		var changed []int
+		for _, line := range lines {
+			if before.ContentID == "" || added.has(file.Path, line) {
+				changed = append(changed, line)
+			}
+		}
+		if len(changed) < len(lines) {
+			// A changed body can drop the error without changing its condition.
 			old, err := before.Syntax()
 			if err != nil {
 				return err
 			}
-			if len(lines) <= len(unansweredErrors(old, before.Test, before.Line)) {
-				continue
+			previous := len(unansweredErrors(old, before.Test, before.Line))
+			if previous == 0 {
+				changed = lines
+			} else if len(changed) == 0 && len(lines) > previous {
+				changed = lines[:1]
 			}
 		}
 		edit := "return, wrap, test or report each error (errors.Join for combined failures)"
 		if file.Test {
 			edit = "fail the test, propagate the error or check it with errors.Is"
 		}
-		return fmt.Errorf("%s:%d: unanswered error branch, edit: %s", file.Path, lines[max(at, 0)], edit)
-	}
-	if err := checkTestLayers(tree, base, candidate); err != nil {
-		return err
-	}
-	loads, err := unjustifiedLoads(base, candidate)
-	if err != nil {
-		return err
-	}
-	if len(loads) > 0 {
-		test := loads[0]
-		return fmt.Errorf("%s: %s loads real weights (%s) without a recorded reference, card or integration program, edit: check a recorded reference or use a tiny fixture", test.File, test.Name, strings.Join(test.Loads, ", "))
-	}
-	sites, err := writtenRoundoffs(candidate)
-	if err != nil {
-		return err
-	}
-	for _, site := range sites {
-		if added.has(site.file, site.line) {
-			return fmt.Errorf("%s:%d: duplicate roundoff, edit: read roundoff.F32, roundoff.F64 or their epsilons", site.file, site.line)
+		for _, line := range slices.Compact(changed) {
+			findings = append(findings, fmt.Errorf("%s:%d: unanswered error branch, edit: %s", file.Path, line, edit))
 		}
 	}
+	findings = append(findings, checkTestLayers(tree, base, candidate))
+	loads, err := unjustifiedLoads(base, candidate)
+	findings = append(findings, err)
+	for _, test := range loads {
+		findings = append(findings, fmt.Errorf("%s: %s loads real weights (%s) without a recorded reference, card or integration program, edit: check a recorded reference or use a tiny fixture", test.File, test.Name, strings.Join(test.Loads, ", ")))
+	}
+	sites, err := writtenRoundoffs(candidate)
+	findings = append(findings, err)
+	for _, site := range sites {
+		if added.has(site.file, site.line) {
+			findings = append(findings, fmt.Errorf("%s:%d: duplicate roundoff, edit: read roundoff.F32, roundoff.F64 or their epsilons", site.file, site.line))
+		}
+	}
+	findings = append(findings, checkNumbers(candidate, base, imports, added))
+	return errors.Join(findings...)
+}
+
+func checkNumbers(candidate, base, imports gosyntax.Snapshot, added addedLineSet) error {
 	numbers, err := decidingNumbers(candidate, "overgo", imports.Files...)
 	if err != nil {
 		return err

@@ -47,7 +47,7 @@ func TestScratch(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "GOTMPDIR", "TMP", "TEMP", "XDG_RUNTIME_DIR"} {
 		t.Setenv(key, other.repo)
 	}
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", trimmedBuilds)
 	gate := testcheck.Must(HoldGateTemp(nil))(t)
 	defer gate.Release()
 	disk := gate.Dir()

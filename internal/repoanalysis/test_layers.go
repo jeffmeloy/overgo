@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -41,13 +42,14 @@ func checkTestLayers(root string, base, candidate gosyntax.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	if above := testsAboveTheirLayer(packages); len(above) > 0 {
-		return fmt.Errorf("%s: move the test into the package it exercises", strings.Join(above, "\n"))
+	var findings []error
+	for _, above := range testsAboveTheirLayer(packages) {
+		findings = append(findings, fmt.Errorf("%s, edit: move the test into the package it exercises", above))
 	}
-	if broken := brokenBoundaries(packages); len(broken) > 0 {
-		return fmt.Errorf("%s, edit: drop the first import of the chain that the package can do without, or move what needs it out of the package", strings.Join(broken, "\n"))
+	for _, broken := range brokenBoundaries(packages) {
+		findings = append(findings, fmt.Errorf("%s, edit: drop the first import of the chain that the package can do without, or move what needs it out of the package", broken))
 	}
-	return nil
+	return errors.Join(findings...)
 }
 
 // testedPackage is what one package of the module imports of the module, by the files of each kind, under any build:

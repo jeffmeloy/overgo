@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
@@ -142,8 +143,24 @@ func TestFails(t *testing.T) { t.Fatal("broken") }
 	kept := t.TempDir()
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
 	l.home = trunkAt(t, kept)
+	// A short test can round to zero. Replay a measured pass to distinguish
+	// it from the package, a child and an unrelated same-named test.
+	const events = `{"Time":"2026-01-01T00:00:00Z","Action":"run","Package":"fixture/other","Test":"TestMeasured"}
+{"Time":"2026-01-01T00:00:10Z","Action":"pass","Package":"fixture/other","Test":"TestMeasured","Elapsed":10}
+{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured"}
+{"Time":"2026-01-01T00:00:10Z","Action":"run","Package":"fixture/work","Test":"TestMeasured/child"}
+{"Time":"2026-01-01T00:00:11Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured/child","Elapsed":1}
+{"Time":"2026-01-01T00:00:12Z","Action":"pass","Package":"fixture/work","Test":"TestMeasured","Elapsed":1.25}
+{"Time":"2026-01-01T00:00:13Z","Action":"pass","Package":"fixture/work","Elapsed":3}
+`
+	measured := LaneTestRun{Report: testcheck.Must(testevidence.GoTestJSONReport(events))(t)}
+	const key = "fixture/work TestMeasured"
+	l.keepLanePass(key, lane.Name, measured)
 	testcheck.NoError(t, l.recordPasses(t.Context(), "landed"))
 	passes := testcheck.Must(plan.ReadTestResults(l.home))(t)
+	if got := passes[key].Wall; got != 1250*time.Millisecond {
+		t.Fatalf("recorded %s for the measured test, want 1.25s", got)
+	}
 	used, other := passes["fixture/work TestDoubles"], passes["fixture/work TestNothing"]
 	if used.Lane != lane.Name || used.Reads[tool] != testcheck.Must(plan.RuntimeDigest(tool))(t) || other.Lane != lane.Name || len(other.Reads) != 0 {
 		t.Fatalf("lane results did not keep each test's own runtime reads: %+v", passes)

@@ -481,6 +481,17 @@ func parallelTests(root, pkg string) ([]string, error) {
 	return parallel, nil
 }
 
+// Wall reports only the named test's elapsed time. Package and child
+// times can overlap it. Missing or ambiguous measurements stay unknown.
+func (r LaneTestRun) Wall(key string) time.Duration {
+	for _, execution := range r.Report.TestCosts() {
+		if execution.Elapsed != nil && plan.PassedTest(execution.Package, execution.Name) == key {
+			return time.Duration(*execution.Elapsed * float64(time.Second))
+		}
+	}
+	return 0
+}
+
 // keepLanePass retains the same per-test evidence for the gate's lanes
 // and for a verifier that ran a complete lane test.
 func (l *landing) keepLanePass(key, lane string, result LaneTestRun) {
@@ -493,7 +504,7 @@ func (l *landing) keepLanePass(key, lane string, result LaneTestRun) {
 		l.verified = map[string]plan.TestResult{}
 	}
 	l.reaches[key] = result.Reach
-	l.verified[key] = plan.TestResult{Lane: lane, Reads: result.Reads, Ended: time.Now()}
+	l.verified[key] = plan.TestResult{Lane: lane, Reads: result.Reads, Ended: time.Now(), Wall: result.Wall(key)}
 }
 
 // recordReaches records, in the trunk's record, what each lane test the landing passed executed, under landed, the

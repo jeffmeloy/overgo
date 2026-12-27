@@ -572,7 +572,7 @@ func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneE
 			}
 		}
 		passed, failed, _ := plan.ReportResults(report)
-		outcome := plan.TestResult{Commit: place.commit, Lane: one.lane.Name, Reads: tested.Reads, Ended: time.Now()}
+		outcome := plan.TestResult{Commit: place.commit, Lane: one.lane.Name, Reads: tested.Reads, Ended: time.Now(), Wall: tested.Wall(one.key)}
 		switch {
 		case slices.Contains(passed, one.key):
 			ends.passed = append(ends.passed, one.key)

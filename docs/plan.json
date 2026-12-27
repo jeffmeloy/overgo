@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "lane-timing",
-      "title": "Keep the measured test duration wherever a named lane result is recorded.",
-      "steps": [
-        {
-          "id": "record",
-          "title": "Preserve go test elapsed time from landing checks and explicit lane runs.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingLaneRecordsWhatEachTestExecuted$'",
-          "files": [
-            "internal/landing/lane_reach.go",
-            "internal/landing/lane_reach_test.go",
-            "internal/landing/run_like_landing.go",
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/run.go"
-          ],
-          "rationale": "TestUltraEnhancerPromptModes passed in 146.6s but the saved result lacks wall_ns. Keep the same measured duration for the full suite, landing verifiers and named lane runs. Match the package and top-level test. Exclude build, queue, child and unrelated package time. Leave unmeasured durations unknown. Do not backfill old results."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

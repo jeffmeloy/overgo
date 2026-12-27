@@ -945,7 +945,9 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				answered[index] = !halted || step.test != "" && slices.ContainsFunc(slices.Concat(passed, broke, inapplicable), func(key string) bool {
 					return strings.HasSuffix(key, " "+step.test)
 				})
-				wall := stepWall(report, step)
+				// Go reports the module declared by the checkout under test.
+				pkg := reaches.module + "/" + strings.TrimPrefix(step.path, "./")
+				wall := tested.Wall(plan.PassedTest(pkg, step.test))
 				if tested.ReadsErr != nil {
 					fmt.Fprintf(output, "validate -run: what %s read of the data is not kept, so its pass is held by the whole data root: %v\n", step.test, tested.ReadsErr)
 				}

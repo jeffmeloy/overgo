@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
@@ -112,16 +111,6 @@ func orderLanesWaitedLongestFirst(lanes []dueLane, results map[string]plan.TestR
 	ordered := slices.Clone(lanes)
 	slices.SortStableFunc(ordered, func(a, b dueLane) int { return plan.CompareWaited(owed[a.suite.Name], owed[b.suite.Name]) })
 	return ordered
-}
-
-// stepWall is how long go test measured the step's own test to run, none where it measured none.
-func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
-	for _, execution := range report.TestCosts() {
-		if execution.Name == step.test && execution.Elapsed != nil {
-			return time.Duration(*execution.Elapsed * float64(time.Second))
-		}
-	}
-	return 0
 }
 
 // Keep failures and unmeasured checks first, then shortest measured wall.

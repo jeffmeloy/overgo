@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "film-checks",
-      "title": "Count film faults on saved takes and verify the delivered audio before spending more render time.",
-      "steps": [
-        {
-          "id": "delivery",
-          "title": "Measure an exported mix and verify ducking against a matched control.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestExportedMixMeetsItsTargets$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Decode a short exported fixture. Check integrated loudness against the recorded target, speech intervals against an unducked control, recovery outside speech, sample count, subtitle times and delivery streams. Include silent and clipped controls. Reuse the export for the chapter check."
-        }
-      ]
-    },
-    {
       "id": "store-recovery",
       "title": "Prove a sealed backup can restore a usable store.",
       "steps": [

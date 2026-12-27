@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
 )
@@ -467,6 +469,110 @@ func TestContinuationHoldsSoundAndPicture(t *testing.T) {
 			if pulse := sound[k+1] != 0; pulse != (want && j == 0) {
 				t.Fatalf("pulse at frame %d sample %d = %t", i, j, pulse)
 			}
+		}
+	}
+}
+
+// Eight seconds end on both a video frame and an AAC packet boundary.
+// The take sounds at 500 Hz and the recorded line at 441 Hz, so the
+// background can be measured even while the voice dominates the mix.
+func TestExportedMixMeetsItsTargets(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx := t.Context()
+	const frames = 8 * 24
+	f := Film{ID: "delivery", Script: Script{Title: "Delivery"}}
+	voice := m.keep(testcheck.Must(media.EncodeWAVPCM16(tone(2), 44100))(t), "audio/wav")
+	p := part{size: Resolution{Width: clipWidth, Height: clipHeight}, runs: frames, shots: []placed{{
+		shot: &Shot{ID: "a", Opens: ByCut}, clip: m.keep(clip(t, frames, 1, 0), media.MP4MediaType), runs: frames,
+		lines: []placedLine{{recording: voice, at: 2, runs: 2, line: "A line.", effect: "close"}},
+	}}}
+	cut := testcheck.Must(m.cut(ctx, &f, []part{p}))(t)
+	home := filepath.Join(m.Folder, f.ID)
+	chapter := testcheck.Must(p.name())(t)
+	p.shots[0].lines = nil
+	control, _, err := m.chapter(ctx, home, p)
+	testcheck.NoError(t, err)
+	read := func(file string) []byte { return testcheck.Must(os.ReadFile(filepath.Join(home, file)))(t) }
+	shape := testcheck.Must(media.MP4FileShape(filepath.Join(home, cut.Film)))(t)
+	if shape.Frames != frames || shape.FPS != 24 || shape.Width != clipWidth || shape.Height != clipHeight {
+		t.Fatalf("delivered video %+v", shape)
+	}
+	log := testcheck.Must(ffmpeg(ctx, home, "-i", cut.Film, "-map", "0:a:0", "-af", "ebur128=peak=true", "-c:a", "pcm_s16le", "mix.wav", "-map", "0:s:0", "-c:s", "srt", "embedded.srt"))(t)
+	for _, file := range []string{cut.Subtitles, "embedded.srt"} {
+		if got := strings.TrimSpace(string(read(file))); got != "1\n00:00:02,000 --> 00:00:04,000\nA line." {
+			t.Errorf("%s: %q", file, got)
+		}
+	}
+
+	var bounds struct {
+		Loudness   limit `json:"loudness_lu"`
+		Background limit `json:"background_fraction"`
+		Recovery   limit `json:"recovery_db"`
+		Leakage    limit `json:"leakage_fraction"`
+	}
+	testcheck.NoError(t, jsonfile.DecodeStrict("testdata/delivery.json", &bounds))
+	now := limitsNow()
+	check := func(log string, wantLevel, wantPeak bool) {
+		t.Helper()
+		_, summary, _ := strings.Cut(log, "Summary:")
+		readDB := func(label string) float64 {
+			_, s, _ := strings.Cut(summary, label)
+			var db float64
+			if _, err := fmt.Sscan(s, &db); err != nil {
+				t.Fatalf("missing %q in %s: %v", label, summary, err)
+			}
+			return db
+		}
+		level, peak := readDB(" I:"), readDB(" Peak:")
+		t.Logf("%.1f LUFS, %.1f dBTP", level, peak)
+		if (math.Abs(level-now.Loudness.Value) <= bounds.Loudness.Value) != wantLevel || (peak <= now.LoudestPeak.Value) != wantPeak {
+			t.Errorf("measured %.1f LUFS and %.1f dBTP, targets %g and <=%g", level, peak, now.Loudness.Value, now.LoudestPeak.Value)
+		}
+	}
+	check(log, true, true)
+	f.ID = "silent"
+	p.shots[0].clip = m.keep(clip(t, 24, 0, 24), media.MP4MediaType)
+	p.runs, p.shots[0].runs = 24, 24
+	silent := testcheck.Must(m.cut(ctx, &f, []part{p}))(t)
+	check(testcheck.Must(ffmpeg(ctx, filepath.Join(m.Folder, f.ID), "-i", silent.Film, "-map", "0:a", "-af", "ebur128=peak=true", "-f", "null", "-"))(t), false, true)
+	check(testcheck.Must(ffmpeg(ctx, home, "-i", "mix.wav", "-af", "volume=100,aformat=sample_fmts=s16,ebur128=peak=true", "-f", "null", "-"))(t), false, false)
+
+	// Project one whole second onto each frequency. Compare the same
+	// windows with and without narration, cancelling overall export gain.
+	measure := func(file string) func(int, int) float64 {
+		if file != "mix.wav" {
+			testcheck.Must(ffmpeg(ctx, home, "-i", file, "-map", "0:a:0", "-c:a", "pcm_s16le", "chapter.wav"))(t)
+			file = "chapter.wav"
+		}
+		audio, _, err := media.DecodeAudio(ctx, read(file), 1<<20)
+		testcheck.NoError(t, err)
+		if audio.Format.SampleRate != mixRate || audio.Format.Channels != 2 || len(audio.Samples) != 8*mixRate*2 {
+			t.Fatalf("%s: %+v with %d samples", file, audio.Format, len(audio.Samples))
+		}
+		return func(second, hz int) float64 {
+			var x, y float64
+			for i := range mixRate {
+				n := 2 * (second*mixRate + i)
+				sample := float64(audio.Samples[n] + audio.Samples[n+1])
+				s, c := math.Sincos(2 * math.Pi * float64(i*hz) / mixRate)
+				x += sample * c
+				y += sample * s
+			}
+			return math.Hypot(x, y) / mixRate
+		}
+	}
+	plain := measure(control)
+	for _, file := range []string{chapter, "mix.wav"} {
+		level := measure(file)
+		background := func(at int) float64 { return level(at, 500) / plain(at, 500) }
+		during, after := background(3)/background(1), background(5)/background(1)
+		t.Logf("%s: background during %.3f, after %.3f, speech %.3f", file, during, after, level(3, 441))
+		// Require at least a halving under speech, recovery within 1 dB
+		// and a clear voice confined to the subtitle interval.
+		if !(during > 0 && during < bounds.Background.Value && math.Abs(20*math.Log10(after)) < bounds.Recovery.Value &&
+			level(3, 441) > level(3, 500) && max(level(1, 441), level(5, 441)) < level(3, 441)*bounds.Leakage.Value) {
+			t.Errorf("%s: missing speech, ducking or recovery", file)
 		}
 	}
 }

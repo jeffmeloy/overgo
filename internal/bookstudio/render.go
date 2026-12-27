@@ -353,7 +353,11 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		streams := []string{"-map", "0:v"}
 		textTrack := "1:s"
 		if len(r.chapters) > 0 {
-			streams = append(streams, movieMix()...)
+			mix, err := movieMix(ctx, home, args)
+			if err != nil {
+				return err
+			}
+			streams = append(streams, mix...)
 		} else {
 			if err := st.soundtrackFile(ctx, dir, r); err != nil {
 				return err

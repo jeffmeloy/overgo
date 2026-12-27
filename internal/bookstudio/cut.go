@@ -366,15 +366,45 @@ func (f *Film) cutting(missing bool) ([]Step, error) {
 	}}}, nil
 }
 
-// The automatic cut and an explicit final export share the same identity
-// when they play the same chapters, mix and captions.
-func movieMix() []string {
+const filmMeter = "ebur128=peak=true:framelog=verbose"
+
+func movieTarget() string {
 	now := limitsNow()
-	return []string{"-map", "0:a", "-af", fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=11", now.Loudness.Value, now.LoudestPeak.Value), "-ar", strconv.Itoa(mixRate), "-ac", "2"}
+	return fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=11", now.Loudness.Value, now.LoudestPeak.Value)
 }
 
+// The automatic cut and an explicit final export share the same identity
+// when they play the same chapters, mix and captions.
 func movieKey(list, words string) (string, error) {
-	return digest(list, movieMix(), words)
+	return digest(list, filmMeter, movieTarget(), mixRate, words)
+}
+
+// A single dynamic pass changes the relative gain around a line and can
+// miss the integrated target. Measure just the audio of the final playlist
+// so loudnorm can use constant gain when the peak and range permit it.
+func movieMix(ctx context.Context, home string, inputs []string) ([]string, error) {
+	target := movieTarget()
+	log, err := ffmpeg(ctx, home, append(inputs, "-map", "0:a", "-af", filmMeter, "-f", "null", "-")...)
+	if err != nil {
+		return nil, err
+	}
+	level, err := meterReading(log, " I:")
+	if err != nil {
+		return nil, err
+	}
+	filter := "anull"
+	// Silence and clips shorter than an integration block have no
+	// integrated reading. Never amplify the meter floor.
+	if level > -70 {
+		peak, peakErr := meterReading(log, " Peak:")
+		spread, rangeErr := meterReading(log, " LRA:")
+		threshold, thresholdErr := meterReading(log, " Threshold:")
+		if err := errors.Join(peakErr, rangeErr, thresholdErr); err != nil {
+			return nil, err
+		}
+		filter = fmt.Sprintf("%s:measured_I=%g:measured_TP=%g:measured_LRA=%g:measured_thresh=%g", target, level, peak, spread, threshold)
+	}
+	return []string{"-map", "0:a", "-af", filter, "-ar", strconv.Itoa(mixRate), "-ac", "2"}, nil
 }
 
 // name is a chapter's file: it is another one when anything in the chapter changes, or how chapters are put together.
@@ -431,7 +461,12 @@ func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error
 		return cut, err
 	}
 	const unfinished = "unfinished.mp4"
-	args, streams := []string{"-f", "concat", "-i", chapters}, append([]string{"-map", "0:v"}, movieMix()...)
+	args := []string{"-f", "concat", "-i", chapters}
+	mix, err := movieMix(ctx, home, args)
+	if err != nil {
+		return cut, err
+	}
+	streams := append([]string{"-map", "0:v"}, mix...)
 	if len(shown) > 0 {
 		args, streams = append(args, "-i", unfinishedWords), append(streams, "-map", "1:s", "-c:s", "mov_text")
 	}
@@ -483,14 +518,12 @@ func (st *Studio) assemble(ctx context.Context, chapter part, file string) error
 
 // level is the filter that brings a voice to the film's loudness, once a filter before it has run. Nothing for silence.
 func level(ctx context.Context, folder, file string, from, runs float64, after string) (string, error) {
-	log, err := ffmpeg(ctx, folder, "-ss", fmt.Sprintf("%.6f", from), "-t", fmt.Sprintf("%.6f", runs), "-i", file, "-vn", "-af", after+",ebur128", "-f", "null", "-")
+	log, err := ffmpeg(ctx, folder, "-ss", fmt.Sprintf("%.6f", from), "-t", fmt.Sprintf("%.6f", runs), "-i", file, "-vn", "-af", after+",ebur128=framelog=verbose", "-f", "null", "-")
 	if err != nil {
 		return "", err
 	}
-	_, summary, _ := strings.Cut(log, "Summary:")
-	_, summary, _ = strings.Cut(summary, " I:")
-	var loudness float64
-	if _, err := fmt.Sscan(summary, &loudness); err != nil {
+	loudness, err := meterReading(log, " I:")
+	if err != nil {
 		return "", fmt.Errorf("the loudness of %s was not measured: %w", file, err)
 	}
 	const silent = -60
@@ -498,6 +531,19 @@ func level(ctx context.Context, folder, file string, from, runs float64, after s
 		return "", nil
 	}
 	return levelFilter(loudness), nil
+}
+
+func meterReading(log, label string) (float64, error) {
+	_, summary, _ := strings.Cut(log, "Summary:")
+	_, value, _ := strings.Cut(summary, label)
+	var db float64
+	if _, err := fmt.Sscan(value, &db); err != nil {
+		return 0, fmt.Errorf("EBU R128 reading for %q: %w", label, err)
+	}
+	if math.IsNaN(db) || math.IsInf(db, 1) {
+		return 0, fmt.Errorf("invalid EBU R128 reading for %q", label)
+	}
+	return db, nil
 }
 
 func levelFilter(loudness float64) string {

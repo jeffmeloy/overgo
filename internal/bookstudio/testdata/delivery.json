@@ -1,0 +1,6 @@
+{
+  "loudness_lu": {"value": 0.5, "why": "EBU R 128 allows half a loudness unit for file-based programme delivery. Apply that tolerance around the film's own target."},
+  "background_fraction": {"value": 0.5, "why": "Require at least a halving of the 500 Hz amplitude under narration. The matched chapter measures 0.299 with compression and 1.000 without it."},
+  "recovery_db": {"value": 1, "why": "Compare the same tone before and after speech. Two level readings may each differ by half a dB in opposite directions."},
+  "leakage_fraction": {"value": 0.1, "why": "Require the line to be at least 20 dB down outside its cue, a tenfold drop in 441 Hz amplitude."}
+}

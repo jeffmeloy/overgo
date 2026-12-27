@@ -416,6 +416,9 @@ func observeInference(ctx context.Context, open func(context.Context) (servedMod
 		// had recorded none and printed the load's alone.
 		observation, result, err = observeRequest(staged, model, request, said)
 		if err == nil && then != nil {
+			if peakErr := observation.Resources.SampleHostPeak(request.Prompt, request.MaxTokens); peakErr != nil {
+				fmt.Fprintf(said, "recipe: peak host memory unavailable: %v\n", peakErr)
+			}
 			then(model)
 		}
 		released = model.Close()

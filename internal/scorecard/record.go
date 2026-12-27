@@ -139,12 +139,11 @@ func (record Record) CarrySelected(since time.Time, owed func(Row, Cell) bool) R
 		for column, cell := range row.Cells {
 			row.Cells[column] = carry(cell)
 		}
-		row.Lengths, row.Warm = slices.Clone(row.Lengths), slices.Clone(row.Warm)
-		for index, cell := range row.Lengths {
-			row.Lengths[index] = carry(cell)
-		}
-		for index, cell := range row.Warm {
-			row.Warm[index] = carry(cell)
+		for _, cells := range []*[]Cell{&row.Lengths, &row.Warm, &row.HostPeaks} {
+			*cells = slices.Clone(*cells)
+			for index, cell := range *cells {
+				(*cells)[index] = carry(cell)
+			}
 		}
 	}
 	return record

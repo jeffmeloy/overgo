@@ -86,6 +86,9 @@ type WholeOutput struct {
 	OutputTokens       uint64
 	PeakDeviceBytes    uint64
 	PeakMeasured       bool
+	// MeasuredRequest is the input of a dedicated recipe measurement process.
+	// Only its digest is recorded. A shared server has no such process peak.
+	MeasuredRequest string
 	// UserSize marks a request at the size a person asks for (ServingObservation.UserSize).
 	UserSize bool
 	// Preset is what a generation ran (ServingObservation.Preset).
@@ -115,6 +118,11 @@ func RecordWholeOutput(ctx context.Context, store artifact.Repository, attempt W
 		MeasuredNS: uint64(max(attempt.Wall, 0)), Resources: runrecord.ServingResources{PeakDeviceBytes: attempt.PeakDeviceBytes},
 		Usage: runrecord.ServingUsage{OutputTokens: attempt.OutputTokens}, UserSize: attempt.UserSize, Preset: attempt.Preset, Encoding: attempt.Encoding, Stages: attempt.Stages, Lost: attempt.Lost,
 		LoadCache: attempt.LoadCache,
+	}
+	if attempt.MeasuredRequest != "" {
+		if peakErr := observation.Resources.SampleHostPeak(attempt.MeasuredRequest, 0); peakErr != nil {
+			fmt.Fprintf(os.Stderr, "recipe: peak host memory unavailable: %v\n", peakErr)
+		}
 	}
 	if attempt.Load > 0 {
 		observation.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(attempt.Load)}}

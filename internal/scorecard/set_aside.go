@@ -298,7 +298,7 @@ func (row Row) withoutAside(aside func(artifact.ID) (bool, error)) (Row, error) 
 	for _, listed := range []struct {
 		cells  *[]Cell
 		column func(Cell) metric.Name
-	}{{&row.Lengths, lengthColumn}, {&row.Warm, warmColumn}} {
+	}{{&row.Lengths, lengthColumn}, {&row.Warm, warmColumn}, {&row.HostPeaks, func(Cell) metric.Name { return metric.PeakHostMemory }}} {
 		var kept []Cell
 		for _, cell := range *listed.cells {
 			judged, err := cell.withoutAside(listed.column(cell), aside)

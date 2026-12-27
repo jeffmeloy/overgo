@@ -12,18 +12,6 @@
       "title": "Explain regressions and track memory, held quality and training retention.",
       "steps": [
         {
-          "id": "host-peak",
-          "title": "Report peak host memory separately from card memory.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestPeakHostMemoryUsesComparableRuns$'",
-          "files": [
-            "internal/scorecard",
-            "internal/processmeasure",
-            "internal/runrecord",
-            "cmd/validate"
-          ],
-          "rationale": "Bind peak host memory to process scope, child accounting, units, platform, request and sampling method. Test an omitted value as unknown, an actual measured peak and a change of method. Preserve prior scorecard series and gap behavior."
-        },
-        {
           "id": "video",
           "title": "Add held quality readings for conditioned video, H3 and Drama 3.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldConditionedVideoQuality$'",

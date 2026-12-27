@@ -11,6 +11,9 @@ import (
 // kibibyte is the bytes in one unit of getrusage's maximum resident set, where the kernel counts it in kibibytes.
 const kibibyte = 1 << 10
 
+// SelfPeakMethod names the counter and accounting behind SelfPeakWorkingSet.
+const SelfPeakMethod = "getrusage(RUSAGE_SELF).ru_maxrss, process lifetime, children excluded, bytes"
+
 // SelfPeakWorkingSet reports the calling process's own peak resident set, the RSS high-water, as getrusage gives it:
 // in kibibytes on Linux and the BSDs, in bytes on Darwin.
 func SelfPeakWorkingSet() (uint64, error) {

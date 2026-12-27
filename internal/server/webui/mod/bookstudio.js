@@ -19,7 +19,7 @@ export const studio = (function () {
       // Native module loads are pending work even between API calls.
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
-        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline, pictureMonitor, syncPicture }, { studioCanvas }, { scriptReader },
+        { performanceEditor, onCamera, speakerTurns }, { mixedTimeline, pictureMonitor, syncPicture }, { studioCanvas, portraitCrop }, { scriptReader },
         { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections, recordingStage, firstAfter, atSample }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
@@ -987,7 +987,8 @@ export const studio = (function () {
           let chosen = p.portrait;
           const thumbnail = el("div");
           const likeness = input("Permission to use this portrait", { type: "check" }, p.likeness_consent);
-          const upload = el("div", {}, thumbnail, portrait.host, named(likeness));
+          const crop = portraitCrop(overgo, { button, grid }, () => portrait.input.files[0] || chosen);
+          const upload = el("div", {}, thumbnail, portrait.host, crop.host, named(likeness));
           const description = input("Portrait description", prose, p.description);
           const draw = input("Portrait recipe", offered("portrait", "image-gen", p.draw), p.draw || models["image-gen"]?.[0]?.[0]);
           const describe = named(description);
@@ -1019,12 +1020,13 @@ export const studio = (function () {
             portrait.input.value = "";
             portrait.name.textContent = "Variation · " + overgo.fmt.shortID(image);
             chosen = image;
+            crop.reset();
             thumbnail.replaceChildren(el("img", { class: "picture-thumb", src: contentURL(image), alt: "Selected variation" }));
             likeness.checked = false;
             show();
             likeness.focus();
           };
-          portrait.input.addEventListener("change", () => { thumbnail.replaceChildren(); likeness.checked = false; });
+          portrait.input.addEventListener("change", () => { crop.reset(); thumbnail.replaceChildren(); likeness.checked = false; });
           sample.input.addEventListener("change", () => { consent.checked = false; });
           show();
           const save = button("Save presenter", async () => {
@@ -1077,7 +1079,8 @@ export const studio = (function () {
             save.disabled = true;
             const result = await act(async signal => {
               for (const { key, input } of files) {
-                if (input.files[0]) next[key] = (await api.upload("/artifacts/intake", input.files[0], { signal, mediaType: key === "sample" ? "audio/wav" : input.files[0].type })).id;
+                const file = key === "portrait" ? await crop.file(input.files[0]) : input.files[0];
+                if (file) next[key] = (await api.upload("/artifacts/intake", file, { signal, mediaType: key === "sample" ? "audio/wav" : file.type })).id;
               }
               return api.post("/bookstudio/edit", { film: id, at: ["production"], was: saved, to: production }, { signal });
             });

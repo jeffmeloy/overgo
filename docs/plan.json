@@ -12,18 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "portrait-crop",
-          "title": "Preview and crop a presenter portrait before drawing a performance.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageVariations$'",
-          "files": [
-            "internal/server/webui/studio_canvas.js",
-            "internal/server/webui/mod/bookstudio.js",
-            "internal/server/webui_browser_studio_canvas_test.go",
-            "README.md"
-          ],
-          "rationale": "A 320 by 384 crop of Ines at (96,24) removed the stray hand in the short H3 control and kept both onset tests within a frame. Let users choose the crop on an upload or saved picture. Save a separate PNG only on request, keep the source and consent checks, and support reset and undo. Verify actual pixels and zero new draws. Leave the full portrait as default and the broader sync study open."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

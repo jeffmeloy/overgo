@@ -130,5 +130,41 @@ func TestWebUIBrowserStudioImageVariations(t *testing.T) {
 	if p := film.Production.Presenters; len(p) != 1 || p[0].Portrait != drawn || !p[0].LikenessConsent || len(f.requests()) != 2 {
 		t.Fatalf("wrong variation saved or replay submitted another run: %+v", p)
 	}
+	check(`(() => {
+		const panel = document.querySelector("#panel-bookstudio");
+		window.clickStudio = label => [...panel.querySelectorAll("button")].find(b=>b.textContent===label)?.click();
+		window.cropField = label => panel.querySelector('[aria-label="'+label+'"]');
+		clickStudio("Crop portrait");
+		return !!cropField("Portrait crop");
+	})()`)
+	settle(`cropField("Crop width")?.value==="2"`)
+	check(`(async () => {
+		const file = await overgo.api.blob(overgo.contentURL("` + source.String() + `"));
+		const files = new DataTransfer(), input = cropField("Portrait");
+		files.items.add(new File([file],"new.png",{type:"image/png"}));
+		input.files = files.files;
+		input.dispatchEvent(new Event("change"));
+		if (cropField("Crop width") || cropField("Permission to use this portrait").checked) return false;
+		clickStudio("Crop portrait");
+		return true;
+	})()`)
+	settle(`cropField("Crop width")?.value==="4"`)
+	check(`(clickStudio("Use full portrait"),!cropField("Crop width"))`)
+	check(`(cropField("Portrait").value="",cropField("Permission to use this portrait").click(),clickStudio("Crop portrait"),true)`)
+	settle(`cropField("Crop height")?.value==="2"`)
+	check(`(set(cropField("Crop width"),1),set(cropField("Crop left"),1),clickStudio("Save presenter"),true)`)
+	settle(`!cropField("Crop width") && cropField("Presenter").value==="lead"`)
+	cropped := testcheck.Must(h.studio.Film(ctx, "reading"))(t).Production.Presenters[0].Portrait
+	if cropped == drawn || len(f.requests()) != 2 {
+		t.Fatal("crop did not save a separate portrait or drew another variation")
+	}
+	check(`(async () => {
+		const image = await createImageBitmap(await overgo.api.blob(overgo.contentURL("` + cropped.String() + `")));
+		const c = document.createElement("canvas").getContext("2d");
+		c.drawImage(image,0,0);
+		return image.width===1 && image.height===2 && c.getImageData(0,1,1,1).data.join()==="0,255,0,255";
+	})()`)
+	check(`(clickStudio("Undo the last change"),true)`)
+	settle(`(async () => (await overgo.api.get("/bookstudio/film?film=reading")).production.presenters[0].portrait==="` + drawn.String() + `")()`)
 	check(`overgo.errors.length===0`)
 }

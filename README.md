@@ -620,6 +620,12 @@ aligned voice guide drives the performance while the original mix stays in
 the export. Preview a phrase and the silence on both sides before rendering
 a long track. Check singing separately from speech.
 
+To adjust framing, choose **Crop portrait** on an uploaded or saved
+portrait. Drag around the face and shoulders or enter the left edge,
+top edge, width and height in pixels. **Use full portrait** cancels
+the crop. **Save presenter** stores the selection as a separate PNG
+without running the model. Undo restores the previous presenter.
+
 With a newly imported guide, use **Waveform source** to see the speech
 stem or a presenter's voice against the same timeline. The stem includes
 your timing offset. Switching the display keeps the zoom and selection

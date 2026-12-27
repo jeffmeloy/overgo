@@ -87,6 +87,16 @@ func deviceTrainingRun(kind WorkflowKind, capability WorkflowCapability) bool {
 // holds it (off the card, parked for another run or lost by a restore that failed, or its reading failed) no run,
 // measured or not, can be weighed, and each is refused with why.
 func (h *Handler) admitDeviceRun(ctx context.Context, recipeID artifact.ID) (park bool, err error) {
+	return h.admitPeak(ctx, func() (uint64, error) {
+		store, err := h.browseStore(ctx)
+		if err != nil {
+			return 0, err
+		}
+		return measuredTrainingPeak(ctx, store, recipeID)
+	})
+}
+
+func (h *Handler) admitPeak(ctx context.Context, peak func() (uint64, error)) (park bool, err error) {
 	if h.host.deviceMemory == nil {
 		return false, nil
 	}
@@ -97,11 +107,7 @@ func (h *Handler) admitDeviceRun(ctx context.Context, recipeID artifact.ID) (par
 	if err != nil {
 		return false, fmt.Errorf("%w: it cannot be weighed: %w", errResidentFit, err)
 	}
-	store, err := h.browseStore(ctx)
-	if err != nil {
-		return false, err
-	}
-	required, err := measuredTrainingPeak(ctx, store, recipeID)
+	required, err := peak()
 	if err != nil || required == 0 {
 		return false, err
 	}
@@ -154,17 +160,41 @@ func (h *Handler) runDeviceRun(
 // Both finishers take the same slot even when text serving has several.
 // This bounds the wait and respects model parking and server shutdown.
 // Host-only Lanczos never uses a device callback.
-func (h *Handler) runStudioFinish(ctx context.Context, render func() error) (err error) {
+func (h *Handler) runStudioFinish(ctx context.Context, required uint64, render func() error) (err error) {
 	lease, err := h.sessions.Lease(ctx, 0)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, lease.Release()) }()
+	defer func() {
+		if lease != nil {
+			err = errors.Join(err, lease.Release())
+		}
+	}()
 	if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return render()
+	park, err := h.admitPeak(ctx, func() (uint64, error) { return required, nil })
+	if err != nil {
+		return err
+	}
+	if !park {
+		return render()
+	}
+	// Parking waits for every borrower, including our own slot.
+	err = lease.Release()
+	lease = nil
+	if err != nil {
+		return err
+	}
+	defer h.events.sessionsMoved()
+	return h.sessions.ParkResident(ctx, "Studio finish", func(ctx context.Context) error {
+		h.events.sessionsMoved()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return render()
+	})
 }

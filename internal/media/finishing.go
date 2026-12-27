@@ -46,6 +46,64 @@ type ClipEnhancement struct {
 // reuse an existing result without starting a device worker.
 type ClipFinisher func(context.Context, ClipEnhancement, int) (Encoding, func([]byte) ([]byte, Encoding, error), error)
 
+// DeviceBytes estimates the tracked working set for one sequential render.
+// ImageSR uses fixed-size tiles. Use the largest peak measured across 1×,
+// 2× and 4× on a 263×157 input at default creativity (RTX 4090 D, Q8_0).
+func (e StillEnhancement) DeviceBytes(src image.Image) uint64 {
+	if e.Method == "imagesr" {
+		return 8078403584
+	}
+	if e.Method != "rtx" || src == nil {
+		return 0
+	}
+	return effectBytes(src.Bounds().Size(), e.Scale, e.Denoise, e.Deblur, false)
+}
+
+// DeviceBytes uses the tracked peaks for a five-frame Q8_0 VSR window
+// on the RTX 4090 D at each supported input size. Windows run serially.
+func (e ClipEnhancement) DeviceBytes(src []byte) uint64 {
+	switch e.VideoSR {
+	case 2:
+		return 21620407552
+	case 2.25:
+		return 22374874368
+	case 4:
+		return 21459778816
+	}
+	w, h, ok := MP4Dimensions(src)
+	if !ok || e.VideoSR != 0 {
+		return 0
+	}
+	return effectBytes(image.Pt(w, h), max(1, e.Upscale), e.Denoise, e.Deblur, true)
+}
+
+// The NVIDIA pipeline retains a planar float32 RGB input and stages
+// RGBA bytes at both ends of each effect. Intermediate images are RGB
+// float32. Video writes its last output directly to 8-bit YUV420.
+// Driver-external allocations are not counted here.
+func effectBytes(size image.Point, scale, denoise, deblur int, video bool) uint64 {
+	if size.X <= 0 || size.Y <= 0 || scale < 1 || scale > 4 {
+		return 0
+	}
+	stages := 0
+	for _, active := range []bool{denoise > 0, deblur > 0, scale > 1} {
+		if active {
+			stages++
+		}
+	}
+	if stages == 0 {
+		return 0
+	}
+	input := uint64(size.X) * uint64(size.Y)
+	output := input * uint64(scale*scale)
+	const rgb, rgba = RGBChannels * 4, 4
+	bytes := input*uint64(rgb*stages+rgba*(2*stages-1)) + output*rgba
+	if video {
+		return bytes + output*3/2
+	}
+	return bytes + output*rgb
+}
+
 // ImageSRLevel distinguishes an explicit zero from the calibrated default.
 func (e StillEnhancement) ImageSRLevel() (int, error) {
 	level := 4

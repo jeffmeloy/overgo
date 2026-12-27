@@ -1,6 +1,7 @@
 package media
 
 import (
+	"image"
 	"image/png"
 	"math"
 	"os"
@@ -11,6 +12,22 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
+
+// Tracked driver peaks on the 263×157 reference with denoise and
+// deblur, and a 256×256 five-frame preview on the same RTX 4090 D.
+func TestStudioEffectBuffers(t *testing.T) {
+	t.Parallel()
+	source := image.NewRGBA(image.Rect(0, 0, 263, 157))
+	for i, peak := range []uint64{2147132, 4954920, 8258200, 12882792} {
+		e := StillEnhancement{Method: "rtx", Scale: i + 1, Denoise: 1, Deblur: 1}
+		if got := e.DeviceBytes(source); got != peak {
+			t.Fatalf("scale %d needs %d bytes, measured %d", i+1, got, peak)
+		}
+	}
+	if got := effectBytes(image.Pt(256, 256), 2, 0, 0, true); got != 2490368 {
+		t.Fatalf("video preview needs %d bytes", got)
+	}
+}
 
 // comfyFinishing is ComfyUI's ImageSharpen and ResolutionSelector run as they are
 // (scripts/python_golden_references/comfy_finishing_golden.py): the node's sharpening of a crop of the Ultra workflow's

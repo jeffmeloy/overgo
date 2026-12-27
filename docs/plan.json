@@ -12,19 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "finish-fit",
-          "title": "Weigh device finishing against free memory before starting a render.",
-          "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishFit$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability",
-            "internal/media",
-            "internal/latentimage",
-            "internal/latentvideo"
-          ],
-          "rationale": "SQA-1055. Measure active allocations for each supported scale and method. Share residentFit and the served model parking path for measured peaks, with no lease held across parking. Recheck after queueing. Preserve host-only service and truthful unknowns. Test insufficient, parkable, occupied and unreadable devices. Never use file size as working memory."
-        },
-        {
           "id": "study-cost",
           "title": "Keep full delivery measurements available on demand and quick restoration checks in routine retests.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioRestorationAtMatchedSize$'",

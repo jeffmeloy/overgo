@@ -16,7 +16,9 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/devicestats"
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
@@ -438,6 +440,50 @@ func TestResidentFitAdmitsADeviceRunOnlyBesideTheServedModel(t *testing.T) {
 	}
 	if got := unreadable.workspace.executions(unreadable.measured); got != 0 {
 		t.Fatalf("a run that cannot be weighed executed %d times", got)
+	}
+}
+
+func TestStudioFinishFit(t *testing.T) {
+	t.Parallel()
+	gen := newParkingGenerator()
+	h := &Handler{events: newEventHub()}
+	h.sessions = testcheck.Must(capabilityruntime.NewResidentModelSessionDirector("inference", "compiled", 1, newServedModel(gen, gen, false)))(t)
+	h.host = newServedHost(gen, gen, h.sessions)
+	h.config.OvergoDBPath = "store"
+	rendered := 0
+	failed := errors.New("encoder failed")
+	h.config.FinishClip = func(context.Context, media.ClipEnhancement, int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+		return media.Encoding{}, func([]byte) ([]byte, media.Encoding, error) {
+			rendered++
+			return nil, media.Encoding{}, failed
+		}, nil
+	}
+	studio := newStudio(h, &overgodb.Store{})
+	// Use the tracked five-frame 256² to 512² VSR peak. Preparing an
+	// export must not reserve the device or rely on an old reading.
+	need, _, _ := residentFit(21620407552, devicestats.DeviceMemory{})
+	gen.set(devicestats.DeviceMemory{TotalBytes: need, FreeBytes: need})
+	_, render, err := studio.FinishClip(t.Context(), media.ClipEnhancement{VideoSR: 2}, 24)
+	testcheck.NoError(t, err)
+	gen.set(devicestats.DeviceMemory{TotalBytes: need, FreeBytes: need - 1})
+	if _, _, err = render(nil); !errors.Is(err, errResidentFit) || rendered != 0 {
+		t.Fatalf("insufficient memory ran %d times: %v", rendered, err)
+	}
+	gen.set(devicestats.DeviceMemory{TotalBytes: need, FreeBytes: need - 1, Owners: []devicestats.DeviceMemoryOwner{{Name: "weights", Bytes: 1}}})
+	if _, _, err = render(nil); !errors.Is(err, failed) || rendered != 1 || !slices.Equal(gen.trail(), []string{"release", "restore"}) || h.sessions.Available() != 1 {
+		t.Fatalf("parked finish did not restore serving after failure: %v", err)
+	}
+	gen.set(devicestats.DeviceMemory{TotalBytes: need, FreeBytes: need})
+	if _, _, err = render(nil); !errors.Is(err, failed) || rendered != 2 || len(gen.trail()) != 0 {
+		t.Fatalf("exact fit should run alongside serving: %v", err)
+	}
+	h.host.deviceMemory = unreadableDeviceGenerator{}.DeviceMemory
+	if _, _, err = render(nil); !errors.Is(err, errResidentFit) || rendered != 2 {
+		t.Fatalf("unreadable card: %v", err)
+	}
+	h.host.deviceMemory = hostHeldGenerator{}.DeviceMemory
+	if _, _, err = render(nil); !errors.Is(err, failed) || rendered != 3 {
+		t.Fatalf("host-only model: %v", err)
 	}
 }
 

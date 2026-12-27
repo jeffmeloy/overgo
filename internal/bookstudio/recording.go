@@ -578,7 +578,7 @@ func framesCovering(samples, rate, fps int) int {
 
 // End every non-final take on an exact decoder boundary. Of the
 // boundaries that need the same number of remaining draws, prefer the
-// quietest point in the mix. All offsets count samples in the source.
+// quietest point in the driving audio. All offsets count source samples.
 // Return the last sample boundary and the frame limit of the draw.
 func (track *Soundtrack) takeEnd(r AudioRange, start int) (int, int) {
 	l := limitsNow()
@@ -592,19 +592,47 @@ func (track *Soundtrack) takeEnd(r AudioRange, start int) (int, int) {
 	advance := l.LongestClipFrames.count() - l.HeldFrames.count()
 	draws := (clock.VisibleFrames - last + advance - 1) / advance
 	first := max(start+l.ShortestClipFrames.count(), clock.VisibleFrames-draws*advance)
+	// Older imports have no guide peaks. Keep their original mix cuts,
+	// including when only one side of an overlap has measurements.
+	voices := make([]Soundtrack, 0, 2)
+	for _, who := range []string{r.Speaker, r.Overlap} {
+		if who == "" {
+			break
+		}
+		voice := track.forSpeaker(who)
+		if len(voice.Guide) == 0 || len(voice.Guide[0].Peaks) == 0 {
+			voices = nil
+			break
+		}
+		voices = append(voices, voice)
+	}
 	best, level := last, math.MaxInt
 	for frame := last; frame >= first; frame -= l.ClipFramesStep.count() {
 		at := r.From + clock.SampleAt(frame)
-		pieces := track.pieces(at, at+1, false)
-		if len(pieces) == 0 || len(pieces[0].Peaks) == 0 {
-			continue
+		peak := 0
+		if len(voices) == 0 {
+			peak = track.peakAt(at, false)
 		}
-		p := pieces[0]
-		if peak := p.Peaks[(at-p.From)*len(p.Peaks)/(p.To-p.From)]; peak < level {
+		for i := range voices {
+			peak = max(peak, voices[i].peakAt(at, true))
+		}
+		if peak < level {
 			best, level = frame, peak
 		}
 	}
 	return r.From + clock.SampleAt(best), best
+}
+
+func (t *Soundtrack) peakAt(at int, guide bool) int {
+	pieces := t.pieces(at, at+1, guide)
+	if len(pieces) == 0 {
+		return 0 // silence padded outside a shifted stem
+	}
+	p := pieces[0]
+	if len(p.Peaks) == 0 {
+		return math.MaxInt
+	}
+	return p.Peaks[(at-p.From)*len(p.Peaks)/(p.To-p.From)]
 }
 
 // A personal guide overrides the shared stem for this performer only.

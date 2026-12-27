@@ -30,7 +30,53 @@ func TestStudioLongRecordingClock(t *testing.T) {
 		})
 	}
 	t.Run("joins", testChapterJoins)
+	t.Run("guided joins", testGuideJoins)
 	t.Run("mix", testOriginalMix)
+}
+
+func testGuideJoins(t *testing.T) {
+	m := newServed(t)
+	const rate, delay = 44100, 11025
+	const end = 21 * rate
+	// All five boundaries fit in two draws. Each voice pauses alone,
+	// then both pause together at an earlier decoder boundary.
+	at := func(frame int) int { return frame * rate / 24 }
+	source := func(gaps ...int) []AudioSource {
+		pcm := tone(21)
+		for _, center := range gaps {
+			clear(pcm[center-rate/10 : center+rate/10])
+		}
+		id := m.keep(testcheck.Must(media.EncodeWAVPCM16(pcm, rate))(t), media.WAVMediaType)
+		return []AudioSource{{Parts: []artifact.ID{id}}}
+	}
+	mix := source(at(362))[0].Parts[0]
+	f := river()
+	f.Production = Production{Mode: followAudio, Avatar: "video", Presenters: dialogueCast(m),
+		Recording: mix, Stem: source(at(345) - delay), GuideOffset: delay,
+		Guides: []SpeakerGuide{{Speaker: "red", Sources: source(at(328), at(294))},
+			{Speaker: "blue", Sources: source(at(311), at(294))}}}
+	track := m.create(f).Soundtrack
+	check := func(speaker, overlap string, want int) {
+		t.Helper()
+		r := AudioRange{Speaker: speaker, Overlap: overlap, To: end}
+		to, last := track.takeEnd(r, 0)
+		if to != at(want) || last != want {
+			t.Fatalf("%s + %s cut at sample %d frame %d, want %d at frame %d", speaker, overlap, to, last, at(want), want)
+		}
+		if finish, _ := track.takeEnd(r, last-22); finish != end || track.Mix[0].File != mix {
+			t.Fatal("extra draw or changed recording")
+		}
+	}
+	check("red", "", 328)
+	check("blue", "", 311)
+	check("red", "blue", 294)
+	check("blue", "red", 294)
+	track.Guides["red"][0].Peaks = nil // previously saved, unmeasured guide
+	check("red", "blue", 362)
+	track.Guides = nil
+	check("blue", "", 345)
+	track.Guide[0].Peaks = nil
+	check("blue", "", 362)
 }
 
 func testLongIndex(t *testing.T, rate, end int) {

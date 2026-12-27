@@ -12,16 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "guide-joins",
-          "title": "Select long performance joins in quiet parts of the active voice guides.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
-          "files": [
-            "internal/bookstudio/recording.go",
-            "internal/bookstudio/long_clock_test.go"
-          ],
-          "rationale": "A quiet mix can hide a word in the guide. Use shared stem offsets and personal guide precedence. For overlaps minimize the louder voice on one common decoder boundary. Preserve existing mix choices with no measured guides, take count, exact clock, approval keys for unchanged draws and original mix. Exercise a real imported recording with conflicting peaks."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

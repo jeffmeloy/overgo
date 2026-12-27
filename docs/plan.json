@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-render",
-      "title": "Keep the editor responsive and make the cost of each change visible.",
-      "steps": [
-        {
-          "id": "cost",
-          "title": "Measure the preview and retry paths with real weights before enabling faster defaults.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPreviewAndRetryCost$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/latentvideo"
-          ],
-          "rationale": "Pin recipe, source, seeds, device and budget. Compare existing and proposed first preview, one changed shot and resumed final render. Record cold and warm times, peak VRAM, memory, failures and reused stages. Try bounded Go pipelines, shared GPU stages and cancellation only where traces justify them. Require a repeatable gain with intact sync, identity and protected frames for a default change."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

@@ -348,15 +348,24 @@ func readEdit(t *testing.T, data []byte, grid media.MP4Shape) ([]byte, []byte) {
 
 func editStudio(t *testing.T, roots dataroot.Roots, db *overgodb.Store) (func(string, any, any), func([]byte, string) artifact.ID) {
 	t.Helper()
+	post, keep := studioRequests(t, roots, db, mediacapability.Catalog())
+	return func(name string, body, out any) {
+		t.Helper()
+		post("/bookstudio/"+name, body, out)
+	}, keep
+}
+
+func studioRequests(t *testing.T, roots dataroot.Roots, db *overgodb.Store, capabilities map[recipe.Task]mediacapability.Capability) (func(string, any, any), func([]byte, string) artifact.ID) {
+	t.Helper()
 	ctx := t.Context()
-	catalog := server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent)
+	catalog := server.BindGenerationCatalog(capabilities, mediacapability.Controls, mediacapability.OutputContent)
 	policy, _, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
 	testcheck.NoError(t, err)
 	h := testcheck.Must(server.New(server.Config{RuntimePolicy: policy, Repository: db, OvergoDBPath: roots.Store, Workflows: server.NewStoreGenerationWorkspace(db, catalog, 16)}, server.GenerationRefused{Reason: "media only"}))(t)
 	t.Cleanup(func() { h.Close() })
 	post := func(name string, body, out any) {
 		t.Helper()
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/bookstudio/"+name, bytes.NewReader(testcheck.Must(json.Marshal(body))(t)))
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, name, bytes.NewReader(testcheck.Must(json.Marshal(body))(t)))
 		req.Header.Set("Content-Type", "application/json")
 		answer := httptest.NewRecorder()
 		h.ServeHTTP(answer, req)

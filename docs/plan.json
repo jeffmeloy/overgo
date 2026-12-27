@@ -12,6 +12,16 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "range-controls",
+          "title": "Replay the first-word edit on independently drawn speech and whisper takes, alongside the full-guide failures.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioSpeechTimingControls$'",
+          "files": [
+            "cmd/evaluate/h3_shot_model_test.go",
+            "README.md"
+          ],
+          "rationale": "Keep one calibration and one model test process. Recheck the original shifted whisper, exact guides, final MP4 mix, two vowels and contact, whole-phrase timing, lead and tail on the used controls. Retain the unrequested gesture with and without an explicit direction. Document the framing limitation. These are development observations and cannot qualify held recordings."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

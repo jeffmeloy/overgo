@@ -37,6 +37,8 @@ type h3Request struct {
 	references []artifact.ID
 	videoIDs   []videoReferenceID
 	locationID artifact.ID
+	driving    *media.DecodedAudio
+	drivingID  artifact.ID
 }
 
 // Keep the original standalone sound and picture order. Each video has its
@@ -67,6 +69,24 @@ func (o *evaluationTools) h3Request(ctx context.Context, pictures []image.Image,
 		}
 		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
 		return wave, id, err
+	}
+	if o.drivingAudio != "" {
+		raw, err := artifact.ReadContentFile(o.drivingAudio)
+		if err != nil {
+			return h3Request{}, err
+		}
+		var grid int
+		r.driving, grid, err = latentvideo.DecodeRef2VAPerformance(ctx, raw, o.ref2vaTail != "", o.saveTail)
+		if err != nil {
+			return h3Request{}, err
+		}
+		if frames != grid {
+			return h3Request{}, fmt.Errorf("Ref2VA: driving audio requires frames=%d, got %d", grid, frames)
+		}
+		r.drivingID, err = artifact.IdentifyBytes(artifact.KindFile, raw)
+		if err != nil {
+			return h3Request{}, err
+		}
 	}
 	for _, path := range o.refAudio {
 		wave, id, err := sound(path)
@@ -265,21 +285,9 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		Ref2VAPrompt: r.Ref2VAPrompt,
 		Seed:         seed, Canvases: canvases, Frames: frames, Continuation: o.ref2vaTail, SaveTail: o.saveTail,
 	}
-	if o.drivingAudio != "" {
-		raw, err := artifact.ReadContentFile(o.drivingAudio)
-		if err != nil {
-			return err
-		}
-		sound, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
-		if err != nil {
-			return err
-		}
-		draw.DrivingAudio = &sound
-		id, err := artifact.IdentifyBytes(artifact.KindFile, raw)
-		if err != nil {
-			return err
-		}
-		inputs["driving_audio"] = id
+	if r.driving != nil {
+		draw.DrivingAudio = r.driving
+		inputs["driving_audio"] = r.drivingID
 	}
 	for _, p := range []string{o.ref2vaTail, o.ref2vaDrift} {
 		if p == "" {

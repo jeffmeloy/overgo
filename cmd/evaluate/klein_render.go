@@ -48,10 +48,11 @@ func (o *evaluationTools) renderFlow(ctx context.Context, given clioptions.Overr
 	if given.Has("motion") != realita || realita && (strings.TrimSpace(o.realitaMotion) == "" || len(o.refImages) != 1 || o.drivingAudio == "" || !given.Has("seed") || given.Has("reference-render")) {
 		return errors.New("evaluate -render-realita <global prompt> -motion <action> -ref-image PNG -driving-audio WAV -model-path <fileset> -media-out <new directory> -seed N [-render-set width=320,height=384]")
 	}
-	if given.Has("driving-audio") && (!shot && !realita || o.drivingAudio == "" || o.ref2vaTail != "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
+	continued := given.Has("continue-tail")
+	if given.Has("driving-audio") && (!shot && !realita || o.drivingAudio == "") || condition && (given.Has("seed") != shot || given.Has("reference-render")) || !condition && given.Has("ref-audio") ||
 		given.Has("location-reference") && (o.refLocation == "" || !given.Has("text-encoder") || given.Has("continue-tail")) ||
 		given.Has("ref-video") && (!condition || given.Has("text-encoder")) ||
-		(given.Has("continue-tail") || given.Has("save-tail")) && !shot || given.Has("drift") != (o.ref2vaTail != "") ||
+		(continued || given.Has("save-tail")) && !shot || given.Has("drift") != continued || continued && (o.ref2vaTail == "" || o.ref2vaDrift == "") ||
 		given.Has("text-encoder") && (o.textEncoder != "platos-key-4b" || !condition) {
 		return errors.New(usage)
 	}

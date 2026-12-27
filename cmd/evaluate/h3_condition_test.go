@@ -57,16 +57,17 @@ func TestRef2VAVideoRequest(t *testing.T) {
 		}}))(t)
 		return path
 	}
-	wave := func(name string, rate int, first float32) string {
+	wave := func(name string, rate, count int, first float32) string {
 		path := filepath.Join(dir, name+".wav")
-		samples := make([]float32, 8000)
+		samples := make([]float32, count)
 		samples[0] = first
 		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(media.EncodeWAVPCM16(samples, rate))(t), 0600))
 		return path
 	}
 	short, one, two := video("2"), video("3"), video("4")
-	paired, solo := wave("paired", 32000, 0.5), wave("solo", 32000, -0.5)
-	driving := wave("driving", 48000, 0.25)
+	paired, solo := wave("paired", 32000, 8000, 0.5), wave("solo", 32000, 8000, -0.5)
+	driving := wave("driving", 48000, 8000, 0.25)
+	next := wave("next", 48000, 46000, 0.25) // 22 repeated frames and one new frame
 	args := []string{"-condition-ref2va", "Repeat <Video 2>.", "-ref-video", one, "-ref-video", two,
 		"-ref-audio", solo, "-ref-video-audio", paired}
 	flags := flag.NewFlagSet("evaluate", flag.ContinueOnError)
@@ -116,6 +117,25 @@ func TestRef2VAVideoRequest(t *testing.T) {
 			t.Fatalf("%v started output: %v", bad, err)
 		}
 	}
+	const grid = "width=64,height=64,frames=39,refine_width=96,refine_height=96"
+	continued := func(audio, shape, tail, drift string, extra ...string) error {
+		return run("-render-ref2va", append([]string{"-seed", "43", "-render-set", shape, "-driving-audio", audio,
+			"-continue-tail", tail, "-drift", drift}, extra...)...)
+	}
+	for i, err := range []error{
+		continued(driving, "width=64,height=64,frames=5,refine_width=96,refine_height=96", "tail", "stats"),
+		continued(next, grid, "tail", "stats", "-save-tail"),
+		continued(next, "width=64,height=64,frames=56,refine_width=96,refine_height=96", "tail", "stats"),
+		continued(next, grid, "", "stats"),
+		continued(next, grid, "tail", ""),
+	} {
+		if err == nil {
+			t.Fatalf("accepted invalid continuation %d", i)
+		}
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid continuation started output: %v", err)
+	}
 	// Reach fileset identification under both verbs without running either model.
 	for _, name := range []string{"text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "tokenizers/qwen25_tokenizer/merges.txt", "tokenizers/qwen25_tokenizer/vocab.json", "tokenizers/qwen25_tokenizer/tokenizer_config.json"} {
 		testcheck.WriteTextFile(t, root, name, "fixture")
@@ -137,5 +157,10 @@ func TestRef2VAVideoRequest(t *testing.T) {
 	files, _ := latentvideo.Ref2VAFiles(root)
 	if !errors.As(err, &missing) || missing.Path != files.Transformer {
 		t.Fatalf("expected the shot transformer: %v", err)
+	}
+	out = filepath.Join(dir, "continued")
+	err = continued(next, grid, "tail", "stats")
+	if !errors.As(err, &missing) || missing.Path != files.Transformer {
+		t.Fatalf("expected the continued shot transformer: %v", err)
 	}
 }

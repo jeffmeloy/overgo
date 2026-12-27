@@ -538,6 +538,23 @@ func (c Ref2VAClips) Saved() (clip, sound string) {
 	return c.Refined, c.First
 }
 
+// DecodeRef2VAPerformance returns the original recording and the smallest decoder
+// grid covering it. A saved tail must contain only frames the viewer will see.
+func DecodeRef2VAPerformance(ctx context.Context, raw []byte, continued, saveTail bool) (*media.DecodedAudio, int, error) {
+	source, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+	if err != nil {
+		return nil, 0, err
+	}
+	visible, frames, err := performanceGrid(source)
+	if err != nil {
+		return nil, 0, err
+	}
+	if continued && visible <= ref2vaContext || saveTail && (visible != frames || visible < ref2vaContext) {
+		return nil, 0, errors.New("Ref2VA: a continued line must extend past the repeated frames and a saved tail must end on the decoder grid")
+	}
+	return &source, frames, nil
+}
+
 // prepare reads the shot's stored references, refusing a sound the audio VAE does not read before anything is opened
 // on the card, makes the request's directory and writes there the stored tail a continued hop reads.
 func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADraw, error) {
@@ -604,19 +621,10 @@ func (r *Ref2VARuntime) prepare(ctx context.Context, shot Ref2VAShot) (Ref2VADra
 		if err != nil {
 			return draw, err
 		}
-		source, _, err := media.DecodeAudio(ctx, raw, 4*uint64(len(raw)))
+		draw.DrivingAudio, draw.Frames, err = DecodeRef2VAPerformance(ctx, raw, shot.Continuation.Valid(), shot.SaveTail)
 		if err != nil {
 			return draw, err
 		}
-		var visible int
-		visible, draw.Frames, err = performanceGrid(source)
-		if err != nil {
-			return draw, err
-		}
-		if visible <= shot.Overlap || shot.SaveTail && (visible != draw.Frames || visible < ref2vaContext) {
-			return draw, errors.New("Ref2VA: a continued line must extend past the repeated frames and a saved tail must end on the decoder grid")
-		}
-		draw.DrivingAudio = &source
 	}
 	var err error
 	if r.dir, err = os.MkdirTemp("", "overgo-ref2va-*"); err != nil || !shot.Continuation.Valid() {

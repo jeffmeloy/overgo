@@ -25,7 +25,7 @@ var ErrChanged = errors.New("someone changed it meanwhile, and that change stays
 // it does not take that change back.
 type Edit struct {
 	Film string          `json:"film"`
-	At   []string        `json:"at" says:"The names that lead to the part, like script, scenes, sc1, shots, sc1-sh02, action. An entry of a list is named by its id, clip, name or who, or by its number from 0."`
+	At   []string        `json:"at" says:"Names leading to the part, like script, scenes, sc1, shots, sc1-sh02, action. For sequence, shot ID, send the reviewed revision as was and an action as to. Trim takes from and to, split takes from, slip takes offset (all in samples). Move, scene and insert take before (shot ID, empty for end). Caption takes caption."`
 	Was  json.RawMessage `json:"was" says:"What the part was when the change was made, null for nothing."`
 	To   json.RawMessage `json:"to" says:"What it becomes, null to take it away."`
 }
@@ -35,9 +35,22 @@ var editable = []string{"production", "book", "script", "shots", "models", "reta
 
 // Edit changes one part of a film.
 func (st *Studio) Edit(ctx context.Context, edit Edit) (*Film, error) {
+	if len(edit.At) == 2 && edit.At[0] == "sequence" {
+		return st.editSequence(ctx, edit)
+	}
 	return st.Change(ctx, edit.Film, func(film *Film) error {
 		if len(edit.At) == 0 || !slices.Contains(editable, edit.At[0]) {
 			return fmt.Errorf("a change is made at one of %s", strings.Join(editable, ", "))
+		}
+		if film.Production.Locks != (TrackLocks{}) {
+			switch edit.At[0] {
+			case "takes", "keep", "titles":
+				return errLinkedTracks
+			case "script":
+				if len(edit.At) == 1 || edit.At[1] == "scenes" {
+					return errLinkedTracks
+				}
+			}
 		}
 		var was, to any
 		if err := errors.Join(json.Unmarshal(edit.Was, &was), json.Unmarshal(edit.To, &to)); err != nil {

@@ -5,17 +5,44 @@ import { joinReview } from "./join_review.js";
 // picture seeks the two muted layers without seeking the mix a second time.
 export function mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit }) {
   const { el, api, contentURL, field, controlInput } = overgo;
-  let current = "", project = "", jumpTo;
-  const view = part((id, screens, saved, lines, cutaway, evidence, initial) => {
-    if (id !== project) { project = id; current = initial; }
-    const menu = studioMenu(overgo, "Timeline shot", screens.map(s => [s.shot,
-      [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")]), current);
+  let current = "", project = "", jumpTo, snapping;
+  const view = part((id, screens, saved, lines, cutaway, evidence, initial, revision, problem) => {
+    if (id !== project) { project = id; current = initial; snapping = saved.mode === "movie" ? "Frame" : "Sample"; }
+    const locks = saved.locks || {};
+    const linked = Object.values(locks).some(Boolean);
+    const tracks = ["Picture", "Sound", "Captions"];
+    function lock(name) {
+      const key = name.toLowerCase(), next = { ...locks };
+      if (locks[key]) delete next[key]; else next[key] = true;
+      return button((locks[key] ? "Unlock " : "Lock ") + key, () =>
+        edit(["production", "locks"], Object.keys(next).length ? next : null, saved.locks ?? null), "quiet");
+    }
+    if (problem) {
+      jumpTo = null;
+      return card("Timeline", overgo.refused(problem), ...tracks.map(lock),
+        button("Reset sequence", () => edit(["sequence", ""], { action: "reset" }, revision)));
+    }
+    const rows = screens.map(s => [s.shot,
+      [(s.at / s.rate).toFixed(2) + " s", s.chapter, s.speaker, s.caption || s.shot].filter(Boolean).join(" · ")]);
+    const menu = studioMenu(overgo, "Timeline shot", rows, current);
     const editor = el("div");
     const cuts = saved.cuts || [];
-    function select() {
+    function select(sample = 0) {
       for (const old of editor.querySelectorAll("audio, video")) old.pause();
       const s = screens.find(row => row.shot === menu.value);
       current = s.shot;
+      const index = screens.indexOf(s);
+      const strip = el("div", { class: "sequence-tracks", role: "group", "aria-label": "Sequence tracks" });
+      strip.append(el("strong", { text: "Tracks" }), ...tracks.map(lock));
+      const left = Math.max(0, Math.min(index - 2, screens.length - 5));
+      for (const [i, r] of screens.slice(left, left + 5).entries()) {
+        const picture = r.pictures?.length ? r.pictures.map(c => c.inset ? "Inset " + c.inset + "%" : "Insert").join(" · ") :
+          r.clip ? r.scene || r.shot : "Hold";
+        for (const text of [(r.at / r.rate).toFixed(3) + " s", picture, r.speaker || "Mix", r.caption || "—"]) {
+          strip.append(overgo.action("chip", { text, title: rows[left + i][1], "aria-pressed": String(r === s),
+            onclick: () => jumpTo(r.shot) }));
+        }
+      }
       const label = (tag, name, options) => el(tag, { "aria-label": name, ...options });
       const sound = label("audio", "Timeline sound", { controls: true, src: contentURL(s.sound) });
       const seek = label("input", "Scrub timeline", { class: "ab-divide", type: "range", min: 0, max: s.samples - 1, step: 1, value: 0 });
@@ -29,17 +56,18 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const display = el("div", { class: "studio-monitor" }, still, movie, base);
       const position = el("output");
       const start = s.sound_offset || 0;
-      const line = lines?.find(l => l.id === s.shot);
-      const recording = saved.mode === "avatar-audio" && saved.ranges?.find(r => r.from <= s.at && s.at < r.to);
+      const line = lines?.find(l => l.id === (s.source || s.shot));
+      const sourceAt = s.source ? s.source_at || 0 : s.at;
+      const recording = saved.mode === "avatar-audio" && saved.ranges?.find(r => r.from <= sourceAt && sourceAt < r.to);
       const turn = recording || line;
       function direction() {
         if (!turn || line?.kind === "narration" || recording && !recording.speaker) return null;
         const speaker = controlInput({ label: "Active presenter", ...pick((saved.presenters || []).map(p => p.id), line && "Scene or project default") });
         speaker.value = recording ? recording.speaker : line.presenter || "";
-        const offset = recording ? s.at - recording.from : 0;
+        const offset = sourceAt - (recording ? recording.from : line.start);
         const performance = direct(saved, speaker, {
           group: line?.group, performance: turn.performance, words: s.caption || "", rate: s.rate,
-          samples: recording ? recording.to - recording.from : s.samples, playhead: () => offset + Number(seek.value)
+          samples: recording ? recording.to - recording.from : line.samples, playhead: () => offset + Number(seek.value)
         });
         const save = () => {
           const visual = performance.value();
@@ -53,7 +81,9 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
             edit(["production", "directions"], [...edits.values()], saved.directions ?? null);
           }
         };
-        return el("div", {}, field("Active presenter", speaker), performance.host, button("Save performance", save));
+        const apply = button("Save performance", save);
+        apply.disabled = linked;
+        return el("div", {}, field("Active presenter", speaker), performance.host, apply);
       }
       function sync(video, time) {
         if (!video.src) return;
@@ -94,9 +124,33 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         }
       }
       const jump = sample => { sound.currentTime = (start + sample) / s.rate; show(); };
-      seek.oninput = () => jump(Number(seek.value));
+      const snap = controlInput({ label: "Snap to", ...pick([...(saved.mode === "movie" ? [] : ["Sample"]), "Frame", ["Word", "Word (estimated)"], "Chapter"]) });
+      snap.value = saved.mode === "movie" && snapping === "Sample" ? "Frame" : snapping;
+      snap.onchange = () => { snapping = snap.value; };
+      const words = s.caption?.trim().split(/\s+/).filter(Boolean) || [];
+      const chapterStarts = screens.filter((r, i) => !i || r.chapter !== screens[i - 1].chapter);
+      const last = screens.at(-1), duration = last.at + last.samples;
+      const boundaries = [...chapterStarts.map(r => r.at), duration];
+      function snapped(sample) {
+        if (snap.value === "Chapter") return boundaries.reduce((a, b) => Math.abs(a - sample) <= Math.abs(b - sample) ? a : b);
+        if (snap.value === "Word" && words.length) sample = s.at + Math.round((sample - s.at) * words.length / s.samples) * s.samples / words.length;
+        // The renderer takes the first frame at or after a sample. At
+        // 44.1 kHz, rounding a half-sample up would skip that frame.
+        if (snap.value === "Frame" || saved.mode === "movie") {
+          if (sample === s.at || sample === s.at + s.samples || sample === duration) return sample;
+          return Math.floor(Math.round(sample * 24 / s.rate) * s.rate / 24);
+        }
+        return Math.round(sample);
+      }
+      seek.oninput = () => {
+        const at = snapped(s.at + Number(seek.value));
+        const target = snap.value === "Chapter" && chapterStarts.find(r => r.at === at);
+        if (snap.value === "Chapter" && at === duration && last !== s) jumpTo(last.shot, last.samples - 1);
+        else if (target && target !== s) jumpTo(target.shot);
+        else jump(Math.max(0, Math.min(at - s.at, s.samples - 1)));
+      };
       sound.onartifact = blob => waveform(wave, s, blob).catch(err => { wave.hidden = true; position.title = err.message; });
-      sound.onloadedmetadata = () => { if (s.clip === s.sound) base.src = sound.src; jump(0); };
+      sound.onloadedmetadata = () => { if (s.clip === s.sound) base.src = sound.src; jump(sample); };
       sound.onseeking = () => { if (sound.currentTime * s.rate < start - 1) jump(0); else show(); };
       sound.onpause = show;
       sound.onplay = () => {
@@ -110,7 +164,36 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       };
       const range = (name, value) => label("input", name, { class: "text", type: "number", min: 0, step: "any", max: s.samples / s.rate, value });
       const from = range("Picture in", 0), to = range("Picture out", s.samples / s.rate);
-      const scope = controlInput({ label: "Apply picture to", ...pick(["Range", "Shot", "Chapter"]) });
+      const scope = controlInput({ label: "Apply picture to", ...pick(["Range", "Shot", "Chapter", ["Timeline", "Timeline (absolute seconds)"]]) });
+      scope.onchange = () => {
+        const absolute = scope.value === "Timeline";
+        from.max = to.max = (absolute ? duration : s.samples) / s.rate;
+        from.value = (absolute ? s.at : 0) / s.rate;
+        to.value = (absolute ? s.at + s.samples : s.samples) / s.rate;
+      };
+      const absolute = input => snapped(Math.round(input.valueAsNumber * s.rate) + (scope.value === "Timeline" ? 0 : s.at));
+      function mark(input, delta) {
+        const at = snapped(s.at + Number(seek.value) + delta);
+        input.value = (at - (scope.value === "Timeline" ? 0 : s.at)) / s.rate;
+      }
+      const slip = label("input", "Slip seconds", { class: "text", type: "number", step: "any", value: 0 });
+      const caption = controlInput({ label: "Shot caption", type: "string" });
+      caption.value = s.caption || "";
+      const before = studioMenu(overgo, "Place before", [["", "End of sequence"], ...rows]);
+      function command(name, action, args = () => ({}), locked = linked) {
+        const control = button(name, () => {
+          sound.pause();
+          edit(["sequence", s.shot], { action, ...args() }, revision);
+        });
+        control.disabled = locked;
+        return control;
+      }
+      const destination = () => {
+        let target = screens.find(r => r.shot === before.value);
+        if (snap.value === "Chapter" && target) target = chapterStarts.findLast(r => r.at <= target.at);
+        return { before: target?.shot || "" };
+      };
+      const offset = label("input", "Insert offset", { type: "number", class: "text", step: "any", min: 0, value: 0 });
       const width = label("input", "Presenter width (%)", { class: "text", type: "number", min: 0, max: 100, value: 0 });
       const source = label("input", "Cutaway file", { class: "text", type: "file", accept: "image/png,image/jpeg,video/mp4" });
       const choices = screens.filter(row => row.clip).map(row => [row.original_clip || row.clip, row.caption || row.shot]);
@@ -121,33 +204,48 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...new Map(choices)], cutaway);
       function change(remove) {
         return act(async signal => {
-          const selected = scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
-          const begin = scope.value === "Range" ? Math.round(Number(from.value) * s.rate) : 0;
-          const end = scope.value === "Range" ? Math.round(Number(to.value) * s.rate) : s.samples;
-          if (begin < 0 || end > s.samples || end <= begin) throw new Error("Select a range within the shot.");
+          const all = scope.value === "Timeline";
+          const selected = all ? screens : scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
+          const ranged = all || scope.value === "Range";
+          const begin = ranged ? absolute(from) : selected[0].at;
+          const end = ranged ? absolute(to) : selected.at(-1).at + selected.at(-1).samples;
+          if (!(begin >= selected[0].at && end <= selected.at(-1).at + selected.at(-1).samples && begin < end) ||
+            !offset.checkValidity() || !width.checkValidity()) throw new Error("Check the range, source offset and presenter width.");
           if (!remove && !take.value && !source.files.length) throw new Error("Choose a cutaway first.");
           const picture = remove || take.value || (await api.upload("/artifacts/intake", source.files[0], { signal })).id;
-          const ids = new Set(selected.map(r => r.shot));
-          const next = cuts.filter(c => !ids.has(c.shot) || scope.value === "Range" && (c.to <= begin || c.from >= end));
-          if (scope.value === "Range") for (const c of cuts) {
-            if (c.shot !== s.shot || c.to <= begin || c.from >= end) continue;
-            if (c.from < begin) next.push({ ...c, to: begin });
-            if (c.to > end) next.push({ ...c, from: end, offset: (c.offset || 0) + end - c.from });
+          const spans = new Map(), next = [];
+          for (const r of selected) {
+            const start = Math.max(begin, r.at), stop = Math.min(end, r.at + r.samples);
+            if (start >= stop) continue;
+            const span = { shot: r.shot, from: start - r.at, to: stop - r.at };
+            spans.set(r.shot, span);
+            if (!remove) next.push({ ...span, picture, inset: Number(width.value),
+              offset: Math.round(Number(offset.value) * s.rate) + start - begin });
           }
-          if (!remove) for (const r of selected) next.push({ shot: r.shot, from: begin, to: scope.value === "Range" ? end : r.samples,
-            picture, inset: Number(width.value) });
+          for (const c of cuts) {
+            const span = spans.get(c.shot);
+            if (!span || c.to <= span.from || c.from >= span.to) { next.push(c); continue; }
+            if (c.from < span.from) next.push({ ...c, to: span.from });
+            if (c.to > span.to) next.push({ ...c, from: span.to, offset: (c.offset || 0) + span.to - c.from });
+          }
           next.sort((a, b) => a.from - b.from);
           await api.post("/bookstudio/edit", { film: id, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
         });
       }
-      editor.replaceChildren(display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound, el("div", {}, direction()),
-        grid(field("Apply picture to", scope), field("Picture in (s)", from), field("Picture out (s)", to), field("Presenter width (%)", width)),
-        grid(field("Cutaway source", take), field("Cutaway file", source)),
-        el("div", { class: "row" }, button("Set in", () => { from.value = Number(seek.value) / s.rate; }),
-          button("Set out", () => { to.value = (Number(seek.value) + 1) / s.rate; }),
-          saved.mode !== "movie" && button("Send selection to output", () =>
-            output.select(s.at + Math.round(Number(from.value) * s.rate), s.at + Math.round(Number(to.value) * s.rate))),
-          button("Place picture", () => change(false)), button("Restore original picture", () => change(true))));
+      const place = button("Place picture", () => change(false)), restore = button("Restore original picture", () => change(true));
+      place.disabled = restore.disabled = !!locks.picture;
+      editor.replaceChildren(strip, display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound,
+        grid(field("Snap to", snap), field("Apply picture to", scope), field("In (s)", from), field("Out (s)", to)),
+        el("div", { class: "row" }, button("Set in", () => mark(from, 0)), button("Set out", () => mark(to, 1)),
+          saved.mode !== "movie" && button("Send selection to output", () => output.select(absolute(from), absolute(to))),
+          command("Trim shot", "trim", () => ({ from: absolute(from) - s.at, to: absolute(to) - s.at })),
+          command("Split at playhead", "split", () => ({ from: snapped(s.at + Number(seek.value)) - s.at }))),
+        grid(field("Slip source by (s)", slip), field("Place before", before)),
+        el("div", { class: "row" }, command("Slip shot", "slip", () => ({ offset: Math.round(slip.valueAsNumber * s.rate) })),
+          command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),
+        field("Shot caption", caption), command("Save caption", "caption", () => ({ caption: caption.value }), !!locks.captions),
+        grid(field("Cutaway source", take), field("Cutaway file", source), field("Source offset (s)", offset), field("Presenter width (%)", width)),
+        el("div", { class: "row" }, place, restore), el("div", {}, direction()));
       show();
     }
     async function waveform(canvas, s, blob) {
@@ -155,11 +253,11 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const audio = await context.decodeAudioData(await blob.arrayBuffer());
       paintWave(canvas, s, audio);
     }
-    menu.onchange = select;
+    menu.onchange = () => select();
     select();
-    jumpTo = shot => {
+    jumpTo = (shot, sample = 0) => {
       if (!screens.some(s => s.shot === shot)) return false;
-      if (menu.value !== shot) { menu.reveal(shot); select(); }
+      if (menu.value !== shot) { menu.reveal(shot); select(sample); }
       return true;
     };
     const joins = screens.length > 1 && joinReview(overgo, screens, evidence, { button, grid, paintWave, editor,

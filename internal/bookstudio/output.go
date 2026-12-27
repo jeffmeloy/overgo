@@ -1,7 +1,6 @@
 package bookstudio
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -71,6 +70,9 @@ type rendition struct {
 
 func (s *State) rendition(req OutputRequest) (*rendition, error) {
 	o := s.Output
+	if s.SequenceError != "" {
+		return nil, errors.New(s.SequenceError)
+	}
 	if o == nil || req.Quality != "draft" && req.Quality != "final" {
 		return nil, errors.New("choose draft or final quality for a reader project")
 	}
@@ -112,7 +114,8 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 			shown = append(shown, cue{float64(from-r.From) / float64(r.rate), float64(to-r.From) / float64(r.rate), strings.Join(strings.Fields(words), " ")})
 		}
 	}
-	if s.Production.Mode == followAudio {
+	originalMix := s.Production.Mode == followAudio && len(s.order) == 0
+	if originalMix {
 		r.sound = s.Soundtrack.pieces(r.From, r.To, false)
 		if r.Captions {
 			lines := s.Production.Ranges
@@ -124,40 +127,25 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 				caption(line.From, line.To, line.Text)
 			}
 		}
-		start := sort.Search(len(s.Recorded), func(i int) bool { return s.Recorded[i].To > r.From })
-		for _, shot := range s.Recorded[start:] {
-			if shot.From >= r.To {
-				break
-			}
-			if !shot.Approved {
-				return nil, fmt.Errorf("render and approve the take at sample %d first", shot.From)
-			}
-		}
-	} else {
-		for i, line := range s.Lines {
-			if line.Start == nil || line.Kind == "stage" {
-				continue
-			}
-			from, to := int(*line.Start), int(*line.Start+line.Samples)
-			if from >= r.To || to <= r.From {
-				continue
-			}
-			if !line.Accepted || line.Kind != "narration" && !line.Approved {
-				return nil, fmt.Errorf("approve line %d before rendering it", i+1)
-			}
-			r.sound = append(r.sound, AudioPiece{From: from, To: to, File: line.Audio})
-			caption(from, to, cmp.Or(line.Text, line.Source))
-		}
 	}
 	for _, screen := range r.place(s.Screens) {
-		if s.Production.Mode == followAudio && screen.Speaker != "" && !screen.Clip.Valid() {
-			return nil, fmt.Errorf("animate %s at sample %d first", screen.Speaker, screen.At)
+		if !screen.approved && (screen.Speaker != "" || screen.Clip.Valid() || s.Production.Mode == readScript) {
+			return nil, fmt.Errorf("render and approve %s at sample %d first", screen.Shot, screen.At)
+		}
+		if originalMix && !strings.HasPrefix(screen.Shot, "rehearsal/") {
+			continue
 		}
 		end := screen.At + screen.Samples
-		if strings.HasPrefix(screen.Shot, "rehearsal/") {
-			r.sound = append(r.sound, AudioPiece{From: screen.At, To: end, File: screen.Sound, Offset: screen.SoundOffset})
-			caption(screen.At, end, screen.Caption)
+		caption(screen.At, end, screen.Caption)
+		// Adjacent splits of the same recording need only one decode.
+		if n := len(r.sound); n != 0 {
+			last := &r.sound[n-1]
+			if last.File == screen.Sound && last.To == screen.At && last.Offset+last.To-last.From == screen.SoundOffset {
+				last.To = end
+				continue
+			}
 		}
+		r.sound = append(r.sound, AudioPiece{From: screen.At, To: end, File: screen.Sound, Offset: screen.SoundOffset})
 	}
 	r.words = subtitles(shown)
 	return r, nil

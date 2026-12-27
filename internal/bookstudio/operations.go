@@ -152,10 +152,12 @@ type portraitChoice struct {
 
 // State is a film with what follows from it.
 type State struct {
-	Extension *extensionGrid   `json:"extension,omitzero"`
-	Render    *RenderResources `json:"render,omitzero"`
-	Output    *OutputTimeline  `json:"output,omitzero"`
-	Screens   []Screen         `json:"screens,omitzero"`
+	order         []Segment
+	SequenceError string           `json:"sequence_error,omitzero"`
+	Extension     *extensionGrid   `json:"extension,omitzero"`
+	Render        *RenderResources `json:"render,omitzero"`
+	Output        *OutputTimeline  `json:"output,omitzero"`
+	Screens       []Screen         `json:"screens,omitzero"`
 	Film
 	Recorded  []RecordedShot            `json:"recorded,omitzero"`
 	Preview   *PresenterPreview         `json:"preview,omitzero"`
@@ -189,7 +191,12 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		// A later edit needs fresh bounds and approval before rendering.
 		now.Pending = nil
 	}
-	defer now.applyPictures()
+	defer func() {
+		if err := now.arrange(); err != nil {
+			now.SequenceError = err.Error()
+		}
+		now.applyPictures()
+	}()
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]
 	defer film.listing()()

@@ -25,6 +25,8 @@ import (
 
 // Film is a script, what was made for it, and what a person chose.
 type Film struct {
+	Sequences map[string][]Segment `json:"sequences,omitzero"`
+
 	Chain      *clipChain        `json:"chain,omitzero"`
 	Pending    *OutputRequest    `json:"pending,omitzero"`
 	ID         string            `json:"id"`
@@ -51,6 +53,7 @@ type Film struct {
 // Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
+	Locks       TrackLocks          `json:"locks,omitzero"`
 	Rehearsals  []Rehearsal         `json:"rehearsals,omitzero"`
 	Cuts        []PictureCut        `json:"cuts,omitzero"`
 	Selections  []TrackedSelection  `json:"selections,omitzero"`
@@ -83,6 +86,9 @@ const (
 var modes = []string{movie, readScript, followAudio}
 
 func (st *Studio) checkProduction(ctx context.Context, f *Film, before Production) error {
+	if err := before.checkLocks(f.Production); err != nil {
+		return err
+	}
 	p := f.Production
 	switch p.Mode {
 	case movie:

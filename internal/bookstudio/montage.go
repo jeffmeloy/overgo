@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,23 +57,29 @@ func (st *Studio) checkCuts(ctx context.Context, cuts, before []PictureCut) erro
 // regardless of the number of visual edits. Each cut seeks within the
 // performance instead of starting the speaker over at the return.
 type Screen struct {
-	holdBack     int          // consecutive hold screens ending here
-	takeStart    int          // first retained sample of this take within its performance
-	guideSkip    int          // source samples representing the repeated opening frames
-	approved     bool         // a hold may extend this picture beyond its own interval
-	Shot         string       `json:"shot"`
-	Chapter      string       `json:"chapter,omitzero"`
-	Speaker      string       `json:"speaker,omitzero"`
-	Caption      string       `json:"caption,omitzero"`
-	At           int          `json:"at"`
-	Samples      int          `json:"samples"`
-	Rate         int          `json:"rate"`
-	Clip         artifact.ID  `json:"clip,omitzero"`
-	OriginalClip artifact.ID  `json:"original_clip,omitzero"`
-	Offset       int          `json:"offset,omitzero"`
-	Sound        artifact.ID  `json:"sound,omitzero"`
-	SoundOffset  int          `json:"sound_offset,omitzero"`
-	Pictures     []PictureCut `json:"pictures,omitzero"`
+	Source        string `json:"source,omitzero"`
+	SourceAt      int    `json:"source_at,omitzero"`
+	Scene         string `json:"scene,omitzero"`
+	opens         string
+	sourceSamples int
+	caption       *string
+	holdBack      int          // consecutive hold screens ending here
+	takeStart     int          // first retained sample of this take within its performance
+	guideSkip     int          // source samples representing the repeated opening frames
+	approved      bool         // a hold may extend this picture beyond its own interval
+	Shot          string       `json:"shot"`
+	Chapter       string       `json:"chapter,omitzero"`
+	Speaker       string       `json:"speaker,omitzero"`
+	Caption       string       `json:"caption,omitzero"`
+	At            int          `json:"at"`
+	Samples       int          `json:"samples"`
+	Rate          int          `json:"rate"`
+	Clip          artifact.ID  `json:"clip,omitzero"`
+	OriginalClip  artifact.ID  `json:"original_clip,omitzero"`
+	Offset        int          `json:"offset,omitzero"`
+	Sound         artifact.ID  `json:"sound,omitzero"`
+	SoundOffset   int          `json:"sound_offset,omitzero"`
+	Pictures      []PictureCut `json:"pictures,omitzero"`
 }
 
 // attachPictures is linear in takes and cuts. Unavailable takes keep their
@@ -103,19 +108,6 @@ func attachPictures(screens []Screen, cuts []PictureCut) {
 const mixRate = 48000
 
 func (s *State) movieScreen(scene *Scene, p placed) {
-	now := limitsNow()
-	clock := func(frame int) int {
-		return int(math.Round(float64(frame) * mixRate / now.FramesPerSecond.Value))
-	}
-	var at, previous int
-	if n := len(s.Screens); n != 0 {
-		last := s.Screens[n-1]
-		at = last.At + last.Samples
-		if last.Chapter == strconv.Itoa(scene.Chapter) {
-			previous = int(math.Round(float64(last.Samples) * now.FramesPerSecond.Value / mixRate))
-		}
-	}
-	at += clock(now.transition(previous, p.runs, p.shot.Opens, s.Titles))
 	var speakers, lines []string
 	for _, b := range p.shot.Beats {
 		if b.Line == "" {
@@ -124,7 +116,22 @@ func (s *State) movieScreen(scene *Scene, p placed) {
 		speakers = append(speakers, cmp.Or(b.Who, b.Voice))
 		lines = append(lines, b.Line)
 	}
-	s.Screens = append(s.Screens, Screen{Shot: p.shot.ID, Chapter: strconv.Itoa(scene.Chapter), Speaker: strings.Join(speakers, ", "), Caption: strings.Join(lines, " "), At: at, Samples: clock(p.runs), Rate: mixRate, Clip: p.clip, Offset: clock(p.from), Sound: p.clip, SoundOffset: clock(p.from)})
+	s.appendMovie(Screen{Shot: p.shot.ID, Scene: scene.ID, Chapter: strconv.Itoa(scene.Chapter), opens: p.shot.Opens, Speaker: strings.Join(speakers, ", "), Caption: strings.Join(lines, " "), Samples: p.runs * frameSamples(), Rate: mixRate, Clip: p.clip, Offset: p.from * frameSamples(), Sound: p.clip, SoundOffset: p.from * frameSamples()})
+}
+
+func frameSamples() int { return mixRate / limitsNow().FramesPerSecond.count() }
+
+func (s *State) appendMovie(screen Screen) {
+	var previous int
+	if n := len(s.Screens); n != 0 {
+		last := s.Screens[n-1]
+		screen.At = last.At + last.Samples
+		if last.Chapter == screen.Chapter {
+			previous = last.Samples / frameSamples()
+		}
+	}
+	screen.At += frameSamples() * limitsNow().transition(previous, screen.Samples/frameSamples(), screen.opens, s.Titles)
+	s.Screens = append(s.Screens, screen)
 }
 
 func (s *State) readerScreens() {
@@ -147,7 +154,7 @@ func (s *State) readerScreens() {
 		if l.Kind != "narration" && l.presenter != nil {
 			speaker = l.presenter.ID
 		}
-		add(Screen{approved: l.Approved, Shot: l.ID, Chapter: l.Group, Speaker: speaker, Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
+		add(Screen{approved: l.Accepted && (l.Approved || l.Kind == "narration"), Shot: l.ID, Scene: l.Group, Chapter: l.chapter, Speaker: speaker, Caption: cmp.Or(l.Text, l.Source), At: int(*l.Start), Samples: int(l.Samples), Rate: mixRate, Clip: l.Clip, Sound: l.Audio})
 	}
 	track := s.Soundtrack
 	if track == nil || s.Production.Mode != followAudio {
@@ -170,7 +177,7 @@ func (s *State) readerScreens() {
 			if chapter+1 < len(track.Chapters) {
 				end = min(end, track.Chapters[chapter+1].At)
 			}
-			screen := Screen{Shot: "recording/" + strconv.Itoa(at), Speaker: r.Speaker, Caption: r.Text, At: at, Rate: track.Rate, Sound: part.File, SoundOffset: at - part.From}
+			screen := Screen{Scene: "recording/" + strconv.Itoa(r.From), Shot: "recording/" + strconv.Itoa(at), Speaker: r.Speaker, Caption: r.Text, At: at, Rate: track.Rate, Sound: part.File, SoundOffset: at - part.From}
 			if len(track.Chapters) > 0 {
 				screen.Chapter = track.Chapters[chapter].Title
 			}

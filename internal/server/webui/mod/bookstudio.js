@@ -16,7 +16,15 @@ export const studio = (function () {
       const trouble = el("div");
       let film = null, asset = "", open = "", shot = "", watched = "", listing = { films: [], looks: [], choices: {} }, models = {};
 
-      const { studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame } = await import("/studio_navigation.js");
+      // Native module loads are pending work even between API calls.
+      const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
+        { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
+        { performanceEditor, onCamera }, { mixedTimeline }, { studioCanvas }, { scriptReader },
+        { studioLibrary, studioSource }] = await Promise.all([
+        import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
+        import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
+        import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js")
+      ]).finally(overgo.awaited());
       let outline, position, restore;
 
       // ---- what is asked of the server ----
@@ -394,29 +402,21 @@ export const studio = (function () {
           footage && card("Footage", el("video", { class: "workbench-output", controls: true, "aria-label": "Source footage", src: contentURL(footage) })),
           footage && mode === "movie" && extend(id, revision, "", {}, null, -1)];
       });
-      const { clipChain, branchEditor } = await import("/clip_chain.js");
       const chain = clipChain(overgo, { button, card, grid, part, pick, ask, review: id => {
         chooseShot(id); shotView.scrollIntoView();
       } });
-      const { readerOutput } = await import("/reader_output.js");
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
-      const { rehearsals } = await import("/rehearsal.js");
       const rehearsal = rehearsals(overgo, act);
-      const { trackedSelection } = await import("/tracked_selection.js");
       const editors = { still: [], clip: [], frames: [] };
       const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors, outfitKey });
-      const { performanceEditor, onCamera } = await import("/performance.js");
       const direct = performanceEditor(overgo, { grid, pick, button, supported: id =>
         Array.isArray(media) && media.some(r => r.recipe === id && !r.refusal && r.controls?.some(c => c.name === "prompt")) });
-      const { mixedTimeline } = await import("/mixed_timeline.js");
       const timeline = mixedTimeline(overgo, { part, card, grid, pick, button, act, output, direct, edit });
-      const { studioCanvas } = await import("/studio_canvas.js");
       const canvas = part((id, picture, look, shots, avatar) => studioCanvas(overgo, {
         media, looks: listing.looks, button, pick, id, picture, look,
         insert: shots && (image => selectFilm(id, "", image)),
         present: avatar && (image => presenter.portrait(image))
       }));
-      const { scriptReader } = await import("/script_reader.js");
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
@@ -451,13 +451,13 @@ export const studio = (function () {
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
         sources.show(film.production, film.id, film.soundtrack, film.recorded, film.production.mode === "movie" && film.production.footage && film.revision);
-        timeline.host.hidden = !film.screens?.length;
+        timeline.host.hidden = !film.screens?.length && !film.sequence_error;
         if (timeline.host.hidden) timeline.clear();
         selection.show(film);
-        if (!timeline.host.hidden) timeline.show(film.id, film.screens, film.production, film.lines, cutaway, film.screens.map(s => {
-          const t = film.takes?.[s.shot]?.find(t => t.clip === (s.original_clip || s.clip));
+        if (!timeline.host.hidden) timeline.show(film.id, film.screens || [], film.production, film.lines, cutaway, (film.screens || []).map(s => {
+          const t = film.takes?.[s.source || s.shot]?.find(t => t.clip === (s.original_clip || s.clip));
           if (t) return { tail: t.to && t.to !== t.frames ? null : t.tail, from: t.inputs?.continuation_latent_id, mode: t.inputs?.mode, checked: t.checked, found: t.found };
-        }), film.production.mode === "movie" && shot);
+        }), film.production.mode === "movie" && shot, film.revision, film.sequence_error);
         if (cutaway && timeline.host.hidden) trouble.append(overgo.refused("Choose a project with a timeline before placing a picture."));
         storyboard.hidden = film.production.mode !== "movie";
         canvas.show(film.id, film.production.still, script.look, !timeline.host.hidden, storyboard.hidden);
@@ -1179,7 +1179,6 @@ export const studio = (function () {
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
       panel.append(incoming, chosen.host, canvas.host, trouble, view, said);
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
-      const { studioLibrary, studioSource } = await import("/studio_source.js");
       let cutaway = "", sourceView;
       const narrow = matchMedia("(max-width: 1050px)");
       const resume = () => sourceView?.resume();

@@ -163,7 +163,8 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 				source = fmt.Sprintf("base%d", insert)
 			}
 			enable := fmt.Sprintf("enable='gte(t,%.9f)*lt(t,%.9f)'", start, end)
-			add("[%s][%s]overlay=%s[cut%d]", source, back, enable, insert)
+			// A longer overlay must not extend a trimmed take on either side of a split.
+			add("[%s][%s]overlay=%s,trim=end_frame=%d[cut%d]", source, back, enable, shot.runs, insert)
 			source = fmt.Sprintf("cut%d", insert)
 			if c.Inset > 0 {
 				add("[%s][small%d]overlay=W-w:H-h:%s[inset%d]", source, insert, enable, insert)
@@ -181,12 +182,16 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 				return made, fmt.Errorf("there is no way to hear a voice named %q: %v", line.effect, keys(effectsNow()))
 			}
 			filter := pcm + "," + heard.Filter
-			gain, err := level(line.recording, 0, line.runs, filter)
+			gain, err := level(line.recording, line.from, line.runs, filter)
 			if err != nil {
 				return made, err
 			}
-			in, delay := input(line.recording), int(line.at*1000)
-			add("[%d:a]%s%s,adelay=%d|%d[l%d]", in, filter, gain, delay, delay, in)
+			if line.trimmed {
+				filter += fmt.Sprintf(",atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS",
+					int(math.Round(line.from*mixRate)), int(math.Round((line.from+line.runs)*mixRate)))
+			}
+			in, delay := input(line.recording), int(math.Round(line.at*mixRate))
+			add("[%d:a]%s%s,adelay=%dS:all=1[l%d]", in, filter, gain, delay, in)
 			voices = append(voices, fmt.Sprintf("[l%d]", in))
 		}
 	}
@@ -289,6 +294,9 @@ func (f *Film) cutting(missing bool) ([]Step, error) {
 		return []Step{{Stage: Cutting, Name: f.Script.Title, Waits: "it waits for its shots"}}, nil
 	}
 	parts, err := f.timeline()
+	if errors.Is(err, errSequenceSource) {
+		return []Step{{Stage: Cutting, Name: f.Script.Title, Waits: err.Error()}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

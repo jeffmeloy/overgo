@@ -92,6 +92,10 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		return err
 	}
 	film := &view.Film
+	if view.SequenceError != "" {
+		return errors.New(view.SequenceError)
+	}
+	edited := len(view.order) != 0
 	var parts []part
 	if film.Production.Mode == movie {
 		parts, err = film.timeline()
@@ -133,17 +137,17 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 			}
 			tracks := []*editTrack{&list.Video[track], &list.Audio[track]}
 			if shot.picture.Valid() {
-				if err := add("clips/"+shot.shot.ID+"-alternate.mp4", shot.picture, start+shot.at, shot.from, shot.runs, tracks[0]); err != nil {
+				if err := add("clips/"+shot.id+"-alternate.mp4", shot.picture, start+shot.at, shot.from, shot.runs, tracks[0]); err != nil {
 					return err
 				}
 				tracks = tracks[1:]
 			}
-			if err := add("clips/"+shot.shot.ID+".mp4", shot.clip, start+shot.at, shot.from, shot.runs, tracks...); err != nil {
+			if err := add("clips/"+shot.id+".mp4", shot.clip, start+shot.at, shot.from, shot.runs, tracks...); err != nil {
 				return err
 			}
 			for n, line := range shot.lines {
 				at, runs := int(math.Round(line.at*now.FramesPerSecond.Value)), int(math.Ceil(line.runs*now.FramesPerSecond.Value))
-				if err := add(fmt.Sprintf("recordings/%s-%d.wav", shot.shot.ID, n+1), line.recording, start+at, 0, runs, &list.Audio[shotTracks]); err != nil {
+				if err := add(fmt.Sprintf("recordings/%s-%d.wav", shot.id, n+1), line.recording, start+at, int(math.Round(line.from*now.FramesPerSecond.Value)), runs, &list.Audio[shotTracks]); err != nil {
 					return err
 				}
 			}
@@ -160,7 +164,7 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 			}
 		}
 		// Preserve the continuous mix across speaker and chapter boundaries.
-		if film.Production.Mode == followAudio {
+		if film.Production.Mode == followAudio && !edited {
 			for i, p := range film.Soundtrack.Mix {
 				if err := add(fmt.Sprintf("recordings/mix-%d.wav", i+1), p.File, frame(p.From), 0, frame(p.To)-frame(p.From), &list.Audio[0]); err != nil {
 					return err
@@ -181,7 +185,7 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 					return err
 				}
 			}
-			if film.Production.Mode == readScript || strings.HasPrefix(screen.Shot, "rehearsal/") {
+			if edited || film.Production.Mode == readScript || strings.HasPrefix(screen.Shot, "rehearsal/") {
 				if err := add(fmt.Sprintf("recordings/reader-%d.wav", screen.At), screen.Sound, at, frame(screen.SoundOffset), runs, &list.Audio[0]); err != nil {
 					return err
 				}

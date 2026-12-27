@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -13,7 +14,9 @@ import (
 
 // placed is a take where the film shows it. Its times are in frames.
 type placed struct {
-	take     *Take // the selected take, even if a narration line is still pending
+	take     *Take  // the selected take, even if a narration line is still pending
+	id       string // occurrence name in the editing archive
+	caption  *string
 	pictures []PictureCut
 	shot     *Shot
 	clip     artifact.ID
@@ -28,10 +31,11 @@ type placed struct {
 
 // placedLine is a recorded line where it is heard, in seconds of its chapter.
 type placedLine struct {
-	recording artifact.ID
-	at, runs  float64
-	line      string
-	effect    string
+	recording      artifact.ID
+	from, at, runs float64
+	trimmed        bool
+	line           string
+	effect         string
 }
 
 // part is a chapter of the film, which is put together by itself: a change of one shot leaves the others as they are.
@@ -64,51 +68,79 @@ func (now limits) transition(previous, runs int, opens string, titles bool) int 
 // timeline places every shot of the film and every recorded line. An error is what it waits for.
 func (f *Film) timeline() ([]part, error) {
 	defer f.listing()()
-	now := limitsNow()
-	var parts []part
-	byUse := f.Production.picturesByUse()
-	inserts := make(map[string][]PictureCut)
-	for _, c := range f.Production.Cuts {
-		if id, ok := byUse[pictureUse{c.Shot, c.Picture}]; ok {
-			c.Picture = id
-		}
-		inserts[c.Shot] = append(inserts[c.Shot], c)
-	}
-	chapter := 0
+	view := State{Film: *f}
+	sources := map[string]placed{}
 	for i := range f.Script.Scenes {
 		scene := &f.Script.Scenes[i]
-		if len(parts) == 0 || scene.Chapter != chapter {
-			chapter = scene.Chapter
-			next := part{}
-			if f.Titles {
-				next.titles = f.Script.titles(chapter, len(parts) == 0)
-			}
-			parts = append(parts, next)
-		}
-		in := &parts[len(parts)-1]
 		for n := range scene.Shots {
 			next, err := f.placed(scene, n)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", scene.Shots[n].ID, err)
 			}
-			var previous int
-			if last := len(in.shots) - 1; last >= 0 {
-				previous = in.shots[last].runs
-			}
-			gap := now.transition(previous, next.runs, next.shot.Opens, f.Titles)
-			next.at, next.over = in.runs+gap, max(0, -gap)
-			if id, ok := byUse[pictureUse{next.shot.ID, next.clip}]; ok {
-				next.picture = id
-			}
-			next.pictures = inserts[next.shot.ID]
-			for l := range next.lines {
-				next.lines[l].at += float64(next.at) / now.FramesPerSecond.Value
-			}
-			in.shots = append(in.shots, next)
-			in.runs = next.at + next.runs
+			sources[next.shot.ID] = next
+			view.movieScreen(scene, next)
 		}
 	}
-	parts = slices.DeleteFunc(parts, func(p part) bool { return len(p.shots) == 0 })
+	if err := view.arrange(); err != nil {
+		return nil, err
+	}
+	view.applyPictures()
+	var parts []part
+	var chapter string
+	start := 0
+	rate := limitsNow().FramesPerSecond.Value
+	for _, screen := range view.Screens {
+		if chapter != screen.Chapter || len(parts) == 0 {
+			if len(parts) > 0 {
+				start += parts[len(parts)-1].runs
+			}
+			chapter = screen.Chapter
+			next := part{}
+			if f.Titles {
+				number, err := strconv.Atoi(chapter)
+				if err != nil {
+					return nil, err
+				}
+				next.titles = f.Script.titles(number, len(parts) == 0)
+			}
+			parts = append(parts, next)
+		}
+		in := &parts[len(parts)-1]
+		next := sources[cmp.Or(screen.Source, screen.Shot)]
+		next.id = screen.Shot
+		next.pictures = screen.Pictures
+		if screen.OriginalClip.Valid() {
+			next.picture = screen.Clip
+		}
+		next.at = screen.At/frameSamples() - start
+		next.over = max(0, in.runs-next.at)
+		from, runs := screen.Offset/frameSamples(), screen.Samples/frameSamples()
+		trim := float64(from-next.from) / rate
+		end := trim + float64(runs)/rate
+		lines := next.lines
+		next.lines = nil
+		for _, line := range lines {
+			// Leave the natural tail of an uncut recording and its effects.
+			// At a split, both sides seek in the same processed recording.
+			if from+runs < next.from+next.runs && line.at+line.runs > end {
+				line.runs, line.trimmed = end-line.at, true
+			}
+			if line.at < trim {
+				line.from, line.trimmed = trim-line.at, true
+				line.runs -= line.from
+				line.at = trim
+			}
+			if line.runs <= 0 {
+				continue
+			}
+			line.at += float64(next.at)/rate - trim
+			next.lines = append(next.lines, line)
+		}
+		next.from, next.runs = from, runs
+		next.caption = screen.caption
+		in.shots = append(in.shots, next)
+		in.runs = next.at + next.runs
+	}
 	if len(parts) == 0 {
 		return nil, errors.New("the script has no shots")
 	}
@@ -217,6 +249,12 @@ func cues(parts []part) []cue {
 	for _, each := range parts {
 		for _, shot := range each.shots {
 			from, runs := float64(start+shot.at)/rate, float64(shot.runs)/rate
+			if shot.caption != nil {
+				if *shot.caption != "" {
+					all = append(all, sentences(from, from+runs, *shot.caption)...)
+				}
+				continue
+			}
 			least := min(limitsNow().SubtitleSeconds.Value, runs/float64(max(1, len(shot.says))))
 			perLetter := (runs - least*float64(len(shot.says))) / float64(max(1, len(strings.Join(shot.says, ""))))
 			for _, line := range shot.says {

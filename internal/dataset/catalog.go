@@ -56,6 +56,10 @@ func ResolveCatalog(ctx context.Context, reader artifact.Reader) (Document, bool
 
 // InspectCatalog validates active aliases, documents, inventories, and locations.
 func InspectCatalog(ctx context.Context, reader artifact.Reader) (CatalogCoverage, error) {
+	return inspectCatalog(ctx, reader, nil)
+}
+
+func inspectCatalog(ctx context.Context, reader artifact.Reader, visit func(CatalogCoverageEntry, Inventory) error) (CatalogCoverage, error) {
 	if ctx == nil || reader == nil {
 		return CatalogCoverage{}, errors.New("dataset: nil catalog context or reader")
 	}
@@ -76,8 +80,9 @@ func InspectCatalog(ctx context.Context, reader artifact.Reader) (CatalogCoverag
 		if resolveErr != nil {
 			return CatalogCoverage{}, resolveErr
 		}
+		var inventory Inventory
 		if aliasFound && target == entry.Dataset {
-			row.Status, row.Detail = validateCatalogEntry(ctx, reader, entry)
+			inventory, row.Status, row.Detail = validateCatalogEntry(ctx, reader, entry)
 			if row.Status == CatalogEntryPublished {
 				coverage.Published++
 			}
@@ -102,32 +107,37 @@ func InspectCatalog(ctx context.Context, reader artifact.Reader) (CatalogCoverag
 				break
 			}
 		}
+		if visit != nil {
+			if err := visit(row, inventory); err != nil {
+				return CatalogCoverage{}, err
+			}
+		}
 		coverage.Entries[index] = row
 	}
 	coverage.Complete = coverage.Registered != 0 && coverage.Published == coverage.Registered
 	return coverage, nil
 }
 
-func validateCatalogEntry(ctx context.Context, reader artifact.Reader, entry CatalogEntry) (CatalogEntryStatus, string) {
+func validateCatalogEntry(ctx context.Context, reader artifact.Reader, entry CatalogEntry) (Inventory, CatalogEntryStatus, string) {
 	document, found, err := Load(ctx, reader, entry.Dataset)
 	if err != nil || !found {
-		return CatalogEntryInvalid, errorDetail(err, "dataset document is absent")
+		return Inventory{}, CatalogEntryInvalid, errorDetail(err, "dataset document is absent")
 	}
 	if document.Type != TypeVersion || len(document.Assets) != 1 || document.Assets[0].Artifact != entry.Inventory || document.Assets[0].Records != entry.Files {
-		return CatalogEntryInvalid, "dataset version differs from catalog"
+		return Inventory{}, CatalogEntryInvalid, "dataset version differs from catalog"
 	}
 	inventory, found, err := LoadInventory(ctx, reader, entry.Inventory)
 	if err != nil || !found {
-		return CatalogEntryInvalid, errorDetail(err, "dataset inventory is absent")
+		return Inventory{}, CatalogEntryInvalid, errorDetail(err, "dataset inventory is absent")
 	}
 	var bytes uint64
 	for _, file := range inventory.Files {
 		bytes += file.Bytes
 	}
 	if len(inventory.Files) != int(entry.Files) || bytes != entry.Bytes {
-		return CatalogEntryInvalid, "dataset inventory rollup differs"
+		return Inventory{}, CatalogEntryInvalid, "dataset inventory rollup differs"
 	}
-	return CatalogEntryPublished, ""
+	return inventory, CatalogEntryPublished, ""
 }
 
 func errorDetail(err error, fallback string) string {

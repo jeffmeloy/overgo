@@ -17,6 +17,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -53,6 +54,8 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 	verifications := flags.Bool("verifications", false, "derive the model verification matrix from committed records: strongest evidenced tier per capability")
 	configs := flags.Bool("configs", false, "list committed model-config declarations: sequence extensions and generation essentials with source digests")
 	datasets := flags.Bool("datasets", false, "audit active dataset catalog publication")
+	datasetAudit := flags.Bool("dataset-audit", false, "compare dataset inventories with disk and preview required registrations as JSON without writing")
+	datasetSources := flags.String("dataset-sources", "", "with -dataset-audit, JSON array of {name, dataset, inventory, source, terms, use (train or eval), training_permitted, training_prohibited}")
 	contentDump := flags.Bool("content", false, "print the raw committed content bytes of the artifact named by -id")
 	verdicts := flags.Bool("verdicts", false, "list held-out verdicts, oldest first, with each one's base and trained scores: every one the store holds, or with -to-sequence those it held when its journal stood there")
 	maxBytes := flags.Uint64("max-bytes", 0, "with -verdicts: refuse a listing whose verdict documents exceed this many bytes (0 for no bound)")
@@ -69,6 +72,27 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 		return err
 	}
 	repository := roots.Store
+	if *datasetAudit {
+		var sources []dataset.CatalogSource
+		if *datasetSources != "" {
+			if err := jsonfile.DecodeStrict(*datasetSources, &sources); err != nil {
+				return err
+			}
+		}
+		store, err := overgodb.OpenReadOnly(repository)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		report, err := dataset.AuditCatalog(context.Background(), store, roots.Dataset(), sources)
+		if err != nil {
+			return err
+		}
+		return clioptions.WritePrettyJSON(output, report)
+	}
+	if *datasetSources != "" {
+		return fmt.Errorf("-dataset-sources requires -dataset-audit")
+	}
 	if *outside {
 		return writeOutside(output, repository)
 	}

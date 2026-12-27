@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,5 +76,39 @@ func TestRunRejectsUnboundedAndInvalidFilters(t *testing.T) {
 	}
 	if _, err := parseFollow("sideways"); err == nil {
 		t.Fatal("invalid follow direction accepted")
+	}
+}
+
+func TestDatasetAuditIsReadOnly(t *testing.T) {
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	t.Setenv(dataroot.Env, base)
+	testcheck.WriteTextFile(t, roots.Datasets, "local/a.jsonl", `{"canary_string":"publisher marker"}`)
+	testcheck.WriteTextFile(t, roots.Datasets, "ami-annotations/fixture.zip", "annotations")
+	testcheck.WriteTextFile(t, roots.Datasets, "manifest.json", `{"datasets":[{"default_path":"datasets/missing"}]}`)
+	store := testcheck.Must(overgodb.Create(roots.Store))(t)
+	reg := testcheck.Must(dataset.RegisterDirectoryDatasetAs(t.Context(), store, "local", filepath.Join(roots.Datasets, "local"), ""))(t)
+	coverage := testcheck.Must(dataset.InspectCatalog(t.Context(), store))(t)
+	binding := dataset.CatalogSource{Name: "local", Dataset: reg.Dataset, Inventory: coverage.Entries[0].Entry.Inventory, Source: "publisher", Terms: "fixture", Use: "train", TrainingPermitted: true}
+	input := filepath.Join(base, "sources.json")
+	testcheck.NoError(t, os.WriteFile(input, testcheck.Must(json.Marshal([]dataset.CatalogSource{binding}))(t), 0o600))
+	head, seq := store.Head()
+	testcheck.NoError(t, store.Close())
+	before := testcheck.Tree(t, base)
+	var out bytes.Buffer
+	testcheck.NoError(t, runQuery([]string{"-dataset-audit", "-dataset-sources", input}, &out))
+	var report dataset.CatalogAudit
+	testcheck.NoError(t, json.Unmarshal(out.Bytes(), &report))
+	if report.Registered != 1 || len(report.Candidates) != 1 || report.Candidates[0].Name != "ami-annotations" || report.Manifest.Missing != 1 ||
+		len(report.Sources) != 1 || !report.Sources[0].Bound || report.Sources[0].Canaries != 1 || report.Sources[0].TrainingEvidence {
+		t.Fatalf("audit = %+v", report)
+	}
+	if !slices.Equal(before, testcheck.Tree(t, base)) {
+		t.Fatal("audit changed inputs")
+	}
+	reopened := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
+	defer reopened.Close()
+	if after, n := reopened.Head(); after != head || n != seq {
+		t.Fatal("audit published a change")
 	}
 }

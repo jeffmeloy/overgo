@@ -24,7 +24,6 @@ const (
 	stageEvalOverlap  = "eval-overlap"
 	flagContainsEval  = "contains-eval"
 	flagOverlapsEval  = "overlaps-eval"
-	sourceUseEval     = "eval"
 	evalOverlapRun    = 13 // overlap.py RUN: the run of prose tokens an overlap shares
 	evalShortTokensAt = 3  // overlap.py min_short_tokens' default: the shortest prompt checked whole
 )
@@ -72,7 +71,7 @@ func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[
 		conversation.system = primary.record.System
 		conversation.cleanFlags = flags
 		for _, occurrence := range occurrences {
-			if occurrence.source.Use == sourceUseEval {
+			if occurrence.source.Use == dataset.UseEval {
 				conversation.evalSources = append(conversation.evalSources, occurrence.source.Path)
 			}
 		}

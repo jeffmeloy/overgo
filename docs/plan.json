@@ -12,19 +12,6 @@
       "title": "Trace training inputs to permitted sources and reject overlap with scored cases on every route.",
       "steps": [
         {
-          "id": "catalog",
-          "title": "Audit disk against the registered catalog and bind source, terms, permitted use and digests to consumed datasets.",
-          "verify": "go test -count=1 ./internal/dataset -run '^TestDatasetCatalogBindsSourceTermsAndUse$'",
-          "files": [
-            "internal/dataset",
-            "internal/curation",
-            "internal/runrecord",
-            "cmd/overgodb",
-            "cmd/evaluate"
-          ],
-          "rationale": "Reuse curation roles, source terms and content digests. Stream the catalog audit, count aliases, missing terms, file drift and role-play duplicates. Register the required AMI, LibriSpeech and VidGen sources. Preserve old readers. Inventory existing violations before enabling refusal. Report stale datasets/manifest.json and verify its readers. Deletion or migration remains an owner decision. Unknown rights and explicit prohibitions cannot authorize training."
-        },
-        {
           "id": "overlap",
           "title": "Share text and media overlap checks across curation, MOSS, export and training admission.",
           "verify": "go test -count=1 ./internal/curation -run '^TestReferenceOverlapFindsWrappedAndSharedItems$'",
@@ -36,10 +23,7 @@
             "cmd/evaluate",
             "cmd/train"
           ],
-          "rationale": "Extend reference_overlap.go for cross-source exact, prefix and shared runs, plus decoded item identity for clips, images and audio. Recover 756 MuSR copies. Report recall on planted whitespace and template changes and inspect all WikiText and templated BBH controls before using 13 tokens beyond conversations. Separate validation demos from scored items. Count math, TruthfulQA, QPQA and VidGen collisions per split. Reserve paraphrase matching for labelled pairs.",
-          "depends_on": [
-            "data-isolation/catalog"
-          ]
+          "rationale": "Extend reference_overlap.go for cross-source exact, prefix and shared runs, plus decoded item identity for clips, images and audio. Recover 756 MuSR copies. Report recall on planted whitespace and template changes and inspect all WikiText and templated BBH controls before using 13 tokens beyond conversations. Separate validation demos from scored items. Count math, TruthfulQA, QPQA and VidGen collisions per split. Reserve paraphrase matching for labelled pairs."
         },
         {
           "id": "trainer-overlap-gate",
@@ -77,10 +61,7 @@
             "cmd/evaluate",
             "internal/overgodb"
           ],
-          "rationale": "Use MuSR narrative digests, MMLU-Pro source and question ID, MATH problem identity and shared template or source where needed. Check repeated content and the 559 narratives among 756 MuSR cases. Build MMLU-Pro, BBH and IFEval development views outside the scored tenth without shared groups or demonstrations. Use FamilyView for assignment and preserve readable partition identities and finite confirmation budgets. Verify the first report uses them.",
-          "depends_on": [
-            "data-isolation/catalog"
-          ]
+          "rationale": "Use MuSR narrative digests, MMLU-Pro source and question ID, MATH problem identity and shared template or source where needed. Check repeated content and the 559 narratives among 756 MuSR cases. Build MMLU-Pro, BBH and IFEval development views outside the scored tenth without shared groups or demonstrations. Use FamilyView for assignment and preserve readable partition identities and finite confirmation budgets. Verify the first report uses them."
         },
         {
           "id": "benchmark-mix",
@@ -93,10 +74,7 @@
             "cmd/benchmark",
             "internal/scorecard"
           ],
-          "rationale": "Share the rendering and workload identity across both readers. Pin family, case, template, tokens and sampling parameters. Keep old word-list series separate. Prove equivalent requests and a changed-template miss. Report warm throughput and first-output by family with a matched baseline and sample counts. Avoid changing the historical scorecard series in place.",
-          "depends_on": [
-            "data-isolation/catalog"
-          ]
+          "rationale": "Share the rendering and workload identity across both readers. Pin family, case, template, tokens and sampling parameters. Keep old word-list series separate. Prove equivalent requests and a changed-template miss. Report warm throughput and first-output by family with a matched baseline and sample counts. Avoid changing the historical scorecard series in place."
         },
         {
           "id": "projector-media-memory",
@@ -1046,8 +1024,7 @@
           ],
           "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
           "depends_on": [
-            "research-agent/tools",
-            "data-isolation/catalog"
+            "research-agent/tools"
           ]
         },
         {
@@ -1837,8 +1814,7 @@
           ],
           "rationale": "Add long-recording tasks from LibriSpeech and Marco LongSpeech, digest-pinned, as a subtest, on listen's speaker-attributed words. Grade where a passage is read by equality of the dataset's utterance and speaker ids; how it is read is asked only where LongSpeechQA's emotionQA labels it. Listen calls covering a recording once: its duration over the transcription window, rounded up. Drop questions a no-tools run answers; r clean runs bound a kept question's no-tools pass rate at 1 - falseGain^(1/r), reported.",
           "depends_on": [
-            "research-agent/baseline",
-            "data-isolation/catalog"
+            "research-agent/baseline"
           ]
         },
         {
@@ -1938,10 +1914,7 @@
             "internal/trainingdata",
             "internal/trainingworkflow"
           ],
-          "rationale": "Start with a read-only lookup for the alleged 24 runs. Cite record IDs and verify comparable gains, seeds, membership and order. If unavailable, report the missing evidence and stop the study with no selector or new runs. Otherwise predeclare features and multiplicity control, reconstruct windows and run the exact rank permutation on host with shuffled controls. Require independent confirmation before selection. Vary article count separately from window position.",
-          "depends_on": [
-            "data-isolation/catalog"
-          ]
+          "rationale": "Start with a read-only lookup for the alleged 24 runs. Cite record IDs and verify comparable gains, seeds, membership and order. If unavailable, report the missing evidence and stop the study with no selector or new runs. Otherwise predeclare features and multiplicity control, reconstruct windows and run the exact rank permutation on host with shuffled controls. Require independent confirmation before selection. Vary article count separately from window position."
         },
         {
           "id": "reward-group-report",

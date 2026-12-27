@@ -65,7 +65,7 @@ func readPanelSources(root string, sources []PanelSource) (referenceIngest, map[
 	seen := map[string]bool{}
 	for _, source := range sources {
 		if !fs.ValidPath(source.Path) || source.Path == "." || !dataset.ValidName(source.Path) || seen[source.Path] ||
-			!artifact.ValidHexDigest(source.SHA256) || !dataset.ValidName(source.Terms) || source.Use != "train" && source.Use != sourceUseEval {
+			!artifact.ValidHexDigest(source.SHA256) || !dataset.ValidName(source.Terms) || !dataset.ValidSourceUse(source.Use) {
 			return referenceIngest{}, nil, fmt.Errorf("dataset: invalid or repeated source %q", source.Path)
 		}
 		seen[source.Path] = true

@@ -93,21 +93,9 @@ func registerInventory(
 	totalBytes uint64,
 	declaredModality string,
 ) (RegisteredDataset, error) {
-	files := inventory.Files
-	version, err := NewVersion([]Asset{{Name: "inventory", Artifact: inventory.ID, Records: uint64(len(files))}})
+	version, entry, err := directoryEntry(name, inventory, formats, totalBytes, declaredModality)
 	if err != nil {
 		return RegisteredDataset{}, err
-	}
-	modalities := modalitySet(files)
-	primary, err := primaryModality(strings.TrimSpace(declaredModality), modalities)
-	if err != nil {
-		return RegisteredDataset{}, err
-	}
-	entry := CatalogEntry{
-		Name: name, Dataset: version.ID, Inventory: inventory.ID,
-		StorageKind: "directory", Source: "local",
-		Modality: primary, Modalities: modalities, Formats: formats,
-		Files: uint64(len(files)), Bytes: totalBytes,
 	}
 	catalog, err := replacedCatalog(ctx, repository, entry)
 	if err != nil {
@@ -119,7 +107,7 @@ func registerInventory(
 	}
 	result := RegisteredDataset{
 		Dataset: version.ID, Catalog: catalog.ID,
-		Files: uint64(len(files)), Bytes: totalBytes, Changed: changed,
+		Files: entry.Files, Bytes: totalBytes, Changed: changed,
 	}
 	if !changed {
 		result.Commit, _ = repository.Head()
@@ -131,6 +119,27 @@ func registerInventory(
 	}
 	result.Commit = commit
 	return result, nil
+}
+
+// directoryEntry compiles the same version and catalog facts for registration and read-only previews.
+func directoryEntry(name string, inventory Inventory, formats []string, totalBytes uint64, declaredModality string) (Document, CatalogEntry, error) {
+	files := inventory.Files
+	version, err := NewVersion([]Asset{{Name: "inventory", Artifact: inventory.ID, Records: uint64(len(files))}})
+	if err != nil {
+		return Document{}, CatalogEntry{}, err
+	}
+	modalities := modalitySet(files)
+	primary, err := primaryModality(strings.TrimSpace(declaredModality), modalities)
+	if err != nil {
+		return Document{}, CatalogEntry{}, err
+	}
+	entry := CatalogEntry{
+		Name: name, Dataset: version.ID, Inventory: inventory.ID,
+		StorageKind: "directory", Source: "local",
+		Modality: primary, Modalities: modalities, Formats: formats,
+		Files: uint64(len(files)), Bytes: totalBytes,
+	}
+	return version, entry, nil
 }
 
 // walkDirectoryInventory inventories every file under root, by its path beneath it, its modality, format, size and

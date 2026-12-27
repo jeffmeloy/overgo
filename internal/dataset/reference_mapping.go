@@ -293,6 +293,11 @@ func (source ReferenceSource) read(value any) (ReferenceRecord, error) {
 	}
 	mapped.Notes = notes
 	mapped.Convention = convention.Name
+	return identifyConversation(mapped)
+}
+
+func identifyConversation(mapped ReferenceRecord) (ReferenceRecord, error) {
+	var err error
 	identity := make([]artifact.RecordTurn, len(mapped.Turns))
 	for index, turn := range mapped.Turns {
 		identity[index] = artifact.RecordTurn{Role: turn.Role, Kind: turn.Kind, Text: turn.Text, ToolName: turn.ToolName, ToolCallID: turn.ToolCallID, Payload: turn.Payload}

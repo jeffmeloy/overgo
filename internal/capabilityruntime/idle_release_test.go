@@ -3,6 +3,7 @@ package capabilityruntime
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync/atomic"
 	"testing"
 
@@ -64,9 +65,69 @@ func TestIdleSessionsGiveTheirMemoryBack(t *testing.T) {
 	}
 }
 
+// Register through the same process hook as the video backends. These
+// registry tests are serial and restore only their own registration.
+func registerIdlePart(t *testing.T, occupied bool) *atomic.Bool {
+	t.Helper()
+	var held atomic.Bool
+	held.Store(occupied)
+	idleSessions.Lock()
+	previous := maps.Clone(idleSessions.directors)
+	idleSessions.Unlock()
+	ReleasesIdle(func(context.Context) (int, error) {
+		if held.Swap(false) {
+			return 1, nil
+		}
+		return 0, nil
+	})
+	idleSessions.Lock()
+	defer idleSessions.Unlock()
+	for director := range idleSessions.directors {
+		if _, exists := previous[director]; !exists {
+			t.Cleanup(func() { holdsSessions(director, false) })
+		}
+	}
+	return &held
+}
+
 // Like TestIdleSessionsGiveTheirMemoryBack, this uses the process registry.
 func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 	ctx := t.Context()
+	t.Run("registered holder", func(t *testing.T) {
+		held := registerIdlePart(t, true)
+		reads := 0
+		fit := LoadFit{Device: "cuda:0", Need: 201, Read: func(context.Context) (devicestats.DeviceMemory, error) {
+			reads++
+			free := uint64(100)
+			if held.Load() {
+				free--
+			}
+			return devicestats.DeviceMemory{TotalBytes: 200, FreeBytes: free}, nil
+		}}
+		if n, err := fit.MakeRoom(ctx); err == nil || n != 0 || !held.Load() {
+			t.Fatalf("impossible demand evicted %d: %v", n, err)
+		}
+		fit.Need = 100
+		fit.Device = "cuda:1"
+		if n, err := fit.MakeRoom(ctx); err == nil || n != 0 || !held.Load() {
+			t.Fatalf("wrong card evicted %d: %v", n, err)
+		}
+		fit.Device = "cuda:0"
+		fit.Need = 99
+		if n, err := fit.MakeRoom(ctx); err != nil || n != 0 || !held.Load() {
+			t.Fatalf("an exact fit evicted %d: %v", n, err)
+		}
+		fit.Need = 100
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if n, err := fit.MakeRoom(cancelled); !errors.Is(err, context.Canceled) || n != 0 || !held.Load() {
+			t.Fatalf("cancelled request evicted %d: %v", n, err)
+		}
+		reads = 0
+		if n, err := fit.MakeRoom(ctx); err != nil || n != 1 || held.Load() || reads != 2 {
+			t.Fatalf("released %d after %d reads: %v", n, reads, err)
+		}
+	})
 	const card = "test:0"
 	director := func(name, device string) *ModelSessionDirector[struct{}, countedModel, struct{}] {
 		d := testcheck.Must(NewComponentSessionDirector[countedModel](name, device, 3))(t)
@@ -162,9 +223,9 @@ func TestIdleSessionsMakeRoomInUseOrder(t *testing.T) {
 // survive an incompatible workload or a missing driver reading.
 func TestLoadFitOnlyKeepsTheMeasuredPair(t *testing.T) {
 	ctx := t.Context()
-	key := sessionKey{device: "test:0", policy: "image", recipe: testutil.ArtifactID(t, artifact.KindRecipe, "picture")}
+	key := sessionKey{device: "cuda:0", policy: "image", recipe: testutil.ArtifactID(t, artifact.KindRecipe, "picture")}
 	speech := testutil.ArtifactID(t, artifact.KindRecipe, "speech")
-	for _, change := range []string{"match", "recipe", "peer", "policy", "device", "capacity", "unreadable"} {
+	for _, change := range []string{"match", "holder", "recipe", "peer", "policy", "device", "capacity", "unreadable"} {
 		t.Run(change, func(t *testing.T) {
 			d := testcheck.Must(NewComponentSessionDirector[countedModel]("speech", key.device, 1))(t)
 			t.Cleanup(func() { testcheck.NoError(t, d.Close()) })
@@ -192,8 +253,12 @@ func TestLoadFitOnlyKeepsTheMeasuredPair(t *testing.T) {
 			case "capacity":
 				fit.Total++
 			}
+			held := registerIdlePart(t, change == "holder")
 			testcheck.NoError(t, prepareLoad(WithLoadFit(ctx, fit), key))
-			if (closed.Load() == 0) != (change == "match") || (reads > 0) != (change == "match" || change == "capacity" || change == "unreadable") {
+			if held.Load() {
+				t.Fatal("an unmeasured resident escaped the paired load")
+			}
+			if (closed.Load() == 0) != (change == "match") || (reads > 0) != (change == "match" || change == "peer" || change == "holder" || change == "capacity" || change == "unreadable") {
 				t.Fatalf("released %d sessions after %d driver readings", closed.Load(), reads)
 			}
 		})

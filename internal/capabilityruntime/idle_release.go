@@ -14,6 +14,7 @@ import (
 
 // idleReleaser is a session director that can give back the memory its idle sessions hold.
 type idleReleaser interface {
+	idleFor(string, []idleCandidate) []idleCandidate
 	releaseIdle(context.Context) (int, error)
 }
 
@@ -46,7 +47,7 @@ func (holder *idleHolder) releaseIdle(ctx context.Context) (int, error) {
 	return holder.release(ctx)
 }
 
-// ReleasesIdle adds release to what ReleaseIdleSessions gives back, for the life of the process: a part a model keeps
+// ReleasesIdle registers an auxiliary allocation on CUDA device zero for the life of the process: a part a model keeps
 // on the card beside its sessions and between its requests, as Wan's text encoder, read by every Wan session, kept its
 // context and the card's turn when they closed (card-turn/honest-handover).
 func ReleasesIdle(release func(context.Context) (int, error)) {
@@ -101,8 +102,15 @@ type idleCandidate struct {
 	evict  func(context.Context) (int, error)
 }
 
-type idleCollector interface {
-	idleFor(string, []idleCandidate) []idleCandidate
+// ReleasesIdle owns the auxiliary allocations on CUDA device zero, the
+// device opened by Wan's prompt encoder and Realita's renderer. A hook
+// stays registered when empty. Its release count tells us whether there
+// was a resident. Zero use sorts hooks before every numbered lease.
+func (holder *idleHolder) idleFor(device string, candidates []idleCandidate) []idleCandidate {
+	if device != "cuda:0" {
+		return candidates
+	}
+	return append(candidates, idleCandidate{evict: holder.release})
 }
 
 // MakeRoom takes the complete admission budget (peak, margin and reserve).
@@ -117,60 +125,70 @@ func (fit LoadFit) MakeRoom(ctx context.Context) (int, error) {
 	}
 	idleSessions.Unlock()
 	released := 0
-	if need != 0 {
-		if read == nil || device == "" {
-			return 0, errors.New("capability runtime: missing device memory reader")
-		}
-		var candidates []idleCandidate
+	if need == 0 {
+		var result error
 		for _, director := range directors {
-			if source, ok := director.(idleCollector); ok {
-				candidates = source.idleFor(device, candidates)
-			}
+			closed, err := director.releaseIdle(ctx)
+			released += closed
+			result = errors.Join(result, err)
 		}
-		if fit.Beside.Valid() && (len(candidates) != 1 || candidates[0].recipe != fit.Beside) {
-			return releaseAll(ctx, directors)
-		}
-		slices.SortFunc(candidates, func(a, b idleCandidate) int { return cmp.Compare(a.used, b.used) })
-		for {
-			if err := ctx.Err(); err != nil {
-				return released, err
-			}
-			memory, err := read(ctx)
-			if cause := ctx.Err(); cause != nil {
-				return released, cause
-			}
-			if fit.Beside.Valid() && released == 0 && (err != nil || memory.TotalBytes != fit.Total) {
-				return releaseAll(ctx, directors)
-			}
-			if err != nil {
-				return released, err
-			}
-			if fits, _ := memory.Fits(need); fits {
-				return released, nil
-			}
-			if len(candidates) == 0 || need > memory.TotalBytes || memory.FreeBytes > memory.TotalBytes {
-				return released, errors.New("capability runtime: insufficient measured device memory")
-			}
-			n, err := candidates[0].evict(ctx)
-			released += n
-			if err != nil {
-				return released, err
-			}
-			candidates = candidates[1:]
-		}
+		return released, result
 	}
-	return releaseAll(ctx, directors)
-}
-
-func releaseAll(ctx context.Context, directors []idleReleaser) (int, error) {
-	released := 0
-	var result error
+	if read == nil || device == "" {
+		return 0, errors.New("capability runtime: missing device memory reader")
+	}
+	var candidates []idleCandidate
 	for _, director := range directors {
-		closed, err := director.releaseIdle(ctx)
-		released += closed
-		result = errors.Join(result, err)
+		candidates = director.idleFor(device, candidates)
 	}
-	return released, result
+	slices.SortFunc(candidates, func(a, b idleCandidate) int { return cmp.Compare(a.used, b.used) })
+	paired := fit.Beside.Valid()
+	for {
+		if err := ctx.Err(); err != nil {
+			return released, err
+		}
+		memory, err := read(ctx)
+		if cause := ctx.Err(); cause != nil {
+			return released, cause
+		}
+		if err == nil && (need > memory.TotalBytes || memory.FreeBytes > memory.TotalBytes) {
+			return released, errors.New("capability runtime: insufficient measured device memory")
+		}
+		// A measured pair must rule out even an idle part that fits.
+		// A registered hook precedes all numbered leases. Empty hooks
+		// keep the pair eligible. An actual release disqualifies it.
+		probe := paired && len(candidates) > 0 && candidates[0].used == 0
+		match := len(candidates) == 1 && candidates[0].recipe == fit.Beside
+		if paired && (err != nil || memory.TotalBytes != fit.Total || released != 0 || !probe && !match) {
+			// Recheck only captured leases on this device. A session
+			// borrowed or replaced during the read is no longer idle.
+			var result error
+			for _, candidate := range candidates {
+				if cause := ctx.Err(); cause != nil {
+					return released, errors.Join(result, cause)
+				}
+				n, closeErr := candidate.evict(ctx)
+				released += n
+				result = errors.Join(result, closeErr)
+			}
+			return released, result
+		}
+		if err != nil {
+			return released, err
+		}
+		if fits, _ := memory.Fits(need); fits && !probe {
+			return released, nil
+		}
+		if len(candidates) == 0 {
+			return released, errors.New("capability runtime: insufficient measured device memory")
+		}
+		n, err := candidates[0].evict(ctx)
+		released += n
+		if err != nil {
+			return released, err
+		}
+		candidates = candidates[1:]
+	}
 }
 
 // releaseIdle closes every session no lease holds, as eviction closes one: it is taken out of the director at once and

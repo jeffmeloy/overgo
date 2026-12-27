@@ -1176,6 +1176,8 @@ func TestModels(t *testing.T) {
 		result.Models[0].Details["format"] != "gguf" ||
 		result.Models[0].Details["family"] != "qwen3" ||
 		len(result.Data) != 1 ||
+		result.Data[0].Meta["n_ctx"] != float64(32768) ||
+		result.Data[0].Meta["max_output_tokens"] != float64(testMaxTokens) ||
 		result.Data[0].Meta["n_vocab"] != float64(64) ||
 		result.Data[0].Meta["n_params"] != float64(4000000000) ||
 		result.Data[0].Meta["size"] != float64(4200000000) ||

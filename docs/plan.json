@@ -127,17 +127,6 @@
       "title": "Check a running Overgo server and configure coding agents without replacing existing settings.",
       "steps": [
         {
-          "id": "check",
-          "title": "Probe served context and structured tool use for Claude Code, opencode and Codex.",
-          "verify": "go test -count=1 ./cmd/server -run '^TestServerCheck$'",
-          "files": [
-            "cmd/server",
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Use native Go. Read the live model ID, served context and output cap. Distinguish published limits from client needs. Exercise forced tool selection, a result round trip and a choice among plausible tools through the actual OpenAI and Anthropic protocols. Limit total probe time. Test with httptest including missing endpoints, invalid argument shapes, prose in place of calls and insufficient context. Run no suggested command."
-        },
-        {
           "id": "connect",
           "title": "Preview, apply and undo local agent configuration against the advertised server.",
           "verify": "go test -count=1 ./cmd/server -run '^TestServerConnect$'",
@@ -145,10 +134,7 @@
             "cmd/server",
             "internal/apimanifest"
           ],
-          "rationale": "Share check discovery. Preview by default and require explicit write and destination before modifying any agent settings. Preserve unrelated values, permissions and exact previous bytes. Never print credentials. Undo offline, including removal of a file created by connect, and refuse if either the update or its backup changed. Verify each agent with temporary files only.",
-          "depends_on": [
-            "agent-connect/check"
-          ]
+          "rationale": "Share check discovery. Preview by default and require explicit write and destination before modifying any agent settings. Preserve unrelated values, permissions and exact previous bytes. Never print credentials. Undo offline, including removal of a file created by connect, and refuse if either the update or its backup changed. Verify each agent with temporary files only."
         }
       ]
     },

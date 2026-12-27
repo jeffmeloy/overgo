@@ -80,13 +80,16 @@ func rewardTrainer(path, store string) func(context.Context, trainingworkflow.Re
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "check" {
+		return runAgentCommand(os.Args[1:], os.Stdout)
+	}
 	var o serverCommand
 	o.flags()
 	clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.localFlags, o.workspaceFlags)
 	flag.Parse()
 	o.explicit = clioptions.ExplicitOverrides(flag.CommandLine)
 	if flag.NArg() != 1 {
-		return errors.New("usage: server [options] <model-reference>")
+		return errors.New("usage: server [options] <model-reference> | server check -budget duration [options]")
 	}
 	if err := o.checkAccess(); err != nil {
 		return err
@@ -94,6 +97,11 @@ func run() error {
 	ctx, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	return o.start(ctx, flag.Arg(0))
+}
+
+// One operator budget covers discovery and all turns, including response reads.
+func probeContext(ctx context.Context, budget time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, budget, errors.New("server probe exhausted -budget"))
 }
 
 // serverCommand holds the startup flags and the local workspaces used by its handler.
@@ -177,21 +185,30 @@ func (o *serverCommand) checkAccess() error {
 		}
 		o.transcriptionPolicy = &policy
 	}
-	o.apiKey = strings.TrimSpace(os.Getenv("OVERGO_API_KEY"))
-	if o.apiKeyFile != "" {
-		data, readErr := os.ReadFile(o.apiKeyFile)
-		if readErr != nil {
-			return fmt.Errorf("read API key: %w", readErr)
-		}
-		o.apiKey = strings.TrimSpace(string(data))
-		if o.apiKey == "" {
-			return errors.New("API key file is empty")
-		}
+	var err error
+	o.apiKey, err = serverKey(o.apiKeyFile)
+	if err != nil {
+		return err
 	}
 	if err := clioptions.RequireLoopbackWithoutCredential(o.address, o.apiKey); err != nil {
 		return fmt.Errorf("%w (set -api-key-file or OVERGO_API_KEY)", err)
 	}
 	return nil
+}
+
+func serverKey(path string) (string, error) {
+	if path != "" {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return "", fmt.Errorf("read API key: %w", readErr)
+		}
+		key := strings.TrimSpace(string(data))
+		if key == "" {
+			return "", errors.New("API key file is empty")
+		}
+		return key, nil
+	}
+	return strings.TrimSpace(os.Getenv("OVERGO_API_KEY")), nil
 }
 
 // start resolves all serving modes through the same read-only store.

@@ -1,5 +1,5 @@
 {
-  "campaign": "Complete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Keep all unfinished work in priority order. Move blocked work lower and continue independent Go work while the GPU is busy. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Media Studio in Overgo with BookStudio as one of its workspaces, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. The first usable release ends with studio-audio/round-trip. Keep independent host work moving when a model is unavailable. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Use saved projects until then. Keep independent work ahead of conditional studies. Correct layer diagnostics first. Share reference records, paired verdicts and request state before optimizing current models. Keep Studio qualification and the writer handoff ahead of new model trials. Start with Dory2.0 4B Q8_0, then Muse Glimmer 1.5 30B Q6_K. Use concepts only from glimmer-forge 3349606, LatentPort 45d1c54, DR-Tulu2 9ef5fd0 and live-weights 89f190c. Serve through profiles in native Go and CUDA. Use external builds only as pinned offline references. Verify licenses, source revisions and digests before staging models or datasets. Verify proposed sizes, architecture and defaults against the pinned assets. Share one draft interface and reuse existing kernels. Bind reference bounds before comparison. For float stages use twice the reference card-to-host distance, and require the reference token where its lead exceeds twice the logit bound. Print SignPower before exposure and use exact grouped paired comparisons. Interleave five speed rounds. For concurrency require each gain to exceed consecutive control spread. Never open the sealed second wave. A negative or stopped required win leaves its dependents blocked. Continue independent steps. Train last, one pass per training item, only after a measured gap and the relevant wins. Keep the 4B to 9B bridge and 27B adapter contingent on their first wins.",
+  "campaign": "Astra and Neon consolidation for Overgo 069bc75fe, 2026-12-27. Restore correct GPU reclamation and current verification first. Reduce time from edit to a trustworthy verdict while preserving behavior, coverage, peak memory limits and owner authority. In the seven days ending with that landing, 614 of 855 commit attempts landed. Successful attempts took a median 93.8 seconds. Landed attempts spent 22,426 seconds in host tests, 17,947 in lanes and 17,412 in step verification. Recompute from landing_waits on adoption. Compare matched changes, cache state, environment and actual failures. Track median and p90 latency, refusals by cause, elapsed and repeated GPU hours, outstanding check time, oldest uncovered change and distinct judged candidates. Seek a sustained reduction in outstanding work. Never sum overlapping savings estimates.\n\nUse one queue. Check standing and actual due work before any long comparison. Preserve verified per-test credit across commits. A yielded, skipped or unbuilt check earns no new credit. Run the cheapest check that reproduces the defect first. Use existing lanes for required retests. Keep checks that decide a landing on its critical path. A real failure takes precedence over new work. Continue disjoint host work during GPU holds, external handoffs and data collection. Start the 4B work with host-generated tasks and cheap controls. Run expensive repair screens only after a new candidate has evidence. Use saved projects until the tested writer handoff is committed. Do not open reserved repair data or start training on the strength of a recommendation.\n\nUse the five lenses from docs/sqa.md when choosing implementation. Reproduce the fault, find sibling cases and fix the common cause. Verify the real reader against its producer, including a failing control. Measure host and device peaks. Prefer bounded streaming, shared operations and independent reference calculations. Consolidate related cases into package-local Go subtests, use the native cache, race checks for concurrent paths, deterministic clocks and benchmarks with allocation counts. Batch changes that invalidate many checks. Report what was removed, time saved and repeat failures. Automate manual recovery in the existing tool. Use measured values in the scorecard instead of timing assertions. Calibrate on recorded inputs and audit existing violations before tightening any rule. Stop speculative changes that do not pay for their cost.\n\nComplete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Media Studio in Overgo with BookStudio as one of its workspaces, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. Retain studio-audio/round-trip as the original first-release milestone. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Keep independent work ahead of conditional studies. Correct layer diagnostics before model trials. Share reference records, paired verdicts and request state before optimizing current models. Keep Studio qualification and the writer handoff ahead of new model trials. Start with Dory2.0 4B Q8_0, then Muse Glimmer 1.5 30B Q6_K. Use concepts only from glimmer-forge 3349606, LatentPort 45d1c54, DR-Tulu2 9ef5fd0 and live-weights 89f190c. Serve through profiles in native Go and CUDA. Use external builds only as pinned offline references. Verify licenses, source revisions and digests before staging models or datasets. Verify proposed sizes, architecture and defaults against the pinned assets. Share one draft interface and reuse existing kernels. Bind reference bounds before comparison. For float stages use twice the reference card-to-host distance, and require the reference token where its lead exceeds twice the logit bound. Print SignPower before exposure and use exact grouped paired comparisons. Interleave five speed rounds. For concurrency require each gain to exceed consecutive control spread. Never open the sealed second wave under the current scope. The 58 confirmation cases are that wave. Only an explicit owner scope change after a qualifying audit can release repair-advice/confirm. Keep wave 3 reserved. A negative or stopped required win leaves its dependents blocked. Continue independent steps. Train last, one pass per training item, only after a measured gap and the relevant wins. Keep the 4B to 9B bridge and 27B adapter contingent on their first wins.",
   "baseline": {
     "commit": "c6cc70b98",
     "production": 2801053,
@@ -8,13 +8,514 @@
   },
   "items": [
     {
+      "id": "coverage-recovery",
+      "title": "Correct GPU memory admission and establish trustworthy lane status before spending more GPU hours.",
+      "steps": [
+        {
+          "id": "idle-holders",
+          "title": "Count idle Wan and Realita allocations when deciding what can stay on the GPU.",
+          "verify": "go test -count=1 ./internal/capabilityruntime -run '^TestIdleSessionsMakeRoomInUseOrder$' && go test -count=1 ./internal/capabilityruntime -run '^TestLoadFitOnlyKeepsTheMeasuredPair$' && go test -count=1 -tags=modeltest ./internal/server -run '^TestAlternatingMediaResidency$'",
+          "files": [
+            "internal/capabilityruntime",
+            "internal/latentvideo",
+            "internal/server"
+          ],
+          "rationale": "SQA-1058. Reproduce on host with a ReleasesIdle holder. Cover every registration in MakeRoom. Distinguish an empty hook from occupied same-device state. An unknown neighbor disqualifies the measured pair. Reclaim idle holders under pressure and reread memory. Protect active leases, cancellation, other devices and impossible requests. Prove both regressions on the prior API before rerunning the paired GPU trial. Check exact outputs, loads, peak, retained bytes and all five gains."
+        },
+        {
+          "id": "accounting",
+          "title": "Reconcile the interrupted sweep with actual coverage and start measuring avoidable waits.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestAYieldKeepsTheLanesLastPass$' && go test -count=1 ./internal/landing -run '^TestDueReasonsAndDeviceHoldsReconcile$' && go test -count=1 ./internal/landing -run '^TestBrowserProcessWallSeparatesTestTime$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "internal/processcontrol",
+            "internal/lanerunner",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/webuilane"
+          ],
+          "rationale": "SQA-1054. Resume the yielded sweep on the corrected tree through loop -lanes-revive when eligible. Read actual lane and test records. Show last complete revision, current due cause, skips and unknowns for models, models-host, CUDA and model-journey. Reconcile holds, yields and crashed processes without double counting. Attribute reruns and refusals to change, setup, environment, prior failure or automation. Start timing browser startup, coverage and test wall. Report one next action."
+        }
+      ]
+    },
+    {
+      "id": "commit-pace",
+      "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
+      "steps": [
+        {
+          "id": "host-scratch",
+          "title": "Compare the same uncached host tests on disk and in bounded memory before changing the gate temporary directory.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestHostScratchHonorsSpaceCleanupAndFallback$' && go test -count=1 ./internal/landing -run '^TestGateSweepPreservesLiveScratch$'",
+          "files": [
+            "internal/landing",
+            "internal/processcontrol",
+            "cmd/loop"
+          ],
+          "rationale": "Interleave equivalent uncached host stages on disk and bounded memory. Isolate fsync from compile and cache effects using validate, audioparity, hfconvert, speechrecognition and trainingworkflow with repoanalysis as a read control. Compare peak bytes and wall. Require the same packages, cases, results and warm cache hits. If faster, use existing cleanup outside the /tmp quota. Test low space, concurrent users, interruption and disk selection before launch. Keep durability cases on disk."
+        },
+        {
+          "id": "playback-clock",
+          "title": "Keep avatar playback correctness deterministic and publish observed delivery rate and lateness separately.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserAvatarPlaybackClock$' && go test -count=1 ./internal/server -run '^TestAvatarPlaybackDeadlines$'",
+          "files": [
+            "internal/server",
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "Exercise the browser, HTTP and Web Audio path. Retain exact frame order, unique pixels, PCM grid, cancellation, restart, burst and bounded backlog checks. Inject late, missing and repeated frames on a controlled clock. Record live FPS and deadlines with workload and environment in the scorecard. Keep the real 24 fps qualification for live use. Compare unchanged-tree refusals under host load."
+        },
+        {
+          "id": "early-findings",
+          "title": "Report all independent rule violations together and surface expensive Go test refusals sooner.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestGateReportsIndependentFindingsOnce$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis",
+            "cmd/loop"
+          ],
+          "rationale": "Classify refusals from the actual failed stage. Return all independent rules findings once via the dry-run collector. Put repoanalysis ahead of ./... on the same go test command, preserving caching and package coverage. Plant two violations plus a later failure. Compare time to first actionable error, repeat refusals and successful wall. Preserve first cause and give one recovery action. Reproduce unrelated failures on the unchanged base before attributing them."
+        },
+        {
+          "id": "readme-input",
+          "title": "Move the live README marker count into the suite already reading it and preserve generated table verification.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadmeScorecardMarkersAreUnique$' && go test -count=1 ./cmd/validate -run '^TestTheReadmesServedModelsAreTheScorecards$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd/validate"
+          ],
+          "rationale": "Keep generation, stale value and round-trip tests on temporary files in cmd/validate. Move only the live marker count to repoanalysis and remove the README input from validate once no live reader remains. Plant missing and duplicate markers. Replay a README-only diff to prove validate stays cached and the marker check still runs."
+        }
+      ]
+    },
+    {
+      "id": "verification-pace",
+      "title": "Resume eligible background work and measure distinct trial outcomes through existing records.",
+      "steps": [
+        {
+          "id": "revive",
+          "title": "Resume due verification once on an eligible GPU release and prove a complete pass.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestDueLanesResumeOnceOnRelease$' && go test -count=1 ./cmd/loop -run '^TestYieldedLaneIsNeitherCreditedNorMarkedComplete$' && go test -count=1 ./internal/landing -run '^TestALandingRunsNoCycleLane$'",
+          "depends_on": [
+            "coverage-recovery/accounting"
+          ],
+          "files": [
+            "cmd/loop",
+            "internal/landing",
+            "internal/processcontrol",
+            "internal/plan",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-1054. Reuse the lane runner and existing locks. Coalesce releases with due work after a non-test holder exits. Respect pauses, active user work, foreground priority and cancellation. Never launch on every commit. Test a stale holder, duplicate notification, interruption and restart. Credit only completed tests with unchanged inputs. Confirm on the next full four-lane receipt and fill missing timings. Compare repeat share and user waits on matched work before enabling automation."
+        },
+        {
+          "id": "trial-outcomes",
+          "title": "Count positive, negative and stopped trials by day and item, including experiments without a required win.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTrialOutcomesSurviveRetryAndReordering$' && go test -count=1 ./internal/landing -run '^TestLandingTrialOutcome$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan",
+            "internal/runrecord"
+          ],
+          "rationale": "Use existing Trial-Result and status.json. Count attempts, distinct judged candidates, outcomes and GPU cost by day and item. Preserve required-win semantics and show missing historical evidence as unknown. Derive status from actual landings, including a repeated landing, an ordinary negative and a stopped prerequisite. Put file-list and result guidance in dispatch. Keep the measured outcome in the commit and store. No second ledger or store scan on each status read."
+        }
+      ]
+    },
+    {
+      "id": "model-test-cost",
+      "title": "Shorten the expensive Wan and MOSS tests while retaining every distinct failure witness.",
+      "steps": [
+        {
+          "id": "wan",
+          "title": "Share equivalent Wan trajectories and avoid repeating latent coverage in served clip checks.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanInPAndGuidanceFloors$' && go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$' && go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestFrozenLatentVideoGeneration$' && go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestWanServedClipModes$'",
+          "depends_on": [
+            "coverage-recovery/accounting",
+            "coverage-recovery/idle-holders"
+          ],
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability"
+          ],
+          "rationale": "SQA-1054. Use the corrected sweep as control. Time loads, trajectories and assertions separately. Share only identical Wan2.1 inputs across attention and frozen generation. Reuse UMT5 and VAE setup for picture, depth and camera requests. Retain full-size witnesses, perturbations, memory pressure and resident transitions. Prove bad outputs still fail in each branch. Compare actual GPU wall, peak and per-case reach. A shared load alone earns no speed claim."
+        },
+        {
+          "id": "moss",
+          "title": "Share a warm MOSS fixture across compatible refinement, generation and SFT checks and measure the full pass.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestMOSSGenerationCheckpoint$' && go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestServedMossCompletesEveryUltraSection$'",
+          "depends_on": [
+            "coverage-recovery/accounting",
+            "coverage-recovery/idle-holders"
+          ],
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "SQA-1054. Match checkpoint, precision, graph and seed before sharing warm fixtures. Preserve cold-load proof, independent Ultra, rotary, joint, denoiser, encoder and decoder references. Keep subtests local and prove reset and order invariance with a corrupted intermediate. Compare GPU seconds, peak bytes, loads and credited checks against the corrected sweep. Rank remaining long tests by repeated work per distinct fault caught."
+        }
+      ]
+    },
+    {
+      "id": "verification-scope",
+      "title": "Reduce unnecessary invalidation and evaluation waits only after proving that every affected failure is still caught.",
+      "steps": [
+        {
+          "id": "registry-reach",
+          "title": "Reduce broad invalidation from catalog construction and changed test files with replay against full discovery.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRegistryAndTestEditsRetainEveryAffectedCase$'",
+          "depends_on": [
+            "coverage-recovery/accounting"
+          ],
+          "files": [
+            "internal/landing",
+            "internal/modelrecipe",
+            "internal/server",
+            "internal/apimanifest",
+            "cmd/evaluate",
+            "cmd/validate"
+          ],
+          "rationale": "Replay changes to mustCatalog, newStudio, API Catalog and cmd/evaluate tests against full discovery. One catalog edit made 7,265 seconds due in the pace review. Include shared setup, sync.OnceValue, dynamic registration, test helpers, changed data, deletions and stale maps. Inject failures and require every affected case. Use the full affected package if reach is uncertain. Compare due seconds, peak memory and status cost. Avoid go list in status and broad shared test helpers."
+        },
+        {
+          "id": "scoped-admission",
+          "title": "Let evaluation and training proceed when every check relevant to the command is current and passing.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCommandAdmissionMatchesFullSweep$' && go test -count=1 ./cmd/loop -run '^TestTrainAttemptRequiresCurrentEvidence$' && go test -count=1 ./cmd/evaluate -run '^TestEvaluationRequiresCurrentEvidence$'",
+          "depends_on": [
+            "coverage-recovery/accounting",
+            "verification-scope/registry-reach",
+            "verification-pace/revive"
+          ],
+          "files": [
+            "internal/landing",
+            "cmd/evaluate",
+            "cmd/loop",
+            "cmd/validate",
+            "internal/plan"
+          ],
+          "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved."
+        }
+      ]
+    },
+    {
+      "id": "browser-and-host-pace",
+      "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
+      "steps": [
+        {
+          "id": "browser-cost",
+          "title": "Measure browser discovery, startup, coverage and test time separately and remove the largest repeated cost.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestBrowserReachReuseMatchesFreshSelection$'",
+          "files": [
+            "internal/landing",
+            "internal/lanerunner",
+            "internal/webuilane",
+            "cmd/validate"
+          ],
+          "rationale": "Use actual process and test timings from coverage recovery while other work proceeds. Remove the largest measured startup or coverage cost. Compare selected cases, failures and per-test reach with fresh capture on historical diffs. Invalidate changed branches, shared setup, missing or stale inputs. Isolate sync.OnceValue initialization across tests. Run every due case. Compare small and full stage walls and memory. Avoid another runner.",
+          "depends_on": [
+            "coverage-recovery/accounting"
+          ]
+        },
+        {
+          "id": "overlap",
+          "title": "Run independent host and browser checks concurrently when the measured critical path improves.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestConcurrentGateMatchesSerialVerdicts$'",
+          "depends_on": [
+            "commit-pace/playback-clock",
+            "browser-and-host-pace/browser-cost",
+            "commit-pace/host-scratch"
+          ],
+          "files": [
+            "internal/landing",
+            "internal/lanerunner",
+            "internal/webuilane"
+          ],
+          "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure."
+        },
+        {
+          "id": "parallel-host",
+          "title": "Parallelize independent slow host tests after isolating process-wide settings and shared state.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestSuitesRunInParallel$' && go test -count=1 ./internal/landing -run '^TestParallelGateFixturesAreIsolated$'",
+          "depends_on": [
+            "commit-pace/host-scratch"
+          ],
+          "files": [
+            "internal/landing",
+            "cmd/evaluate",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Remeasure after scratch changes. Price slow serial landing cases first. Pass configuration directly where t.Setenv prevents isolation. Use t.Parallel, t.TempDir, t.Cleanup and testing/synctest for independent host cases and deterministic lease tests. Keep truly shared state serial. Compare shuffled and race runs under real contention. Extend the existing suite. Change evaluate only if its host wall still matters."
+        },
+        {
+          "id": "whole-tree",
+          "title": "Replay whole-tree checks only when every relevant input is unchanged and prove equivalence.",
+          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestReachInvariants$'",
+          "depends_on": [
+            "browser-and-host-pace/overlap",
+            "verification-scope/registry-reach"
+          ],
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "Measure ReachInvariants, restoration, unrelated-commit reuse and diffusion credit on matching trees. Narrow only with full replay agreement on affected packages, generated files, data, build flags, toolchain, shared helpers and stale maps. Prove planted failures still fail. Keep broad execution on uncertainty. Rely on Go cache inputs for simple file readers. Keep mechanical checks in landing and test behavior at the consumer elsewhere."
+        },
+        {
+          "id": "validation-width",
+          "title": "Reduce validate rebuilds only if lane scheduling still dominates after scratch and README fixes.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestLaneSelectionUsesSharedScheduling$'",
+          "depends_on": [
+            "commit-pace/readme-input",
+            "commit-pace/host-scratch",
+            "verification-scope/registry-reach"
+          ],
+          "files": [
+            "internal/landing",
+            "cmd/validate",
+            "internal/lanerunner"
+          ],
+          "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers."
+        }
+      ]
+    },
+    {
+      "id": "data-isolation",
+      "title": "Trace training inputs to permitted sources and reject overlap with scored cases on every route.",
+      "steps": [
+        {
+          "id": "catalog",
+          "title": "Audit disk against the registered catalog and bind source, terms, permitted use and digests to consumed datasets.",
+          "verify": "go test -count=1 ./internal/dataset -run '^TestDatasetCatalogBindsSourceTermsAndUse$'",
+          "files": [
+            "internal/dataset",
+            "internal/curation",
+            "internal/runrecord",
+            "cmd/overgodb",
+            "cmd/evaluate"
+          ],
+          "rationale": "Reuse curation roles, source terms and content digests. Stream the catalog audit, count aliases, missing terms, file drift and role-play duplicates. Register the required AMI, LibriSpeech and VidGen sources. Preserve old readers. Inventory existing violations before enabling refusal. Report stale datasets/manifest.json and verify its readers. Deletion or migration remains an owner decision. Unknown rights and explicit prohibitions cannot authorize training."
+        },
+        {
+          "id": "overlap",
+          "title": "Share text and media overlap checks across curation, MOSS, export and training admission.",
+          "verify": "go test -count=1 ./internal/curation -run '^TestReferenceOverlapFindsWrappedAndSharedItems$'",
+          "depends_on": [
+            "data-isolation/catalog"
+          ],
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "internal/export",
+            "internal/mosstrain",
+            "cmd/evaluate",
+            "cmd/train"
+          ],
+          "rationale": "Extend reference_overlap.go for cross-source exact, prefix and shared runs, plus decoded item identity for clips, images and audio. Recover 756 MuSR copies. Report recall on planted whitespace and template changes and inspect all WikiText and templated BBH controls before using 13 tokens beyond conversations. Separate validation demos from scored items. Count math, TruthfulQA, QPQA and VidGen collisions per split. Reserve paraphrase matching for labelled pairs."
+        },
+        {
+          "id": "trainer-overlap-gate",
+          "title": "Refuse untraceable, disallowed and overlapping training inputs before optimization on every route.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainerRefusesHeldOutOverlap$' && go test -count=1 ./cmd/train -run '^TestEveryTrainingRouteChecksInputUse$' && go test -count=1 ./internal/trainingworkflow -run '^TestHeldoutRunTrainsOnlyOnTrainingRecords$'",
+          "depends_on": [
+            "data-isolation/overlap"
+          ],
+          "files": [
+            "internal/trainingworkflow",
+            "cmd/train",
+            "internal/runrecord",
+            "internal/trainingdata",
+            "internal/dataset",
+            "internal/curation",
+            "cmd/loop",
+            "cmd/evaluate"
+          ],
+          "rationale": "Bind selected items and actual reads to fresh and resumed runs. Include objective checkpoint and resume IDs, raw paths, DiT clips and LibriSpeech. Enforce at ResolveSessionAuthority and cover encoder-bridge separately. Audit all routes with actual records, then require refusal before updates on missing proof, changed inputs, forbidden use or overlap. Report shared counts beside verdicts. Check clean, tampered and resumed inputs. No claims about pretraining."
+        }
+      ]
+    },
+    {
+      "id": "data-measurement-inputs",
+      "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
+      "steps": [
+        {
+          "id": "evidence-units",
+          "title": "Separate independent content units from report groups and expose disjoint development views to the first evaluator.",
+          "verify": "go test -count=1 ./internal/dataset -run '^TestSuiteEvidenceUnitsAndSplitVocabulary$' && go test -count=1 ./internal/evaluation -run '^TestDevelopmentReportsCountIndependentUnits$'",
+          "depends_on": [
+            "data-isolation/catalog"
+          ],
+          "files": [
+            "internal/dataset",
+            "internal/runrecord",
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/overgodb"
+          ],
+          "rationale": "Use MuSR narrative digests, MMLU-Pro source and question ID, MATH problem identity and shared template or source where needed. Check repeated content and the 559 narratives among 756 MuSR cases. Build MMLU-Pro, BBH and IFEval development views outside the scored tenth without shared groups or demonstrations. Use FamilyView for assignment and preserve readable partition identities and finite confirmation budgets. Verify the first report uses them."
+        },
+        {
+          "id": "benchmark-mix",
+          "title": "Use the same registered family requests and template rendering for recipe throughput and benchmarks.",
+          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestBenchmarkAndRecipeUseRegisteredFamilyMix$' && go test -count=1 ./cmd/recipe -run '^TestRecipeThroughputUsesRenderedMix$'",
+          "depends_on": [
+            "data-isolation/catalog"
+          ],
+          "files": [
+            "internal/benchmarkrecord",
+            "internal/dataset",
+            "cmd/recipe",
+            "cmd/benchmark",
+            "internal/scorecard"
+          ],
+          "rationale": "Share the rendering and workload identity across both readers. Pin family, case, template, tokens and sampling parameters. Keep old word-list series separate. Prove equivalent requests and a changed-template miss. Report warm throughput and first-output by family with a matched baseline and sample counts. Avoid changing the historical scorecard series in place."
+        },
+        {
+          "id": "projector-media-memory",
+          "title": "Share the server media limit with the picture cache and qualify clip and audio tower reuse separately.",
+          "verify": "go test -count=1 ./internal/projector -run '^TestProjectorMediaMemoryBoundMatchesServerLimit$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestProjectedTurnAgainstCold$'",
+          "files": [
+            "internal/projector",
+            "internal/media",
+            "internal/server",
+            "cmd/evaluate"
+          ],
+          "rationale": "56b5d9ecc reuses prompt state but still projects media. Derive picture capacity from the shared media limit. Test consecutive repeats up to that limit, eviction, cancellation, changed pixels and pressure. Price retained bytes, tower, prefill and decode on exact and changed requests. Qualify audio and clips separately only on measured total gain and cold-equivalent answers. Bind model and preprocessing identity. Avoid duplicated buffers."
+        },
+        {
+          "id": "lossy-passages",
+          "title": "Freeze disjoint teacher-forced code, reasoning and math passages for the two lossy serving comparisons.",
+          "verify": "go test -count=1 ./internal/dataset -run '^TestLossyServingPassagesPinAndIsolate$'",
+          "depends_on": [
+            "data-isolation/overlap",
+            "data-measurement-inputs/evidence-units"
+          ],
+          "files": [
+            "internal/dataset",
+            "internal/curation",
+            "internal/evaluation",
+            "internal/inference",
+            "cmd/evaluate"
+          ],
+          "rationale": "Sample only comparison or audit shares with proven terms, provenance and no suite overlap. Exclude role play, prompt-only LongWriter and unverified sources. Pin render, tokenizer, passage, split and source digests. Check determinism, changed content and injected leaks. Both model readers score their reference twice, report variation and per-kind deltas without an invented cutoff. Defer importance matrices until a native lower-bit writer has demonstrated need."
+        }
+      ]
+    },
+    {
+      "id": "measurement-coverage",
+      "title": "Explain regressions and track memory, held quality and training retention.",
+      "steps": [
+        {
+          "id": "decline",
+          "title": "Narrow a scorecard decline to the commits that reached its request.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestDeclineUsesMatchedReach$'",
+          "files": [
+            "internal/scorecard",
+            "internal/landing",
+            "cmd/validate"
+          ],
+          "rationale": "Reuse reach records with matched requests, environment and observed spread. Distinguish first measured bad revision, implicated range, verified single cause and unknown. Test concurrent edits and a driver change. Never assign causality solely by proximity."
+        },
+        {
+          "id": "host-peak",
+          "title": "Report peak host memory separately from card memory.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestPeakHostMemoryUsesComparableRuns$'",
+          "files": [
+            "internal/scorecard",
+            "internal/processmeasure",
+            "internal/runrecord",
+            "cmd/validate"
+          ],
+          "rationale": "Bind peak host memory to process scope, child accounting, units, platform, request and sampling method. Test an omitted value as unknown, an actual measured peak and a change of method. Preserve prior scorecard series and gap behavior."
+        },
+        {
+          "id": "video",
+          "title": "Add held quality readings for conditioned video, H3 and Drama 3.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldConditionedVideoQuality$'",
+          "files": [
+            "internal/scorecard",
+            "internal/evaluation",
+            "cmd/evaluate",
+            "cmd/validate"
+          ],
+          "rationale": "Use separate frozen consented clips by family and task, include wrong conditioning and unchanged controls. Record denominators, failures, evidence digests, identity, motion, continuity and alignment where relevant. Reuse rendered fixtures. Keep unsupported combinations explicit."
+        },
+        {
+          "id": "retention",
+          "title": "Compare each trained model against its base on every shared suite.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRetentionPairsCheckpointWithBase$'",
+          "files": [
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "cmd/train",
+            "internal/scorecard"
+          ],
+          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy. Separate independent units from report groups and include overlap counts or unknown for legacy runs.",
+          "depends_on": [
+            "data-measurement-inputs/evidence-units"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "layer-reading",
+      "title": "Read what each layer holds, inside Overgo's own process.",
+      "steps": [
+        {
+          "id": "layer-compare",
+          "title": "Name the first stage where two arms differ, through the shared comparison.",
+          "verify": "go test -count=1 ./internal/parity -run '^TestFirstDifferingStageIsNamed$' && go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
+          "files": [
+            "internal/evaluation",
+            "internal/parity"
+          ],
+          "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible."
+        },
+        {
+          "id": "readout",
+          "title": "Rank the emitted token at every layer through the model's own output head.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestLayerReadoutRanksTheEmittedToken$' && go test -count=1 ./internal/server -run '^TestAnalyzeStatesReportsLayerReadout$'",
+          "files": [
+            "internal/inference",
+            "internal/server",
+            "internal/apimanifest"
+          ],
+          "rationale": "Per layer and token, record rank and log-probability the output head gives the emitted token, from served-graph taps. Gated-hyper taps are stream means (layer_input_capture.go:154); the head reads a learned mix of streams, so tap streams and apply it. That it reads earlier layers is an assumption: report the share of positions where a layer's top token equals the output, beside the same from another position's state; show only layers above that. Looped models: name the pass. Add it to /analyze/states."
+        },
+        {
+          "id": "route-record",
+          "title": "Write out the per-token expert routes the verify window already holds.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestRouteRecordKeepsCommittedTokens$'",
+          "files": [
+            "internal/inference",
+            "internal/runrecord",
+            "internal/modeldevice"
+          ],
+          "rationale": "For models served through the Strata round, the tier holds per-layer, per-token route ids for the window being verified and discards them after counting the committed tokens (strata_round_tier.go:91-116). It holds no weights, which runrecord.MoERouterObservation requires (moe_router_observation.go:83): write a record of ids only, on request, per committed token and layer. Outputs are bit-identical with recording on and off; its size per token is stated from the counts. One consumer: edit-evidence/self-edit."
+        },
+        {
+          "id": "indexer-mass",
+          "title": "Test whether the sparse-attention indexer's chosen blocks change the next-token distribution less than blocks chosen by recency.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestIndexerSelectionAgainstDenseAttention$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/model",
+            "internal/inference"
+          ],
+          "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test."
+        }
+      ]
+    },
+    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
           "id": "packed-rows",
           "title": "Pack concurrent rows of different pasts on cell runners.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^packed-rows$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedCellRowsAgainstBranches$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^packed-rows$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedCellRowsAgainstBranches$'",
           "requires_win": true,
           "files": [
             "internal/tensor",
@@ -54,7 +555,7 @@
         {
           "id": "shared-prefix",
           "title": "Admit the prompt cache and one shared read of a common prefix on the concurrent path.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestHermeticCUDAContinuousSharedPrefix$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSharedPrefixAgainstSeparateReads$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestHermeticCUDAContinuousSharedPrefix$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSharedPrefixAgainstSeparateReads$'",
           "requires_win": true,
           "files": [
             "internal/inference",
@@ -72,7 +573,7 @@
         {
           "id": "panel-width",
           "title": "Send a panel's independent attempts at the width its worker's recipe records.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestPanelAttemptsAtWidthKeepSequentialOrder$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPanelAtWidthReproducesSequentialOutputs$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestPanelAttemptsAtWidthKeepSequentialOrder$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPanelAtWidthReproducesSequentialOutputs$'",
           "files": [
             "cmd/evaluate",
             "internal/evaluation"
@@ -169,6 +670,220 @@
       ]
     },
     {
+      "id": "response-evidence",
+      "title": "Make request budgets and token probabilities accurate on each supported route.",
+      "steps": [
+        {
+          "id": "reasoning-budget",
+          "title": "Honor a per-request reasoning token limit and reject unsupported combinations.",
+          "verify": "go test -count=1 ./internal/server -run '^TestReasoningBudgetIsEnforcedOrRefused$' && go test -count=1 -tags=cudatest ./internal/inference -run '^TestReasoningLimitAcrossDecodePaths$'",
+          "files": [
+            "internal/server",
+            "internal/modelapi",
+            "internal/inference",
+            "internal/strataspec"
+          ],
+          "rationale": "Stop silently accepting Anthropic thinking.budget_tokens. Share one option and token counter, including streaming, multi-token closing markers, drafts and batch boundaries. Check finite total limits, exact reasoning end, answer space, cancellation and disabled thinking. Refuse unsupported modes before generation."
+        },
+        {
+          "id": "logprobs",
+          "title": "Serve sampled token probabilities and alternatives on OpenAI routes.",
+          "verify": "go test -count=1 ./internal/server -run '^TestOpenAITokenProbabilitiesAcrossRoutes$'",
+          "files": [
+            "internal/server",
+            "internal/modelapi",
+            "internal/inference"
+          ],
+          "rationale": "Share native completion probability computation and request resolution. Test chat, completions and responses with their own wire contracts, streaming deltas, split UTF-8 bytes, token order, selected alternatives and invalid counts. Preserve the fast path when unused and refuse unavailable evidence."
+        }
+      ]
+    },
+    {
+      "id": "edit-evidence",
+      "title": "Judge an edit to a model against controls drawn from what was measured.",
+      "steps": [
+        {
+          "id": "generated-tasks",
+          "title": "Generate text tasks with computed answers for judging edits.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedTextTasksHoldComputedAnswers$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "composed_cases.go composes image cases by seed with a computed answer per question. Add text tasks for judging edits the same way, with a known-answer check of the keys. Measure every level; use the one with the largest p(1-p) on the unedited model, the product of the share an edit can break and the share it can mend; report p. Calibration and scored instances are disjoint draws; one template is one group. Seeds derive from model, generator and level digests. A read instance is counted, not scored again."
+        },
+        {
+          "id": "edit-forecast",
+          "title": "Score a proposer's forecast of each edit trial.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestForecastScoredAgainstPriorRate$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "The repair worker's frozen forecast is always no repair and the harness writes it. Let the proposer of an edit state a probability of success before the trial, stored before any outcome exists, in a new file; repair_presence.go hashes repair_worker.go. Success is the trial's own verdict. The first trial is counted, not scored; for a later trial t the baseline is the success rate before t. Compare per trial which squared error is smaller by the exact sign test; no verdict until SignPower finds a win count."
+        },
+        {
+          "id": "tree-repairs",
+          "title": "Generate replayable repair tasks from the local tree.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairsReproduceAndRecover$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/agenttool"
+          ],
+          "rationale": "Use isolated local snapshots of later production Go changes after b5b1d6094. Require reproduced failure and independent passing repair. Reject leaks, duplicates and unstable controls. Freeze disjoint families. Keep existing worker hashes, spent ranks, 17 unused and 58 sealed intact. No new seals. Leave wave 3 reserved absent owner permission. For new sets only, derive token budgets from verified attempts on other tasks with a safety wall. Never change an existing protocol."
+        },
+        {
+          "id": "tool-cases",
+          "title": "Generate multi-call tasks with independently computed answers.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedToolsHaveIndependentAnswers$'",
+          "files": [
+            "internal/evaluation",
+            "internal/agenttool",
+            "cmd/evaluate"
+          ],
+          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities.",
+          "depends_on": [
+            "edit-evidence/generated-tasks"
+          ]
+        },
+        {
+          "id": "arm-panel",
+          "title": "Screen new directions against unrelated controls on development tasks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorRanksAmongRealControls$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector",
+            "internal/evaluation"
+          ],
+          "rationale": "On development tasks rank directions against the least n identically made unrelated real controls with 1/(n+1) <= falseGain. Check 0 and 1, norm-matched shuffles and isotropic arms. Vary only preservation among none, one contrast, k generated pairs and k random vectors. Report shift, retention and surviving norm. Exclude suite copies, toxic and role-play inputs. Share scoring with layer-scan. Freeze at most one winner for fresh held retention and cost checks. Never retry held failures.",
+          "depends_on": [
+            "edit-evidence/generated-tasks"
+          ]
+        },
+        {
+          "id": "layer-scan",
+          "title": "Find the smallest layer set where a direction changes an answer.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorLayerScanHoldsOnUnseenPrompts$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector",
+            "internal/evaluation"
+          ],
+          "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported.",
+          "depends_on": [
+            "edit-evidence/arm-panel",
+            "edit-evidence/generated-tasks"
+          ]
+        },
+        {
+          "id": "self-edit",
+          "title": "Let a model inspect itself and propose a bounded edit through agent tools.",
+          "verify": "go test -count=1 ./internal/agenttool -run '^TestSelfInspectionManualsAndOneMutation$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSelfEditRestoresBitEqualOutputs$'",
+          "files": [
+            "internal/agenttool",
+            "internal/agentloop",
+            "cmd/evaluate"
+          ],
+          "rationale": "live-weights lets a model propose its own edits; none passed its sealed test. Add a builtin tool set beside repair.go: inspection tools over states, readout, continuation log-probability and routes (Strata round only: no control binds there), and one mutation tool: a control over the layers the scan admitted, at the operation's strengths. As now, a mutation needs a committed human decision. Restore: bit-equal outputs. The decision: the arm panel's exact test on prompts the proposing model never saw.",
+          "depends_on": [
+            "edit-evidence/layer-scan",
+            "edit-evidence/edit-forecast",
+            "layer-reading/readout",
+            "layer-reading/route-record",
+            "control-vectors/capability-preservation-check"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "control-vectors",
+      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
+      "steps": [
+        {
+          "id": "capability-preservation-check",
+          "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector"
+          ],
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes. Q8_0 missed at 1 and 1/16 (b0467d713). Require a new candidate, intact dev retention and fresh held prompts.",
+          "depends_on": [
+            "edit-evidence/layer-scan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-data-checks",
+      "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
+      "steps": [
+        {
+          "id": "voice-speaking-rates",
+          "title": "Predict line duration from the selected voice and expanded spoken text in the writer budget.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestVoiceSpeakingDurationMatchesStoredRecordings$' && go test -count=1 ./internal/bookstudio -run '^TestALineIsWhatTheActorSays$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechsynth",
+            "internal/media",
+            "cmd/bookstudio"
+          ],
+          "rationale": "Decode the 133 recording candidates, separate padding and silence and expand times and figures as spoken. Fit an offset and speaking rate per voice on disjoint lines. Compare held overrun counts and duration errors against the current budget. Keep a fallback for sparse voices. Pin extracted measurements and provenance as small fixtures. Apply only supported gains. Never alter the source dialogue to make the check pass."
+        },
+        {
+          "id": "clip-jump-invariants",
+          "title": "Distinguish jumps inside shots from joins, deliberate cuts and unlabelled stills using stored clips.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStoredClipJumpSeparationAndSeamFixtures$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/media",
+            "cmd/evaluate"
+          ],
+          "rationale": "Index 36 seam diagnostics and 17 clips by digest. Verify labels before counting positives. Replay extracted v14 frame measurements and a planted discontinuity against the existing picture rule. Report observed join and within-clip ranges, lighting, other looks and still share separately. Leave unlabelled stills for review. Feed labelled joins and deliberate cuts to the chapter reader. Keep live data outside untagged tests."
+        },
+        {
+          "id": "look-exchange-rates",
+          "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
+          "files": [
+            "internal/bookstudio",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-writer",
+      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
+      "steps": [
+        {
+          "id": "source",
+          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Start from a committed, validated v14 handoff. Keep reasoning out of scripts. Run The Monkey’s Paw and a second public-domain chapter from plain text. Require independent checks of both uncorrected scripts against every line, order, speaker, exclusion, presence, continuity, action and staging. Preserve regressions. Draft a54dcc73 fails lighting despite 1283 matched words and speakers. Tom Sawyer e9eecfcf has ledger ceff2942 with 78 turns and six exclusions. Neither is approval."
+        },
+        {
+          "id": "chapter",
+          "title": "Prove a short chapter from plain text through export in the BookStudio workspace of Media Studio.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
+          "depends_on": [
+            "bookstudio-writer/source"
+          ]
+        }
+      ]
+    },
+    {
       "id": "film-portability",
       "title": "Reuse approved assets across projects and move film work safely between stores.",
       "steps": [
@@ -202,7 +917,7 @@
         {
           "id": "cast",
           "title": "Save consented character and presenter packs in OvergoDB.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' && OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
           "files": [
             "internal/bookstudio",
             "internal/server",
@@ -216,118 +931,22 @@
       ]
     },
     {
-      "id": "capability-access",
-      "title": "Expose activated capabilities through the existing server and client configuration.",
-      "steps": [
-        {
-          "id": "mcp",
-          "title": "Share the BookStudio MCP transport with generation tools.",
-          "verify": "go test -count=1 ./internal/server -run '^TestCapabilityMCPUsesGenerationAdmission$' \u0026\u0026 go test -count=1 ./cmd/server -run '^TestConnectWritesOptInMCP$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest",
-            "cmd/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Extract JSON-RPC handling without changing BookStudio tools. Add a bearer route derived from active speech, transcription, activity, image, video, VQA, image embedding, forecast and tabular capabilities. Use generation/run admission, limits, cancellation and results. Test discovery, malformed and unauthorized requests, disabled tools and idempotent opt-in server connect config. Reuse HTTP."
-        },
-        {
-          "id": "search",
-          "title": "Expose the active corpus search tool to MCP and Chat.",
-          "verify": "go test -count=1 ./internal/server -run '^TestSearchToolReturnsAuthorizedLocators$'",
-          "files": [
-            "internal/server",
-            "internal/agenttool",
-            "internal/curation"
-          ],
-          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions.",
-          "depends_on": [
-            "capability-access/mcp",
-            "research-agent/retriever",
-            "research-agent/locators"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "response-evidence",
-      "title": "Make request budgets and token probabilities accurate on each supported route.",
-      "steps": [
-        {
-          "id": "reasoning-budget",
-          "title": "Honor a per-request reasoning token limit and reject unsupported combinations.",
-          "verify": "go test -count=1 ./internal/server -run '^TestReasoningBudgetIsEnforcedOrRefused$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^TestReasoningLimitAcrossDecodePaths$'",
-          "files": [
-            "internal/server",
-            "internal/modelapi",
-            "internal/inference",
-            "internal/strataspec"
-          ],
-          "rationale": "Stop silently accepting Anthropic thinking.budget_tokens. Share one option and token counter, including streaming, multi-token closing markers, drafts and batch boundaries. Check finite total limits, exact reasoning end, answer space, cancellation and disabled thinking. Refuse unsupported modes before generation."
-        },
-        {
-          "id": "logprobs",
-          "title": "Serve sampled token probabilities and alternatives on OpenAI routes.",
-          "verify": "go test -count=1 ./internal/server -run '^TestOpenAITokenProbabilitiesAcrossRoutes$'",
-          "files": [
-            "internal/server",
-            "internal/modelapi",
-            "internal/inference"
-          ],
-          "rationale": "Share native completion probability computation and request resolution. Test chat, completions and responses with their own wire contracts, streaming deltas, split UTF-8 bytes, token order, selected alternatives and invalid counts. Preserve the fast path when unused and refuse unavailable evidence."
-        }
-      ]
-    },
-    {
-      "id": "audio-delivery",
-      "title": "Use timed words and event spans in Studio and take checks.",
-      "steps": [
-        {
-          "id": "take-speech",
-          "title": "Flag unexpected speech and extra words, including narration-only takes.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSpeechFindsUnscriptedWords$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTakeRecognizerInsertionControl$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechrecognition",
-            "cmd/evaluate"
-          ],
-          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation."
-        },
-        {
-          "id": "take-music",
-          "title": "Distinguish requested music and singing from unexpected sound in takes.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSoundHonorsOverlappingMusic$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechactivity",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection.",
-          "depends_on": [
-            "audio-delivery/take-speech"
-          ]
-        },
-        {
-          "id": "studio",
-          "title": "Analyze a recording and propose editable ranges and word-timed subtitles.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSubtitleCuesFollowWordTimes$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRecordingAnalysis$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media",
-            "internal/mediacapability"
-          ],
-          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export.",
-          "depends_on": [
-            "research-agent/tools"
-          ]
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
+        {
+          "id": "sync",
+          "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo",
+            "internal/bookstudio",
+            "internal/speechactivity"
+          ],
+          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
+        },
         {
           "id": "inverse-spectrum",
           "title": "Reconstruct edited spectra in the native audio path.",
@@ -349,7 +968,7 @@
             "internal/modelrecipe",
             "cmd/evaluate"
           ],
-          "rationale": "HiDolen/Mini-BS-RoFormer-18M at d3ff400db0c72c236775ecc82e038f3117e52bf8. Card declares MIT. Confirm terms and provenance, verify config 9f1d048588743992bb4aaec0f978d40bae3e635e7a48b8445b570e86b8480562 and weights 61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e. Load data only. Check bands, masks and vocal timing on authorized audio. Reuse Go transforms, attention and existing Stem and Guides. Manual only.",
+          "rationale": "SQA-1057. HiDolen/Mini-BS-RoFormer-18M at d3ff400db0c72c236775ecc82e038f3117e52bf8. Card declares MIT. Confirm terms and provenance, verify config 9f1d048588743992bb4aaec0f978d40bae3e635e7a48b8445b570e86b8480562 and weights 61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e. Load data only. Check bands, masks and vocal timing on authorized audio. Reuse Go transforms, attention and existing Stem and Guides. Manual only.",
           "depends_on": [
             "studio-performance/inverse-spectrum"
           ]
@@ -371,19 +990,6 @@
           "depends_on": [
             "studio-performance/separator"
           ]
-        },
-        {
-          "id": "sync",
-          "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo",
-            "internal/bookstudio",
-            "internal/speechactivity"
-          ],
-          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
         },
         {
           "id": "dub",
@@ -439,80 +1045,223 @@
       ]
     },
     {
-      "id": "bookstudio-writer",
-      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
+      "id": "repair-advice",
+      "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
       "steps": [
         {
-          "id": "source",
-          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
-          "files": [
-            "internal/bookstudio"
+          "id": "repeatability",
+          "title": "Measure unchanged-worker disagreement once on the 41 spent tasks before crediting a new mechanism.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairReplayOnSpentCases$'",
+          "depends_on": [
+            "verification-pace/trial-outcomes"
           ],
-          "rationale": "Replace the planner with the tested v14 handoff. Keep reasoning out of scripts. Run The Monkey’s Paw and a second public-domain chapter from plain text. Require both uncorrected scripts to pass independent checks of every line, order, speaker, exclusions, presence, continuity, actions and staging. Keep regressions. Draft a54dcc73 matches 1283 words and speakers but fails a lighting check. Tom Sawyer e9eecfcf has ledger ceff2942 with 78 spoken turns and six exclusions. Both are diagnostics."
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/agentloop"
+          ],
+          "rationale": "Use the 41 spent tasks only. Check stored repeat controls first. After host evidence identifies a distinct candidate, repeat missing controls once under the pinned worker, order, permissions, budget and scorer. Publish flips, ties, withdrawals, uncertainty, GPU seconds and detectable gain by task. No fresh ranks or claim from a partial panel. Keep the 58 sealed and wave 3 reserved. Continue independent work until a candidate exists."
         },
         {
-          "id": "chapter",
-          "title": "Prove a short chapter from plain text through export in the BookStudio workspace of Media Studio.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
+          "id": "qualified-candidate",
+          "title": "Freeze one independently qualified candidate before sealed evaluation.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
+          "requires_win": true,
           "files": [
-            "internal/bookstudio",
-            "internal/server"
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/runrecord"
           ],
-          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
+          "rationale": "Reopen only for a distinct solver or mechanism with host evidence of new rescues. For advice store instruction, trigger and stop rule in a frozen record read by the worker. Keep worker hashes, search, protected tasks and the 58 sealed. Bind receipt and audit all 35 non-history pairs in the frozen budget. Require six net post-intervention gains over search, no protected loss, uncertainty and power. Reject partial and tied screens. Preserve SQA-1038/1049 exclusions.",
           "depends_on": [
-            "bookstudio-writer/source"
+            "repair-advice/repeatability"
+          ]
+        },
+        {
+          "id": "confirm",
+          "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop"
+          ],
+          "rationale": "The 58 are wave 2. Keep sealed until an explicit scope change and an audited frozen finalist on all 35 non-history cases, at least six net gains over search within budget and no protected loss. If authorized, one exposure only, no tuning. Reset L0 per case. Pair with search and length-matched placebo or rank and norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p<0.05 against both, no protected loss or context-only gain.",
+          "depends_on": [
+            "repair-advice/qualified-candidate"
+          ]
+        },
+        {
+          "id": "qualified-edit",
+          "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/inference"
+          ],
+          "rationale": "SQA-1038/1049. 4B edits negative. 8013cdf52 tied prompt 6/12. 7a3b90ca8 tied fence removal 12/22, lost protected space. 7292017c0 lost rank 63, 4/14 vs 5/14. c4b47718 tied tuned prompt 27/32, lost simple_164. Keep 17 unused. Reopen on a distinct solver or mechanism with a development win and intact anchors. Freeze one bounded test. Require a reversible win on disjoint failures over best prompt, decoding and matched edits at equal budget with all anchors intact before L2."
+        },
+        {
+          "id": "improver-test",
+          "title": "Test one L2 change to the editor on the fast 4B diagnostic tasks.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/inference"
+          ],
+          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
+          "depends_on": [
+            "repair-advice/qualified-edit"
+          ]
+        },
+        {
+          "id": "live-candidate",
+          "title": "Shadow the confirmed candidate in the local repair loop with rollback.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/agentloop",
+            "internal/inference",
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Require a win on the 58. Run bounded propose, test and land episodes in shadow with independent checks, fixed permissions, restart and rollback. Abort on scope breach or false credit. Report net fixes, review time, refusals, GPU cost and break-even uses. Keep activation separate. Only after confirmation and an L2 win, resume compounding, memory and feedback studies, base portability and domain transfer on fresh families per 97ed5abe5 and overgo_plans/r3_plan.json.",
+          "depends_on": [
+            "repair-advice/confirm"
           ]
         }
       ]
     },
     {
-      "id": "layer-reading",
-      "title": "Read what each layer holds, inside Overgo's own process.",
+      "id": "dory",
+      "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
       "steps": [
         {
-          "id": "layer-compare",
-          "title": "Name the first stage where two arms differ, through the shared comparison.",
-          "verify": "go test -count=1 ./internal/parity -run '^TestFirstDifferingStageIsNamed$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
+          "id": "weights",
+          "title": "Pin NVIDIA's BF16 GGUF and a reference build that loads it; read the recipe facts from the file.",
+          "verify": "go test -count=1 ./internal/model -run '^TestPinnedReleasesBindTheirHeaders$/^dory2$'",
           "files": [
-            "internal/evaluation",
+            "internal/model",
+            "internal/modelintake"
+          ],
+          "rationale": "Read the OpenMDW-1.1 terms before staging anything. Pin NVIDIA's BF16 GGUF of Dory2.0 4B at revision a08b6fd5, 8,243,634,912 bytes, with the safetensors revision d6a003a0 as its source. Read the architecture figures, the declared loop counts and the publisher's recommended sampling from the file and config into the recipe; type none into code. b13584 has no dory2 model: pin the source of one reference build that loads this file. NVIDIA publishes no Q8_0, so dory/q8 makes the served file."
+        },
+        {
+          "id": "reference-oracles",
+          "title": "Exercise dormant GGML, GGUF and tokenizer comparisons from the first compatible pinned reference build.",
+          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestEveryTestRunsSomewhere$' && go test -count=1 ./internal/landing -run '^TestPinnedOracleComparisonsExecute$'",
+          "depends_on": [
+            "dory/weights"
+          ],
+          "files": [
+            "internal/landing",
+            "internal/quant",
+            "internal/gguf",
+            "internal/tokenizer",
+            "cmd/gguf",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the Dory pin or the compatible Muse capture. Resolve the four awaitingPin switches from verified artifacts and execute every affected comparison, including split and hash. Record exercised cases and planted mismatches. A skip gives no credit. Retire a redundant check only with equivalent coverage and an explicit count. Keep third-party binaries offline, never on a serving path.",
+          "card_work": true
+        },
+        {
+          "id": "reference-capture",
+          "title": "Capture the pinned dory2 reference build at every declared loop count.",
+          "verify": "go test -count=1 ./internal/parity -run '^TestReferenceRecordsCompareByStage$/^dory2$'",
+          "card_work": true,
+          "files": [
             "internal/parity"
           ],
-          "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible."
+          "rationale": "Run capture-command with the build dory/weights pinned. Prompts: shorter than the convolution width, longer than one prefill chunk, a second turn. Per declared count: token ids, rendering, each pass's conditioning vector, one Gated DeltaProduct layer's input and output, each pass's state, the input block's output, the greedy continuation, every count's logits along it with and without last-loop KV caching, a greedy self-speculative decode with acceptance counts. Index committed, blobs in the data root.",
+          "depends_on": [
+            "dory/weights"
+          ]
         },
         {
-          "id": "readout",
-          "title": "Rank the emitted token at every layer through the model's own output head.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestLayerReadoutRanksTheEmittedToken$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAnalyzeStatesReportsLayerReadout$'",
+          "id": "q8",
+          "title": "Make the Q8_0 file from the BF16 GGUF with Overgo's quantizer.",
+          "verify": "go test -count=1 ./internal/gguf -run '^TestQuantizeSelectsLoopedBlockTensorsByItsRule$'",
           "files": [
+            "internal/gguf",
+            "cmd/gguf",
+            "internal/model",
+            "internal/modelintake"
+          ],
+          "rationale": "Owner decision of 2026-12-26: Dory is served as Q8_0. Make it from the pinned BF16 file with gguf quantize; Q8_0 needs no importance matrix. Metadata survives (quantize.go:161-175). Open: tensor selection. defaultQuantizeTensor converts every row-aligned tensor of rank 2 or more. State that rule, check it on a looped-block fixture and record which tensors it converted. An exception is a later step, only if dory/parity's Q8_0 report is traced to a tensor. Record the file's digest beside its source's.",
+          "depends_on": [
+            "dory/weights"
+          ]
+        },
+        {
+          "id": "deltaproduct",
+          "title": "Generalize Gated DeltaNet to Gated DeltaProduct in the one existing path.",
+          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestExecuteGatedDeltaProduct$' && go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorGatedDeltaNetMatchesReference$/^delta-product$'",
+          "files": [
+            "internal/tensor",
+            "internal/tensor/reference",
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Generalize the Gated DeltaNet host reference and CUDA kernel to n Householder updates per token and a non-square state. One update stays bit-identical to today's output, so Qwen3.5 and Qwen3.8 do not change. Bound for more: counted roundings. Chunked prefill equals token-by-token decode bit for bit where operation order is the same. That Dory's step is this update repeated is an assumption dory/parity checks.",
+          "depends_on": [
+            "dory/weights"
+          ]
+        },
+        {
+          "id": "loop-block",
+          "title": "Express the looped recurrent block as profile fields.",
+          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' && go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",
+          "files": [
+            "internal/model",
+            "internal/tensor",
+            "internal/modelrecipe",
+            "compatibility.json"
+          ],
+          "rationale": "Add the dory2 profile and express the loop as profile fields read from the config: an input block run once; a recurrent block run k times, each pass re-injecting the input block's output and moving the state by a learned per-token, per-channel step; an output block; the conditioning per pass and count. Serving code names no architecture. Synthetic model, NVIDIA's stated identity: at the conditioning's initial value every count gives the one-pass output. dory/parity holds the vectors to the captured ones.",
+          "depends_on": [
+            "dory/weights",
+            "dory/deltaproduct"
+          ]
+        },
+        {
+          "id": "parity",
+          "title": "Match BF16 to the reference at every loop count, then describe Q8_0 against BF16.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modelrecipe",
+            "compatibility.json",
+            "internal/evaluation",
+            "internal/dataset"
+          ],
+          "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count.",
+          "depends_on": [
+            "dory/reference-capture",
+            "dory/deltaproduct",
+            "dory/loop-block",
+            "dory/q8",
+            "data-measurement-inputs/lossy-passages"
+          ]
+        },
+        {
+          "id": "loops",
+          "title": "Serve the Q8_0 file with loop count and cache mode as request state.",
+          "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^loop-count$' && go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^loops$'",
+          "files": [
+            "internal/modelapi",
             "internal/inference",
             "internal/server",
-            "internal/apimanifest"
+            "internal/runrecord"
           ],
-          "rationale": "Per layer and token, record rank and log-probability the output head gives the emitted token, from served-graph taps. Gated-hyper taps are stream means (layer_input_capture.go:154); the head reads a learned mix of streams, so tap streams and apply it. That it reads earlier layers is an assumption: report the share of positions where a layer's top token equals the output, beside the same from another position's state; show only layers above that. Looped models: name the pass. Add it to /analyze/states."
-        },
-        {
-          "id": "route-record",
-          "title": "Write out the per-token expert routes the verify window already holds.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestRouteRecordKeepsCommittedTokens$'",
-          "files": [
-            "internal/inference",
-            "internal/runrecord",
-            "internal/modeldevice"
-          ],
-          "rationale": "For models served through the Strata round, the tier holds per-layer, per-token route ids for the window being verified and discards them after counting the committed tokens (strata_round_tier.go:91-116). It holds no weights, which runrecord.MoERouterObservation requires (moe_router_observation.go:83): write a record of ids only, on request, per committed token and layer. Outputs are bit-identical with recording on and off; its size per token is stated from the counts. One consumer: edit-evidence/self-edit."
-        },
-        {
-          "id": "indexer-mass",
-          "title": "Test whether the sparse-attention indexer's chosen blocks change the next-token distribution less than blocks chosen by recency.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestIndexerSelectionAgainstDenseAttention$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/model",
-            "internal/inference"
-          ],
-          "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test."
+          "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
+          "depends_on": [
+            "dory/parity"
+          ]
         }
       ]
     },
@@ -573,7 +1322,8 @@
           ],
           "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
           "depends_on": [
-            "research-agent/tools"
+            "research-agent/tools",
+            "data-isolation/catalog"
           ]
         },
         {
@@ -629,7 +1379,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
+          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
           "depends_on": [
             "research-agent/baseline"
           ]
@@ -637,111 +1387,81 @@
       ]
     },
     {
-      "id": "dory",
-      "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
+      "id": "capability-access",
+      "title": "Expose activated capabilities through the existing server and client configuration.",
       "steps": [
         {
-          "id": "weights",
-          "title": "Pin NVIDIA's BF16 GGUF and a reference build that loads it; read the recipe facts from the file.",
-          "verify": "go test -count=1 ./internal/model -run '^TestPinnedReleasesBindTheirHeaders$/^dory2$'",
+          "id": "mcp",
+          "title": "Share the BookStudio MCP transport with generation tools.",
+          "verify": "go test -count=1 ./internal/server -run '^TestCapabilityMCPUsesGenerationAdmission$' && go test -count=1 ./cmd/server -run '^TestConnectWritesOptInMCP$'",
           "files": [
-            "internal/model",
-            "internal/modelintake"
-          ],
-          "rationale": "Read the OpenMDW-1.1 terms before staging anything. Pin NVIDIA's BF16 GGUF of Dory2.0 4B at revision a08b6fd5, 8,243,634,912 bytes, with the safetensors revision d6a003a0 as its source. Read the architecture figures, the declared loop counts and the publisher's recommended sampling from the file and config into the recipe; type none into code. b13584 has no dory2 model: pin the source of one reference build that loads this file. NVIDIA publishes no Q8_0, so dory/q8 makes the served file."
-        },
-        {
-          "id": "reference-capture",
-          "title": "Capture the pinned dory2 reference build at every declared loop count.",
-          "verify": "go test -count=1 ./internal/parity -run '^TestReferenceRecordsCompareByStage$/^dory2$'",
-          "card_work": true,
-          "files": [
-            "internal/parity"
-          ],
-          "rationale": "Run capture-command with the build dory/weights pinned. Prompts: shorter than the convolution width, longer than one prefill chunk, a second turn. Per declared count: token ids, rendering, each pass's conditioning vector, one Gated DeltaProduct layer's input and output, each pass's state, the input block's output, the greedy continuation, every count's logits along it with and without last-loop KV caching, a greedy self-speculative decode with acceptance counts. Index committed, blobs in the data root.",
-          "depends_on": [
-            "dory/weights"
-          ]
-        },
-        {
-          "id": "q8",
-          "title": "Make the Q8_0 file from the BF16 GGUF with Overgo's quantizer.",
-          "verify": "go test -count=1 ./internal/gguf -run '^TestQuantizeSelectsLoopedBlockTensorsByItsRule$'",
-          "files": [
-            "internal/gguf",
-            "cmd/gguf",
-            "internal/model",
-            "internal/modelintake"
-          ],
-          "rationale": "Owner decision of 2026-12-26: Dory is served as Q8_0. Make it from the pinned BF16 file with gguf quantize; Q8_0 needs no importance matrix. Metadata survives (quantize.go:161-175). Open: tensor selection. defaultQuantizeTensor converts every row-aligned tensor of rank 2 or more. State that rule, check it on a looped-block fixture and record which tensors it converted. An exception is a later step, only if dory/parity's Q8_0 report is traced to a tensor. Record the file's digest beside its source's.",
-          "depends_on": [
-            "dory/weights"
-          ]
-        },
-        {
-          "id": "deltaproduct",
-          "title": "Generalize Gated DeltaNet to Gated DeltaProduct in the one existing path.",
-          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestExecuteGatedDeltaProduct$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorGatedDeltaNetMatchesReference$/^delta-product$'",
-          "files": [
-            "internal/tensor",
-            "internal/tensor/reference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Generalize the Gated DeltaNet host reference and CUDA kernel to n Householder updates per token and a non-square state. One update stays bit-identical to today's output, so Qwen3.5 and Qwen3.8 do not change. Bound for more: counted roundings. Chunked prefill equals token-by-token decode bit for bit where operation order is the same. That Dory's step is this update repeated is an assumption dory/parity checks.",
-          "depends_on": [
-            "dory/weights"
-          ]
-        },
-        {
-          "id": "loop-block",
-          "title": "Express the looped recurrent block as profile fields.",
-          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",
-          "files": [
-            "internal/model",
-            "internal/tensor",
-            "internal/modelrecipe",
-            "compatibility.json"
-          ],
-          "rationale": "Add the dory2 profile and express the loop as profile fields read from the config: an input block run once; a recurrent block run k times, each pass re-injecting the input block's output and moving the state by a learned per-token, per-channel step; an output block; the conditioning per pass and count. Serving code names no architecture. Synthetic model, NVIDIA's stated identity: at the conditioning's initial value every count gives the one-pass output. dory/parity holds the vectors to the captured ones.",
-          "depends_on": [
-            "dory/weights",
-            "dory/deltaproduct"
-          ]
-        },
-        {
-          "id": "parity",
-          "title": "Match BF16 to the reference at every loop count, then describe Q8_0 against BF16.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "compatibility.json"
-          ],
-          "rationale": "Create Dory's one served test, a subtest per declared loop count. BF16: conditioning vectors by counted roundings, the captured Gated DeltaProduct layer, per-pass states and teacher-forced logits within the recorded bounds; the reference's token wherever its lead exceeds twice the logit bound. Then Q8_0 against BF16: report KL, top-1 agreement, the first position where its greedy token differs from BF16's, BF16's lead there; no bound. Report load time, peak device bytes, decode speed per count, both files.",
-          "depends_on": [
-            "dory/reference-capture",
-            "dory/deltaproduct",
-            "dory/loop-block",
-            "dory/q8"
-          ]
-        },
-        {
-          "id": "loops",
-          "title": "Serve the Q8_0 file with loop count and cache mode as request state.",
-          "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^loop-count$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^loops$'",
-          "files": [
-            "internal/modelapi",
-            "internal/inference",
             "internal/server",
-            "internal/runrecord"
+            "internal/apimanifest",
+            "cmd/server",
+            "internal/mediacapability"
           ],
-          "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
+          "rationale": "Extract JSON-RPC handling without changing BookStudio tools. Add a bearer route derived from active speech, transcription, activity, image, video, VQA, image embedding, forecast and tabular capabilities. Use generation/run admission, limits, cancellation and results. Test discovery, malformed and unauthorized requests, disabled tools and idempotent opt-in server connect config. Reuse HTTP."
+        },
+        {
+          "id": "search",
+          "title": "Expose the active corpus search tool to MCP and Chat.",
+          "verify": "go test -count=1 ./internal/server -run '^TestSearchToolReturnsAuthorizedLocators$'",
+          "files": [
+            "internal/server",
+            "internal/agenttool",
+            "internal/curation"
+          ],
+          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions.",
           "depends_on": [
-            "dory/parity"
+            "capability-access/mcp",
+            "research-agent/retriever",
+            "research-agent/locators"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audio-delivery",
+      "title": "Use timed words and event spans in Studio and take checks.",
+      "steps": [
+        {
+          "id": "take-speech",
+          "title": "Flag unexpected speech and extra words, including narration-only takes.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSpeechFindsUnscriptedWords$' && go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTakeRecognizerInsertionControl$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechrecognition",
+            "cmd/evaluate"
+          ],
+          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation."
+        },
+        {
+          "id": "take-music",
+          "title": "Distinguish requested music and singing from unexpected sound in takes.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSoundHonorsOverlappingMusic$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechactivity",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection.",
+          "depends_on": [
+            "audio-delivery/take-speech"
+          ]
+        },
+        {
+          "id": "studio",
+          "title": "Analyze a recording and propose editable ranges and word-timed subtitles.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSubtitleCuesFollowWordTimes$' && OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRecordingAnalysis$'",
+          "files": [
+            "internal/server",
+            "internal/bookstudio",
+            "internal/media",
+            "internal/mediacapability"
+          ],
+          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export.",
+          "depends_on": [
+            "research-agent/tools"
           ]
         }
       ]
@@ -776,7 +1496,7 @@
         {
           "id": "profile",
           "title": "Express the architecture as a profile and build it against the host reference.",
-          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^muse-glimmer$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestMuseGlimmerProfileBuildsItsLayers$'",
+          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^muse-glimmer$' && go test -count=1 ./internal/model -run '^TestMuseGlimmerProfileBuildsItsLayers$'",
           "files": [
             "internal/model",
             "internal/tensor/reference",
@@ -791,7 +1511,7 @@
         {
           "id": "text",
           "title": "Add the inkling2 pre-tokenizer and the reasoning and tool channels.",
-          "verify": "go test -count=1 ./internal/tokenizer -run '^TestPreTokenizerFixturesByRule$/^inkling2$' \u0026\u0026 go test -count=1 ./internal/modelapi -run '^TestReasoningChannelStream$/^muse-glimmer$' \u0026\u0026 go test -count=1 ./internal/modelapi -run '^TestChannelToolCallsParse$'",
+          "verify": "go test -count=1 ./internal/tokenizer -run '^TestPreTokenizerFixturesByRule$/^inkling2$' && go test -count=1 ./internal/modelapi -run '^TestReasoningChannelStream$/^muse-glimmer$' && go test -count=1 ./internal/modelapi -run '^TestChannelToolCallsParse$'",
           "files": [
             "internal/tokenizer",
             "internal/modelapi",
@@ -823,7 +1543,7 @@
         {
           "id": "cells",
           "title": "Hold keys and values in int8 cells with a ring for the sliding layers.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^muse-glimmer$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^cells$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^muse-glimmer$' && go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^cells$'",
           "files": [
             "internal/tensor",
             "internal/model",
@@ -831,17 +1551,20 @@
             "internal/cuda/executor",
             "internal/cuda/kernel",
             "kernels/cuda",
-            "kernels/manifest.json"
+            "kernels/manifest.json",
+            "internal/evaluation",
+            "internal/dataset"
           ],
-          "rationale": "Int8 cells with a ring cover five geometries; Muse Glimmer's 2 K/V heads of 128 under 32 query heads is a sixth. Add the geometry (builder_cell.go:26), the admission case (block_cells.go:25) and a hermetic row in the cell suite, which decides pass or fail. On the model, assert admitted layers hold cells and the ring wrapped; report per layer how attention output differs from the F32 cache's, each token differing from the reference, its lead, cache bytes per token, speed at the window and the file's context.",
+          "rationale": "Add the sixth geometry, two KV heads of 128 under 32 queries, in builder_cell and block_cells. Decide numerical parity with the hermetic cell suite. Prove int8 admission and ring wrap on the model. On frozen passages repeat F32 and report per-kind and per-layer attention differences, every changed token and reference lead, cache bytes per token and speed at the window and full context.",
           "depends_on": [
-            "muse-glimmer/parity"
+            "muse-glimmer/parity",
+            "data-measurement-inputs/lossy-passages"
           ]
         },
         {
           "id": "serve",
           "title": "Serve chat, reasoning and tool calls through both routes.",
-          "verify": "go test -count=1 ./internal/server -run '^TestChatReasoningDeclaredChannels$/^muse-glimmer$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^chat$'",
+          "verify": "go test -count=1 ./internal/server -run '^TestChatReasoningDeclaredChannels$/^muse-glimmer$' && go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^chat$'",
           "files": [
             "internal/server",
             "internal/modelapi",
@@ -862,7 +1585,7 @@
         {
           "id": "recurrent-edit",
           "title": "Apply a recurrent-state edit once per request, as request state.",
-          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestRecurrentStateEditMatchesItsFormula$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorRecurrentStateEditMatchesReference$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestRequestStateEntersTheCacheSignature$/^state-edit$'",
+          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestRecurrentStateEditMatchesItsFormula$' && go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorRecurrentStateEditMatchesReference$' && go test -count=1 ./internal/inference -run '^TestRequestStateEntersTheCacheSignature$/^state-edit$'",
           "files": [
             "internal/tensor",
             "internal/tensor/reference",
@@ -943,7 +1666,7 @@
         {
           "id": "dory-self-speculation",
           "title": "Draft at a lower loop count and verify at the request's count.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestSelfSpeculationKeepsTheSampledDistribution$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^self-speculation$'",
+          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestSelfSpeculationKeepsTheSampledDistribution$' && go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^self-speculation$'",
           "requires_win": true,
           "files": [
             "internal/inference",
@@ -970,281 +1693,6 @@
           "depends_on": [
             "saved-state-and-prefix/draft-sources",
             "muse-glimmer/cells"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "edit-evidence",
-      "title": "Judge an edit to a model against controls drawn from what was measured.",
-      "steps": [
-        {
-          "id": "arm-panel",
-          "title": "Screen new directions against unrelated controls on development tasks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorRanksAmongRealControls$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector",
-            "internal/evaluation"
-          ],
-          "rationale": "Share the preservation trial’s arm table and scoring. On development data rank each new direction against n unrelated real directions made identically. Choose the least n with 1/(n+1) at or below falseGain. Check strengths 0 and 1. Report norm-matched shuffles and an isotropic arm. Use this panel for the scan. Reserve fresh held prompts and all retention and cost checks for capability-preservation-check. Never retry a failed held candidate."
-        },
-        {
-          "id": "generated-tasks",
-          "title": "Generate text tasks with computed answers for judging edits.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedTextTasksHoldComputedAnswers$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "composed_cases.go composes image cases by seed with a computed answer per question. Add text tasks for judging edits the same way, with a known-answer check of the keys. Measure every level; use the one with the largest p(1-p) on the unedited model, the product of the share an edit can break and the share it can mend; report p. Calibration and scored instances are disjoint draws; one template is one group. Seeds derive from model, generator and level digests. A read instance is counted, not scored again."
-        },
-        {
-          "id": "edit-forecast",
-          "title": "Score a proposer's forecast of each edit trial.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestForecastScoredAgainstPriorRate$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "The repair worker's frozen forecast is always no repair and the harness writes it. Let the proposer of an edit state a probability of success before the trial, stored before any outcome exists, in a new file; repair_presence.go hashes repair_worker.go. Success is the trial's own verdict. The first trial is counted, not scored; for a later trial t the baseline is the success rate before t. Compare per trial which squared error is smaller by the exact sign test; no verdict until SignPower finds a win count."
-        },
-        {
-          "id": "layer-scan",
-          "title": "Find the smallest layer set where a direction changes an answer.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorLayerScanHoldsOnUnseenPrompts$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector",
-            "internal/evaluation"
-          ],
-          "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported.",
-          "depends_on": [
-            "edit-evidence/arm-panel",
-            "edit-evidence/generated-tasks"
-          ]
-        },
-        {
-          "id": "self-edit",
-          "title": "Let a model inspect itself and propose a bounded edit through agent tools.",
-          "verify": "go test -count=1 ./internal/agenttool -run '^TestSelfInspectionManualsAndOneMutation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSelfEditRestoresBitEqualOutputs$'",
-          "files": [
-            "internal/agenttool",
-            "internal/agentloop",
-            "cmd/evaluate"
-          ],
-          "rationale": "live-weights lets a model propose its own edits; none passed its sealed test. Add a builtin tool set beside repair.go: inspection tools over states, readout, continuation log-probability and routes (Strata round only: no control binds there), and one mutation tool: a control over the layers the scan admitted, at the operation's strengths. As now, a mutation needs a committed human decision. Restore: bit-equal outputs. The decision: the arm panel's exact test on prompts the proposing model never saw.",
-          "depends_on": [
-            "edit-evidence/layer-scan",
-            "edit-evidence/edit-forecast",
-            "layer-reading/readout",
-            "layer-reading/route-record",
-            "control-vectors/capability-preservation-check"
-          ]
-        },
-        {
-          "id": "tool-cases",
-          "title": "Generate multi-call tasks with independently computed answers.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedToolsHaveIndependentAnswers$'",
-          "files": [
-            "internal/evaluation",
-            "internal/agenttool",
-            "cmd/evaluate"
-          ],
-          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities.",
-          "depends_on": [
-            "edit-evidence/generated-tasks"
-          ]
-        },
-        {
-          "id": "tree-repairs",
-          "title": "Generate replayable repair tasks from the local tree.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairsReproduceAndRecover$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/agenttool"
-          ],
-          "rationale": "Use isolated local snapshots, a reproduced failing test and an independently passing repair before admission. Reject duplicate or leaked solutions and nondeterministic controls. Freeze disjoint families. Keep existing worker hashes, spent ranks and both fresh waves separate."
-        }
-      ]
-    },
-    {
-      "id": "control-vectors",
-      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
-      "steps": [
-        {
-          "id": "capability-preservation-check",
-          "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector"
-          ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes. Q8_0 missed at 1 and 1/16 (b0467d713). Require a new candidate, intact dev retention and fresh held prompts.",
-          "depends_on": [
-            "edit-evidence/layer-scan"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "measurement-coverage",
-      "title": "Explain regressions and track memory, held quality and training retention.",
-      "steps": [
-        {
-          "id": "decline",
-          "title": "Narrow a scorecard decline to the commits that reached its request.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestDeclineUsesMatchedReach$'",
-          "files": [
-            "internal/scorecard",
-            "internal/landing",
-            "cmd/validate"
-          ],
-          "rationale": "Reuse reach records with matched requests, environment and observed spread. Distinguish first measured bad revision, implicated range, verified single cause and unknown. Test concurrent edits and a driver change. Never assign causality solely by proximity."
-        },
-        {
-          "id": "host-peak",
-          "title": "Report peak host memory separately from card memory.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestPeakHostMemoryUsesComparableRuns$'",
-          "files": [
-            "internal/scorecard",
-            "internal/processmeasure",
-            "internal/runrecord",
-            "cmd/validate"
-          ],
-          "rationale": "Bind peak host memory to process scope, child accounting, units, platform, request and sampling method. Test an omitted value as unknown, an actual measured peak and a change of method. Preserve prior scorecard series and gap behavior."
-        },
-        {
-          "id": "video",
-          "title": "Add held quality readings for conditioned video, H3 and Drama 3.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestHeldConditionedVideoQuality$'",
-          "files": [
-            "internal/scorecard",
-            "internal/evaluation",
-            "cmd/evaluate",
-            "cmd/validate"
-          ],
-          "rationale": "Use separate frozen consented clips by family and task, include wrong conditioning and unchanged controls. Record denominators, failures, evidence digests, identity, motion, continuity and alignment where relevant. Reuse rendered fixtures. Keep unsupported combinations explicit."
-        },
-        {
-          "id": "retention",
-          "title": "Compare each trained model against its base on every shared suite.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRetentionPairsCheckpointWithBase$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "cmd/train",
-            "internal/scorecard"
-          ],
-          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy."
-        }
-      ]
-    },
-    {
-      "id": "later-integration",
-      "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
-      "steps": [
-        {
-          "id": "chapter",
-          "title": "Run the fault report on the actual exported Overgo chapter.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioChapterFaultReport$'",
-          "files": [
-            "internal/bookstudio",
-            "cmd/evaluate"
-          ],
-          "rationale": "Read saved findings and the delivered chapter without generating shots. Reconcile the counts and coverage with the film ledger and report missing classifications. Check join frames across cuts and continuations against labelled positives and intentional cuts. Store new join measurements separately from first-shot colour statistics.",
-          "depends_on": [
-            "bookstudio-writer/chapter"
-          ]
-        },
-        {
-          "id": "chapters",
-          "title": "Export chapter markers and split supplied footage into reviewable shots.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestShotBoundariesAndChapterMarkers$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "Use existing timeline and export clocks. Check known cuts, dissolves, stills and speech spanning a boundary. Review, merge or undo proposed splits, verify exact first and last samples and preserve source media. Read back chapter markers after trimming."
-        },
-        {
-          "id": "busy-switch",
-          "title": "Prevent the swap proxy from replacing a model under an active job.",
-          "verify": "go test -count=1 ./internal/modelswap -run '^TestSwitchProtectsRunningJobs$'",
-          "files": [
-            "cmd/swap",
-            "internal/modelswap"
-          ],
-          "rationale": "Route model changes through existing job admission. Return a clear busy result or wait with cancellation. Exercise streaming, queued work, failures and the last release. Never kill an active child to serve an unrelated request."
-        },
-        {
-          "id": "restore-cost",
-          "title": "Compare parked restore phases with a warm page cache.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
-          "files": [
-            "cmd/swap",
-            "internal/modelswap",
-            "internal/processmeasure",
-            "cmd/evaluate"
-          ],
-          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output.",
-          "depends_on": [
-            "later-integration/busy-switch"
-          ]
-        },
-        {
-          "id": "gemma",
-          "title": "Read Gemma-4-E4B image and audio prompts on the card.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestGemmaE4BMediaOnCard$'",
-          "files": [
-            "internal/inference",
-            "internal/projector",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available."
-        },
-        {
-          "id": "conversation",
-          "title": "Move spoken turn coordination from Chat to a server session.",
-          "verify": "go test -count=1 ./internal/server -run '^TestConversationSessionCancelsOnSpeech$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserChatConversationSession$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest",
-            "internal/mediacapability"
-          ],
-          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures."
-        },
-        {
-          "id": "music",
-          "title": "Expose the activated music capability through the same tool registry.",
-          "verify": "go test -count=1 ./internal/server -run '^TestMusicToolFollowsActivation$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result.",
-          "depends_on": [
-            "capability-access/mcp",
-            "acestep-serving-and-fantasi/mediacapability-and-http"
-          ]
-        },
-        {
-          "id": "fields",
-          "title": "Test whether enum and boolean token probabilities predict correct fields.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFieldProbabilityAgainstPermutation$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration.",
-          "depends_on": [
-            "response-evidence/logprobs"
           ]
         }
       ]
@@ -1400,6 +1848,114 @@
       ]
     },
     {
+      "id": "later-integration",
+      "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
+      "steps": [
+        {
+          "id": "chapter",
+          "title": "Run the fault report on the actual exported Overgo chapter.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioChapterFaultReport$'",
+          "files": [
+            "internal/bookstudio",
+            "cmd/evaluate"
+          ],
+          "rationale": "Read saved findings and the delivered chapter without generating shots. Reconcile the counts and coverage with the film ledger and report missing classifications. Check join frames across cuts and continuations against labelled positives and intentional cuts. Store new join measurements separately from first-shot colour statistics. Use the verified seam clips, include within-shot negatives and keep unlabelled stills separate.",
+          "depends_on": [
+            "bookstudio-writer/chapter",
+            "bookstudio-data-checks/clip-jump-invariants"
+          ]
+        },
+        {
+          "id": "chapters",
+          "title": "Export chapter markers and split supplied footage into reviewable shots.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestShotBoundariesAndChapterMarkers$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "Use existing timeline and export clocks. Check known cuts, dissolves, stills and speech spanning a boundary. Review, merge or undo proposed splits, verify exact first and last samples and preserve source media. Read back chapter markers after trimming."
+        },
+        {
+          "id": "busy-switch",
+          "title": "Prevent the swap proxy from replacing a model under an active job.",
+          "verify": "go test -count=1 ./internal/modelswap -run '^TestSwitchProtectsRunningJobs$'",
+          "files": [
+            "cmd/swap",
+            "internal/modelswap"
+          ],
+          "rationale": "Route model changes through existing job admission. Return a clear busy result or wait with cancellation. Exercise streaming, queued work, failures and the last release. Never kill an active child to serve an unrelated request."
+        },
+        {
+          "id": "restore-cost",
+          "title": "Compare parked restore phases with a warm page cache.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
+          "files": [
+            "cmd/swap",
+            "internal/modelswap",
+            "internal/processmeasure",
+            "cmd/evaluate"
+          ],
+          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output.",
+          "depends_on": [
+            "later-integration/busy-switch"
+          ]
+        },
+        {
+          "id": "gemma",
+          "title": "Read Gemma-4-E4B image and audio prompts on the card.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestGemmaE4BMediaOnCard$'",
+          "files": [
+            "internal/inference",
+            "internal/projector",
+            "internal/modelrecipe"
+          ],
+          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available."
+        },
+        {
+          "id": "conversation",
+          "title": "Move spoken turn coordination from Chat to a server session.",
+          "verify": "go test -count=1 ./internal/server -run '^TestConversationSessionCancelsOnSpeech$' && OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserChatConversationSession$'",
+          "files": [
+            "internal/server",
+            "internal/apimanifest",
+            "internal/mediacapability"
+          ],
+          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures."
+        },
+        {
+          "id": "music",
+          "title": "Expose the activated music capability through the same tool registry.",
+          "verify": "go test -count=1 ./internal/server -run '^TestMusicToolFollowsActivation$'",
+          "files": [
+            "internal/server",
+            "internal/mediacapability"
+          ],
+          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result.",
+          "depends_on": [
+            "capability-access/mcp",
+            "acestep-serving-and-fantasi/mediacapability-and-http"
+          ]
+        },
+        {
+          "id": "fields",
+          "title": "Test whether enum and boolean token probabilities predict correct fields.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFieldProbabilityAgainstPermutation$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration.",
+          "depends_on": [
+            "response-evidence/logprobs"
+          ]
+        }
+      ]
+    },
+    {
       "id": "targeted-studies",
       "title": "Reuse existing controls. When needed inputs arrive, move the applicable comparison next to the capability it tests. Continue ready work while a study awaits assets, adoption or human review.",
       "steps": [
@@ -1468,78 +2024,6 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
-        }
-      ]
-    },
-    {
-      "id": "repair-advice",
-      "title": "Test R³ with a solver (L0), editor (L1) and improver (L2). Use one Go scorer, independent answers and judges, fresh solver state and matched budgets. Pin inputs and controls, charge failed trials and stop on futility, budget or protected loss. Keep defaults unchanged. Only qualifying results unlock later trials.",
-      "steps": [
-        {
-          "id": "qualified-candidate",
-          "title": "Freeze one independently qualified candidate before sealed evaluation.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedRepairCandidate$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "SQA-1038/1049. 35B strategy and recovery 2/13 each (8583f439, e5e862f6), patch-only 3/14 (0ce84cd5, audit 410e2c4b), all negative. Host token matching reached four possible cases, below six. Keep 58 sealed. Reopen for one distinct solver or mechanism with host evidence of new rescues. Freeze budget first. Bind receipt and audit all 35 non-history pairs in budget. Require six net post-intervention gains over search, no protected loss, uncertainty and power. Reject partial or tied screens."
-        },
-        {
-          "id": "confirm",
-          "title": "Use the 58 sealed repairs once to confirm one frozen R³ finalist.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRepairEditorTransfer$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop"
-          ],
-          "rationale": "Keep all 58 sealed unless one pinned instruction or adapter has a verified audit of all 35 non-history cases with at least six net gains over search within budget and no protected loss. Freeze before exposure. No tuning. Reset L0 per case. Pair against search and length-matched placebo or rank/norm-matched random edit. Report wins, losses, ties, withdrawals and cost. Require two-sided exact sign p\u003c0.05 against both, no protected loss or context-only gain.",
-          "depends_on": [
-            "repair-advice/qualified-candidate"
-          ]
-        },
-        {
-          "id": "qualified-edit",
-          "title": "Demonstrate a solver edit that beats the prompt and matched controls before L2.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestQualifiedSolverEdit$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/inference"
-          ],
-          "rationale": "SQA-1038/1049. 4B edits negative. 8013cdf52 tied prompt 6/12. 7a3b90ca8 tied fence removal 12/22, lost protected space. 7292017c0 lost rank 63, 4/14 vs 5/14. c4b47718 tied tuned prompt 27/32, lost simple_164. Keep 17 unused. Reopen on a distinct solver or mechanism with a development win and intact anchors. Freeze one bounded test. Require a reversible win on disjoint failures over best prompt, decoding and matched edits at equal budget with all anchors intact before L2."
-        },
-        {
-          "id": "improver-test",
-          "title": "Test one L2 change to the editor on the fast 4B diagnostic tasks.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestImproverFromCommonStart$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "Require a useful reversible solver edit. Cap proposals, tokens and GPU time before selection. Use disjoint development and test families. Give the original and selected proposers identical initial editor weights, failures and budgets. Include unchanged and matched random successors. Each successor edits fresh solvers. Compare downstream wins in pairs on untouched families and fresh seeds. Report direct accuracy separately, uncertainty by task and the gap between selection and confirmation.",
-          "depends_on": [
-            "repair-advice/qualified-edit"
-          ]
-        },
-        {
-          "id": "live-candidate",
-          "title": "Shadow the confirmed candidate in the local repair loop with rollback.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestEditorShadowCandidate$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/agentloop",
-            "internal/inference",
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Require a win on the 58. Run bounded propose, test and land episodes in shadow with independent checks, fixed permissions, restart and rollback. Abort on scope breach or false credit. Report net fixes, review time, refusals, GPU cost and break-even uses. Keep activation separate. Only after confirmation and an L2 win, resume compounding, memory and feedback studies, base portability and domain transfer on fresh families per 97ed5abe5 and overgo_plans/r3_plan.json.",
-          "depends_on": [
-            "repair-advice/confirm"
-          ]
         }
       ]
     },
@@ -1629,7 +2113,8 @@
           ],
           "rationale": "Add long-recording tasks from LibriSpeech and Marco LongSpeech, digest-pinned, as a subtest, on listen's speaker-attributed words. Grade where a passage is read by equality of the dataset's utterance and speaker ids; how it is read is asked only where LongSpeechQA's emotionQA labels it. Listen calls covering a recording once: its duration over the transcription window, rounded up. Drop questions a no-tools run answers; r clean runs bound a kept question's no-tools pass rate at 1 - falseGain^(1/r), reported.",
           "depends_on": [
-            "research-agent/baseline"
+            "research-agent/baseline",
+            "data-isolation/catalog"
           ]
         },
         {
@@ -1650,6 +2135,182 @@
       ]
     },
     {
+      "id": "training-prep",
+      "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
+      "steps": [
+        {
+          "id": "reuse-base-heldout",
+          "title": "Time each held-out pass and reuse the existing base report only for an identical comparison.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainingReusesMatchingBaseHeldoutReport$' && go test -count=1 ./internal/trainingworkflow -run '^TestHeldoutApprovalReconstructsTheTrainedResult$'",
+          "depends_on": [
+            "data-isolation/trainer-overlap-gate"
+          ],
+          "files": [
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "internal/runrecord",
+            "cmd/train"
+          ],
+          "rationale": "Record base and candidate host phases first. Resolve from existing verdicts by model, objective, plan, ordered held inputs, scoring code, protocol and relevant seeds. Verify report identity, partial records, a changed key and bit-identical fresh versus reused answers. Preserve access and budget charges. Never reuse the candidate verdict. Measure actual host time saved."
+        },
+        {
+          "id": "powered-split-assigner",
+          "title": "Use one grouped split assigner and refuse a held-out design that cannot support its declared verdict.",
+          "verify": "go test -count=1 ./internal/trainingdata -run '^TestSplitAssignerChecksGroupPower$'",
+          "depends_on": [
+            "data-measurement-inputs/evidence-units",
+            "training-prep/reuse-base-heldout"
+          ],
+          "files": [
+            "internal/trainingdata",
+            "internal/dataset",
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "cmd/train"
+          ],
+          "rationale": "Keep openings together. Count independent groups and records. Derive the record cap from measured scoring cost and budget, including oversize groups. Use the actual verdict tail and tie convention in the power calculation, extending SignPower. Show required wins and detectable rate. Test the current 0.02275 five versus six boundary, ties, an oversized opening and impossible budgets. Never split a group or silently raise the budget."
+        },
+        {
+          "id": "suite-target",
+          "title": "Support an owner-declared scorecard partition with a finite confirmation budget as a training target.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainingTargetRequiresDeclaredPartitionAndBudget$' && go test -count=1 ./internal/trainingworkflow -run '^TestAnObjectiveRunChargesExposureBeforeItReads$'",
+          "depends_on": [
+            "training-prep/powered-split-assigner",
+            "data-isolation/trainer-overlap-gate",
+            "measurement-coverage/retention",
+            "verification-pace/trial-outcomes"
+          ],
+          "files": [
+            "internal/trainingworkflow",
+            "internal/runrecord",
+            "internal/dataset",
+            "internal/evaluation",
+            "cmd/loop",
+            "cmd/train"
+          ],
+          "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate."
+        },
+        {
+          "id": "record-aligned-windows",
+          "title": "Pack training windows from conversation starts and verify length support and token accounting.",
+          "verify": "go test -count=1 ./internal/trainingdata -run '^TestTrainingWindowsAlignToRecordStarts$'",
+          "depends_on": [
+            "data-isolation/trainer-overlap-gate"
+          ],
+          "files": [
+            "internal/trainingdata",
+            "internal/trainingworkflow",
+            "internal/trainingprogram",
+            "cmd/train"
+          ],
+          "rationale": "Probe variable-length host batches first. Use already encoded lengths, keep complete conversations and the 512-token limit and count skipped long examples. Check loss masks, boundaries, padding, token totals and exact replay across resume. Compare coverage and host cost at fixed tokens. Keep the existing default until matched evidence supports a change."
+        },
+        {
+          "id": "membership-permutation-check",
+          "title": "Verify seeded run identities before testing whether training membership predicts held-out gain.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestSeededTrainingMembershipPermutation$'",
+          "depends_on": [
+            "data-isolation/catalog"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/trainingdata",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Start with a read-only lookup for the alleged 24 runs. Cite record IDs and verify comparable gains, seeds, membership and order. If unavailable, report the missing evidence and stop the study with no selector or new runs. Otherwise predeclare features and multiplicity control, reconstruct windows and run the exact rank permutation on host with shuffled controls. Require independent confirmation before selection. Vary article count separately from window position."
+        },
+        {
+          "id": "reward-group-report",
+          "title": "Share a pre-run report of informative reward groups across all reward routes.",
+          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRewardPoolReportSeparatesTiedGroups$' && go test -count=1 ./internal/trainingworkflow -run '^TestRewardSessionPassesATiedGroupAcrossACheckpoint$'",
+          "depends_on": [
+            "data-isolation/trainer-overlap-gate"
+          ],
+          "files": [
+            "internal/trainingworkflow",
+            "internal/evaluation",
+            "cmd/train",
+            "cmd/evaluate"
+          ],
+          "rationale": "On a random training-only sample from each new pool count mixed and uniform rewards, skipped groups and sampled tokens, wall and GPU seconds by group. Keep GRPO zero-update behavior on ties. Test all-tied, mixed and resumed samples, overlap refusal and exact reconciliation with the existing reward session. Use the same report before own-edit, research-rl and any reward-based adapter. Spend comes from the declared run budget."
+        },
+        {
+          "id": "reward-math",
+          "title": "Count distinct eligible DAPO problems and measure exact-answer base performance before testing a selector.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestExactMathRewardAndInformativeGroupReport$'",
+          "card_work": true,
+          "depends_on": [
+            "training-prep/reward-group-report",
+            "data-measurement-inputs/evidence-units"
+          ],
+          "files": [
+            "internal/evaluation",
+            "internal/curation",
+            "internal/dataset",
+            "cmd/evaluate",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Deduplicate DAPO-Math-17k by problem across repeats. Require permitted use, an answer key and no overlap with held MATH suites. Report exclusions and base pass share with the shared reward report. Test equivalent answers, malformed input, duplicated items and a planted held problem. Pin a training-only sample and seeds. No model updates."
+        },
+        {
+          "id": "reward-selector",
+          "title": "Compare solve-rate selection with uniform sampling at equal total cost before exposing that option.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRewardSelectionAgainstMatchedRandom$'",
+          "requires_win": true,
+          "depends_on": [
+            "training-prep/reward-math"
+          ],
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Freeze a selector only on development draws. Compare against a random subset matched by items and tokens. Charge every sweep token and second within equal total sampled tokens. Use disjoint reporting draws, never sweep held groups. Report informative groups per cost and uncertainty. No arbitrary pass-rate band, replay share or training change. Require a paired gain before any later use. A negative leaves standard sampling available."
+        }
+      ]
+    },
+    {
+      "id": "maintenance-on-touch",
+      "title": "Retire proven dead loop paths/unwritten schemas and fold single-owner packages only where replay proves net gain.",
+      "steps": [
+        {
+          "id": "unwritten",
+          "title": "Remove unused write paths and shrink the five unwritten schema exceptions after a reader and history audit.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessRecordSchemaHasAProductionWriter$'",
+          "depends_on": [
+            "training-prep/suite-target"
+          ],
+          "files": [
+            "internal/repoanalysis",
+            "internal/trainingworkflow",
+            "internal/runrecord",
+            "internal/overgodb",
+            "cmd/seam-align",
+            "cmd/overgodb",
+            "cmd/loop"
+          ],
+          "rationale": "Audit improvement_loop.go, seam-align -drive, AdmissionBinding and each shrink-only exception against production reach, CLI contracts and stored records. Delete only proven unused paths with their tests. Keep historical decoding and budgeted partitions. Verify old data and active routes still round-trip. Report remaining cases with readers and costs. No blanket removal of schemas or training routes."
+        },
+        {
+          "id": "build-width",
+          "title": "Reduce server and export rebuild width only where replay demonstrates a net gain.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestBuildWidthReplayPreservesCoverage$'",
+          "depends_on": [
+            "browser-and-host-pace/validation-width"
+          ],
+          "files": [
+            "internal/server",
+            "internal/modelbuilder",
+            "internal/export",
+            "internal/modelmerge",
+            "internal/landing"
+          ],
+          "rationale": "At the next relevant change replay matched revisions to price modelbuilder into server and modelmerge into export separately. Compare actual relink time, invalidation, binaries, test wall and reach. Fold only single-owner code with measured benefit and unchanged outputs. Keep the trainer packages, command ownership, distinct cancellation contracts and tests unless new evidence warrants action."
+        }
+      ]
+    },
+    {
       "id": "training-last",
       "title": "Train only after native parity and a measured gap, cheapest first.",
       "steps": [
@@ -1666,7 +2327,12 @@
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
             "claims/lptune-savings",
-            "measurement-coverage/retention"
+            "measurement-coverage/retention",
+            "data-isolation/trainer-overlap-gate",
+            "training-prep/powered-split-assigner",
+            "training-prep/suite-target",
+            "verification-pace/trial-outcomes",
+            "training-prep/reward-group-report"
           ]
         },
         {
@@ -1679,11 +2345,15 @@
             "cmd/train",
             "internal/trainingworkflow"
           ],
-          "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain. Other counts reported.",
+          "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 <= falseGain. Other counts reported.",
           "depends_on": [
             "dory/parity",
             "claims/dory-loop-cost",
-            "measurement-coverage/retention"
+            "measurement-coverage/retention",
+            "data-isolation/trainer-overlap-gate",
+            "training-prep/powered-split-assigner",
+            "training-prep/suite-target",
+            "verification-pace/trial-outcomes"
           ]
         },
         {
@@ -1701,7 +2371,12 @@
             "research-agent/baseline",
             "after-wins/research-vision",
             "after-wins/research-long-audio",
-            "measurement-coverage/retention"
+            "measurement-coverage/retention",
+            "data-isolation/trainer-overlap-gate",
+            "training-prep/powered-split-assigner",
+            "training-prep/suite-target",
+            "verification-pace/trial-outcomes",
+            "training-prep/reward-group-report"
           ]
         },
         {
@@ -1715,11 +2390,15 @@
             "internal/model",
             "cmd/evaluate"
           ],
-          "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
+          "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 <= falseGain.",
           "depends_on": [
             "dory/loop-block",
             "claims/dory-loop-cost",
-            "measurement-coverage/retention"
+            "measurement-coverage/retention",
+            "data-isolation/trainer-overlap-gate",
+            "training-prep/powered-split-assigner",
+            "training-prep/suite-target",
+            "verification-pace/trial-outcomes"
           ]
         },
         {
@@ -1736,10 +2415,46 @@
           ],
           "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
           "depends_on": [
-            "measurement-coverage/retention"
+            "measurement-coverage/retention",
+            "data-isolation/trainer-overlap-gate",
+            "training-prep/powered-split-assigner",
+            "training-prep/suite-target",
+            "verification-pace/trial-outcomes",
+            "training-prep/reward-group-report",
+            "training-prep/record-aligned-windows"
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "repair-confirmation-scope",
+      "question": "If a frozen finalist passes the development audit, should the campaign permit a single confirmation on the 58 sealed wave 2 cases?",
+      "options": [
+        "Authorize one blind confirmation only after the frozen finalist passes the full audit, with no development access or tuning.",
+        "Keep wave 2 sealed and leave confirmation pending a scope change."
+      ],
+      "recommendation": "Authorize one blind confirmation only after the frozen finalist passes the full audit, with no development access or tuning.",
+      "blocks": [
+        "repair-advice/confirm"
+      ],
+      "asked": "2026-12-27",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "next-training-target",
+      "question": "Which scorecard suite, held partition and finite confirmation budget should govern the next training target?",
+      "options": [
+        "Declare a scorecard partition and budget with the objective before training. Keep stored partition identities readable.",
+        "Defer training and continue evaluation with the existing targets."
+      ],
+      "recommendation": "Declare a scorecard partition and budget with the objective before training. Keep stored partition identities readable.",
+      "blocks": [
+        "training-last"
+      ],
+      "asked": "2026-12-27",
+      "owners_act": "budget"
     }
   ]
 }

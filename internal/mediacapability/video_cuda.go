@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/dataroot"
 	"overgo/internal/heldfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/latentvideo"
@@ -24,8 +25,22 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// FinishStill applies the same device effects as a generated clip.
+// FinishStill dispatches a project image to the selected device effect.
 func FinishStill(ctx context.Context, source image.Image, e media.StillEnhancement) ([]byte, error) {
+	if e.Method == "imagesr" {
+		level, err := e.ImageSRLevel()
+		if err != nil {
+			return nil, err
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return nil, err
+		}
+		return latentimage.KandinskyImageSR(ctx, filepath.Join(roots.Models, "Kandinsky-ImageSR-2.0-GGUF"), source, e.Scale, level)
+	}
+	if e.Method != "rtx" || e.Creativity != nil {
+		return nil, errors.New("choose NVIDIA RTX or Kandinsky ImageSR and matching settings")
+	}
 	finish := latentvideo.ClipFinish{UpscaleLevel: latentvideo.UpscaleLevel(e.UpscaleLevel), Denoise: e.Denoise, Deblur: e.Deblur}
 	if e.Scale != 1 {
 		finish.Upscale = e.Scale

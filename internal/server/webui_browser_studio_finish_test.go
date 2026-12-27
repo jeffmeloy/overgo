@@ -149,6 +149,10 @@ func TestWebUIBrowserStudioImageToShot(t *testing.T) {
 	  get("Alternate status").textContent.includes("noise reduction") && get("Image upscale quality").closest("label").hidden)`)
 	check(`(set("Image noise reduction","2"),set("Image deblur","1"),press("Preview alternate"),true)`)
 	settle(`get("Alternate status").textContent.includes("NVIDIA RTX image effects are unavailable")`)
+	check(`(set("Alternate kind","imagesr"),get("Image scale").value==="1" && get("ImageSR creativity").value==="4" &&
+	  [...get("Image scale").options].filter(o=>!o.disabled).map(o=>o.value).join()==="2,4,1" &&
+	  (set("ImageSR creativity","0"),press("Preview alternate"),true))`)
+	settle(`get("Alternate status").textContent.includes("Kandinsky ImageSR is unavailable")`)
 	check(`(set("Alternate kind","enhance"),get("Image scale").value==="2" && (set("Image scale","3"),
 	  get("Image scale").selectedOptions[0].text.includes("480 × 360") && (press("Preview alternate"),true)))`)
 	settle(`get("Upscaled image")?.naturalWidth===480 && has("Use as project image")`)

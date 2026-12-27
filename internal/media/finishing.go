@@ -9,14 +9,16 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/checked"
 )
 
 // StillEnhancement describes a whole-image finish. At scale one the
 // original resolution is kept while repairing noise or blur.
 type StillEnhancement struct {
-	Method       string `json:"method" says:"Use lanczos for enlargement with transparency or rtx for NVIDIA effects on an opaque picture."`
-	Scale        int    `json:"scale" says:"Multiply both dimensions by 2, 3 or 4. Use 1 for RTX cleanup alone."`
+	Method       string `json:"method" says:"Use lanczos to preserve transparency, rtx for NVIDIA effects or imagesr for Kandinsky ImageSR 2.0 Q8_0."`
+	Scale        int    `json:"scale" says:"Use 1, 2 or 4 for ImageSR, 2 to 4 for Lanczos or 1 to 4 for RTX."`
+	Creativity   *int   `json:"creativity,omitzero" says:"ImageSR detail strength from 0 to 8, default 4. May invent details."`
 	UpscaleLevel string `json:"upscale_level,omitzero" says:"RTX quality for enlargement, such as clean-high or high."`
 	Denoise      int    `json:"denoise,omitzero" says:"RTX noise reduction from 1 to 4, or zero for off."`
 	Deblur       int    `json:"deblur,omitzero" says:"RTX deblur strength from 1 to 4, or zero for off."`
@@ -25,6 +27,50 @@ type StillEnhancement struct {
 
 // StillFinisher returns the finished PNG without a video codec round trip.
 type StillFinisher func(context.Context, image.Image, StillEnhancement) ([]byte, error)
+
+// ImageSRLevel distinguishes an explicit zero from the calibrated default.
+func (e StillEnhancement) ImageSRLevel() (int, error) {
+	level := 4
+	if e.Creativity != nil {
+		level = *e.Creativity
+	}
+	if e != (StillEnhancement{Method: "imagesr", Scale: e.Scale, Creativity: e.Creativity}) ||
+		(e.Scale != 1 && e.Scale != 2 && e.Scale != 4) || level < 0 || level > 8 {
+		return 0, errors.New("choose ImageSR at 1×, 2× or 4× with creativity 0 to 8 and no RTX effects")
+	}
+	return level, nil
+}
+
+// OpaqueStill returns unit RGB planes for device effects that lack alpha.
+func OpaqueStill(ctx context.Context, source image.Image, scale int) ([]float32, error) {
+	if source == nil || scale < 1 {
+		return nil, errors.New("choose an image and a positive scale")
+	}
+	bounds := source.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 || w > artifact.MaxContentBytes/4/scale/scale/h {
+		return nil, errors.New("choose a finish that fits one decoded image")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	plane := w * h
+	frame := make([]float32, RGBChannels*plane)
+	for y := range h {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for x := range w {
+			r, g, b, a := source.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+			if a != math.MaxUint16 {
+				return nil, errors.New("this effect processes opaque RGB only. Choose Lanczos to keep transparency")
+			}
+			i := y*w + x
+			frame[i], frame[i+plane], frame[i+2*plane] = NormalizedRGBAChannel(r), NormalizedRGBAChannel(g), NormalizedRGBAChannel(b)
+		}
+	}
+	return frame, nil
+}
 
 // sharpenGain is the factor the alpha of a sharpening scales the subtracted blur by.
 const sharpenGain = 10

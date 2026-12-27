@@ -29,7 +29,7 @@ type askAlternate struct {
 	Source     artifact.ID             `json:"source"`
 	Background bool                    `json:"background,omitzero" says:"Protect the selected subject and edit its surroundings. Foreground strokes and hidden frames stay protected."`
 	Candidate  artifact.ID             `json:"candidate,omitzero" says:"An already aligned take."`
-	Enhance    *media.StillEnhancement `json:"enhance,omitzero" says:"Preview cleanup or enlargement of the current project image without redrawing it."`
+	Enhance    *media.StillEnhancement `json:"enhance,omitzero" says:"Preview cleanup, enlargement or detail synthesis on the current project image."`
 	Object     *objectEdit             `json:"object,omitzero" says:"Ask a local editor to change the selected object instead of supplying an aligned take."`
 	Character  *characterEdit          `json:"character,omitzero" says:"Transfer a frontal performance to a saved presenter under the tracked mask."`
 	Wardrobe   *wardrobeEdit           `json:"wardrobe,omitzero" says:"Fit a garment image to a tracked video mask. Protect hands and foreground with protect strokes."`
@@ -53,11 +53,17 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 				return nil, errors.New("choose Lanczos at 2×, 3× or 4× without RTX effects")
 			}
 		case "rtx":
+			if e.Creativity != nil {
+				return nil, errors.New("creativity applies only to ImageSR")
+			}
 			if e.Scale == 1 && (e.UpscaleLevel != "" || e.Denoise == 0 && e.Deblur == 0) {
 				return nil, errors.New("at original size choose noise reduction or deblur without an upscale quality")
 			}
+		case "imagesr":
+			_, err := e.ImageSRLevel()
+			return nil, err
 		default:
-			return nil, errors.New("choose Lanczos or NVIDIA RTX")
+			return nil, errors.New("choose Lanczos, NVIDIA RTX or Kandinsky ImageSR")
 		}
 		return nil, nil
 	}
@@ -119,8 +125,11 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		if err != nil {
 			return artifact.ID{}, err
 		}
-		if e.Method == "rtx" {
+		if e.Method != "lanczos" {
 			if st.FinishStill == nil {
+				if e.Method == "imagesr" {
+					return artifact.ID{}, errors.New("the local Kandinsky ImageSR is unavailable on this server. Choose Lanczos to enlarge the image")
+				}
 				return artifact.ID{}, errors.New("NVIDIA RTX image effects are unavailable on this server. Choose Lanczos to enlarge the image")
 			}
 			data, err := st.FinishStill(ctx, source, *e)

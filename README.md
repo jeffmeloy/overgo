@@ -636,6 +636,17 @@ clean sources or **Compressed** for compression artifacts. **Sharpen after
 effects** is optional. Preview at actual pixels before saving a version.
 If RTX is unavailable or the image has transparency, use Lanczos.
 
+For an opaque image, **Enhance or upscale · Kandinsky ImageSR** adds
+detail at the original size, 2× or 4×. Start with **Creativity 4**.
+Lower it toward 0 for a lighter touch or raise it toward 8 for more
+detail. Check faces and lettering at actual size. The model can invent
+details. Previewing leaves the original intact.
+
+Install the [ImageSR 2.0 Q8_0 release](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF/tree/0bbbd2f4d6bdd2bb80b8c5151a0a95ab7b05023c)
+in `$OVERGO_DATA_ROOT/models/Kandinsky-ImageSR-2.0-GGUF`. Keep the
+original x1 GGUF, model index, transformer configuration and FLUX VAE
+together. All three scales use the same weights.
+
 ### Video enhancement
 
 In **Media Studio → Video** or **Generation**, open **Video enhancement** on

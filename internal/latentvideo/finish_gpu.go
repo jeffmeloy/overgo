@@ -360,26 +360,9 @@ func (finish ClipFinish) FinishStill(ctx context.Context, source image.Image, sh
 	bounds := source.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	scale := max(1, finish.Upscale)
-	if w <= 0 || h <= 0 || w > artifact.MaxContentBytes/4/scale/scale/h {
-		return nil, errors.New("choose a finish that fits one decoded image")
-	}
-	if err := ctx.Err(); err != nil {
+	frame, err := media.OpaqueStill(ctx, source, scale)
+	if err != nil {
 		return nil, err
-	}
-	plane := w * h
-	frame := make([]float32, media.RGBChannels*plane)
-	for y := range h {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		for x := range w {
-			r, g, b, a := source.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
-			if a != math.MaxUint16 {
-				return nil, errors.New("NVIDIA RTX processes opaque RGB only. Choose Lanczos to keep transparency")
-			}
-			i := y*w + x
-			frame[i], frame[i+plane], frame[i+2*plane] = media.NormalizedRGBAChannel(r), media.NormalizedRGBAChannel(g), media.NormalizedRGBAChannel(b)
-		}
 	}
 	f, err := newFinishingEncoder(nil, finish, UnitPixels)
 	if err != nil {
@@ -392,7 +375,7 @@ func (finish ClipFinish) FinishStill(ctx context.Context, source image.Image, sh
 		return nil, err
 	}
 	w, h = w*scale, h*scale
-	plane = w * h
+	plane := w * h
 	pixels := make([]float32, len(f.finished))
 	for i := range plane {
 		for channel := range media.RGBChannels {

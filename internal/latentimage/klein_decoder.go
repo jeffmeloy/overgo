@@ -47,6 +47,15 @@ func bindSpatialDecoder(ctx context.Context, session *graphruntime.ResidentSessi
 }
 
 func (d *residentSpatialDecoder) decode(ctx context.Context, planar []float32) ([]byte, error) {
+	pixels, err := d.decodePixels(ctx, planar)
+	if err != nil {
+		return nil, err
+	}
+	defer processmeasure.Stage(ctx, "PNG")()
+	return fluxPNG(pixels, d.height, d.width)
+}
+
+func (d *residentSpatialDecoder) decodePixels(ctx context.Context, planar []float32) ([]float32, error) {
 	end := processmeasure.Stage(ctx, "VAE")
 	output, err := d.session.Execute(ctx, d.program, map[*tensor.Tensor]reference.Value{
 		d.latent: {Shape: d.latent.Shape, Data: planar},
@@ -58,14 +67,13 @@ func (d *residentSpatialDecoder) decode(ctx context.Context, planar []float32) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer processmeasure.Stage(ctx, "PNG")()
 	pixels := output[d.pixels].Data
 	if d.signed {
 		for i, x := range pixels {
 			pixels[i] = (x + 1) * 0.5
 		}
 	}
-	return fluxPNG(pixels, d.height, d.width)
+	return pixels, nil
 }
 
 func (d *KleinDenoiser) decode(ctx context.Context, latent []float32) ([]byte, error) {

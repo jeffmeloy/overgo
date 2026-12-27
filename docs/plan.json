@@ -8,6 +8,28 @@
   },
   "items": [
     {
+      "id": "media-studio-menu",
+      "title": "Make Media Studio the entry point for creative work.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Put Media Studio in Create and keep BookStudio alongside Image, Video and Lip sync.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowser(StudioOpenAsset|StudioSongArrangement|BookStudioMakesAFilm|StudioCrossMediaProject|StudioImageMask)$'",
+          "files": [
+            "internal/server/workspace_manifest.json",
+            "internal/server/webui/boot.js",
+            "internal/server/webui/mod/bookstudio.js",
+            "internal/server/webui_browser_bookstudio_test.go",
+            "internal/server/webui_browser_song_test.go",
+            "internal/server/webui_browser_studio_journey_test.go",
+            "internal/server/webui_browser_studio_mask_test.go",
+            "README.md"
+          ],
+          "rationale": "Use one label for navigation, the heading, gallery links and shared screen reader feedback. Keep saved project and asset addresses working and check the hierarchy in Chromium."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

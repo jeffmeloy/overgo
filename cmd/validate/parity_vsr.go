@@ -25,6 +25,7 @@ import (
 // every second model input before saving the final BF16 samples.
 func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 	root := flags.String("model", "Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF", "bundle whose scheduler, transformer and VAE settings the captured predictions use")
+	codec := flags.Bool("codec", false, "also run CUDA K-VAE encoding on source frames and decoding on captured PiFlow outputs")
 	live := flags.Bool("latents", false, "also run the 2x and 4x latent upscalers on CUDA from recorded K-VAE means")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -38,13 +39,23 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 	}
 	model := roots.ResolveModelPath(*root)
 	var bank latentvideo.VSRUpscaler
-	if *live {
-		path := dataroot.ReadPath(filepath.Join(model, "latent_upscaler", "diffusion_pytorch_model.safetensors"))
-		id, err := artifact.IdentifyFile(artifact.KindFile, path)
-		if err != nil || id.DigestHex() != "ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91" {
-			return errors.Join(err, errors.New("video SR requires the 5932d053 latent upscaler weights"))
+	var vae latentvideo.VSRCodec
+	defer func() { err = errors.Join(err, bank.Close(), vae.Close()) }()
+	for _, component := range []struct {
+		enabled      bool
+		name, digest string
+	}{
+		{*live, "latent_upscaler", "ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91"},
+		{*codec, "vae", "76460024619d6be1618bea3d676b0164f597106f0a518cae306f71b66433266e"},
+	} {
+		if !component.enabled {
+			continue
 		}
-		defer func() { err = errors.Join(err, bank.Close()) }()
+		path := dataroot.ReadPath(filepath.Join(model, component.name, "diffusion_pytorch_model.safetensors"))
+		id, err := artifact.IdentifyFile(artifact.KindFile, path)
+		if err != nil || id.DigestHex() != component.digest {
+			return errors.Join(err, fmt.Errorf("video SR requires the 5932d053 %s weights", component.name))
+		}
 	}
 	for _, c := range []struct{ name, digest string }{
 		{"scheduler/scheduler_config.json", "87ee87edb6683c2044bca8776d40fd8d3ee55f03e4b5a347f01b0f79d05fb99f"},
@@ -57,7 +68,7 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		}
 	}
 	dir := roots.References("kandinsky-vsr", "7bbb6024f9a06b34d40103fc11df562a96e2c03f")
-	load := func(name, digest string) (values map[string][]float32, err error) {
+	load := func(name, digest string, rgb []byte) (values map[string][]float32, err error) {
 		src, err := safetensors.OpenFile(dataroot.ReadPath(filepath.Join(dir, name+".safetensors")))
 		if err != nil {
 			return nil, err
@@ -67,14 +78,32 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		if err != nil || len(sums) != 1 || hex.EncodeToString(sums[0].Digest[:]) != digest {
 			return nil, errors.Join(err, fmt.Errorf("changed video SR capture %s", name))
 		}
+		if len(rgb) > 0 {
+			source := src.Tensors["source"]
+			if source.Size() != int64(len(rgb)) {
+				return nil, fmt.Errorf("unexpected video SR source length %d", source.Size())
+			}
+			if err := source.ReadPayload(rgb, 0); err != nil {
+				return nil, err
+			}
+		}
 		data, err := src.MaterializeF32(safetensors.F32Selection{Keep: func(key string) bool {
-			return key != "source" && (*live || key != "encoder_0" && !strings.HasPrefix(key, "upscaled_"))
+			return key != "source" && (*live || (*codec || key != "encoder_0") && !strings.HasPrefix(key, "upscaled_"))
 		}})
 		return data.Values, err
 	}
-	final, err := load("piflow", "c7f33017d91d05800588af9b4dd83757b394ade607434d4064bc5301ddc984c7")
+	final, err := load("piflow", "c7f33017d91d05800588af9b4dd83757b394ade607434d4064bc5301ddc984c7", nil)
 	if err != nil {
 		return err
+	}
+	var fp16 map[string][]float32
+	if *codec {
+		// Same upstream decoder on the same six final samples, with FP16
+		// arithmetic. Measure the precision spread independently per tile.
+		fp16, err = load("decoder-fp16", "6e6304a534688aca81a9b784f0c88fc7c0b3fe6ea308caa4e305ccc32a8739a1", nil)
+		if err != nil {
+			return err
+		}
 	}
 	for _, tc := range []struct {
 		name, digest        string
@@ -85,34 +114,37 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		{"x2.25", "20cdd03649caf7717dcd32a124552ed9b5a4d63a690afcc9a6456bdb23a5f81a", 4, 256, 576, 2.25},
 		{"x4", "9bc0b735d414ce5a1c511f154c6efbee82be5a31f25c40b637e9af5ee92cb4dc", 1, 128, 512, 4},
 	} {
-		ref, err := load(tc.name, tc.digest)
+		shape := media.MP4Shape{Frames: 5, FPS: 24, Width: tc.side, Height: tc.side}
+		var rgb []byte
+		if *codec {
+			rgb = make([]byte, shape.Frames*shape.Width*shape.Height*media.RGBChannels)
+		}
+		ref, err := load(tc.name, tc.digest, rgb)
 		if err != nil {
 			return err
 		}
 		ctx := context.Background()
-		shape := media.MP4Shape{Frames: 5, FPS: 24, Width: tc.side, Height: tc.side}
+		posterior := ref["encoder_0"]
+		mean := posterior[:len(posterior)/2]
+		if *codec {
+			got, err := vae.Encode(ctx, model, shape, tc.scale, rgb)
+			if err != nil {
+				return err
+			}
+			rms, peak := vsrError(got, mean, 1)
+			if !(rms <= roundoff.BF16Epsilon && peak <= roundoff.BF16Epsilon) {
+				return fmt.Errorf("%s encoder relative RMS %g peak %g", tc.name, rms, peak)
+			}
+			fmt.Fprintf(flags.Output(), "video SR encoder %s: values=%d, relative RMS=%g, relative peak=%g\n", tc.name, len(got), rms, peak)
+		}
 		if *live {
 			var worst, largest float64
 			seen := 0
-			posterior := ref["encoder_0"]
-			err = bank.Upscale(ctx, model, shape, tc.scale, posterior[:len(posterior)/2], func(got []float32) error {
+			err = bank.Upscale(ctx, model, shape, tc.scale, mean, func(got []float32) error {
 				want := ref[fmt.Sprintf("upscaled_%d", seen)]
-				if len(got) == 0 || len(got) != len(want) {
-					return fmt.Errorf("%s tile %d has %d values, expected %d", tc.name, seen, len(got), len(want))
-				}
-				// Require one BF16 spacing at the reference RMS and peak
-				// respectively. Compare every channel at both latent times.
 				const channels = 64
-				var sum, energy, peak, magnitude float64
-				for i, v := range got {
-					target := float64(want[(i%channels)*(len(want)/channels)+i/channels])
-					diff := float64(v) - target
-					sum += diff * diff
-					energy += target * target
-					peak = max(peak, math.Abs(diff))
-					magnitude = max(magnitude, math.Abs(target))
-				}
-				worst, largest = max(worst, math.Sqrt(sum/energy)), max(largest, peak/magnitude)
+				rms, peak := vsrError(got, want, channels)
+				worst, largest = max(worst, rms), max(largest, peak)
 				if !(worst <= roundoff.BF16Epsilon && largest <= roundoff.BF16Epsilon) {
 					return fmt.Errorf("%s tile %d latent relative RMS %g peak %g", tc.name, seen, worst, largest)
 				}
@@ -152,6 +184,20 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 				return nil, fmt.Errorf("%s tile %d changed the final sample after %d calls", tc.name, tile, step)
 			}
 			decoded := ref[fmt.Sprintf("decoder_%d", tile)]
+			if *codec {
+				got, err := vae.Decode(ctx, model, shape, tc.scale, result)
+				if err != nil {
+					return nil, err
+				}
+				key := fmt.Sprintf("%s_%d", tc.name, tile)
+				rms, peak := vsrError(got, decoded, 1)
+				controlRMS, controlPeak := vsrError(fp16[key], decoded, 1)
+				if !(rms <= controlRMS && peak <= controlPeak && controlRMS < math.Inf(1) && controlPeak < math.Inf(1)) {
+					return nil, fmt.Errorf("%s decoder relative RMS %g peak %g, FP16 spread %g %g", key, rms, peak, controlRMS, controlPeak)
+				}
+				fmt.Fprintf(flags.Output(), "video SR decoder %s: values=%d, relative RMS=%g, relative peak=%g, FP16 spread=%g %g\n", key, len(got), rms, peak, controlRMS, controlPeak)
+			}
+			// Keep the blend check independent of the codec's BF16 rounding.
 			tile++
 			return decoded, nil
 		}, func(i int, frame []float32, h, w int) error {
@@ -175,4 +221,22 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
 		fmt.Fprintf(flags.Output(), "video SR replay %s: tiles=%d, exact BF16 updates=%d, frames=%d, peak RGB error=%g\n", tc.name, tile, 2*tile, n, peak)
 	}
 	return nil
+}
+
+// The latent upscaler returns channels last. For the channel-first
+// encoder and decoder a single contiguous plane needs no permutation.
+func vsrError(got, want []float32, channels int) (float64, float64) {
+	if len(got) == 0 || len(got) != len(want) || len(got)%channels != 0 {
+		return math.Inf(1), math.Inf(1)
+	}
+	var sum, energy, peak, magnitude float64
+	for i, v := range got {
+		target := float64(want[(i%channels)*(len(want)/channels)+i/channels])
+		diff := float64(v) - target
+		sum += diff * diff
+		energy += target * target
+		peak = max(peak, math.Abs(diff))
+		magnitude = max(magnitude, math.Abs(target))
+	}
+	return math.Sqrt(sum / energy), peak / magnitude
 }

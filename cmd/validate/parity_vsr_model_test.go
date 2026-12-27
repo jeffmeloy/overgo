@@ -33,3 +33,20 @@ func TestKandinskyVideoSRLatents(t *testing.T) {
 	}
 	t.Log(log.String())
 }
+
+func TestKandinskyVideoSRCodec(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	testcheck.NoError(t, runParity([]string{"kandinsky-vsr", "-codec"}, &log))
+	for _, name := range []string{"x2", "x2.25", "x4"} {
+		if !strings.Contains(log.String(), "video SR encoder "+name+": values=") {
+			t.Fatalf("missing %s encoder comparison in %s", name, log.String())
+		}
+	}
+	for _, key := range []string{"x2_0", "x2.25_0", "x2.25_1", "x2.25_2", "x2.25_3", "x4_0"} {
+		if !strings.Contains(log.String(), "video SR decoder "+key+": values=") {
+			t.Fatalf("missing %s decoder comparison in %s", key, log.String())
+		}
+	}
+	t.Log(log.String())
+}

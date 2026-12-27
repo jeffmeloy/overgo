@@ -26,12 +26,13 @@ const (
 	vsrBaseWidth   = 2048
 	vsrMidWidth    = 1024
 	vsrFinalWidth  = 512
+	vsrPixelWidth  = 256
 	vsrLatentScale = 0.910344004631042
 	// Torch normalize clamps the length at 1e-12. L2Norm takes a squared epsilon.
 	vsrNormFloor = 1e-12
 )
 
-type vsrBank struct {
+type vsrGraph struct {
 	session       *graphruntime.ResidentSession
 	program       *graphruntime.ResidentProgram
 	input, output *tensor.Tensor
@@ -39,19 +40,42 @@ type vsrBank struct {
 	shapes        map[string][]uint64
 }
 
-// Rows of a spatiotemporal convolution, with a final all-zero row for
-// spatial padding. Only the temporal coordinate replicates edge frames.
-// One im2col and one BF16 projection include every temporal tap.
-func vsrPatches(size image.Point, frames, depth int) []uint32 {
+// vsrLayers builds the shared BF16 convolution and normalization nodes.
+// Patches use replicated time padding (past only in the causal codec) and
+// zero spatial padding. The final input row represents the spatial border.
+type vsrLayers struct {
+	*tensor.Builder
+	weights    tensor.WeightInputs
+	graph      *vsrGraph
+	size       image.Point
+	frames     int
+	patchLimit int
+	cond       *tensor.Tensor
+	causal     bool
+}
+
+func newVSRLayers(size image.Point, frames int, causal bool) *vsrLayers {
+	b := tensor.NewBuilder()
+	b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
+	p := &vsrGraph{shapes: make(map[string][]uint64)}
+	return &vsrLayers{Builder: b, weights: tensor.WeightInputs{Builder: b, Bindings: &p.weights, MatrixType: dtype.BF16}, graph: p, patchLimit: math.MaxInt32, size: size, frames: frames, causal: causal}
+}
+
+func (b *vsrLayers) patches(depth, side, dt, ds int) []uint32 {
+	size, frames := b.size, b.frames
 	area := size.X * size.Y
-	rows := make([]uint32, 0, frames*area*depth*9)
-	for t := range frames {
-		for y := range size.Y {
-			for x := range size.X {
+	pad := depth / 2
+	if b.causal {
+		pad = depth - 1
+	}
+	rows := make([]uint32, 0, ((frames+dt-1)/dt)*(area/ds/ds)*depth*side*side)
+	for t := 0; t < frames; t += dt {
+		for y := 0; y < size.Y; y += ds {
+			for x := 0; x < size.X; x += ds {
 				for k := range depth {
-					z := min(frames-1, max(0, t+k-depth/2))
-					for j := y - 1; j <= y+1; j++ {
-						for i := x - 1; i <= x+1; i++ {
+					z := min(frames-1, max(0, t+k-pad))
+					for j := y - side/2; j <= y+side/2; j++ {
+						for i := x - side/2; i <= x+side/2; i++ {
 							row := area * frames
 							if i >= 0 && j >= 0 && i < size.X && j < size.Y {
 								row = (z*size.Y+j)*size.X + i
@@ -66,6 +90,49 @@ func vsrPatches(size image.Point, frames, depth int) []uint32 {
 	return rows
 }
 
+func (b *vsrLayers) conv(name string, x *tensor.Tensor, out uint64, depth, side int) *tensor.Tensor {
+	return b.strided(name, x, out, depth, side, 1, 1)
+}
+
+func (b *vsrLayers) strided(name string, x *tensor.Tensor, out uint64, depth, side, dt, ds int) *tensor.Tensor {
+	in := x.Shape.Dims[0]
+	taps := depth * side * side
+	width := in * uint64(taps)
+	b.graph.shapes[name+".weight"] = []uint64{out, in, uint64(depth), uint64(side), uint64(side)}
+	w := b.weights.Input(name+".weight", width, out)
+	bias := b.weights.Input(name+".bias", out)
+	project := func(x *tensor.Tensor) *tensor.Tensor { return b.BF16Round(b.Add(b.MulMat(w, x), bias)) }
+	if taps == 1 {
+		return project(x)
+	}
+	zero := b.Scale(b.FlatSlice(x, 0, in, 1), 0)
+	x = b.Concat(x, zero, 1)
+	rows := b.patches(depth, side, dt, ds)
+	// Keep expanded patches in the executor's signed 32-bit indexing
+	// range, even on full-resolution pixel planes.
+	batch := max(1, b.patchLimit/int(width)) * taps
+	var result *tensor.Tensor
+	for len(rows) > 0 {
+		n := min(len(rows), batch)
+		chunk := project(b.Reshape(b.GetRows(x, rows[:n]), width, uint64(n/taps)))
+		if result == nil {
+			result = chunk
+		} else {
+			result = b.Concat(result, chunk, 1)
+		}
+		rows = rows[n:]
+	}
+	return result
+}
+
+func (b *vsrLayers) rms(name string, x *tensor.Tensor) *tensor.Tensor {
+	width := x.Shape.Dims[0]
+	b.graph.shapes[name] = []uint64{width, 1, 1, 1}
+	y := b.BF16Round(b.L2Norm(x, vsrNormFloor*vsrNormFloor))
+	y = b.BF16Round(b.Scale(y, float32(math.Sqrt(float64(width)))))
+	return b.BF16Round(b.Multiply(y, b.weights.Input(name, width)))
+}
+
 func vsrNearest(size image.Point, frames int) []uint32 {
 	rows := make([]uint32, 0, size.X*size.Y*frames*4)
 	for t := range frames {
@@ -78,35 +145,42 @@ func vsrNearest(size image.Point, frames int) []uint32 {
 	return rows
 }
 
-func compileVSRBank(size image.Point, frames, factor int) (*vsrBank, error) {
-	b := tensor.NewBuilder()
-	b.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
-	p := &vsrBank{shapes: make(map[string][]uint64)}
-	bind := tensor.WeightInputs{Builder: b, Bindings: &p.weights, MatrixType: dtype.BF16}
-	p.input = b.Input("latent", dtype.F32, tensor.MustShape(vsrChannels, uint64(size.X*size.Y*frames)))
-	cond := p.input
-	round := b.BF16Round
-	conv := func(name string, x *tensor.Tensor, out uint64, depth, side int) *tensor.Tensor {
-		in, count := x.Shape.Dims[0], x.Shape.Dims[1]
-		width := in * uint64(depth*side*side)
-		if side != 1 {
-			zero := b.Scale(b.FlatSlice(x, 0, in, 1), 0)
-			x = b.Reshape(b.GetRows(b.Concat(x, zero, 1), vsrPatches(size, frames, depth)), width, count)
+func (b *vsrLayers) activate(name string, x *tensor.Tensor) *tensor.Tensor {
+	gamma := ".norm.gamma"
+	if b.causal {
+		gamma = ".norm_layer.gamma"
+		if b.cond == nil {
+			gamma = ".gamma"
 		}
-		p.shapes[name+".weight"] = []uint64{out, in, uint64(depth), uint64(side), uint64(side)}
-		w := bind.Input(name+".weight", width, out)
-		return round(b.Add(b.MulMat(w, x), bind.Input(name+".bias", out)))
 	}
-	norm := func(name string, x *tensor.Tensor) *tensor.Tensor {
+	y := b.rms(name+gamma, x)
+	if b.cond != nil {
 		width := x.Shape.Dims[0]
-		p.shapes[name+".norm.gamma"] = []uint64{width, 1, 1, 1}
-		y := round(b.L2Norm(x, vsrNormFloor*vsrNormFloor))
-		y = round(b.Scale(y, float32(math.Sqrt(float64(width)))))
-		y = round(b.Multiply(y, bind.Input(name+".norm.gamma", width)))
-		y = round(b.Multiply(y, conv(name+".conv_y", cond, width, 1, 1)))
-		y = round(b.Add(y, conv(name+".conv_b", cond, width, 1, 1)))
-		return round(b.SiLU(y))
+		y = b.BF16Round(b.Multiply(y, b.conv(name+".conv_y", b.cond, width, 1, 1)))
+		y = b.BF16Round(b.Add(y, b.conv(name+".conv_b", b.cond, width, 1, 1)))
 	}
+	return b.BF16Round(b.SiLU(y))
+}
+
+func (b *vsrLayers) spatial(name string, x *tensor.Tensor, expand bool) *tensor.Tensor {
+	width := x.Shape.Dims[0]
+	if expand {
+		rows := vsrNearest(b.size, b.frames)
+		x, b.cond = b.GetRows(x, rows), b.GetRows(b.cond, rows)
+		b.size = b.size.Mul(2)
+	}
+	y := b.conv(name+".spatial_conv", x, width, 1, 3)
+	return b.conv(name+".linear", b.BF16Round(b.Add(x, y)), width, 1, 1)
+}
+
+func compileVSRBank(size image.Point, frames, factor int) (*vsrGraph, error) {
+	b := newVSRLayers(size, frames, false)
+	p := b.graph
+	p.input = b.Input("latent", dtype.F32, tensor.MustShape(vsrChannels, uint64(size.X*size.Y*frames)))
+	b.cond = p.input
+	round := b.BF16Round
+	conv := b.conv
+	norm := b.activate
 	blocks := func(name string, x *tensor.Tensor, count int, width uint64) *tensor.Tensor {
 		for index := range count {
 			base := fmt.Sprintf("%s.%d.", name, index)
@@ -119,25 +193,16 @@ func compileVSRBank(size image.Point, frames, factor int) (*vsrBank, error) {
 		}
 		return x
 	}
-	spatial := func(name string, x *tensor.Tensor, expand bool) *tensor.Tensor {
-		width := x.Shape.Dims[0]
-		if expand {
-			rows := vsrNearest(size, frames)
-			x, cond = b.GetRows(x, rows), b.GetRows(cond, rows)
-			size = size.Mul(2)
-		}
-		y := conv(name+".spatial_conv", x, width, 1, 3)
-		return conv(name+".linear", round(b.Add(x, y)), width, 1, 1)
-	}
+	spatial := b.spatial
 	var x *tensor.Tensor
 	prefix, up, post := "_models.1.", "upsample_2", "post_blocks"
 	if factor == 2 {
-		x = conv("_models.0.mid_input_proj.0", cond, vsrBaseWidth, 3, 3)
+		x = conv("_models.0.mid_input_proj.0", b.cond, vsrBaseWidth, 3, 3)
 		prefix, up, post = "_models.0.x2_branch.", "upsample", "blocks"
 		x = blocks(prefix+"adapter", x, 2, vsrBaseWidth)
 		x = spatial(prefix+"finisher", x, false)
 	} else {
-		x = conv(prefix+"input_proj.0", cond, vsrBaseWidth, 3, 3)
+		x = conv(prefix+"input_proj.0", b.cond, vsrBaseWidth, 3, 3)
 		x = blocks(prefix+"pre_blocks", x, 5, vsrBaseWidth)
 		x = spatial(prefix+"upsample_1", x, true)
 	}
@@ -150,8 +215,8 @@ func compileVSRBank(size image.Point, frames, factor int) (*vsrBank, error) {
 
 // Torch stores [out,in,time,height,width]. A gathered row has contiguous
 // channels. Transpose the two inner axes once at upload, keeping BF16 bits.
-func (p *vsrBank) bind(ctx context.Context, root string) (err error) {
-	path := filepath.Join(root, "latent_upscaler", "diffusion_pytorch_model.safetensors")
+func (p *vsrGraph) bind(ctx context.Context, root, component string) (err error) {
+	path := filepath.Join(root, component, "diffusion_pytorch_model.safetensors")
 	src, err := safetensors.OpenFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
@@ -211,30 +276,39 @@ func (p *vsrBank) bind(ctx context.Context, root string) (err error) {
 // VSRUpscaler retains the selected branch between windows, including the
 // shared 2x branch for 9/4. A shape change releases the old device program
 // before loading its successor. A caller owns it for one job.
-type VSRUpscaler struct {
-	bank           *vsrBank
+type VSRUpscaler struct{ vsrStage }
+
+type vsrStage struct {
+	graph *vsrGraph
+	key   vsrKey
+}
+
+type vsrKey struct {
 	root           string
 	size           image.Point
 	frames, factor int
 }
 
-func (u *VSRUpscaler) Close() error {
-	if u.bank == nil {
+func (s *vsrStage) Close() error {
+	if s.graph == nil {
 		return nil
 	}
-	bank := u.bank
-	u.bank = nil
-	return bank.session.Close()
+	p := s.graph
+	s.graph = nil
+	return p.session.Close()
 }
 
-func (u *VSRUpscaler) prepare(ctx context.Context, root string, size image.Point, frames, factor int) error {
-	if u.bank != nil && u.root == root && u.size == size && u.frames == frames && u.factor == factor {
-		return nil
-	}
-	if err := u.Close(); err != nil {
+func (s *vsrStage) prepare(ctx context.Context, key vsrKey, component string, build func() (*vsrGraph, error)) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	p, err := compileVSRBank(size, frames, factor)
+	if s.graph != nil && s.key == key {
+		return nil
+	}
+	if err := s.Close(); err != nil {
+		return err
+	}
+	p, err := build()
 	if err != nil {
 		return err
 	}
@@ -242,15 +316,24 @@ func (u *VSRUpscaler) prepare(ctx context.Context, root string, size image.Point
 	if err != nil {
 		return err
 	}
-	p.program, err = p.session.Compile(ctx, "video SR latent upscaler", []*tensor.Tensor{p.input}, p.output)
+	p.program, err = p.session.Compile(ctx, "video SR "+component, []*tensor.Tensor{p.input}, p.output)
 	if err == nil {
-		err = p.bind(ctx, root)
+		err = p.bind(ctx, key.root, component)
 	}
 	if err != nil {
 		return errors.Join(err, p.session.Close())
 	}
-	*u = VSRUpscaler{bank: p, root: root, size: size, frames: frames, factor: factor}
+	s.graph, s.key = p, key
 	return nil
+}
+
+func (s *vsrStage) run(ctx context.Context, data []float32) ([]float32, error) {
+	p := s.graph
+	values, err := p.session.Execute(ctx, p.program, map[*tensor.Tensor]reference.Value{p.input: {Shape: p.input.Shape, Data: data}})
+	if err != nil {
+		return nil, err
+	}
+	return values[p.output].Data, nil
 }
 
 // Upscale slices the unscaled channel-first K-VAE posterior mean at the
@@ -268,12 +351,11 @@ func (u *VSRUpscaler) Upscale(ctx context.Context, root string, shape media.MP4S
 		return errors.New("video SR requires a posterior mean matching its input grid")
 	}
 	size := plan.tile.Div(plan.factor * vsrSnap)
-	if err := u.prepare(ctx, root, size, frames, plan.factor); err != nil {
+	if err := u.prepare(ctx, vsrKey{root, size, frames, plan.factor}, "latent_upscaler", func() (*vsrGraph, error) { return compileVSRBank(size, frames, plan.factor) }); err != nil {
 		return err
 	}
-	p := u.bank
+
 	x := make([]float32, frames*size.X*size.Y*vsrChannels)
-	feeds := map[*tensor.Tensor]reference.Value{p.input: {Shape: p.input.Shape, Data: x}}
 	for _, at := range plan.origins {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -290,11 +372,11 @@ func (u *VSRUpscaler) Upscale(ctx context.Context, root string, shape media.MP4S
 				}
 			}
 		}
-		values, err := p.session.Execute(ctx, p.program, feeds)
+		values, err := u.run(ctx, x)
 		if err != nil {
 			return err
 		}
-		if err := emit(values[p.output].Data); err != nil {
+		if err := emit(values); err != nil {
 			return err
 		}
 	}

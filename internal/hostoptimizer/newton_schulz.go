@@ -62,32 +62,36 @@ func newtonSchulz(input []float64, rows, cols, stage1 int, scratch *newtonSchulz
 	for index := range input {
 		input[index] /= norm
 	}
-	tall := rows >= cols
-	dimension := min(rows, cols)
-	gram := scratch.gram[:dimension*dimension]
-	square := scratch.square[:dimension*dimension]
-	output := scratch.output[:rows*cols]
-	transposed := scratch.transposed[:rows*cols]
 	for iteration := range stage1 + NewtonSchulzStage2Iterations {
 		coefficients := NewtonSchulzStage1
 		if iteration >= stage1 {
 			coefficients = NewtonSchulzStage2
 		}
-		if tall {
-			transpose(transposed, input, rows, cols)
-			gramRows(gram, transposed, cols, rows)
-			symmetricSquare(square, gram, cols)
-			polynomial(square, gram, cols, coefficients)
-			matrixMultiplySymmetric(output, input, rows, cols, square)
-		} else {
-			gramRows(gram, input, rows, cols)
-			symmetricSquare(square, gram, rows)
-			polynomial(square, gram, rows, coefficients)
-			matrixMultiply(output, square, rows, rows, input, cols)
-		}
-		copy(input, output)
+		scratch.iterate(input, rows, cols, coefficients)
 	}
 	return true
+}
+
+func (s *newtonSchulzScratch) iterate(input []float64, rows, cols int, coefficients [3]float64) {
+	tall := rows >= cols
+	dimension := min(rows, cols)
+	gram := s.gram[:dimension*dimension]
+	square := s.square[:dimension*dimension]
+	output := s.output[:rows*cols]
+	transposed := s.transposed[:rows*cols]
+	if tall {
+		transpose(transposed, input, rows, cols)
+		gramRows(gram, transposed, cols, rows)
+		symmetricSquare(square, gram, cols)
+		polynomial(square, gram, cols, coefficients)
+		matrixMultiplySymmetric(output, input, rows, cols, square)
+	} else {
+		gramRows(gram, input, rows, cols)
+		symmetricSquare(square, gram, rows)
+		polynomial(square, gram, rows, coefficients)
+		matrixMultiply(output, square, rows, rows, input, cols)
+	}
+	copy(input, output)
 }
 
 func transpose(dst, matrix []float64, rows, cols int) {
@@ -181,4 +185,45 @@ func matrixMultiply(dst, left []float64, leftRows, shared int, right []float64, 
 			}
 		}
 	})
+}
+
+// OrthonormalRows refines the Muon result until the maximum absolute row sum
+// of XXᵀ-I meets the requested tolerance. Refinement requires a contracting
+// residual below one. A singular Gram has an error eigenvalue of magnitude
+// one and cannot satisfy this bound.
+// The input is overwritten even on failure.
+func OrthonormalRows(input []float64, width int, tolerance float64) bool {
+	if width <= 0 || len(input) == 0 || len(input)%width != 0 || !(tolerance > 0 && tolerance < 1) {
+		return false
+	}
+	rows := len(input) / width
+	if rows > width {
+		return false
+	}
+	var s newtonSchulzScratch
+	s.ensure(len(input), rows*rows)
+	if !newtonSchulz(input, rows, width, NewtonSchulzStage1Iterations, &s) {
+		return false
+	}
+	previous := 1.0
+	for {
+		gramRows(s.gram, input, rows, width)
+		var residual float64
+		for i := range rows {
+			s.gram[i*rows+i]--
+			var sum float64
+			for _, value := range s.gram[i*rows : (i+1)*rows] {
+				sum += math.Abs(value)
+			}
+			residual = max(residual, sum)
+		}
+		if residual <= tolerance {
+			return true
+		}
+		if !(residual < previous) {
+			return false
+		}
+		previous = residual
+		s.iterate(input, rows, width, NewtonSchulzStage2)
+	}
 }

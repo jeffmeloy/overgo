@@ -155,18 +155,6 @@
       "title": "Use one optional control vector across Chat, the server and Studio without changing model weights.",
       "steps": [
         {
-          "id": "shared-basis-and-gguf",
-          "title": "Read and write GGUF directions and share the FP64 basis calculation with Muon.",
-          "verify": "go test -count=1 ./internal/hostoptimizer -run '^TestNewtonSchulzMatchesSerialForm$' \u0026\u0026 go test -count=1 ./internal/controlvector -run '^TestControlVectorBasisAndGGUF$'",
-          "files": [
-            "internal/hostmath",
-            "internal/hostoptimizer",
-            "internal/gguf",
-            "internal/controlvector"
-          ],
-          "rationale": "Share FP64 Newton–Schulz and preserve Muon output bit for bit. Fixed iterations alone cannot certify a basis. Check the Gram residual, reject non-finite, deficient and ill-conditioned input, remove protected components and recheck after conversion. Test standard controlvector GGUF metadata and direction.\u003cil\u003e F32 vectors against an independent fixture. Keep multi-direction extensions distinct from the portable format. Use original code and prompts."
-        },
-        {
           "id": "runtime-residual-projection",
           "title": "Apply add, project and project-pos on selected residual layers in host and CUDA inference.",
           "verify": "go test -count=1 ./internal/inference -run '^TestResidualControlVector$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestResidualControlVectorProjection$'",
@@ -176,10 +164,7 @@
             "internal/cuda/executor",
             "internal/cuda/kernel"
           ],
-          "rationale": "Zero strength or disabled control must produce the stock graph, cache keys and logits. For active layers bind the vector digest, mode, strength and inclusive layer range to all prefill, draft, session, answer and KV cache entries. Match scalar reference calculations on mixed-sign and zero coefficients. Refuse unsupported architectures, invalid scales and incompatible dimensions. Keep an explicit ordered basis for project-pos because clipping coefficients depends on the basis.",
-          "depends_on": [
-            "control-vectors/shared-basis-and-gguf"
-          ]
+          "rationale": "Zero strength or disabled control must produce the stock graph, cache keys and logits. For active layers bind the vector digest, mode, strength and inclusive layer range to all prefill, draft, session, answer and KV cache entries. Match scalar reference calculations on mixed-sign and zero coefficients. Refuse unsupported architectures, invalid scales and incompatible dimensions. Keep an explicit ordered basis for project-pos because clipping coefficients depends on the basis."
         },
         {
           "id": "extract-and-serve",

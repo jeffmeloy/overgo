@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "studio-enhancement",
-      "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
-      "steps": [
-        {
-          "id": "delivery-review",
-          "title": "Review lettered matched-size deliveries independently before recommending any automatic finish.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryReview$'",
-          "files": [
-            "cmd/evaluate",
-            "README.md"
-          ],
-          "rationale": "Rank four anonymous clips per seed before reading the key. Judge identity against Ines, texture, color, flicker and speech timing with ties allowed. Require no losses on any axis, zero failures and lower total time at no higher tracked peak on both seeds versus the path replaced. Otherwise retain manual choice. Test lettering and alpha on relevant stills before extending conclusions beyond opaque portraits. Motion energy cannot establish phoneme sync."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

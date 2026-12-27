@@ -617,8 +617,10 @@ a project. Available actions depend on the recipes registered on the server.
 
 Lip sync accepts narration, dialogue, music and mixed recordings. An optional
 aligned voice guide drives the performance while the original mix stays in
-the export. Preview the result before rendering a long track. Speech timing
-and full-song singing quality still need separate evaluation.
+the export. Preview a phrase and the silence on both sides before rendering
+a long track. In one H3 test a 30-frame delay moved a lip closure by 29
+frames, but the mouth was open for 24 frames of the added silence. Check
+singing separately from speech.
 
 ### Image enhancement
 
@@ -658,7 +660,9 @@ details. Previewing leaves the original intact.
 Install the [ImageSR 2.0 Q8_0 release](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-GGUF/tree/0bbbd2f4d6bdd2bb80b8c5151a0a95ab7b05023c)
 in `$OVERGO_DATA_ROOT/models/Kandinsky-ImageSR-2.0-GGUF`. Keep the
 original x1 GGUF, model index, transformer configuration and FLUX VAE
-together. All three scales use the same weights.
+together. All three scales use the same weights. Gallery can keep one
+matching ImageSR configuration in memory between pictures. It releases
+the cached model when another task needs the space.
 
 ### Video enhancement
 
@@ -677,6 +681,24 @@ generation and is separate from H3 refinement.
 For H3, choose **Draft** and set both refinement dimensions equal to
 the first pass to save a native-size clip. Increase both for a resized
 preview. Choose **Final** for a second pass or to continue the shot.
+
+For a face close-up, compare a native-size draft with **Final** before
+choosing a smaller draft for speed. On two 56-frame H3 portrait clips,
+both blinded AI reviews favored the native and refined takes over the
+enlarged drafts for facial resemblance and texture. The smaller draft
+was faster. These timings include generation and final AVC encoding at
+512×640 and 24 fps on an RTX 4090 D. The second draw used a new seed.
+
+| H3 delivery | First draw | Second draw |
+| --- | ---: | ---: |
+| Native 512×640 draft | 40.43 s | 18.04 s |
+| 256×320 refined to 512×640 | 43.29 s | 22.71 s |
+| 256×320 with RTX Clean High 2× | 31.45 s | 11.71 s |
+| 256×320 with Lanczos 2× (comparison only) | 30.67 s | 11.50 s |
+
+Every export preserved the encoded audio and decoded samples. No path
+won on time, memory and all five review criteria across both draws.
+The comparison covers one portrait and one recording.
 
 For an existing MP4, open **Finish clip · NVIDIA RTX or Kandinsky VSR** in Gallery, on a
 generated result or beside a Media Studio take or imported video. Choose an

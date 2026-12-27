@@ -443,3 +443,91 @@ func deliverStudioTake(t *testing.T, picture, original []byte) studioTake {
 	testcheck.NoError(t, err)
 	return studioTake{source, path, testcheck.Must(os.ReadFile(path))(t)}
 }
+
+// TestStudioDeliveryReview replays the two matched sets. The review was
+// recorded against lettered files before consulting the timing key. Ranks
+// are per set, one best with ties, zero when the reviewer could not tell.
+// Every reviewer has to observe every axis of a claimed replacement.
+func TestStudioDeliveryReview(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "h3-video", "studio-delivery-4f3591ce0")
+	key, review := filepath.Join(dir, "key.json"), filepath.Join(dir, "review.json")
+	pinShotFixtures(t, map[string]string{key: "16600a51b3ad308a1d5f4fee31f4d6fafb54fd10967a3d6df9c5fdb435b8547a", review: "97a9318d1d2f216e749969f9418b4cdeab79a3e5ec1d57f4ddf69302c66fc866"})
+	var readings map[string]deliveryReading
+	testcheck.NoError(t, jsonfile.DecodeStrict(key, &readings))
+	// In order: resemblance, texture, color, flicker, speech timing.
+	var judges []map[string][5]int
+	testcheck.NoError(t, jsonfile.DecodeStrict(review, &judges))
+	if len(readings) != 8 || len(judges) != 2 {
+		t.Fatal("need two full reviews of eight deliveries")
+	}
+	type pair [2]string
+	byMethod := make(map[string]pair)
+	methods := []string{"native", "refined", "Lanczos", "RTX"}
+	for i, seed := range []int{31415, 27182} {
+		for j := range methods {
+			name := fmt.Sprintf("take-%d-%c.mp4", i+1, 'A'+j)
+			r := readings[name]
+			names := byMethod[r.Method]
+			if !slices.Contains(methods, r.Method) || names[i] != "" || r.Seed != seed || r.Generation <= 0 || r.Total <= r.Generation || r.PeakBytes == 0 || r.Detail <= 0 {
+				t.Fatal("invalid or duplicate delivery", name, r.Method)
+			}
+			testcheck.Must(artifact.ParseID(r.Run))(t)
+			pinShotFixtures(t, map[string]string{filepath.Join(dir, "blind", name): r.File})
+			for _, judge := range judges {
+				ranks, ok := judge[name]
+				if !ok || len(judge) != len(readings) || slices.Min(ranks[:]) < 0 || slices.Max(ranks[:]) > len(methods) {
+					t.Fatal("invalid review", name)
+				}
+			}
+			names[i] = name
+			byMethod[r.Method] = names
+		}
+		a, b := readings[byMethod["Lanczos"][i]], readings[byMethod["RTX"][i]]
+		if a.Run != b.Run || a.Generation != b.Generation || a.Pixels == b.Pixels {
+			t.Fatal("finishers did not share a source or replayed one finish")
+		}
+	}
+	improves := func(base, alternative string) bool {
+		for i, name := range byMethod[base] {
+			other := byMethod[alternative][i]
+			a, b := readings[name], readings[other]
+			if b.Total >= a.Total || b.PeakBytes > a.PeakBytes {
+				return false
+			}
+			for _, judge := range judges {
+				for axis, rank := range judge[name] {
+					otherRank := judge[other][axis]
+					if rank == 0 || otherRank == 0 || otherRank > rank {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	for _, base := range methods {
+		for _, other := range methods {
+			if other != base && improves(base, other) {
+				t.Fatalf("reassess %s over %s", other, base)
+			}
+		}
+	}
+	// Positive control: if visual ranks tied, the smaller, faster
+	// Lanczos draws would win both pairs. One unknown vetoes that win.
+	for _, judge := range judges {
+		for i, name := range byMethod["Lanczos"] {
+			judge[name] = judge[byMethod["native"][i]]
+		}
+	}
+	if !improves("native", "Lanczos") || improves("Lanczos", "native") {
+		t.Fatal("missed the speed and memory difference at equal quality")
+	}
+	last := byMethod["Lanczos"][1]
+	ranks := judges[1][last]
+	ranks[4] = 0
+	judges[1][last] = ranks
+	if improves("native", "Lanczos") {
+		t.Fatal("a missing speech judgment allowed substitution")
+	}
+}

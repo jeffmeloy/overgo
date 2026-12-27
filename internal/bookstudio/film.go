@@ -69,6 +69,7 @@ type Production struct {
 	Stem        []AudioSource       `json:"stem,omitzero" says:"Optional speech-only files aligned to the mix, used only to drive the picture."`
 	Guides      []SpeakerGuide      `json:"guides,omitzero" says:"Full-length isolated recordings by presenter, aligned to the original mix."`
 	Ranges      []AudioRange        `json:"ranges,omitzero" says:"Speaker and transcript by absolute sample range."`
+	Sections    []AudioSection      `json:"sections,omitzero" says:"Named intervals of the original mix with optional beat markers."`
 	Still       artifact.ID         `json:"still,omitzero" says:"Stored image for editing."`
 	Footage     artifact.ID         `json:"footage,omitzero" says:"Stored source footage."`
 	Speech      string              `json:"speech,omitzero" says:"Speech recipe for reading a script."`
@@ -121,7 +122,7 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 	if err := st.checkRehearsals(ctx, f, before.Rehearsals); err != nil {
 		return err
 	}
-	if err := st.checkCuts(ctx, p.Cuts, before.Cuts); err != nil {
+	if err := st.checkCuts(ctx, f.Production.Cuts, before.Cuts); err != nil {
 		return err
 	}
 	if err := st.checkAlternates(ctx, f, before); err != nil {

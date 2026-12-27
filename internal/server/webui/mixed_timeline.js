@@ -1,5 +1,6 @@
 import { studioMenu } from "./studio_navigation.js";
 import { joinReview } from "./join_review.js";
+import { sectionDirection } from "./recording_sections.js";
 
 // Each screen plays one original audio interval. Scrubbing or replacing the
 // picture seeks the two muted layers without seeking the mix a second time.
@@ -204,7 +205,9 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       if (saved.still) choices.unshift([saved.still, "Project image"]);
       if (saved.footage) choices.unshift([saved.footage, "Project footage"]);
       for (const a of saved.alternates || []) choices.push([a.picture, a.name + " · " + a.kind]);
-      const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...new Map(choices)], cutaway);
+      const available = new Map(choices);
+      for (const c of cuts) if (!available.has(c.picture)) available.set(c.picture, "Insert · " + overgo.fmt.shortID(c.picture));
+      const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...available], cutaway);
       let uploaded, file;
       async function cutawayID(signal) {
         if (take.value) return take.value;
@@ -221,25 +224,33 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         next.sort((a, b) => a.from - b.from);
         return api.post("/bookstudio/edit", { film: id, revision, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
       }
-      function change(remove) {
+      function change(remove, section) {
         return act(async signal => {
           const all = scope.value === "Timeline";
-          const selected = all ? screens : scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
+          const selected = all || section ? screens : scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
           const ranged = all || scope.value === "Range";
-          const begin = ranged ? absolute(from) : selected[0].at;
-          const end = ranged ? absolute(to) : selected.at(-1).at + selected.at(-1).samples;
-          if (!(begin >= selected[0].at && end <= selected.at(-1).at + selected.at(-1).samples && begin < end) ||
-            !offset.checkValidity() || !width.checkValidity()) throw new Error("Check the range, source offset and presenter width.");
+          const begin = section ? section.from : ranged ? absolute(from) : selected[0].at;
+          const end = section ? section.to : ranged ? absolute(to) : selected.at(-1).at + selected.at(-1).samples;
+          if (!section && !(begin >= selected[0].at && end <= selected.at(-1).at + selected.at(-1).samples && begin < end))
+            throw new Error("Choose a range within the timeline.");
+          if (!section?.aligned && (!offset.checkValidity() || !width.checkValidity())) throw new Error("Check the source offset and presenter width.");
           const picture = remove || await cutawayID(signal);
           const spans = new Map(), next = [];
+          const shots = section?.shots || [{ at: begin, use: !remove }];
+          const origin = section?.aligned ? 0 : begin - Math.round(Number(offset.value) * s.rate);
           for (const r of selected) {
-            const start = Math.max(begin, r.at), stop = Math.min(end, r.at + r.samples);
+            const at = section && r.source ? r.source_at || 0 : r.at;
+            const start = Math.max(begin, at), stop = Math.min(end, at + r.samples);
             if (start >= stop) continue;
-            const span = { shot: r.shot, from: start - r.at, to: stop - r.at };
-            spans.set(r.shot, span);
-            if (!remove) next.push({ ...span, picture, inset: Number(width.value),
-              offset: Math.round(Number(offset.value) * s.rate) + start - begin });
+            spans.set(r.shot, { from: start - at, to: stop - at });
+            for (let i = shots.findLastIndex(c => c.at <= start); i < shots.length && shots[i].at < stop; i++) {
+              if (!shots[i].use) continue;
+              const inPoint = Math.max(start, shots[i].at);
+              next.push({ shot: r.shot, from: inPoint - at, to: Math.min(stop, shots[i + 1]?.at ?? stop) - at,
+                picture, inset: section?.aligned ? 0 : Number(width.value), offset: inPoint - origin });
+            }
           }
+          if (!spans.size) throw new Error("This section is outside the edited sequence.");
           for (const c of cuts) {
             const span = spans.get(c.shot);
             if (!span || c.to <= span.from || c.from >= span.to) { next.push(c); continue; }
@@ -271,7 +282,9 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),
         field("Shot caption", caption), command("Save caption", "caption", () => ({ caption: caption.value }), !!locks.captions),
         grid(field("Cutaway source", take), field("Cutaway file", source), field("Source offset (s)", offset), field("Presenter width (%)", width)),
-        el("div", { class: "row" }, place, restore), el("div", {}, cues, direction()));
+        el("div", { class: "row" }, place, restore),
+        sectionDirection(overgo, { button, grid, pick }, saved, s.rate, section => change(!section.shots.some(c => c.use), section)),
+        el("div", {}, cues, direction()));
       show();
     }
     async function waveform(canvas, s, blob) {

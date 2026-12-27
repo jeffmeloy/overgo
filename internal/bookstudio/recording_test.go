@@ -333,3 +333,54 @@ func TestRecordingGuideEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingSectionsStayOnTheMix(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	const rate = 44100
+	mix := m.keep(testcheck.Must(media.EncodeWAVPCM16(make([]float32, rate), rate))(t), media.WAVMediaType)
+	p := Production{Mode: followAudio, Recording: mix, Stem: []AudioSource{{Parts: []artifact.ID{mix}}}, Locks: TrackLocks{Sound: true}}
+	id := m.create(Film{Script: Script{Title: "Ridges"}, Production: p}).ID
+	if err := m.edit(id, []string{"production", "guide_offset"}, "null", "1"); err == nil || !strings.Contains(err.Error(), "unlock") {
+		t.Fatalf("shifted locked guide: %v", err)
+	}
+	path := []string{"production", "sections"}
+	for _, bad := range []string{
+		`[{"title":" ","from":0,"to":2}]`,
+		`[{"title":"Echo","from":0,"to":44101}]`,
+		`[{"title":"Echo","from":0,"to":9},{"title":"Echo","from":8,"to":15}]`,
+		`[{"title":"Echo","from":7,"to":10,"beats":[0,3]}]`,
+		`[{"title":"Echo","from":0,"to":10,"beats":[3,3]}]`,
+	} {
+		if err := m.edit(id, path, "null", bad); err == nil {
+			t.Fatalf("accepted invalid sections %s", bad)
+		}
+	}
+	testcheck.NoError(t, m.edit(id, path, "null", `[{"title":"Echo","from":22051,"to":44100},{"title":"Echo","from":0,"to":22051,"beats":[0,22050]}]`))
+	s := testcheck.Must(m.State(t.Context(), id))(t)
+	if len(s.Production.Ranges) != 0 || len(s.Screens) != 1 {
+		t.Fatalf("markers changed the performance: %+v", s.Production)
+	}
+	r := testcheck.Must(s.rendition(OutputRequest{Revision: s.Revision, Scope: "production", Quality: "draft", Height: clipHeight}))(t)
+	if len(r.sound) != 1 || r.sound[0].File != mix || r.sound[0].From != 0 || r.sound[0].To != rate {
+		t.Fatalf("sections fragmented the mix: %+v", r.sound)
+	}
+	// A cutaway placed before casting must survive new range boundaries.
+	still := m.keep([]byte("slate"), "image/png")
+	cuts := fmt.Sprintf(`[{"shot":"recording/0","from":1000,"to":44000,"picture":%q}]`, still)
+	testcheck.NoError(t, m.edit(id, []string{"production", "cuts"}, "null", cuts))
+	testcheck.NoError(t, m.edit(id, []string{"production", "locks"}, `{"sound":true}`, "null"))
+	testcheck.NoError(t, m.edit(id, []string{"production", "ranges"}, "null", `[{"from":2000,"to":22051,"text":"Beacon"}]`))
+	sections := testcheck.Must(m.do("film", askPart{Film: id, At: path}))(t)
+	testcheck.NoError(t, m.edit(id, path, sections, "null"))
+	s = testcheck.Must(m.State(t.Context(), id))(t)
+	if len(s.Screens) != 3 {
+		t.Fatalf("expected a line between two holds: %+v", s.Screens)
+	}
+	for _, screen := range s.Screens {
+		if len(screen.Pictures) != 1 || screen.Pictures[0].Offset != max(0, screen.At-1000) ||
+			screen.Pictures[0].To != min(screen.Samples, 44000-screen.At) {
+			t.Fatalf("cutaway moved after casting: %+v", screen)
+		}
+	}
+}

@@ -20,11 +20,11 @@ export const studio = (function () {
       const [{ studioMenu, studioPages, projectCards, shotOutline, studioPosition, sourceFrame },
         { clipChain, branchEditor }, { readerOutput }, { rehearsals }, { trackedSelection },
         { performanceEditor, onCamera, speakerTurns }, { mixedTimeline }, { studioCanvas }, { scriptReader },
-        { studioLibrary, studioSource }, { storyEditor, ideaForm }] = await Promise.all([
+        { studioLibrary, studioSource }, { storyEditor, ideaForm }, { recordingSections }] = await Promise.all([
         import("/studio_navigation.js"), import("/clip_chain.js"), import("/reader_output.js"),
         import("/rehearsal.js"), import("/tracked_selection.js"), import("/performance.js"),
         import("/mixed_timeline.js"), import("/studio_canvas.js"), import("/script_reader.js"), import("/studio_source.js"),
-        import("/studio_story.js")
+        import("/studio_story.js"), import("/recording_sections.js")
       ]).finally(overgo.awaited());
       let outline, position, restore;
 
@@ -619,6 +619,12 @@ export const studio = (function () {
           for (let i = firstAfter(chapters, left - 1, c => c.at); i < chapters.length && chapters[i].at < right; i++) {
             markers.add(Math.floor(pixel(chapters[i].at)));
           }
+          for (const s of production.sections || []) {
+            if (s.to <= left || s.from >= right) continue;
+            markers.add(Math.floor(pixel(s.from)));
+            markers.add(Math.floor(pixel(s.to)));
+            for (const beat of s.beats || []) markers.add(Math.floor(pixel(s.from + beat)));
+          }
           draw();
         }
         const loop = overgo.controlInput({ label: "Loop range", type: "check", attrs: { type: "checkbox" } });
@@ -664,7 +670,7 @@ export const studio = (function () {
           audio.pause();
           // A cutaway is relative to a screen, which starts again at each
           // file or range boundary. Move its source offset with the trim.
-          if (count && production.cuts?.length && (count !== parts.length ||
+          if (count && production.cuts?.length && !production.sections?.length && (count !== parts.length ||
               parts.some((r, i) => r.from !== ranges[first + i].from || r.to !== ranges[first + i].to))) {
             const affected = new Map(film.screens.filter(s => s.shot.startsWith("recording/") &&
               s.pictures?.length && s.at >= ranges[first].from && s.at < ranges[first + count - 1].to).map(s => [s.shot, s]));
@@ -735,8 +741,8 @@ export const studio = (function () {
           else status.textContent = "Pause the timeline to load the updated ranges.";
         }
         const cues = button("Listener and cues", () => onTimeline("Silent listener"));
-        const tools = el("div", { class: "row" }, split, move, merge, cues, button("Edit cutaway", () => onTimeline("Cutaway source")),
-          button("Remove range", () => replace(index, 1)));
+        const remove = button("Remove range", () => replace(index, 1));
+        const tools = el("div", { class: "row" }, split, move, merge, cues, button("Edit cutaway", () => onTimeline("Cutaway source")), remove);
         speaker.onchange = overlap.onchange = words.oninput = rangeActions;
         function rangeActions() {
           overlap.disabled = !speaker.value;
@@ -754,7 +760,10 @@ export const studio = (function () {
             next?.from === r.to && end !== r.to && end < next.to && start === r.from);
           merge.disabled = !unchanged || !next || start !== r.from || end !== r.to || r.to !== next.from ||
             r.speaker !== next.speaker || r.overlap !== next.overlap || r.performance?.listener !== next.performance?.listener;
-          status.textContent = !valid ? "Choose a start before the end, within the recording." : save.disabled && move.hidden ?
+          if (Object.values(production.locks || {}).some(Boolean)) {
+            save.disabled = split.disabled = move.disabled = merge.disabled = remove.disabled = true;
+            status.textContent = "Unlock the timeline tracks to edit speaker ranges.";
+          } else status.textContent = !valid ? "Choose a start before the end, within the recording." : save.disabled && move.hidden ?
             "Select a saved range to edit it, or choose an unassigned interval." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
         }
         function draw() {
@@ -895,6 +904,8 @@ export const studio = (function () {
             button("Send range to output", () => output.select(from.value(), to.value())), save,
             el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           tools,
+          recordingSections(overgo, { button, grid, edit, importText }, production,
+            { rate, seconds, from, to, select, speaker, overlap, pause: () => audio.pause(), playhead: () => playhead.value }),
           el("p", { class: "note", text: "Only assigned speakers animate. Select a range and move a handle to trim it. Split keeps both sides and leaves the transcript on the first part." }),
           studioPages(overgo, button, intervals, 12, page => el("div", { class: "row" }, ...page.map(draw => draw()))));
       }
@@ -1155,6 +1166,7 @@ export const studio = (function () {
               delete production.stem;
               delete production.guides;
               delete production.ranges;
+              delete production.sections;
               delete production.guide_offset;
               delete production.preview;
             }

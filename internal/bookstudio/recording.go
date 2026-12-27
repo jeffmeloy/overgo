@@ -48,6 +48,15 @@ type AudioChapter struct {
 	Title string `json:"title"`
 }
 
+// Sections mark the mix independently of speaker changes, even across files.
+// A repeat has its own bounds. Beat offsets travel with the section.
+type AudioSection struct {
+	Title string `json:"title"`
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Beats []int  `json:"beats,omitzero" says:"Increasing sample offsets from the start of the section."`
+}
+
 type AudioPiece struct {
 	// Native source frame n lies at SourceStart + n * Rate / SourceRate on the project clock.
 	Native      artifact.ID `json:"native,omitzero"` // single-file source before decoding or resampling
@@ -76,8 +85,8 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 	p := &f.Production
 	if !p.Recording.Valid() && len(p.Sources) == 0 {
 		f.Soundtrack = nil
-		if len(p.Stem)+len(p.Ranges)+len(p.Guides) != 0 || p.GuideOffset != 0 {
-			return errors.New("choose a recording before adding a speech stem or ranges")
+		if len(p.Stem)+len(p.Ranges)+len(p.Guides)+len(p.Sections) != 0 || p.GuideOffset != 0 {
+			return errors.New("choose a recording before adding a speech stem, ranges or sections")
 		}
 		return nil
 	}
@@ -95,6 +104,21 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		f.Soundtrack = mix
 	}
 	track := f.Soundtrack
+	slices.SortStableFunc(p.Sections, func(a, b AudioSection) int { return cmp.Compare(a.From, b.From) })
+	previous := 0
+	for _, section := range p.Sections {
+		if strings.TrimSpace(section.Title) == "" || section.From < previous || section.From >= section.To || section.To > track.Samples {
+			return errors.New("choose named, non-overlapping sections within the recording")
+		}
+		last := -1
+		for _, beat := range section.Beats {
+			if beat <= last || beat >= section.To-section.From {
+				return fmt.Errorf("place beats in increasing order inside %q", section.Title)
+			}
+			last = beat
+		}
+		previous = section.To
+	}
 	if p.GuideOffset != 0 && (len(p.Stem) == 0 || p.GuideOffset <= -track.Samples || p.GuideOffset >= track.Samples) {
 		return errors.New("choose a speech stem and a guide offset shorter than the recording")
 	}
@@ -167,7 +191,48 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		}
 		end = r.To
 	}
+	if p.Mode == followAudio && len(p.Sections) != 0 && len(p.Cuts) != 0 && len(f.Sequences[followAudio]) == 0 &&
+		slices.Equal(p.Cuts, before.Cuts) && !reflect.DeepEqual(p.Ranges, before.Ranges) {
+		view := State{Film: *f}
+		var err error
+		view.Recorded, _, err = f.recorded()
+		if err != nil {
+			return err
+		}
+		view.readerScreens()
+		view.includeGaps()
+		p.Cuts = view.recordingCuts()
+	}
 	return nil
+}
+
+// Adding a line can divide a single instrumental hold into three screens.
+// Before any sequence edits, recording shot IDs identify absolute samples.
+// Keep each part of an existing insert on those same samples of both sources.
+func (s *State) recordingCuts() []PictureCut {
+	var result []PictureCut
+	for _, cut := range s.Production.Cuts {
+		key, recording := strings.CutPrefix(cut.Shot, "recording/")
+		at, err := strconv.Atoi(key)
+		if !recording || err != nil || at < 0 || at >= s.Soundtrack.Samples || cut.To > s.Soundtrack.Samples-at {
+			result = append(result, cut)
+			continue
+		}
+		from, to := at+cut.From, at+cut.To
+		i := sort.Search(len(s.Screens), func(i int) bool { return s.Screens[i].At+s.Screens[i].Samples > from })
+		for _, screen := range s.Screens[i:] {
+			if screen.At >= to {
+				break
+			}
+			part := cut
+			part.Shot = screen.Shot
+			part.From, part.To = max(0, from-screen.At), min(screen.Samples, to-screen.At)
+			part.Offset += max(0, screen.At-from)
+			result = append(result, part)
+		}
+	}
+	slices.SortStableFunc(result, func(a, b PictureCut) int { return cmp.Compare(a.From, b.From) })
+	return result
 }
 
 // Probe the ordered files before converting any of them. A native recording

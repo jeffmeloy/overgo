@@ -40,6 +40,9 @@ func (p Production) checkLocks(next Production) error {
 	if l.Picture && (!slices.Equal(p.Cuts, next.Cuts) || !reflect.DeepEqual(p.Alternates, next.Alternates)) {
 		return errors.New("unlock the picture track first")
 	}
+	if l.Sound && (p.GuideOffset != next.GuideOffset || !reflect.DeepEqual(p.Stem, next.Stem) || !reflect.DeepEqual(p.Guides, next.Guides)) {
+		return errLinkedTracks
+	}
 	if !slices.Equal(p.Rehearsals, next.Rehearsals) || !reflect.DeepEqual(p.Ranges, next.Ranges) || !reflect.DeepEqual(p.Directions, next.Directions) || p.Reading != next.Reading || p.Recording != next.Recording || !reflect.DeepEqual(p.Sources, next.Sources) {
 		return errLinkedTracks
 	}
@@ -108,6 +111,24 @@ func (s *State) sequence() []Segment {
 func (s *State) arrange() error {
 	mode := s.Production.Mode
 	if len(s.Sequences[mode]) == 0 {
+		if mode == followAudio {
+			// Instrumental passages can take picture cuts before anyone is
+			// cast. Keep those inserts even if the last marker is removed.
+			if len(s.Production.Sections) > 0 {
+				s.includeGaps()
+			} else if len(s.Production.Cuts) > 0 {
+				assigned := make(map[string]bool, len(s.Screens))
+				for _, screen := range s.Screens {
+					assigned[screen.Shot] = true
+				}
+				for _, cut := range s.Production.Cuts {
+					if strings.HasPrefix(cut.Shot, "recording/") && !assigned[cut.Shot] {
+						s.includeGaps()
+						break
+					}
+				}
+			}
+		}
 		return nil
 	}
 	order := s.sequence()

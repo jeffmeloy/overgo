@@ -118,17 +118,6 @@
       "title": "Offer music videos, nonverbal visuals and live work as optional directions inside the same project.",
       "steps": [
         {
-          "id": "song",
-          "title": "Direct a complete song with one performer, a duet or cinematic cutaways.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSongArrangement$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/audiodsp"
-          ],
-          "rationale": "Use an authorized full-length recording. Offer editable sections, beats, supplied timed lyrics, single-camera or multi-angle performance, and optional shot suggestions. Let users place sections by hand. A directorial pass may vary camera and cutaways while keeping locked vocal timing. Test a manual duet, a repeated chorus, overlapping leads, an instrumental break and an outro. Preserve the original mix."
-        },
-        {
           "id": "full-song",
           "title": "Verify a complete singing performance beyond speech and short previews.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioFullSongPlayback$'",
@@ -139,10 +128,7 @@
             "internal/latentvideo",
             "internal/media"
           ],
-          "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
-          "depends_on": [
-            "studio-directions/song"
-          ]
+          "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds."
         }
       ]
     },

@@ -12,6 +12,18 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "duet-guides",
+          "title": "Recognize polarity-inverted copies of one microphone before animating two presenters.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestDuetGuidesStayOnTheMixClock$'",
+          "files": [
+            "internal/bookstudio/recording.go",
+            "internal/bookstudio/performance_test.go",
+            "internal/server/webui/recording_sections.js",
+            "internal/server/webui_browser_speaker_turns_test.go"
+          ],
+          "rationale": "The browser duet fixture assigns a signal and its negative to two speakers and reports separate guides. Compare exact decoded mono signals up to polarity without changing source samples. Preserve file identity checks, separate genuinely different channels even at equal peaks, verify reload and removal, and block duplicate draws."
+        },
+        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",

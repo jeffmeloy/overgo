@@ -12,6 +12,15 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
+          "id": "delivery-controls",
+          "title": "Verify matched video scoring and pin the held 24 fps sources before comparing upscalers.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestStudioDeliveryControls$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "The existing RTX scorer assumes 1280×720 at 4 fps. Share it with the 512×512 24 fps comparison. Reject short, extra, malformed or misaligned frames before VMAF and PSNR. Compare the host Lanczos control to known originals and a deliberately degraded copy before any new device trial. Keep performance, blind review and the full generated comparison in delivery."
+        },
+        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

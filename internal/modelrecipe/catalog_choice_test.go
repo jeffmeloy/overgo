@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,31 +15,35 @@ import (
 	"overgo/internal/workflowrecipe"
 )
 
-// TestOneCatalogForEachTask holds the package to one choice of the catalog a recipe's modules come from,
-// definitionCatalog: a projection or a training recipe takes the workflow's catalog, a representation bridge and every
-// other task this package's own, inference among them; and no other function of the package's production code names
-// the workflow's catalog, so no second choice by task can stand beside it.
+// Only definitionCatalog chooses among inference, workflow and the full model catalog.
 func TestOneCatalogForEachTask(t *testing.T) {
 	t.Parallel()
+	inference := definitionCatalog(recipe.Definition{Task: recipe.TaskInference})
+	for _, id := range []recipe.ModuleID{ModuleCompileModelPlan, ModuleCompileDecodePlan, ModuleForwardTokens, ModuleRemoteRelay} {
+		got, ok := inference.Module(id)
+		want, registered := catalog().Module(id)
+		if !ok || !registered || !reflect.DeepEqual(got, want) {
+			t.Errorf("inference and full catalog disagree about %s", id)
+		}
+	}
+	if _, found := inference.Module(ModuleCaptureRepresentation); found {
+		t.Error("inference constructed the representation bridge")
+	}
 	bridge := []recipe.Node{{ID: "capture", Module: ModuleCaptureRepresentation}}
 	for _, choice := range []struct {
-		task     recipe.Task
-		nodes    []recipe.Node
-		workflow bool
+		task  recipe.Task
+		nodes []recipe.Node
+		want  *recipe.Catalog
 	}{
-		{recipe.TaskInference, nil, false},
-		{recipe.TaskGeneration, nil, false},
-		{recipe.TaskImageGen, nil, false},
-		{recipe.TaskTranscription, nil, false},
-		{recipe.TaskProjection, nil, true},
-		{recipe.TaskTraining, nil, true},
-		{recipe.TaskProjection, bridge, false},
+		{recipe.TaskInference, nil, inference},
+		{recipe.TaskGeneration, nil, catalog()},
+		{recipe.TaskImageGen, nil, catalog()},
+		{recipe.TaskTranscription, nil, catalog()},
+		{recipe.TaskProjection, nil, workflowrecipe.Catalog()},
+		{recipe.TaskTraining, nil, workflowrecipe.Catalog()},
+		{recipe.TaskProjection, bridge, catalog()},
 	} {
-		want := catalog()
-		if choice.workflow {
-			want = workflowrecipe.Catalog()
-		}
-		if got := definitionCatalog(recipe.Definition{Task: choice.task, Nodes: choice.nodes}); got != want {
+		if got := definitionCatalog(recipe.Definition{Task: choice.task, Nodes: choice.nodes}); got != choice.want {
 			t.Errorf("a %s recipe (bridge %t) takes the other catalog", choice.task, choice.nodes != nil)
 		}
 	}
@@ -53,6 +58,11 @@ func TestOneCatalogForEachTask(t *testing.T) {
 				continue
 			}
 			ast.Inspect(function, func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok {
+					if callee, ok := call.Fun.(*ast.Ident); ok && (callee.Name == "catalog" || callee.Name == "inferenceCatalog") {
+						t.Errorf("%s: %s chooses %s outside definitionCatalog", name, function.Name.Name, callee.Name)
+					}
+				}
 				if selector, isSelector := node.(*ast.SelectorExpr); isSelector && selector.Sel.Name == "Catalog" {
 					if owner, isIdent := selector.X.(*ast.Ident); isIdent && owner.Name == "workflowrecipe" {
 						t.Errorf("%s: %s names the workflow's catalog; choose it through definitionCatalog", name, function.Name.Name)

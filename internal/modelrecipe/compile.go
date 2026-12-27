@@ -86,7 +86,9 @@ const (
 	ModuleRAEImageDecode recipe.ModuleID = "model.rae-image-decode"
 )
 
-// catalog is this package's module catalog, built at its first use.
+// Serving can validate inference without constructing any media modules.
+// The full catalog registers the same declarations to check IDs across tasks.
+var inferenceCatalog = sync.OnceValue(func() *recipe.Catalog { return checkedCatalog(inferenceModules()) })
 var catalog = sync.OnceValue(mustCatalog)
 
 type Plan struct {
@@ -662,10 +664,12 @@ func compileRecipe(definition recipe.Definition) (recipe.Program, error) {
 	return recipe.CompileProgram(definition, definitionCatalog(definition))
 }
 
-// definitionCatalog is the one choice of the catalog that holds a recipe's modules: a projection or training recipe's is
-// a workflow's, except a representation bridge, whose stages this package's own catalog holds, and every other task's,
-// inference among them, is this package's own.
+// definitionCatalog chooses the modules for compilation and validation.
+// Representation bridges use model modules even though their task is projection.
 func definitionCatalog(definition recipe.Definition) *recipe.Catalog {
+	if definition.Task == recipe.TaskInference {
+		return inferenceCatalog()
+	}
 	bridge := slices.ContainsFunc(definition.Nodes, func(node recipe.Node) bool { return node.Module == ModuleCaptureRepresentation })
 	if !bridge && (definition.Task == recipe.TaskProjection || definition.Task == recipe.TaskTraining) {
 		return workflowrecipe.Catalog()
@@ -691,7 +695,7 @@ func compileDefinition(
 	definition recipe.Definition,
 	compileModel func() (model.ModelPlan, error),
 ) (Plan, error) {
-	if err := definition.Validate(catalog()); err != nil {
+	if err := definition.Validate(definitionCatalog(definition)); err != nil {
 		return Plan{}, err
 	}
 	if definition.Task != recipe.TaskInference {
@@ -795,7 +799,7 @@ func programIdentity(definition recipe.Definition) ProgramIdentity {
 }
 
 func validateProgramIdentity(definition recipe.Definition, identity ProgramIdentity) error {
-	if err := definition.Validate(catalog()); err != nil {
+	if err := definition.Validate(definitionCatalog(definition)); err != nil {
 		return err
 	}
 	want := programIdentity(definition)
@@ -832,20 +836,21 @@ func (p Plan) ValidateServing() error {
 	return nil
 }
 
-func mustCatalog() *recipe.Catalog {
-	placements := []recipe.Placement{recipe.PlacementHost, recipe.PlacementDevice, recipe.PlacementHybrid}
-	modules := []recipe.Module{
+var modelPlacements = []recipe.Placement{recipe.PlacementHost, recipe.PlacementDevice, recipe.PlacementHybrid}
+
+func inferenceModules() []recipe.Module {
+	return []recipe.Module{
 		{
-			ID: ModuleCompileModelPlan, Tasks: []recipe.Task{recipe.TaskInference}, Placements: placements,
+			ID: ModuleCompileModelPlan, Tasks: []recipe.Task{recipe.TaskInference}, Placements: modelPlacements,
 			Outputs: []recipe.Port{{Name: "plan", Data: recipe.DataModelPlan, Cardinality: recipe.CardinalityOne}},
 		},
-		recipe.Module{
-			ID: ModuleCompileDecodePlan, Tasks: []recipe.Task{recipe.TaskInference}, Placements: placements,
+		{
+			ID: ModuleCompileDecodePlan, Tasks: []recipe.Task{recipe.TaskInference}, Placements: modelPlacements,
 			Inputs:  []recipe.Port{{Name: "plan", Data: recipe.DataModelPlan, Cardinality: recipe.CardinalityOne}},
 			Outputs: []recipe.Port{{Name: "session", Data: recipe.DataSessionPlan, Cardinality: recipe.CardinalityOne}},
 		},
-		recipe.Module{
-			ID: ModuleForwardTokens, Tasks: []recipe.Task{recipe.TaskInference}, Placements: placements,
+		{
+			ID: ModuleForwardTokens, Tasks: []recipe.Task{recipe.TaskInference}, Placements: modelPlacements,
 			Inputs: []recipe.Port{
 				{Name: "plan", Data: recipe.DataModelPlan, Cardinality: recipe.CardinalityOne},
 				{Name: "session", Data: recipe.DataSessionPlan, Cardinality: recipe.CardinalityOne},
@@ -854,21 +859,32 @@ func mustCatalog() *recipe.Catalog {
 			Outputs: []recipe.Port{{Name: "logits", Data: recipe.DataLogits, Cardinality: recipe.CardinalityOne}},
 		},
 		{
-			ID: ModuleCaptureRepresentation, Tasks: []recipe.Task{recipe.TaskProjection}, Placements: placements,
+			ID: ModuleRemoteRelay, Tasks: []recipe.Task{recipe.TaskInference},
+			Placements: []recipe.Placement{recipe.PlacementHost},
+			Inputs:     []recipe.Port{{Name: "prompt", Data: recipe.DataText, Cardinality: recipe.CardinalityOne}},
+			Outputs:    []recipe.Port{{Name: "text", Data: recipe.DataText, Cardinality: recipe.CardinalityOne}},
+		},
+	}
+}
+
+func mustCatalog() *recipe.Catalog {
+	modules := append(inferenceModules(),
+		recipe.Module{
+			ID: ModuleCaptureRepresentation, Tasks: []recipe.Task{recipe.TaskProjection}, Placements: modelPlacements,
 			Inputs:  []recipe.Port{{Name: "input", Data: recipe.DataTensor, Cardinality: recipe.CardinalityOne}},
 			Outputs: []recipe.Port{{Name: "representation", Data: recipe.DataTensor, Cardinality: recipe.CardinalityOne}},
 		},
-		{
-			ID: ModuleInjectRepresentation, Tasks: []recipe.Task{recipe.TaskProjection}, Placements: placements,
+		recipe.Module{
+			ID: ModuleInjectRepresentation, Tasks: []recipe.Task{recipe.TaskProjection}, Placements: modelPlacements,
 			Inputs:  []recipe.Port{{Name: "representation", Data: recipe.DataTensor, Cardinality: recipe.CardinalityOne}},
 			Outputs: []recipe.Port{{Name: "output", Data: recipe.DataTensor, Cardinality: recipe.CardinalityOne}},
 		},
-		{
+		recipe.Module{
 			ID: moduleDraftTokens, Tasks: []recipe.Task{recipe.TaskSpeculation}, Placements: []recipe.Placement{recipe.PlacementDevice},
 			Inputs:  []recipe.Port{{Name: "tokens", Data: recipe.DataTokens, Cardinality: recipe.CardinalityOne}},
 			Outputs: []recipe.Port{{Name: "drafts", Data: recipe.DataTokens, Cardinality: recipe.CardinalityOne}},
 		},
-	}
+	)
 	for _, task := range []recipe.Task{
 		recipe.TaskGeneration, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskSeq2Seq, recipe.TaskSpeech, recipe.TaskImageEmbedding,
 		recipe.TaskReconstruction,
@@ -920,13 +936,11 @@ func mustCatalog() *recipe.Catalog {
 			Inputs:     []recipe.Port{{Name: "session", Data: recipe.DataSessionPlan, Cardinality: recipe.CardinalityOne}},
 			Outputs:    []recipe.Port{{Name: "answer", Data: recipe.DataText, Cardinality: recipe.CardinalityOne}},
 		},
-		recipe.Module{
-			ID: ModuleRemoteRelay, Tasks: []recipe.Task{recipe.TaskInference},
-			Placements: []recipe.Placement{recipe.PlacementHost},
-			Inputs:     []recipe.Port{{Name: "prompt", Data: recipe.DataText, Cardinality: recipe.CardinalityOne}},
-			Outputs:    []recipe.Port{{Name: "text", Data: recipe.DataText, Cardinality: recipe.CardinalityOne}},
-		},
 	)
+	return checkedCatalog(modules)
+}
+
+func checkedCatalog(modules []recipe.Module) *recipe.Catalog {
 	catalog, err := recipe.NewCatalog(modules...)
 	if err != nil {
 		panic(err)

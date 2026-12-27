@@ -17,7 +17,7 @@ import (
 func TestInferenceRecipeCompilesExistingModelPlan(t *testing.T) {
 	modelID := testutil.ArtifactID(t, artifact.KindModel, "model")
 	definition := testcheck.Must(inferenceFixture(modelID, recipe.PlacementHost, DecodeSessionRequest))(t)
-	testcheck.NoError(t, definition.Validate(catalog()))
+	testcheck.NoError(t, definition.Validate(definitionCatalog(definition)))
 	plan := testcheck.Must(compileInferenceFixture(definition, model.Spec{CommonSpec: model.CommonSpec{Architecture: "llama"}}, model.Weights{}))(t)
 	if plan.Recipe.ID != definition.ID || plan.Model.Forward().Operation != model.ForwardOperationCached {
 		t.Fatalf("compiled plan = %+v", plan)

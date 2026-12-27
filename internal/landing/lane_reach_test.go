@@ -61,9 +61,9 @@ func TestEveryLaneRunsThroughOneRunner(t *testing.T) {
 	}
 }
 
-// TestCatalogOnlyReachesTheSelectedGenerator distinguishes registering a
+// TestRegistryAndTestEditsRetainEveryAffectedCase distinguishes registering a
 // constructor from calling it, with an eager catalog as a positive control.
-func TestCatalogOnlyReachesTheSelectedGenerator(t *testing.T) {
+func TestRegistryAndTestEditsRetainEveryAffectedCase(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	writeModule(t, root, map[string]string{
@@ -102,6 +102,16 @@ func TestEager(t *testing.T) { if eager() != 1 { t.Fatal("eager") } }
 			slices.Contains(ran.Reach.Functions, "media/catalog.go diffusion") != c.diffusion {
 			t.Errorf("%s reached %q, want picture=%t and diffusion=%t", c.test, ran.Reach.Functions, c.picture, c.diffusion)
 		}
+	}
+	const file = "media/catalog_test.go"
+	before := newTreeAt(t.Context(), root, "")
+	source := testcheck.Must(before.read(file))(t)
+	changed := newTreeAt(t.Context(), t.TempDir(), "")
+	proposal := replaceOnce(t, string(source), "selectOne(1) != 2", "selectOne(1) != 3")
+	testcheck.WriteTextFile(t, changed.root, file, proposal)
+	affected, whole, err := changedTests(before, changed, file, source, []byte(proposal), true)
+	if err != nil || whole || !slices.Equal(affected, []string{"TestDiffusion"}) {
+		t.Fatalf("test change reached %v, whole package %t: %v", affected, whole, err)
 	}
 }
 

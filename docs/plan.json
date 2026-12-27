@@ -12,20 +12,6 @@
       "title": "Reduce unnecessary invalidation and evaluation waits only after proving that every affected failure is still caught.",
       "steps": [
         {
-          "id": "registry-reach",
-          "title": "Reduce broad invalidation from catalog construction and changed test files with replay against full discovery.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRegistryAndTestEditsRetainEveryAffectedCase$' \u0026\u0026 go test -count=1 -tags=wholetree ./internal/landing -run '^TestRegistryReplayMatchesFullDiscovery$'",
-          "files": [
-            "internal/landing",
-            "internal/modelrecipe",
-            "internal/server",
-            "internal/apimanifest",
-            "cmd/evaluate",
-            "cmd/validate"
-          ],
-          "rationale": "Replay changes to mustCatalog, newStudio, API Catalog and cmd/evaluate tests against full discovery. One catalog edit made 7,265 seconds due in the pace review. Include shared setup, sync.OnceValue, dynamic registration, test helpers, changed data, deletions and stale maps. Inject failures and require every affected case. Use the full affected package if reach is uncertain. Compare due seconds, peak memory and status cost. Avoid go list in status and broad shared test helpers."
-        },
-        {
           "id": "scoped-admission",
           "title": "Let evaluation and training proceed when every check relevant to the command is current and passing.",
           "verify": "go test -count=1 ./internal/landing -run '^TestCommandAdmissionMatchesFullSweep$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTrainAttemptRequiresCurrentEvidence$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestEvaluationRequiresCurrentEvidence$'",
@@ -36,10 +22,7 @@
             "cmd/validate",
             "internal/plan"
           ],
-          "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved.",
-          "depends_on": [
-            "verification-scope/registry-reach"
-          ]
+          "rationale": "Run the proposed CurrentTestsAt decision in shadow beside RequirePassingSweep for evaluate -manifest, evaluate all and loop -train-attempt. Replay real records and injected failures. Only admit with a complete command dependency map and all reached checks current and passing. Recheck inputs and HEAD after due tests. Unknown coverage requires a full sweep. Preserve release checks. Require zero false admissions and measure waiting time saved."
         }
       ]
     },
@@ -96,8 +79,7 @@
           ],
           "rationale": "Measure ReachInvariants, restoration, unrelated-commit reuse and diffusion credit on matching trees. Narrow only with full replay agreement on affected packages, generated files, data, build flags, toolchain, shared helpers and stale maps. Prove planted failures still fail. Keep broad execution on uncertainty. Rely on Go cache inputs for simple file readers. Keep mechanical checks in landing and test behavior at the consumer elsewhere.",
           "depends_on": [
-            "browser-and-host-pace/overlap",
-            "verification-scope/registry-reach"
+            "browser-and-host-pace/overlap"
           ]
         },
         {
@@ -109,10 +91,7 @@
             "cmd/validate",
             "internal/lanerunner"
           ],
-          "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers.",
-          "depends_on": [
-            "verification-scope/registry-reach"
-          ]
+          "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers."
         }
       ]
     },

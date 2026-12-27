@@ -51,35 +51,48 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 		Resources: h.renderResources,
 		Changed:   func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
 	}
-	if finish := h.config.FinishStill; finish != nil {
-		studio.FinishStill = func(ctx context.Context, src image.Image, e media.StillEnhancement) ([]byte, error) {
-			var data []byte
-			err := h.runStudioFinish(ctx, e.DeviceBytes(src), e.Method == "imagesr", func() (err error) {
-				data, err = finish(ctx, src, e)
-				return err
-			})
-			return data, err
-		}
+	finish := studioFinishers{h, h.config.FinishStill, h.config.FinishClip}
+	if finish.still != nil {
+		studio.FinishStill = finish.finishStill
 	}
-	if prepare := h.config.FinishClip; prepare != nil {
-		studio.FinishClip = func(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
-			// The store can satisfy a known export without taking a slot.
-			identity, render, err := prepare(ctx, e, fps)
-			if err != nil || render == nil {
-				return identity, nil, err
-			}
-			return identity, func(src []byte) ([]byte, media.Encoding, error) {
-				var data []byte
-				var encoding media.Encoding
-				err := h.runStudioFinish(ctx, e.DeviceBytes(src), false, func() (err error) {
-					data, encoding, err = render(src)
-					return err
-				})
-				return data, encoding, err
-			}, nil
-		}
+	if finish.clip != nil {
+		studio.FinishClip = finish.finishClip
 	}
 	return studio
+}
+
+// Capture the configured finishers when the studio is created. Only an
+// actual render needs the server's admission slot.
+type studioFinishers struct {
+	handler *Handler
+	still   media.StillFinisher
+	clip    media.ClipFinisher
+}
+
+func (f studioFinishers) finishStill(ctx context.Context, src image.Image, e media.StillEnhancement) ([]byte, error) {
+	var data []byte
+	err := f.handler.runStudioFinish(ctx, e.DeviceBytes(src), e.Method == "imagesr", func() (err error) {
+		data, err = f.still(ctx, src, e)
+		return err
+	})
+	return data, err
+}
+
+func (f studioFinishers) finishClip(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+	// The store can satisfy a known export without taking a slot.
+	identity, render, err := f.clip(ctx, e, fps)
+	if err != nil || render == nil {
+		return identity, nil, err
+	}
+	return identity, func(src []byte) ([]byte, media.Encoding, error) {
+		var data []byte
+		var encoding media.Encoding
+		err := f.handler.runStudioFinish(ctx, e.DeviceBytes(src), false, func() (err error) {
+			data, encoding, err = render(src)
+			return err
+		})
+		return data, encoding, err
+	}, nil
 }
 
 // studioRoute answers for the films, where there are any.

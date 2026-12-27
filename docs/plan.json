@@ -12,16 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "finish-admission",
-          "title": "Share cancellable device admission across Studio image and video finishing.",
-          "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishesShareAdmission$'",
-          "files": [
-            "internal/server/bookstudio.go",
-            "internal/server/bookstudio_test.go"
-          ],
-          "rationale": "SQA-1055. Bind both render callbacks to one served session slot, respecting parking, shutdown and bounded waits. Return idle media allocations before rendering. Keep preparation and cached clip lookups outside the lease. Check simultaneous still and clip requests, cancellation and error release without a GPU."
-        },
-        {
           "id": "finish-fit",
           "title": "Weigh device finishing against free memory before starting a render.",
           "verify": "go test -count=1 ./internal/server -run '^TestStudioFinishFit$'",

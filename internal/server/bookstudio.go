@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 
 	"overgo/internal/bookstudio"
 	"overgo/internal/dataroot"
+	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/strictjson"
 )
@@ -42,14 +45,41 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 	if models == nil {
 		models = h
 	}
-	return &bookstudio.Studio{
+	studio := &bookstudio.Studio{
 		Store: repository, Client: &http.Client{Transport: ownRequests{models}}, Server: "http://127.0.0.1", Key: h.config.APIKey,
-		Folder:      dataroot.Roots{Store: h.config.OvergoDBPath}.Films(),
-		Resources:   h.renderResources,
-		FinishStill: h.config.FinishStill,
-		FinishClip:  h.config.FinishClip,
-		Changed:     func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
+		Folder:    dataroot.Roots{Store: h.config.OvergoDBPath}.Films(),
+		Resources: h.renderResources,
+		Changed:   func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
 	}
+	if finish := h.config.FinishStill; finish != nil {
+		studio.FinishStill = func(ctx context.Context, src image.Image, e media.StillEnhancement) ([]byte, error) {
+			var data []byte
+			err := h.runStudioFinish(ctx, func() (err error) {
+				data, err = finish(ctx, src, e)
+				return err
+			})
+			return data, err
+		}
+	}
+	if prepare := h.config.FinishClip; prepare != nil {
+		studio.FinishClip = func(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+			// The store can satisfy a known export without taking a slot.
+			identity, render, err := prepare(ctx, e, fps)
+			if err != nil || render == nil {
+				return identity, nil, err
+			}
+			return identity, func(src []byte) ([]byte, media.Encoding, error) {
+				var data []byte
+				var encoding media.Encoding
+				err := h.runStudioFinish(ctx, func() (err error) {
+					data, encoding, err = render(src)
+					return err
+				})
+				return data, encoding, err
+			}, nil
+		}
+	}
+	return studio
 }
 
 // studioRoute answers for the films, where there are any.

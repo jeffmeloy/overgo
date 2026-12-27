@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"overgo/internal/artifact"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
 	"overgo/internal/devicestats"
 	"overgo/internal/operation"
@@ -148,4 +149,22 @@ func (h *Handler) runDeviceRun(
 		})
 	h.events.sessionsMoved()
 	return completion, err
+}
+
+// Both finishers take the same slot even when text serving has several.
+// This bounds the wait and respects model parking and server shutdown.
+// Host-only Lanczos never uses a device callback.
+func (h *Handler) runStudioFinish(ctx context.Context, render func() error) (err error) {
+	lease, err := h.sessions.Lease(ctx, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lease.Release()) }()
+	if _, err := capabilityruntime.ReleaseIdleSessions(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return render()
 }

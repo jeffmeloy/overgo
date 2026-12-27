@@ -230,7 +230,9 @@ func openAvatarPlayback(t *testing.T, h *Handler, recipe, portrait artifact.ID, 
 	t.Cleanup(server.Close)
 	ctx, browser, check, settle := openBrowserLeg(t, server.URL)
 	t.Cleanup(func() { testcheck.NoError(t, browser.Close()) })
-	settle(`!!window.overgo?.speechPlayer && !!overgo.sseEvents`)
+	// The player and event reader can load before workflow.js installs
+	// the activity tracker used at the start of every playback.
+	settle(`!!window.overgo?.speechPlayer && !!overgo.sseEvents && !!overgo.awaited && !!overgo.api?.stream && !!overgo.decodeBase64`)
 	pressKey(t, ctx, browser, "a", 65)
 	if clock != "" {
 		check(clock)

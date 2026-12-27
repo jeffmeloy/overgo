@@ -3,23 +3,29 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"overgo/internal/agenttool"
 	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
+	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/speechsynth"
@@ -27,6 +33,56 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+func TestStudioFinishesShareAdmission(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := &Handler{}
+		h.sessions = testcheck.Must(capabilityruntime.NewResidentModelSessionDirector("inference", "compiled", 2, servedModel{}))(t)
+		h.config.OvergoDBPath = "store"
+		entered, resume := make(chan struct{}), make(chan struct{})
+		stopped := errors.New("stopped still")
+		h.config.FinishStill = func(context.Context, image.Image, media.StillEnhancement) ([]byte, error) {
+			close(entered)
+			<-resume
+			return nil, stopped
+		}
+		calls := 0
+		h.config.FinishClip = func(context.Context, media.ClipEnhancement, int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
+			return media.Encoding{}, func(data []byte) ([]byte, media.Encoding, error) {
+				calls++
+				return data, media.Encoding{}, nil
+			}, nil
+		}
+		studio := newStudio(h, &overgodb.Store{})
+		done := make(chan error, 1)
+		go func() {
+			_, err := studio.FinishStill(t.Context(), nil, media.StillEnhancement{Method: "rtx"})
+			done <- err
+		}()
+		<-entered
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		_, render, err := studio.FinishClip(ctx, media.ClipEnhancement{VideoSR: 2}, 24)
+		testcheck.NoError(t, err)
+		waited := make(chan error, 1)
+		go func() { _, _, err := render(nil); waited <- err }()
+		synctest.Wait()
+		cancel()
+		err = <-waited
+		close(resume)
+		if !errors.Is(<-done, stopped) || !errors.Is(err, context.Canceled) || calls != 0 {
+			t.Fatalf("clip ran alongside still or lost cancellation: %d calls, %v", calls, err)
+		}
+		_, render, err = studio.FinishClip(t.Context(), media.ClipEnhancement{Upscale: 2}, 24)
+		testcheck.NoError(t, err)
+		_, _, err = render(nil)
+		testcheck.NoError(t, err)
+		if calls != 1 || h.sessions.Available() != 2 {
+			t.Fatal("failed or cancelled finish stranded a slot")
+		}
+	})
+}
 
 // ferry is a film of two shots, each a second long: a line that is spoken on screen before one that the same voice tells
 // afterwards, which is recorded after the voice's own recording, and a boy who stands up.

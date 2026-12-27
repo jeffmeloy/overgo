@@ -8,6 +8,26 @@
   },
   "items": [
     {
+      "id": "model-test-reuse",
+      "title": "Reduce repeated work in the model tests while retaining independent inputs, measurements and failures.",
+      "steps": [
+        {
+          "id": "wan-frames",
+          "title": "Compare Wan frames directly and compute the reference tile means once per clip.",
+          "verify": "go test -count=1 ./internal/testutil -run '^TestAFrameIsHeldToItsFloorAsAPictureIs$'",
+          "files": [
+            "internal/testutil/floors.go",
+            "internal/testutil/floors_test.go",
+            "internal/latentvideo/wan_comfy_files_modeltest_test.go",
+            "internal/latentvideo/wan_t2v_sampler_modeltest_test.go",
+            "internal/latentvideo/frozen_generation_cuda_test.go",
+            "internal/mediacapability/wan_served_modeltest_test.go"
+          ],
+          "rationale": "SQA-1054. The 81-frame Camera replay spent 4.63 seconds and allocated 1.39 GB scoring two comparisons. Avoid the PNG round trip, reuse measured frames for every pairing, and consolidate both official T2V decode checks. Preserve exact readings, flat and mismatched refusals, the changed frame control, every independent draw and all existing floors. Compare saved footage without rerendering it."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

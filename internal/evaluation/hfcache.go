@@ -167,13 +167,17 @@ func deriveFamilySeeds(familyRoot string, family hfCacheFamily) ([]benchmarkSeed
 				return nil, err
 			}
 			name := family.family + "/" + subset.Name() + "/" + split
+			fields := family.fields
+			if family.family == "mmlu-pro" {
+				fields = append(slices.Clone(fields), dataset.FieldBinding{Target: "question_id", Source: "question_id"}, dataset.FieldBinding{Target: "src", Source: "src"})
+			}
 			seeds = append(seeds, benchmarkSeed{
 				Name: name, Path: path,
 				Spec: dataset.BenchmarkImportSpec{
 					Source:   family.family + ":" + subset.Name(),
 					Revision: revision, SHA256: digest, Split: split,
 					Format: dataset.BenchmarkFormatArrow, Conversion: family.conversion,
-					Fields: family.fields,
+					Fields: fields,
 				},
 			})
 		}

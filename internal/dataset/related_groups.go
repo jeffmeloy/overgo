@@ -67,3 +67,34 @@ func GroupRelated(records []RelatedRecord) ([]Record, error) {
 	slices.SortFunc(grouped, func(left, right Record) int { return strings.Compare(left.ID, right.ID) })
 	return grouped, nil
 }
+
+// EvidenceUnits joins cases by shared content or source before a draw. The
+// first key names the source item. Digest the least such key per component,
+// so repeated observations and renamed cases leave its family view intact.
+func EvidenceUnits(cases []RelatedRecord) (map[string]string, error) {
+	grouped, err := GroupRelated(cases)
+	if err != nil {
+		return nil, err
+	}
+	primary := make(map[string]string, len(cases))
+	for _, c := range cases {
+		if len(c.Keys) == 0 {
+			return nil, fmt.Errorf("dataset: case %q has no evidence key", c.ID)
+		}
+		primary[c.ID] = c.Keys[0]
+	}
+	least := map[string]string{}
+	for _, r := range grouped {
+		if old := least[r.Group]; old == "" || primary[r.ID] < old {
+			least[r.Group] = primary[r.ID]
+		}
+	}
+	for group, key := range least {
+		digest := sha256.Sum256([]byte(key))
+		least[group] = hex.EncodeToString(digest[:])
+	}
+	for _, r := range grouped {
+		primary[r.ID] = least[r.Group]
+	}
+	return primary, nil
+}

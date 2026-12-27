@@ -53,7 +53,7 @@ var evaluationCodec = sync.OnceValue(func() artifact.DocumentCodec[Evaluation] {
 			}
 			*value = Evaluation{
 				Version: body.Version, Recipe: body.Recipe, Run: body.Run,
-				Dataset: body.Dataset, Metrics: body.Metrics, Verification: body.Verification,
+				Dataset: body.Dataset, Metrics: body.Metrics, Verification: body.Verification, Units: body.Units,
 			}
 			return nil
 		},
@@ -227,6 +227,8 @@ type Evaluation struct {
 	Metrics []Metric
 	// Verification is what the store recorded of the model as the reading ended. A record from before this field holds none.
 	Verification string
+	// Units names the case-to-content membership of a derived suite, absent on older readings.
+	Units artifact.ID
 }
 
 type runBody struct {
@@ -250,7 +252,8 @@ type evaluationBody struct {
 	Dataset artifact.ID `json:"dataset"`
 	Metrics []Metric    `json:"metrics"`
 	// Verification is left out when empty, so a record from before it keeps its identity.
-	Verification string `json:"verification,omitzero"`
+	Verification string      `json:"verification,omitzero"`
+	Units        artifact.ID `json:"units,omitzero"`
 }
 
 // PromptEnhancementSchema is the stored schema of a prompt enhancement record
@@ -472,11 +475,15 @@ func (e Evaluation) Content() (artifact.Content, error) {
 }
 
 func (e Evaluation) Lineage() []artifact.Lineage {
-	return []artifact.Lineage{
+	edges := []artifact.Lineage{
 		{Child: e.ID, Parent: e.Recipe, Relation: artifact.RelationDependsOn},
 		{Child: e.ID, Parent: e.Run, Relation: artifact.RelationDependsOn},
 		{Child: e.ID, Parent: e.Dataset, Relation: artifact.RelationDependsOn},
 	}
+	if e.Units.Valid() {
+		edges = append(edges, artifact.Lineage{Child: e.ID, Parent: e.Units, Relation: artifact.RelationDependsOn})
+	}
+	return edges
 }
 
 // EvaluationRunAlias identifies a run's metric record.
@@ -560,7 +567,8 @@ func validLowerHexDigest(value string, sizes ...int) bool {
 func canonicalizeEvaluation(evaluation *Evaluation) error {
 	if evaluation == nil || evaluation.Version != artifact.InitialDocumentVersion ||
 		evaluation.Recipe.Kind() != artifact.KindRecipe || evaluation.Run.Kind() != artifact.KindRun ||
-		evaluation.Dataset.Kind() != artifact.KindDataset || len(evaluation.Metrics) == 0 {
+		evaluation.Dataset.Kind() != artifact.KindDataset || len(evaluation.Metrics) == 0 ||
+		evaluation.Units != (artifact.ID{}) && evaluation.Units.Kind() != artifact.KindDatasetShard {
 		return errors.New("run record: invalid evaluation envelope")
 	}
 	for _, metric := range evaluation.Metrics {
@@ -630,7 +638,7 @@ func runContent(run Run) ([]byte, error) {
 func evaluationContent(evaluation Evaluation) ([]byte, error) {
 	content, err := json.Marshal(evaluationBody{
 		Version: evaluation.Version, Recipe: evaluation.Recipe, Run: evaluation.Run,
-		Dataset: evaluation.Dataset, Metrics: evaluation.Metrics, Verification: evaluation.Verification,
+		Dataset: evaluation.Dataset, Metrics: evaluation.Metrics, Verification: evaluation.Verification, Units: evaluation.Units,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("run record: encode evaluation: %w", err)

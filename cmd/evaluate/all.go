@@ -369,7 +369,7 @@ func campaignDerivedSuites(ctx context.Context, campaign *evaluation.Campaign, s
 			}
 		}
 		selected++
-		fmt.Printf("suite %s (%s, %d cases)\n", descriptor.Source, descriptor.Kind, descriptor.Cases)
+		fmt.Printf("suite %s (%s, %d cases)%s\n", descriptor.Source, descriptor.Kind, descriptor.Cases, suiteUnitsLine(descriptor))
 		result, err := campaign.Evaluate(evaluation.WithProgress(ctx, printProgress), suite)
 		if err != nil {
 			return selected, fmt.Errorf("evaluate: %s: %w", descriptor.Source, err)
@@ -410,4 +410,11 @@ func familyFilterOutcome(selected int, declared bool, domains []string, family s
 		return nil
 	}
 	return errors.New("evaluate: no derived suite matched the family filter")
+}
+
+func suiteUnitsLine(s evaluation.SuiteDescriptor) string {
+	if s.Units == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" partition=%s independent-units=%d", s.Partition, s.Units)
 }

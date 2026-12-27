@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
@@ -46,11 +47,13 @@ func (l lacking) ScoreContinuations(context.Context, string, []string) ([]sequen
 }
 
 type SuiteDescriptor struct {
-	Kind    string      `json:"kind"`
-	Source  string      `json:"source"`
-	Plan    artifact.ID `json:"plan"`
-	Dataset artifact.ID `json:"dataset"`
-	Cases   uint64      `json:"cases"`
+	Kind      string      `json:"kind"`
+	Source    string      `json:"source"`
+	Plan      artifact.ID `json:"plan"`
+	Dataset   artifact.ID `json:"dataset"`
+	Cases     uint64      `json:"cases"`
+	Units     uint64      `json:"units,omitzero"`
+	Partition string      `json:"partition,omitzero"`
 	// Chance is what an answer drawn at random among each case's alternatives
 	// scores, for a suite whose every case is a choice among options or
 	// candidates; zero for any other. It is read where a suite is compiled and
@@ -178,6 +181,7 @@ type suiteResult struct {
 }
 
 type CompiledSuite struct {
+	units      dataset.Membership
 	descriptor SuiteDescriptor
 	plan       Plan
 	acceptance AcceptancePolicy

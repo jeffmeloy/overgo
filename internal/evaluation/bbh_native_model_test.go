@@ -70,7 +70,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	if len(rows) != len(groups) {
 		t.Fatalf("the fixture asks %d of the profile's %d tasks", len(rows), len(groups))
 	}
-	assembled, dropped, err := assembleNativeBBH(cases)
+	assembled, dropped, err := assembleNativeBBH(cases, true)
 	if err != nil || dropped != 0 {
 		t.Fatalf("native BBH assembly: %v dropped=%d", err, dropped)
 	}
@@ -98,7 +98,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 		if control.Index > 0 {
 			doc = group.Examples[control.Index-1]
 		}
-		value, _, err := assembleNativeBBH([]storeCase{ask(control.Group, 0, map[string]any{"input": doc.Input, "target": doc.Target})})
+		value, _, err := assembleNativeBBH([]storeCase{ask(control.Group, 0, map[string]any{"input": doc.Input, "target": doc.Target})}, true)
 		testcheck.NoError(t, err)
 		if hash(value.(GroupedChoiceSuite).Cases[0].Prompt) != control.Prompt {
 			t.Errorf("native example exclusion control differs: %s/%d", control.Group, control.Index)
@@ -106,7 +106,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	}
 	for _, control := range fixture.Extra {
 		example := groups[control.Group].Examples[0]
-		value, _, err := assembleNativeBBH([]storeCase{ask(control.Group, 0, map[string]any{"input": example.Input, "target": example.Target, "_probe_extra": true})})
+		value, _, err := assembleNativeBBH([]storeCase{ask(control.Group, 0, map[string]any{"input": example.Input, "target": example.Target, "_probe_extra": true})}, true)
 		testcheck.NoError(t, err)
 		if hash(value.(GroupedChoiceSuite).Cases[0].Prompt) != control.Prompt {
 			t.Errorf("native complete-document equality differs: %s", control.Group)
@@ -156,7 +156,7 @@ func TestBBHNativeProtocolAcceptance(t *testing.T) {
 	for _, change := range []func(*storeCase){func(c *storeCase) { c.subset = "unknown" }, func(c *storeCase) { c.fields = rawFields(t, map[string]any{"input": "input", "target": "unknown"}) }} {
 		c := cases[0]
 		change(&c)
-		if _, _, err := assembleNativeBBH([]storeCase{c}); err == nil {
+		if _, _, err := assembleNativeBBH([]storeCase{c}, true); err == nil {
 			t.Fatal("unresolved native task or target admitted")
 		}
 	}

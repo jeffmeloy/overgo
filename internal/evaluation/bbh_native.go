@@ -56,7 +56,7 @@ func decodeNativeBBH(data []byte) (map[string]bbhNativeGroup, error) {
 	return groups, nil
 }
 
-func assembleNativeBBH(cases []storeCase) (any, int, error) {
+func assembleNativeBBH(cases []storeCase, demonstrations bool) (any, int, error) {
 	groups, err := compiledNativeBBH()
 	if err != nil {
 		return nil, 0, err
@@ -87,6 +87,9 @@ func assembleNativeBBH(cases []storeCase) (any, int, error) {
 		}
 		var prompt strings.Builder
 		prompt.WriteString(group.Description)
+		if !demonstrations {
+			group.Examples = nil
+		}
 		for _, example := range group.Examples {
 			// Native first_n removes an example equal to the entire input document.
 			if len(entry.fields) == 2 && example.Input == input && example.Target == target {

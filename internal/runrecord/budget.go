@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 )
 
 const (
@@ -20,21 +21,9 @@ const (
 	BudgetChargeSchema      = "overgo/budget-charge/v1"
 )
 
-// splitRole names the four isolated evaluation datasets. Isolation is the
-// control: immutable data still leaks through repeated queries, so promotion
-// and audit results are blinded from the proposer and every query is charged.
-type splitRole string
-
-// Only the blinded roles need names today; development and selection are
-// identified by their partition fields and gain constants with their first
-// consumer.
-const (
-	splitPromotion splitRole = "promotion"
-	splitAudit     splitRole = "audit"
-)
-
 // SplitPartition binds one dataset to four DISTINCT shards, one per role, and
 // names the proposer the blinding rule applies to.
+// The v1 field names are part of the digest.
 type SplitPartition struct {
 	Version     uint16      `json:"version"`
 	Dataset     artifact.ID `json:"dataset"`
@@ -44,6 +33,17 @@ type SplitPartition struct {
 	Audit       artifact.ID `json:"audit"`
 	Proposer    artifact.ID `json:"proposer"`
 	ID          artifact.ID `json:"-"`
+}
+
+// views translates the original wire fields without rewriting a shard or
+// its grant. The two blinded views remain comparison (promotion) and audit.
+func (p SplitPartition) views() map[string]artifact.ID {
+	return map[string]artifact.ID{
+		dataset.SliceViewFit:         p.Selection,
+		dataset.SliceViewDevelopment: p.Development,
+		dataset.SliceViewComparison:  p.Promotion,
+		dataset.SliceViewAudit:       p.Audit,
+	}
 }
 
 // Budget is an immutable query-budget grant for one split. Consumption is
@@ -226,19 +226,16 @@ func ValidateBlinding(partition SplitPartition, budget Budget, charges []BudgetC
 	if err := partition.ValidateIdentity(); err != nil {
 		return err
 	}
-	var role splitRole
-	switch budget.Split {
-	case partition.Promotion:
-		role = splitPromotion
-	case partition.Audit:
-		role = splitAudit
-	default:
-		return nil
-	}
-	for _, charge := range charges {
-		if charge.Consumer == partition.Proposer {
-			return fmt.Errorf("run record: proposer %s is blinded from %s results (charge %s)",
-				partition.Proposer, role, charge.ID)
+	views := partition.views()
+	for _, role := range []string{dataset.SliceViewComparison, dataset.SliceViewAudit} {
+		if budget.Split != views[role] {
+			continue
+		}
+		for _, charge := range charges {
+			if charge.Consumer == partition.Proposer {
+				return fmt.Errorf("run record: proposer %s is blinded from %s results (charge %s)",
+					partition.Proposer, role, charge.ID)
+			}
 		}
 	}
 	return nil
@@ -249,7 +246,7 @@ func canonicalizeSplitPartition(value *SplitPartition) error {
 		value.Proposer.Kind() != artifact.KindEvidence {
 		return errors.New("run record: invalid split partition envelope")
 	}
-	splits := []artifact.ID{value.Development, value.Selection, value.Promotion, value.Audit}
+	splits := slices.Collect(maps.Values(value.views()))
 	for _, split := range splits {
 		if split.Kind() != artifact.KindDatasetShard {
 			return errors.New("run record: split partition role is not a dataset shard")

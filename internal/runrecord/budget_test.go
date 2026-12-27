@@ -1,6 +1,8 @@
 package runrecord
 
 import (
+	"fmt"
+	"overgo/internal/dataset"
 	"strings"
 	"testing"
 
@@ -101,4 +103,47 @@ func mustContent(t *testing.T, budget Budget) []byte {
 	t.Helper()
 	content := testcheck.Must(budgetCodec().Content(budget))(t)
 	return content.Data
+}
+
+// A v1 grant still names its original shard. Its blinded views use the
+// family vocabulary and a refetched grant cannot gain another confirmation.
+func TestLegacySplitViews(t *testing.T) {
+	t.Parallel()
+	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
+	views := []string{dataset.SliceViewFit, dataset.SliceViewDevelopment, dataset.SliceViewComparison, dataset.SliceViewAudit}
+	source := id(artifact.KindDataset, "suite")
+	var parts []artifact.ID
+	for _, view := range views {
+		parts = append(parts, id(artifact.KindDatasetShard, view))
+	}
+	proposer := id(artifact.KindEvidence, "proposer")
+	legacy := fmt.Appendf(nil, `{"version":1,"dataset":"%s","development":"%s","selection":"%s","promotion":"%s","audit":"%s","proposer":"%s"}`,
+		source, parts[1], parts[0], parts[2], parts[3], proposer)
+	partition := testcheck.Must(ParseSplitPartition(legacy))(t)
+	if partition.ID != testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, legacy))(t) {
+		t.Fatal("v1 partition identity changed")
+	}
+	for i, part := range parts {
+		view := views[i]
+		grant := testcheck.Must(NewBudget("confirmation", part, 1, id(artifact.KindEvidence, "authority")))(t)
+		charge := testcheck.Must(NewBudgetCharge(grant.ID, 1, proposer, "read"))(t)
+		charges := []BudgetCharge{charge}
+		err := ValidateBlinding(partition, grant, charges)
+		if view == dataset.SliceViewComparison || view == dataset.SliceViewAudit {
+			if err == nil || !strings.Contains(err.Error(), view) {
+				t.Errorf("missing %s blinding: %v", view, err)
+			}
+		} else {
+			testcheck.NoError(t, err)
+		}
+		content := testcheck.Must(grant.Content())(t)
+		again := testcheck.Must(ParseBudget(content.Data))(t)
+		if testcheck.Must(BudgetBalance(again, charges))(t) != 0 {
+			t.Fatal("reopened an exhausted grant")
+		}
+		extra := testcheck.Must(NewBudgetCharge(grant.ID, 1, proposer, "retry"))(t)
+		if _, err := BudgetBalance(again, append(charges, extra)); err == nil {
+			t.Fatal("extra confirmation admitted")
+		}
+	}
 }

@@ -141,7 +141,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 	flags.BoolVar(&o.worker, "worker", false, "run one model worker")
 	flags.IntVar(&o.modelIndex, "model-index", -1, "worker model index")
 	flags.BoolVar(&o.allModels, "all", false, "evaluate every servable local model against the store's derived suites")
-	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one derived suite family (e.g. mmlu); only that family's records are read and compiled. A family a measurement run scores a part of, mmlu-pro, bbh and ifeval, is that part; append /whole for every case of it (mmlu-pro/whole), or /N for N of its cases taken evenly through the whole (mmlu-pro/40)")
+	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one family. For mmlu-pro, bbh and ifeval the default is the scored tenth. Append /development for independent families without demonstrations, /whole for all cases, or /N for N evenly spaced cases (mmlu-pro/40)")
 	flags.IntVar(&o.catalogLimit, "catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
 }
 
@@ -1000,7 +1000,7 @@ func (o *evaluationTools) list(ctx context.Context, repository string) error {
 	}
 	for _, suite := range suites {
 		descriptor := suite.Descriptor()
-		fmt.Printf("%s cases=%d source=%s\n", descriptor.Kind, descriptor.Cases, descriptor.Source)
+		fmt.Printf("%s cases=%d source=%s%s\n", descriptor.Kind, descriptor.Cases, descriptor.Source, suiteUnitsLine(descriptor))
 	}
 	for family, dropped := range skipped {
 		fmt.Printf("skipped %d %s case(s) outside the exact vocabulary\n", dropped, family)

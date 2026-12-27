@@ -34,19 +34,6 @@
       "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
       "steps": [
         {
-          "id": "evidence-units",
-          "title": "Separate independent content units from report groups and expose disjoint development views to the first evaluator.",
-          "verify": "go test -count=1 ./internal/dataset -run '^TestSuiteEvidenceUnitsAndSplitVocabulary$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestDevelopmentReportsCountIndependentUnits$'",
-          "files": [
-            "internal/dataset",
-            "internal/runrecord",
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/overgodb"
-          ],
-          "rationale": "Use MuSR narrative digests, MMLU-Pro source and question ID, MATH problem identity and shared template or source where needed. Check repeated content and the 559 narratives among 756 MuSR cases. Build MMLU-Pro, BBH and IFEval development views outside the scored tenth without shared groups or demonstrations. Use FamilyView for assignment and preserve readable partition identities and finite confirmation budgets. Verify the first report uses them."
-        },
-        {
           "id": "benchmark-mix",
           "title": "Use the same registered family requests and template rendering for recipe throughput and benchmarks.",
           "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestBenchmarkAndRecipeUseRegisteredFamilyMix$' \u0026\u0026 go test -count=1 ./cmd/recipe -run '^TestRecipeThroughputUsesRenderedMix$'",
@@ -82,10 +69,7 @@
             "internal/inference",
             "cmd/evaluate"
           ],
-          "rationale": "Sample only comparison or audit shares with proven terms, provenance and no suite overlap. Exclude role play, prompt-only LongWriter and unverified sources. Pin render, tokenizer, passage, split and source digests. Check determinism, changed content and injected leaks. Both model readers score their reference twice, report variation and per-kind deltas without an invented cutoff. Defer importance matrices until a native lower-bit writer has demonstrated need.",
-          "depends_on": [
-            "data-measurement-inputs/evidence-units"
-          ]
+          "rationale": "Sample only comparison or audit shares with proven terms, provenance and no suite overlap. Exclude role play, prompt-only LongWriter and unverified sources. Pin render, tokenizer, passage, split and source digests. Check determinism, changed content and injected leaks. Both model readers score their reference twice, report variation and per-kind deltas without an invented cutoff. Defer importance matrices until a native lower-bit writer has demonstrated need."
         }
       ]
     },
@@ -138,10 +122,7 @@
             "cmd/train",
             "internal/scorecard"
           ],
-          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy. Separate independent units from report groups and include overlap counts or unknown for legacy runs.",
-          "depends_on": [
-            "data-measurement-inputs/evidence-units"
-          ]
+          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy. Separate independent units from report groups and include overlap counts or unknown for legacy runs."
         }
       ]
     },
@@ -1848,7 +1829,6 @@
           ],
           "rationale": "Keep openings together. Count independent groups and records. Derive the record cap from measured scoring cost and budget, including oversize groups. Use the actual verdict tail and tie convention in the power calculation, extending SignPower. Show required wins and detectable rate. Test the current 0.02275 five versus six boundary, ties, an oversized opening and impossible budgets. Never split a group or silently raise the budget.",
           "depends_on": [
-            "data-measurement-inputs/evidence-units",
             "training-prep/reuse-base-heldout"
           ]
         },
@@ -1927,8 +1907,7 @@
           ],
           "rationale": "Deduplicate DAPO-Math-17k by problem across repeats. Require permitted use, an answer key and no overlap with held MATH suites. Report exclusions and base pass share with the shared reward report. Test equivalent answers, malformed input, duplicated items and a planted held problem. Pin a training-only sample and seeds. No model updates.",
           "depends_on": [
-            "training-prep/reward-group-report",
-            "data-measurement-inputs/evidence-units"
+            "training-prep/reward-group-report"
           ]
         },
         {

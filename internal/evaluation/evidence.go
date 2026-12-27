@@ -143,6 +143,11 @@ func verifyEvaluationEvidence(ctx context.Context, reader artifact.Reader, value
 	if err != nil {
 		return nil, nil, err
 	}
+	if record.Units.Valid() {
+		if _, err := readUnits(ctx, reader, record); err != nil {
+			return nil, nil, err
+		}
+	}
 	if run.Outcome != runrecord.OutcomeSucceeded || run.Recipe != value.Recipe || run.Environment != value.Environment ||
 		run.CodeCommit != value.CodeCommit || !slices.Contains(run.Inputs, value.Plan) || !slices.Contains(run.Outputs, value.Report) ||
 		record.Recipe != value.Recipe || record.Run != value.Run || record.Dataset != value.Dataset || !policy.admits(record.Metrics) ||

@@ -148,8 +148,9 @@ func DeriveStoreSuites(
 // for a hundred-case family does not spend minutes assembling the whole
 // catalog first. An empty family derives every suite. A family a
 // measurement run scores a part of (suiteShares) is compiled as that part,
-// whole when its name ends in wholeFamily, and as N of its cases taken
-// evenly through the whole when its name ends in "/N" (drawSpaced).
+// whole when its name ends in wholeFamily, as N of its cases taken evenly
+// through the whole for "/N" (drawSpaced), or as independent development
+// families outside the scored draw and demonstrations for "/development".
 func DeriveStoreSuiteFamily(
 	ctx context.Context,
 	reader artifact.Reader,
@@ -165,6 +166,12 @@ func deriveStoreSuites(
 	authorities ExactAuthorities,
 	wanted string,
 ) ([]CompiledSuite, map[string]int, error) {
+	wanted, development := strings.CutSuffix(wanted, "/"+dataset.SliceViewDevelopment)
+	if development {
+		if _, ok := suiteShares[wanted]; !ok {
+			return nil, nil, fmt.Errorf("evaluation: no development draw for %q", wanted)
+		}
+	}
 	wanted, whole := strings.CutSuffix(wanted, wholeFamily)
 	wanted, spaced, err := spacedFamily(wanted)
 	if err != nil {
@@ -180,14 +187,14 @@ func deriveStoreSuites(
 		// Read by likelihood on the plain text, MMLU-Pro is leaderboard_mmlu_pro's reading, its validation split's first
 		// rows its demonstrations; asked through the chat template, it is asked alone.
 		"mmlu-pro": func(cases []storeCase) (any, int, error) {
-			if authorities.Execution.Prompting == PromptingRawCompletion {
+			if !development && authorities.Execution.Prompting == PromptingRawCompletion {
 				return assembleMMLUProSuite(cases, records.shots["mmlu-pro"])
 			}
 			return assembleMMLUProSuite(cases, nil)
 		},
 		"bbh": func(cases []storeCase) (any, int, error) {
-			if authorities.Execution.Prompting == PromptingRawCompletion {
-				return assembleNativeBBH(cases)
+			if development || authorities.Execution.Prompting == PromptingRawCompletion {
+				return assembleNativeBBH(cases, !development)
 			}
 			return assembleChoiceGroups("bbh", "lm-eval/leaderboard-bbh/v1.0", cases)
 		},
@@ -212,6 +219,10 @@ func deriveStoreSuites(
 				return nil, nil, err
 			}
 		}
+		units, err := suiteUnits(name, families[name], records.shots[name], development)
+		if err != nil {
+			return nil, nil, fmt.Errorf("evaluation: %s evidence: %w", name, err)
+		}
 		source, dropped, err := assemble(families[name])
 		if err != nil {
 			return nil, nil, fmt.Errorf("evaluation: assemble %s suite: %w", name, err)
@@ -226,6 +237,9 @@ func deriveStoreSuites(
 		compiled, err := CompileSuite(data, authorities)
 		if err != nil {
 			return nil, nil, fmt.Errorf("evaluation: compile derived %s suite: %w", name, err)
+		}
+		if err := compiled.bindUnits(source, units, development); err != nil {
+			return nil, nil, err
 		}
 		suites = append(suites, compiled)
 	}
@@ -285,6 +299,7 @@ func storeFamilies(ctx context.Context, reader artifact.Reader, wanted string) (
 				return storeRecords{}, err
 			}
 		}
+		first := len(cases[family.family])
 		for ordinal, recordID := range imported.Records {
 			record, found, err := dataset.ReadBenchmarkRecord(ctx, reader, recordID)
 			if err != nil || !found {
@@ -297,6 +312,11 @@ func storeFamilies(ctx context.Context, reader artifact.Reader, wanted string) (
 			cases[family.family] = append(cases[family.family], storeCase{
 				entry: entry.Name, subset: subset, ordinal: ordinal, fields: fields, parameters: parameters[recordID],
 			})
+		}
+		if family.family == "mmlu-pro" {
+			if err := restoreMMLUProKeys(imported.Spec, cases[family.family][first:]); err != nil {
+				return storeRecords{}, err
+			}
 		}
 		if family.shotSplit == "" || entry.Split != family.shotSplit {
 			records.datasets[family.family] = append(records.datasets[family.family], entry.Dataset)

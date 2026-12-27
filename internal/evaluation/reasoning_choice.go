@@ -236,7 +236,7 @@ func choiceContent(testCase MultipleChoiceCase) (string, error) {
 }
 
 const (
-	developmentPartition = "development"
+	developmentPartition = dataset.SliceViewDevelopment
 	poolContent          = "overgo/heldout-pool/content/"
 )
 

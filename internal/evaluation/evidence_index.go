@@ -81,6 +81,8 @@ type EvalSummary struct {
 	// counts them: a held-out verdict's records, a transcription report's
 	// utterances. Zero where a suite's descriptor is what counts them.
 	Cases uint64 `json:"cases,omitzero"`
+	// Units counts independent content families only where the reading bound them.
+	Units uint64 `json:"units,omitzero"`
 	// Supported says a held-out verdict's gain is one its cases support, and Objective is the objective it judged; both are
 	// the trained model's, and zero for everything else.
 	Supported bool        `json:"supported,omitzero"`
@@ -400,13 +402,26 @@ var acceptedReportSchemas = []string{
 	tablePredictionReportContract.Schema,
 }
 
-// CaseMedia reads, by case name, what each case an evaluation record's share rests on asks about, from the dataset of
-// the plan the scoring run's report names: the case's group where the suite gave one (GeneratedAnswerCase.Group), else
+func readUnits(ctx context.Context, store artifact.Reader, record runrecord.Evaluation) (dataset.Membership, error) {
+	units, found, err := dataset.LoadMembership(ctx, store, record.Units)
+	if err != nil || !found || units.Source != record.Dataset || len(units.Records) == 0 {
+		return dataset.Membership{}, errors.Join(err, errors.New("evaluation: missing or mismatched evidence membership"))
+	}
+	return units, nil
+}
+
+// CaseMedia reads the independent unit each case asks about. Where a record
+// binds no units, read the dataset of the plan the scoring run's report names:
+// the case's group where the suite gave one (GeneratedAnswerCase.Group), else
 // the picture or clip its prompt names (ParseMediaPrompt), else the case itself. The several questions a suite asks of
 // one picture are one piece of evidence of how well it was drawn, so a comparison of two readings counts outputs.
 //   - err <=> the record, its run, the report, its plan or the plan's dataset cannot be read, or the dataset names no case.
 func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (media map[string]string, err error) {
-	bound, err := evaluatedRun(ctx, store, record)
+	evaluation, err := runrecord.RequireEvaluation(ctx, store, record)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := runrecord.RequireRun(ctx, store, evaluation.Run)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +477,21 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 		return nil, fmt.Errorf("evaluation: the dataset %s names no case", named.Dataset)
 	}
 	media = make(map[string]string, len(cases))
+	if evaluation.Units.Valid() {
+		units, err := readUnits(ctx, store, evaluation)
+		if err != nil || units.Source != named.Dataset || len(units.Records) != len(cases) {
+			return nil, errors.Join(err, errors.New("evaluation: missing or mismatched evidence membership"))
+		}
+		for _, r := range units.Records {
+			media[r.ID] = r.Group
+		}
+		for _, c := range cases {
+			if media[c.Name] == "" {
+				return nil, fmt.Errorf("evaluation: case %q has no evidence unit", c.Name)
+			}
+		}
+		return media, nil
+	}
 	for _, testCase := range cases {
 		_, name, _, framed := ParseMediaPrompt(testCase.Prompt)
 		switch {
@@ -1031,6 +1061,16 @@ func indexEvaluations(
 		if generated != nil {
 			if err := summary.readAnswers(ctx, store, *generated, record.Dataset); err != nil {
 				summary.Unknown = append(summary.Unknown, "its unread and developed answers: "+err.Error())
+			}
+		}
+		if record.Units.Valid() {
+			if units, err := readUnits(ctx, store, record); err != nil {
+				summary.Unknown = append(summary.Unknown, err.Error())
+			} else {
+				summary.Units = independentUnits(units)
+				if units.Partition == dataset.SliceViewDevelopment {
+					summary.Developed = uint64(len(units.Records))
+				}
 			}
 		}
 		metrics := make(map[string]float64, len(record.Metrics))

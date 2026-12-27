@@ -274,6 +274,7 @@ func (campaign *Campaign) publishSuccess(
 	if err != nil {
 		return retained, err
 	}
+	record.Units = suite.units.ID
 	if record, err = record.UnderState(result.state); err != nil {
 		return retained, err
 	}
@@ -291,6 +292,14 @@ func (campaign *Campaign) publishSuccess(
 	)
 	if err != nil {
 		return retained, err
+	}
+	if suite.units.ID.Valid() {
+		content, err := suite.units.Content()
+		if err != nil {
+			return retained, err
+		}
+		batch.Contents = append(batch.Contents, content)
+		batch.Lineage = append(batch.Lineage, suite.units.Lineage())
 	}
 	if err := appendEvaluationEvidence(&batch, suite.acceptance, suite.evaluator, evidence); err != nil {
 		return retained, err

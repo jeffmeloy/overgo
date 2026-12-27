@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "commit-pace",
-      "title": "Shorten the path from a finished Go change to a verified commit while preserving coverage.",
-      "steps": [
-        {
-          "id": "readme-input",
-          "title": "Move the live README marker count into the suite already reading it and preserve generated table verification.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadmeScorecardMarkersAreUnique$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestTheReadmesServedModelsAreTheScorecards$'",
-          "files": [
-            "internal/repoanalysis",
-            "cmd/validate"
-          ],
-          "rationale": "Keep generation, stale value and round-trip tests on temporary files in cmd/validate. Move only the live marker count to repoanalysis and remove the README input from validate once no live reader remains. Plant missing and duplicate markers. Replay a README-only diff to prove validate stays cached and the marker check still runs."
-        }
-      ]
-    },
-    {
       "id": "verification-pace",
       "title": "Resume eligible background work and measure distinct trial outcomes through existing records.",
       "steps": [
@@ -185,7 +169,6 @@
           ],
           "rationale": "Replay recent changes for linked binaries, test files and end-to-end time. If material, co-locate lanes_yield, lane_reach and lane_walls with scheduling in landing. Preserve progress, deadlines, yield, resume and cached coverage. Compare selected keys and walls. Evaluate host-only model scheduling and kernel-level selection only with complete reach, no missed failures and lower measured cost. Avoid speculative package mergers.",
           "depends_on": [
-            "commit-pace/readme-input",
             "verification-scope/registry-reach"
           ]
         }

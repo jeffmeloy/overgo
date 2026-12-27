@@ -21,20 +21,13 @@ import (
 )
 
 // TestTheReadmesServedModelsAreTheScorecards holds README's served-model table and training line to what writes them.
-// The README holds each written part between its marker lines once. -readme writes the newest record's served rows in
-// the declaration's order, by the declared words, each quality beside the answers it lost and why, and each model's
-// most device memory; a training row is left to the training line, a row no declaration names, or a quality on a
-// measure none names, is refused by its name; a figure typed into the table fails -check, naming the record. The
-// training line names each model under the strongest tier of its training evidence, with the span its bounded runs
-// took, and each held-out verdict against its base.
+// -readme writes the newest record's served rows in declaration order, with the declared words, each quality
+// beside the answers it lost and why, and each model's peak device memory. It refuses undeclared rows and
+// measures by name. A figure typed into the table fails -check, naming the record. Training rows belong only
+// in the training line, which names each model under the strongest tier of its evidence, the span its bounded
+// runs took, and each held-out verdict against its base.
 func TestTheReadmesServedModelsAreTheScorecards(t *testing.T) {
 	t.Parallel()
-	published := string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), readmeFile)))(t))
-	for _, part := range readmeParts {
-		if strings.Count(published, part.begin) != 1 || strings.Count(published, part.end) != 1 {
-			t.Errorf("README.md holds the lines %q and %q other than once each", part.begin, part.end)
-		}
-	}
 	root := t.TempDir()
 	roots := dataroot.ForBase(t.TempDir())
 	overgodbtest.Create(t, roots.Store)

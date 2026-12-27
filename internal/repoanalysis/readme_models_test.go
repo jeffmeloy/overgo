@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +17,35 @@ import (
 
 	"overgo/internal/testcheck"
 )
+
+// TestReadmeScorecardMarkersAreUnique reads the marker pairs from the writer's
+// readmeParts so only this suite needs the checkout's README.
+func TestReadmeScorecardMarkersAreUnique(t *testing.T) {
+	t.Parallel()
+	source := filepath.Join(liveCheckout, "cmd", "validate", "readme.go")
+	file := testcheck.Must(parser.ParseFile(token.NewFileSet(), source, nil, 0))(t)
+	value, _, _ := given(&ast.Ident{Name: "readmeParts", Obj: file.Scope.Lookup("readmeParts")})
+	parts, ok := value.(*ast.CompositeLit)
+	if !ok || len(parts.Elts) == 0 {
+		t.Fatalf("%s: expected a nonempty readmeParts literal", source)
+	}
+	published := string(testcheck.Must(os.ReadFile(filepath.Join(liveCheckout, "README.md")))(t))
+	for i, element := range parts.Elts {
+		part, ok := element.(*ast.CompositeLit)
+		if !ok || len(part.Elts) < 2 {
+			t.Fatalf("%s: expected readmeParts[%d] to start with its two markers", source, i)
+		}
+		for _, field := range part.Elts[:2] {
+			marker, ok := pathConstants(file.Scope.Objects).value(field)
+			if !ok || marker == "" {
+				t.Fatalf("%s: cannot read a marker of readmeParts[%d]", source, i)
+			}
+			if count := strings.Count(published, marker); count != 1 {
+				t.Errorf("README.md contains %q %d times, want exactly once", marker, count)
+			}
+		}
+	}
+}
 
 // readmeModalities are the kinds of data a served model works in, as the README's table of served models names them.
 var readmeModalities = []string{

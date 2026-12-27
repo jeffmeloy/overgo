@@ -90,6 +90,22 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 	settle(`btn("Lock sound") && !btn("Move scene").disabled`)
 	check(`(set("Timeline shot","recording/96000"),true)`)
 	settle(`get("Timeline sound").readyState>0 && get("Timeline sound").currentTime===1`)
+	check(`!!btn("Hold current frame") && hit("Lock picture")`)
+	settle(`btn("Unlock picture") && get("Original picture").readyState>=2 && btn("Hold current frame")?.disabled`)
+	check(`hit("Unlock picture")`)
+	settle(`btn("Lock picture") && get("Timeline sound").currentTime===1`)
+	// Hold the cyan frame over part of the yellow opening. The trim below
+	// removes the first half of the hold. Slip leaves the insert in place.
+	check(`(set("Picture in",.125),set("Picture out",.375),scrub(36000),true)`)
+	settle(`get("Original picture").currentTime===.75 && !btn("Hold current frame").disabled`)
+	check(`hit("Hold current frame")`)
+	settle(`get("Sequence tracks").textContent.includes("Insert") && get("Timeline sound").currentTime===1`)
+	check(`(scrub(12000),true)`)
+	settle(`panel.querySelector('img[alt="Cutaway"]')?.naturalWidth===160 && btn("Hold current frame").disabled`)
+	check(`hit("Undo the last change")`)
+	settle(`!get("Sequence tracks").textContent.includes("Insert") && !!btn("Hold current frame")`)
+	check(`hit("Redo the last change")`)
+	settle(`get("Sequence tracks").textContent.includes("Insert") && get("Timeline sound").currentTime===1`)
 	check(`(set("Snap to","Word"),scrub(23500),get("Scrub timeline").value==="24000" && hit("Split at playhead"))`)
 	settle(`order().length===4 && get("Scrub timeline").max==="23999"`)
 	check(`(set("Snap to","Frame"),set("Picture in",.251),hit("Trim shot"))`)
@@ -133,7 +149,7 @@ func TestWebUIBrowserStudioSequenceEdit(t *testing.T) {
 		}
 		want := 4
 		switch {
-		case i < 6:
+		case i >= 3 && i < 6:
 			want = 6
 		case i < 18:
 			want = 3

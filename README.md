@@ -634,6 +634,13 @@ picture**. The gap plays the original audio without generating another
 take. A hold on its own repeats the previous frame, even if the mouth
 was open.
 
+To keep the same framing during a pause, set **In** and **Out** on the
+timeline, pause on a closed-mouth frame of the original take and choose
+**Hold current frame**. The frame can come from outside the marked range.
+Studio saves the frame as a still and places it over the selection. The
+audio keeps playing and the take resumes at the end of the selection.
+Use **Restore original picture** to remove the insert.
+
 On one generated portrait at 24 fps, we rendered the same phrase twice
 with H3, then repeated both takes with a closed-lips cue during silence.
 With the phrase delayed by 30 frames, the cue reduced visible mouth

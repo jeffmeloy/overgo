@@ -100,6 +100,12 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       base.onloadedmetadata = () => show();
       base.muted = true;
       const { display, showCut } = pictureMonitor(overgo, base, show, "Cutaway", "Cutaway movie");
+      const hold = button("Hold current frame", () => change("hold"));
+      function canHold() {
+        return !locks.picture && sound.paused && !base.hidden && !base.seeking && base.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+      }
+      const updateHold = () => { hold.disabled = !canHold(); };
+      base.onloadeddata = base.onseeked = base.onseeking = updateHold;
       const position = el("output");
       const start = s.sound_offset || 0;
       const line = lines?.find(l => l.id === (s.source || s.shot));
@@ -140,6 +146,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         const c = pictures.find(p => p.from <= sample && sample < p.to);
         showCut(c, sample, s.rate, sound.paused, !!s.clip);
         syncPicture(overgo, base, (sample + (s.offset || 0)) / s.rate, sound.paused);
+        updateHold();
       }
       const jump = sample => { sound.currentTime = (start + sample) / s.rate; show(); };
       const snap = controlInput({ label: "Snap to", ...pick([...(saved.mode === "movie" ? [] : ["Sample"]), "Frame", ["Word", "Word (estimated)"], "Chapter"]) });
@@ -229,10 +236,10 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       for (const c of cuts) if (!available.has(c.picture)) available.set(c.picture, "Insert · " + overgo.fmt.shortID(c.picture));
       const take = studioMenu(overgo, "Cutaway source", [["", "Upload an image or movie"], ...available], cutaway);
       let uploaded, file;
-      async function cutawayID(signal) {
-        if (take.value) return take.value;
-        if (!source.files.length) throw new Error("Choose a cutaway first.");
-        const selected = source.files[0];
+      async function cutawayID(signal, freeze = false) {
+        if (!freeze && take.value) return take.value;
+        const selected = freeze ? await overgo.pausedFrame(base) : source.files[0];
+        if (!selected) throw new Error("Choose a cutaway first.");
         if (selected !== file) {
           uploaded = (await api.upload("/artifacts/intake", selected, { signal })).id;
           file = selected;
@@ -244,8 +251,9 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         next.sort((a, b) => a.from - b.from);
         return api.post("/bookstudio/edit", { film: id, revision, at: ["production", "cuts"], was: saved.cuts ?? null, to: next.length ? next : null }, { signal });
       }
-      function change(remove, section) {
+      function change(action, section) {
         return act(async signal => {
+          const remove = action === "restore", freeze = action === "hold";
           const all = scope.value === "Timeline";
           const selected = all || section ? screens : scope.value === "Chapter" ? screens.filter(r => r.chapter === s.chapter) : [s];
           const ranged = all || scope.value === "Range";
@@ -253,11 +261,14 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           const end = section ? section.to : ranged ? absolute(to) : selected.at(-1).at + selected.at(-1).samples;
           if (!section && !(begin >= selected[0].at && end <= selected.at(-1).at + selected.at(-1).samples && begin < end))
             throw new Error("Choose a range within the timeline.");
-          if (!section?.aligned && (!offset.checkValidity() || !width.checkValidity())) throw new Error("Check the source offset and presenter width.");
-          const picture = remove || await cutawayID(signal);
+          if (freeze && !canHold()) throw new Error("Pause on a visible frame of the original take.");
+          const full = freeze || section?.aligned;
+          if (!full && !remove && (!offset.checkValidity() || !width.checkValidity())) throw new Error("Check the source offset and presenter width.");
+          const inset = full ? 0 : Number(width.value);
+          const origin = full ? 0 : begin - Math.round(Number(offset.value) * s.rate);
+          const picture = remove || await cutawayID(signal, freeze);
           const spans = new Map(), next = [];
           const shots = section?.shots || [{ at: begin, use: !remove }];
-          const origin = section?.aligned ? 0 : begin - Math.round(Number(offset.value) * s.rate);
           for (const r of selected) {
             const at = section && r.source ? r.source_at || 0 : r.at;
             const start = Math.max(begin, at), stop = Math.min(end, at + r.samples);
@@ -267,7 +278,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
               if (!shots[i].use) continue;
               const inPoint = Math.max(start, shots[i].at);
               next.push({ shot: r.shot, from: inPoint - at, to: Math.min(stop, shots[i + 1]?.at ?? stop) - at,
-                picture, inset: section?.aligned ? 0 : Number(width.value), offset: inPoint - origin });
+                picture, inset, offset: freeze ? 0 : inPoint - origin });
             }
           }
           if (!spans.size) throw new Error("This section is outside the edited sequence.");
@@ -280,7 +291,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           await saveCuts(next, signal);
         });
       }
-      const place = button("Place picture", () => change(false)), restore = button("Restore original picture", () => change(true));
+      const place = button("Place picture", () => change("place")), restore = button("Restore original picture", () => change("restore"));
       place.disabled = restore.disabled = !!locks.picture;
       const cues = saved.mode === "avatar-audio" && soundCueEditor(overgo, {
         id, revision, s, cuts, button, grid, act, cutawayID, saveCuts, locked: locks.picture,
@@ -302,8 +313,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
           command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),
         field("Shot caption", caption), command("Save caption", "caption", () => ({ caption: caption.value }), !!locks.captions),
         grid(field("Cutaway source", take), field("Cutaway file", source), field("Source offset (s)", offset), field("Presenter width (%)", width)),
-        el("div", { class: "row" }, place, restore),
-        sectionDirection(overgo, { button, grid, pick }, saved, s.rate, section => change(!section.shots.some(c => c.use), section)),
+        el("div", { class: "row" }, place, hold, restore),
+        sectionDirection(overgo, { button, grid, pick }, saved, s.rate, section => change(section.shots.some(c => c.use) ? "place" : "restore", section)),
         el("div", {}, cues, direction()));
       show();
     }

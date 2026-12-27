@@ -648,40 +648,23 @@
     workbench.open(target.capability.recipe, values);
   }
 
-  function captureClipFrame(overgo, video, note, onCaptured) {
+  async function captureClipFrame(overgo, video, note, onCaptured) {
     const asked = ++frameCaptureSeq;
-    const w = video.videoWidth || 0, h = video.videoHeight || 0;
-    if (!w || !h) {
-      note.textContent = "Play or load the clip before capturing a frame.";
-      return;
-    }
-    video.pause();
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0, w, h);
-    const stamp = Number.isFinite(video.currentTime) ? video.currentTime.toFixed(2) + "s" : "0.00s";
+    const stamp = video.currentTime.toFixed(2) + "s";
     note.textContent = "Storing frame at " + stamp + "…";
-    canvas.toBlob(async (blob) => {
-      if (!blob) {
-        if (frameCaptureSeq === asked) note.textContent = "Could not capture the paused frame.";
+    try {
+      const file = await overgo.pausedFrame(video);
+      const stored = await overgo.api.upload("/artifacts/intake", file);
+      remember(stored.id, "frame " + stamp + " · " + overgo.fmt.shortID(stored.id), "image");
+      if (frameCaptureSeq !== asked) {
+        note.textContent = "Captured frame stored, keeping your newer choice.";
         return;
       }
-      try {
-        const file = new File([blob], "clip-frame-" + stamp + ".png", { type: "image/png" });
-        const stored = await overgo.api.upload("/artifacts/intake", file);
-        remember(stored.id, "frame " + stamp + " · " + overgo.fmt.shortID(stored.id), "image");
-        if (frameCaptureSeq !== asked) {
-          note.textContent = "Captured frame stored, keeping your newer choice.";
-          return;
-        }
-        note.textContent = "";
-        onCaptured(stored.id);
-      } catch (err) {
-        if (frameCaptureSeq === asked) note.textContent = overgo.friendlyError(err);
-      }
-    }, "image/png");
+      note.textContent = "";
+      onCaptured(stored.id);
+    } catch (err) {
+      if (frameCaptureSeq === asked) note.textContent = overgo.friendlyError(err);
+    }
   }
 
   function clipFrameActions(overgo, video, workbench) {

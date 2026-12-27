@@ -3,6 +3,21 @@
 (() => {
   'use strict';
   const el = overgo.el;
+  // Copy the decoded frame before yielding so a later seek cannot change it.
+  overgo.pausedFrame = async function (video) {
+    if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight)
+      throw new Error('Wait for the video frame to load before capturing it.');
+    video.pause();
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const stamp = video.currentTime.toFixed(2) + 's';
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('Could not capture the paused frame.');
+    return new File([blob], 'clip-frame-' + stamp + '.png', { type: 'image/png' });
+  };
+
   // MP4 may hold chunks until a keyframe. Request one per slice so the
   // byte check and progress display can run while the camera is recording.
   const clipSliceMS = 1000;

@@ -12,6 +12,17 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "opening",
+          "title": "Keep the approved opening frame through the lead-in before a recording’s first speaker, as in Lip sync preview.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStudioLongRecordingClock$'",
+          "files": [
+            "internal/bookstudio/render.go",
+            "internal/bookstudio/long_clock_test.go",
+            "README.md"
+          ],
+          "rationale": "Starting the performance at the first word avoids driving H3 with the leading pause. The editor holds the opening picture there but the renderer starts black. Match the full output and a selection inside the gap, preserve cutaways, trims and the mix, and never expose an unapproved take or a later rehearsal. Check the saved Ines whisper with the real exporter. Keep the independent shifted speech failure and held-recording qualification separate."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

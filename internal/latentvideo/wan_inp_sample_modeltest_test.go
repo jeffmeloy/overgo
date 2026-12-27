@@ -21,14 +21,14 @@ import (
 	"overgo/internal/vitencoder"
 )
 
-// TestThePictureToVideoLatentMeetsItsFloors runs the official Wan 2.1 Fun 1.3B
+// TestWanInPAndGuidanceFloors runs the official Wan 2.1 Fun 1.3B
 // InP workflow (480x768, 81f, shift 5, 20 steps, uni_pc/simple, cfg 6) through
 // overgo's shared UMT5 text encoder, VAE conditioning builder, CLIP Vision H
 // encoder + Wan image projector, denoiser, and official guidance (SLG +
 // CFG-Zero*), holding start+end (guidance on and off) and start-only (guidance
 // on) to ComfyUI's recorded pass-1/seed-2 floors and verifying another seed
 // produces a distinct trajectory.
-func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
+func TestWanInPAndGuidanceFloors(t *testing.T) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
@@ -91,8 +91,8 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 	}))(t)
 	testcheck.NoError(t, encSession.Close())
 
-	// 4. Open wan2.1_fun_inp_1.3B_bf16 once and run the three full official
-	// trajectories plus a different-seed check.
+	// 4. Open wan2.1_fun_inp_1.3B_bf16 once and run three live and two
+	// recorded-conditioning trajectories plus a different-seed check.
 	weights := testcheck.Must(openDenoiserWeights(ditPath, ditCfg))(t)
 	program := testcheck.Must(compileDenoiserProgram(
 		ditCfg, weights, geom,
@@ -115,7 +115,7 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 		}
 		return out
 	}
-	readRec := func(run, section string) wanRecordingReceipt {
+	readRec := func(t *testing.T, run, section string) wanRecordingReceipt {
 		var rec wanRecordingReceipt
 		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, filepath.Join("fixtures/comfy/wan-official/recordings", run, section+".json"))))(t)
 		testcheck.NoError(t, json.Unmarshal(raw, &rec))
@@ -129,75 +129,79 @@ func TestThePictureToVideoLatentMeetsItsFloors(t *testing.T) {
 		ProjectedDenoised: true,
 	}
 
-	cases := []struct {
-		name       string
-		section    string
-		condLatent []float32
-		guidance   sampling.Guidance
-	}{
-		{name: "start-and-end-guidance-on", section: "inp-published", condLatent: condBoth.ModelInput, guidance: officialGuidance},
-		{name: "start-only-guidance-on", section: "inp-start-only", condLatent: condStartOnly.ModelInput, guidance: officialGuidance},
-		{name: "start-and-end-guidance-off", section: "inp-guidance-off", condLatent: condBoth.ModelInput},
-	}
+	live := DenoiseRequest{CondContext: condCtx, UncondContext: uncondCtx, ConditioningLatent: condBoth.ModelInput, Guidance: officialGuidance}
+	start := live
+	start.ConditioningLatent = condStartOnly.ModelInput
+	off := live
+	off.Guidance = sampling.Guidance{}
+	recOff := readRec(t, "pass-1", "inp-guidance-off")
+	slg := recordedInP(t, refRoot, recOff, ditCfg, projWeights, imgProj, profile.LatentStats, plane)
+	cfg := slg
+	slg.Guidance.SkipLayer = officialGuidance.SkipLayer
+	cfg.Guidance.ProjectedDenoised = true
 
-	var pubFloorDB float64
-	for _, tc := range cases {
+	run := func(t *testing.T, req DenoiseRequest, steps int, noise []float32) []float32 {
+		t.Helper()
+		req.Steps, req.Shift, req.GuideScale = steps, 5.0, 6.0
+		req.Sampler, req.Schedule, req.InitialSample = WanSamplerComfyUniPC, sampling.ScheduleSimple, noise
+		return testcheck.Must(session.Denoise(t.Context(), req))(t).Latent
+	}
+	reference := func(t *testing.T, pass, section string) []float32 {
+		t.Helper()
+		return readRecordedWanLatent(t, refRoot, pass, section, readRec(t, pass, section))
+	}
+	wantOff := readRecordedWanLatent(t, refRoot, "pass-1", "inp-guidance-off", recOff)
+	type pair struct {
+		first, second []float32
+		spread, floor float64
+	}
+	compare := func(section string, first []float32) pair {
+		second := reference(t, "seed-2", section)
+		spread := testcheck.Must(testutil.LatentDecibels(second, first))(t)
+		return pair{first, second, spread, testcheck.Must(testutil.FloorFromSpread(math.Inf(1), spread))(t)}
+	}
+	published := compare("inp-published", reference(t, "pass-1", "inp-published"))
+	startOnly := compare("inp-start-only", reference(t, "pass-1", "inp-start-only"))
+	disabled := compare("inp-guidance-off", wantOff)
+	for _, tc := range []struct {
+		name, section string
+		request       DenoiseRequest
+		control       pair
+		ablation      bool
+	}{
+		{"start-and-end-guidance-on", "inp-published", live, published, false},
+		{"start-only-guidance-on", "inp-start-only", start, startOnly, false},
+		{"start-and-end-guidance-off", "inp-guidance-off", off, disabled, false},
+		{"only-slg", "inp-only-slg", slg, disabled, true},
+		{"only-cfg-zero-star", "inp-only-cfg-zero-star", cfg, disabled, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res := testcheck.Must(session.Denoise(ctx, DenoiseRequest{
-				Steps:              20,
-				Shift:              5.0,
-				GuideScale:         6.0,
-				Sampler:            WanSamplerComfyUniPC,
-				Schedule:           sampling.ScheduleSimple,
-				Guidance:           tc.guidance,
-				CondContext:        condCtx,
-				UncondContext:      uncondCtx,
-				ConditioningLatent: tc.condLatent,
-				InitialSample:      initSeed1,
-			}))(t)
-			got := denorm(res.Latent)
-			want := readRecordedWanLatent(t, refRoot, "pass-1", tc.section, readRec("pass-1", tc.section))
-			seed2 := readRecordedWanLatent(t, refRoot, "seed-2", tc.section, readRec("seed-2", tc.section))
-			seed2DB := testcheck.Must(testutil.LatentDecibels(seed2, want))(t)
-			floorDB := testcheck.Must(testutil.FloorFromSpread(math.Inf(1), seed2DB))(t)
-			if tc.section == "inp-published" {
-				pubFloorDB = floorDB
+			got := denorm(run(t, tc.request, 20, initSeed1))
+			want, against, label := tc.control.first, tc.control.second, "seed-2"
+			// Ablations share the guidance-off seed spread and must also
+			// match their own recording more closely than guidance-off.
+			if tc.ablation {
+				want, against, label = reference(t, "pass-1", tc.section), wantOff, "guidance-off"
 			}
+			floorDB, seed2DB := tc.control.floor, tc.control.spread
 			gotDB := testcheck.Must(testutil.LatentDecibels(got, want))(t)
-			vsSeed2DB := testcheck.Must(testutil.LatentDecibels(got, seed2))(t)
-			t.Logf("%s (%s): got=%.2f dB, floor=%.2f dB (seed-2=%.2f dB, got-vs-seed2=%.2f dB)",
-				tc.name, tc.section, gotDB, floorDB, seed2DB, vsSeed2DB)
+			otherDB := testcheck.Must(testutil.LatentDecibels(got, against))(t)
+			t.Logf("%s (%s): got=%.2f dB, floor=%.2f dB (seed-2=%.2f dB, got-vs-%s=%.2f dB)", tc.name, tc.section, gotDB, floorDB, seed2DB, label, otherDB)
 			if gotDB < floorDB {
 				t.Errorf("%s latent %.2f dB fell below floor %.2f dB (seed-2=%.2f dB)", tc.name, gotDB, floorDB, seed2DB)
 			}
-			if gotDB <= vsSeed2DB {
-				t.Errorf("%s latent matched seed-2 (%.2f dB) as closely as seed-1 (%.2f dB)", tc.name, vsSeed2DB, gotDB)
+			if gotDB <= otherDB {
+				t.Errorf("%s was not closer to its own recording (%.2f dB) than to %s (%.2f dB)", tc.name, gotDB, label, otherDB)
 			}
 		})
 	}
-
 	t.Run("another-seed-differs", func(t *testing.T) {
-		runShort := func(initSample []float32) []float32 {
-			res := testcheck.Must(session.Denoise(ctx, DenoiseRequest{
-				Steps:              2,
-				Shift:              5.0,
-				GuideScale:         6.0,
-				Sampler:            WanSamplerComfyUniPC,
-				Schedule:           sampling.ScheduleSimple,
-				Guidance:           officialGuidance,
-				CondContext:        condCtx,
-				UncondContext:      uncondCtx,
-				ConditioningLatent: condBoth.ModelInput,
-				InitialSample:      initSample,
-			}))(t)
-			return res.Latent
-		}
-		a := runShort(initSeed1)
-		b := runShort(initSeed2)
+		a := run(t, live, 2, initSeed1)
+		b := run(t, live, 2, initSeed2)
 		diffDB := testcheck.Must(testutil.LatentDecibels(b, a))(t)
-		t.Logf("another-seed-differs (2 steps, seed 10201 vs 20201): %.2f dB (floor=%.2f dB)", diffDB, pubFloorDB)
-		if diffDB >= pubFloorDB {
-			t.Errorf("different seeds stayed at %.2f dB >= same-seed floor %.2f dB", diffDB, pubFloorDB)
+		t.Logf("another-seed-differs (2 steps, seed 10201 vs 20201): %.2f dB (floor=%.2f dB)", diffDB, published.floor)
+		if diffDB >= published.floor {
+			t.Errorf("different seeds stayed at %.2f dB >= same-seed floor %.2f dB", diffDB, published.floor)
 		}
 	})
 }

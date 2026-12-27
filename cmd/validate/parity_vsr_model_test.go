@@ -21,3 +21,15 @@ func TestKandinskyVideoSRFlow(t *testing.T) {
 	}
 	t.Log(log.String())
 }
+
+func TestKandinskyVideoSRLatents(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	testcheck.NoError(t, runParity([]string{"kandinsky-vsr", "-latents"}, &log))
+	for _, part := range []string{"x2: tiles=1,", "x2.25: tiles=4,", "x4: tiles=1,"} {
+		if !strings.Contains(log.String(), "video SR CUDA "+part) {
+			t.Fatalf("missing latent comparison for %s in %s", part, log.String())
+		}
+	}
+	t.Log(log.String())
+}

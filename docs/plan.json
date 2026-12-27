@@ -12,16 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "vsr-latents",
-          "title": "Run both Kandinsky latent upscalers on the captured K-VAE means through the resident CUDA executor.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/validate -run '^TestKandinskyVideoSRLatents$'",
-          "files": [
-            "internal/latentvideo",
-            "cmd/validate"
-          ],
-          "rationale": "Load only the selected 2× or 4× path. Check every tile, including 9/4× overlap, against the pinned upstream BF16 latent predictions before testing the full pipeline. Keep end-to-end verification and exposure in vsr."
-        },
-        {
           "id": "vsr",
           "title": "Run the GGUF two-step Kandinsky 6.0 VSR 2.0 pipeline on a saved take.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestKandinskyVideoSRReference$'",

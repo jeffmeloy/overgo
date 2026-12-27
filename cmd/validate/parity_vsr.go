@@ -23,8 +23,9 @@ import (
 // The upstream 7bbb6024 GGUF loader ran five 24 fps frames on CUDA at
 // seed 42. Diffusers 0.42.0 replayed its predictions on CPU, matching
 // every second model input before saving the final BF16 samples.
-func kandinskyVSRParity(flags *flag.FlagSet, args []string) error {
-	root := flags.String("model", "Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF", "bundle whose scheduler, transformer and VAE settings the captured predictions use (CPU replay only)")
+func kandinskyVSRParity(flags *flag.FlagSet, args []string) (err error) {
+	root := flags.String("model", "Kandinsky-6.0-VSR-2.0-distilled2steps-GGUF", "bundle whose scheduler, transformer and VAE settings the captured predictions use")
+	live := flags.Bool("latents", false, "also run the 2x and 4x latent upscalers on CUDA from recorded K-VAE means")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -36,6 +37,15 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	model := roots.ResolveModelPath(*root)
+	var bank latentvideo.VSRUpscaler
+	if *live {
+		path := dataroot.ReadPath(filepath.Join(model, "latent_upscaler", "diffusion_pytorch_model.safetensors"))
+		id, err := artifact.IdentifyFile(artifact.KindFile, path)
+		if err != nil || id.DigestHex() != "ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91" {
+			return errors.Join(err, errors.New("video SR requires the 5932d053 latent upscaler weights"))
+		}
+		defer func() { err = errors.Join(err, bank.Close()) }()
+	}
 	for _, c := range []struct{ name, digest string }{
 		{"scheduler/scheduler_config.json", "87ee87edb6683c2044bca8776d40fd8d3ee55f03e4b5a347f01b0f79d05fb99f"},
 		{"transformer/config.json", "9771f94254e0772531d2dec4ce7eb5781a883733d0be79dc1f6e18ff2f8e9509"},
@@ -58,7 +68,7 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) error {
 			return nil, errors.Join(err, fmt.Errorf("changed video SR capture %s", name))
 		}
 		data, err := src.MaterializeF32(safetensors.F32Selection{Keep: func(key string) bool {
-			return key != "source" && key != "encoder_0" && !strings.HasPrefix(key, "upscaled_")
+			return key != "source" && (*live || key != "encoder_0" && !strings.HasPrefix(key, "upscaled_"))
 		}})
 		return data.Values, err
 	}
@@ -81,6 +91,42 @@ func kandinskyVSRParity(flags *flag.FlagSet, args []string) error {
 		}
 		ctx := context.Background()
 		shape := media.MP4Shape{Frames: 5, FPS: 24, Width: tc.side, Height: tc.side}
+		if *live {
+			var worst, largest float64
+			seen := 0
+			posterior := ref["encoder_0"]
+			err = bank.Upscale(ctx, model, shape, tc.scale, posterior[:len(posterior)/2], func(got []float32) error {
+				want := ref[fmt.Sprintf("upscaled_%d", seen)]
+				if len(got) == 0 || len(got) != len(want) {
+					return fmt.Errorf("%s tile %d has %d values, expected %d", tc.name, seen, len(got), len(want))
+				}
+				// Require one BF16 spacing at the reference RMS and peak
+				// respectively. Compare every channel at both latent times.
+				const channels = 64
+				var sum, energy, peak, magnitude float64
+				for i, v := range got {
+					target := float64(want[(i%channels)*(len(want)/channels)+i/channels])
+					diff := float64(v) - target
+					sum += diff * diff
+					energy += target * target
+					peak = max(peak, math.Abs(diff))
+					magnitude = max(magnitude, math.Abs(target))
+				}
+				worst, largest = max(worst, math.Sqrt(sum/energy)), max(largest, peak/magnitude)
+				if !(worst <= roundoff.BF16Epsilon && largest <= roundoff.BF16Epsilon) {
+					return fmt.Errorf("%s tile %d latent relative RMS %g peak %g", tc.name, seen, worst, largest)
+				}
+				seen++
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			if seen != tc.tiles {
+				return fmt.Errorf("%s upscaled %d tiles, expected %d", tc.name, seen, tc.tiles)
+			}
+			fmt.Fprintf(flags.Output(), "video SR CUDA %s: tiles=%d, worst relative RMS=%g, relative peak=%g\n", tc.name, seen, worst, largest)
+		}
 		tile, n := 0, 0
 		var peak float64
 		err = latentvideo.BlendVSR(ctx, shape, tc.scale, func(rect image.Rectangle) ([]float32, error) {

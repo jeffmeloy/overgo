@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "streaming-controls",
+          "title": "Check the streaming portrait against the shifted phrase and a fully silent recording.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioSpeechTimingControls$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Pin 320×384 Realita Ines, seed 42, fixed prompts, phrase delayed 30 frames and 56 silent frames. Use the fourth percentile of gray in the 84×40 crop at (118,152). Calibrate on the early take alone at the midpoint between open frames 5–8 and 12–17 and rest 28–55. Check activity around closure at 10, its shift within one frame, source audio and no openings in pauses. Report visual disagreements. Keep held-recording qualification separate."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

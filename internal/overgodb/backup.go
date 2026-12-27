@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"overgo/internal/artifact"
@@ -207,7 +208,7 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
-	if err := jsonfile.Write(sealPath, BackupSeal{sourceRoot, report.Head, report.Sequence, report.Extent}, storeFileMode); err != nil {
+	if err := jsonfile.Write(sealPath, BackupSeal{Source: sourceRoot, Head: report.Head, Sequence: report.Sequence, Extent: report.Extent}, storeFileMode); err != nil {
 		return report, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -488,6 +489,7 @@ const backupSealFilename = "backup-seal.json"
 // BackupSeal names the captured head of one published backup. A seal
 // attests completed file syncs, never substitutes for byte verification.
 type BackupSeal struct {
+	Modified time.Time         `json:"-"` // seal file time, independent of changes to the directory
 	Source   string            `json:"source"`
 	Head     artifact.CommitID `json:"head"`
 	Sequence uint64            `json:"sequence"`
@@ -497,11 +499,77 @@ type BackupSeal struct {
 // ReadBackupSeal reads the seal a published backup carries.
 func ReadBackupSeal(backupRoot string) (BackupSeal, error) {
 	var seal BackupSeal
-	if err := jsonfile.DecodeStrict(filepath.Join(backupRoot, backupSealFilename), &seal); err != nil {
+	path := filepath.Join(backupRoot, backupSealFilename)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return seal, err
+	}
+	if !info.Mode().IsRegular() {
+		return seal, fmt.Errorf("overgodb: invalid seal file %s", path)
+	}
+	if err := jsonfile.DecodeStrict(path, &seal); err != nil {
 		return BackupSeal{}, err
 	}
-	if !seal.Head.Valid() || seal.Sequence == 0 || seal.Extent <= 0 {
+	seal.Modified = info.ModTime()
+	if seal.Source == "" || !seal.Head.Valid() || seal.Sequence == 0 || seal.Extent <= 0 {
 		return BackupSeal{}, fmt.Errorf("overgodb: backup %s carries an incomplete seal", backupRoot)
 	}
 	return seal, nil
+}
+
+// Restore replays the authoritative journal from the sealed copy, ignoring
+// any cached projections. Copy the blobs independently even on one volume
+// so a restored store cannot damage its own recovery copy.
+func (seal BackupSeal) Restore(ctx context.Context, backup, candidate string) (int, error) {
+	root, err := pathidentity.Canonical(backup)
+	if err != nil {
+		return 0, err
+	}
+	if strings.HasSuffix(root, ".partial") {
+		return 0, fmt.Errorf("overgodb: unpublished backup %s", root)
+	}
+	if inside, err := pathidentity.Contains(root, candidate); err != nil {
+		return 0, err
+	} else if inside {
+		return 0, errors.New("overgodb: restore destination overlaps backup")
+	}
+	journal := filepath.Join(root, storeFilename)
+	info, err := os.Lstat(journal)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() || info.Size() != seal.Extent {
+		return 0, fmt.Errorf("overgodb: journal differs from sealed extent %d", seal.Extent)
+	}
+	checked := 0
+	_, err = fsatomic.PublishDirectory(filepath.Dir(candidate), filepath.Base(candidate), storeDirectoryMode, func(stage string) error {
+		var copy BackupReport
+		if err := copy.copyFile(ctx, journal, filepath.Join(stage, storeFilename), seal.Extent, "", false); err != nil {
+			return err
+		}
+		for _, dir := range []string{segmentDirectory, blobDirectory} {
+			from := filepath.Join(root, dir)
+			info, err := os.Lstat(from)
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("overgodb: invalid backup directory %s", from)
+			}
+			if err := copy.copyTree(ctx, from, filepath.Join(stage, dir), false); err != nil {
+				return err
+			}
+		}
+		store, err := OpenReadOnly(stage)
+		if err != nil {
+			return err
+		}
+		head, seq := store.Head()
+		if head != seal.Head || seq != seal.Sequence || store.TornTail() != 0 {
+			return errors.Join(fmt.Errorf("overgodb: restored journal %s@%d disagrees with seal %s@%d", head, seq, seal.Head, seal.Sequence), store.Close())
+		}
+		checked, err = store.VerifyBlobs(ctx)
+		return errors.Join(err, store.Close())
+	})
+	return checked, err
 }

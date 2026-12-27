@@ -95,6 +95,9 @@ func proveRebuilt(ctx context.Context, result *receipt, checkout string) error {
 		return err
 	}
 	head, sequence := store.Head()
+	if result.Restore != nil && (head.String() != result.HeadAfter || sequence != result.SequenceAfter) {
+		return errors.Join(errors.New("overgodb: restored candidate changed before consumer checks"), store.Close())
+	}
 	result.HeadAfter, result.SequenceAfter = head.String(), sequence
 	return errors.Join(prove(ctx, result, store, checkout), store.Close())
 }

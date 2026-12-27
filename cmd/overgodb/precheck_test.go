@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -153,4 +154,104 @@ func textContent(t *testing.T, text string) artifact.Content {
 	data := []byte(text)
 	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindEvidence, data))(t)
 	return artifact.Content{Descriptor: artifact.Descriptor{ID: id, Size: uint64(len(data)), MediaType: "text/plain"}, Data: data}
+}
+
+func TestRestoreDrillFromOlderSeal(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv(dataroot.Env, base)
+	live, backups := dataroot.ForBase(base).Store, filepath.Join(base, "backups")
+	ctx := t.Context()
+	store := testcheck.Must(overgodb.Create(live))(t)
+	commit := func(key string, contents ...artifact.Content) artifact.CommitID {
+		return testcheck.Must(store.Commit(ctx, artifact.Batch{Key: key, Contents: contents}))(t)
+	}
+	contents := []artifact.Content{textContent(t, "inline"), textContent(t, strings.Repeat("blob", 1<<15))}
+	commit("first", contents[0])
+	older := testcheck.Must(sealBackup(ctx, live, backups))(t)
+	sealed := commit("sealed", contents[1])
+	testcheck.Must(store.Snapshot(ctx))(t)
+	newest := testcheck.Must(sealBackup(ctx, live, backups))(t)
+	current := commit("later", textContent(t, "only at live head"))
+	testcheck.NoError(t, store.Close())
+	candidate := filepath.Join(base, "scratch")
+	if _, err := precheck(ctx, live, newest, base, candidate); err == nil || !strings.Contains(err.Error(), "store in service") {
+		t.Fatalf("ordinary precheck accepted an older seal or failed for another reason: %v", err)
+	}
+	run := func(dest string, extra ...string) error {
+		return runSubcommand(append([]string{"precheck", "-checkout", base, "-restore", "-backups", backups, "-candidate", dest}, extra...))
+	}
+	// Read the command's receipt independently of its internal types.
+	out := testcheck.Must(os.CreateTemp(base, "receipt"))(t)
+	func() {
+		defer func(saved *os.File) { os.Stdout = saved }(os.Stdout)
+		os.Stdout = out
+		testcheck.NoError(t, run(candidate))
+	}()
+	testcheck.NoError(t, out.Close())
+	var result struct {
+		Backup  string `json:"backup"`
+		Swapped bool   `json:"swapped"`
+		Passed  bool   `json:"passed"`
+		Restore struct {
+			Newer   int      `json:"newer_live_commits"`
+			Checked int      `json:"verified_blobs"`
+			Same    bool     `json:"same_volume_as_store"`
+			Age     *float64 `json:"seal_age_seconds"`
+		} `json:"restore"`
+	}
+	data := testcheck.Must(os.ReadFile(out.Name()))(t)
+	testcheck.NoError(t, json.Unmarshal(data, &result))
+	r := result.Restore
+	if result.Backup != newest || result.Swapped || !result.Passed || r.Newer != 1 || r.Checked == 0 || !r.Same || r.Age == nil || *r.Age < 0 {
+		t.Fatalf("restore report %s", data)
+	}
+	opens := func(root string, want artifact.CommitID) {
+		t.Helper()
+		s := testcheck.Must(overgodb.OpenReadOnly(root))(t)
+		defer s.Close()
+		if head, _ := s.Head(); head != want {
+			t.Fatalf("%s: head %s, want %s", root, head, want)
+		}
+		for _, content := range contents {
+			got, found, err := artifact.ReadContent(ctx, s, content.Descriptor.ID)
+			if err != nil || !found || !bytes.Equal(got.Data, content.Data) {
+				t.Fatalf("%s: %s found=%t: %v", root, content.Descriptor.ID, found, err)
+			}
+		}
+	}
+	opens(candidate, sealed)
+	partial := older + ".partial"
+	testcheck.NoError(t, os.Rename(older, partial))
+	refuse := func(dest string, extra ...string) {
+		t.Helper()
+		if err := run(dest, extra...); err == nil {
+			t.Fatalf("accepted %s %v", dest, extra)
+		}
+	}
+	rejected := filepath.Join(base, "rejected")
+	refuse(rejected, "-backup", partial)
+	refuse(live)
+	refuse(filepath.Join(live, "nested"))
+	refuse(candidate)
+	refuse(rejected, "-swap")
+	refuse(filepath.Join(newest, "nested"))
+	segments := testcheck.Must(filepath.Glob(filepath.Join(newest, "segments", "*.segment")))(t)
+	if len(segments) == 0 {
+		t.Fatal("missing sealed journal")
+	}
+	segment := testcheck.Must(os.ReadFile(segments[0]))(t)
+	testcheck.NoError(t, os.Truncate(segments[0], int64(len(segment)-1)))
+	refuse(rejected, "-backup", newest)
+	testcheck.NoError(t, os.WriteFile(segments[0], segment, 0600))
+	files := testcheck.Must(filepath.Glob(filepath.Join(newest, "blobs", "*", "*", contents[1].Descriptor.ID.DigestHex())))(t)
+	if len(files) != 1 {
+		t.Fatalf("backup blob %v", files)
+	}
+	testcheck.NoError(t, os.WriteFile(files[0], make([]byte, len(contents[1].Data)), 0600))
+	refuse(rejected, "-backup", newest)
+	if _, err := os.Stat(rejected); !os.IsNotExist(err) {
+		t.Fatalf("invalid candidate published: %v", err)
+	}
+	opens(candidate, sealed)
+	opens(live, current)
 }

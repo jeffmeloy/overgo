@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "store-recovery",
-      "title": "Prove a sealed backup can restore a usable store.",
-      "steps": [
-        {
-          "id": "drill",
-          "title": "Restore into scratch and show what the newest seal would lose.",
-          "verify": "go test -count=1 ./cmd/overgodb -run '^TestRestoreDrillFromOlderSeal$'",
-          "files": [
-            "cmd/overgodb",
-            "internal/overgodb"
-          ],
-          "rationale": "Extend precheck with explicit restore from a verified older seal. Rebuild and reopen a scratch store, compare all referenced blobs, report newer live commits, seal age, location and same-volume risk. Refuse tampering, partial backups and a live destination. Keep ordinary current-head precheck intact. Make replacement explicit, preserving the old store on failure."
-        }
-      ]
-    },
-    {
       "id": "runtime-fit",
       "title": "Use measured capacity to keep idle sessions that fit.",
       "steps": [

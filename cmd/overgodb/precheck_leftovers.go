@@ -7,10 +7,25 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"overgo/internal/overgodb"
+	"overgo/internal/processcontrol"
 )
+
+type sealStatus struct {
+	AgeSeconds float64 `json:"seal_age_seconds"`
+	SameVolume bool    `json:"same_volume_as_store"`
+}
+
+func describeSeal(repository, backup string, seal overgodb.BackupSeal) (*sealStatus, error) {
+	same, err := processcontrol.SameVolume(repository, backup)
+	if err != nil {
+		return nil, err
+	}
+	return &sealStatus{AgeSeconds: time.Since(seal.Modified).Seconds(), SameVolume: same}, nil
+}
 
 // leftover is one directory a store operation left behind: a store a swap
 // superseded, or a sealed backup. A clone shares its blobs with the backup it
@@ -19,6 +34,7 @@ import (
 // in service names. What a leftover is kept for is going back, which is why
 // the newest of each kind is marked and the rest are not.
 type leftover struct {
+	*sealStatus
 	Path     string    `json:"path"`
 	Kind     string    `json:"kind"`
 	Sequence uint64    `json:"sequence,omitzero"`
@@ -58,6 +74,9 @@ func listLeftovers(repository, backups string) ([]leftover, error) {
 		}
 		entry := leftover{Path: path, Kind: leftoverSuperseded, Modified: info.ModTime()}
 		if filepath.Dir(path) == filepath.Clean(backups) {
+			if strings.HasSuffix(path, ".partial") {
+				continue
+			}
 			seal, err := overgodb.ReadBackupSeal(path)
 			// A folder of the backups that holds no seal is no backup a restore reads, and is left as it lies.
 			if errors.Is(err, fs.ErrNotExist) {
@@ -66,7 +85,11 @@ func listLeftovers(repository, backups string) ([]leftover, error) {
 			if err != nil {
 				return nil, err
 			}
-			entry.Kind, entry.Sequence = leftoverBackup, seal.Sequence
+			entry.Kind, entry.Sequence, entry.Modified = leftoverBackup, seal.Sequence, seal.Modified
+			entry.sealStatus, err = describeSeal(repository, path, seal)
+			if err != nil {
+				return nil, err
+			}
 		}
 		_, packErr := os.Stat(filepath.Join(path, "blobs", "small.pack"))
 		entry.Packed = packErr == nil

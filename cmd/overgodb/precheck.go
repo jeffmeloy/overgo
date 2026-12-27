@@ -37,6 +37,7 @@ var producer = sync.OnceValue(func() overgodb.Producer {
 // receipt is the proof the candidate carries plus what became of the
 // candidate, emitted by the command that did it.
 type receipt struct {
+	Restore *restoreStatus `json:"restore,omitzero"`
 	overgodb.OperationProof
 	Candidate  string `json:"candidate"`
 	Swapped    bool   `json:"swapped"`
@@ -49,7 +50,8 @@ type receipt struct {
 //   - a passing candidate carries its proof and failed checks leave no proof.
 //   - replacement retains the superseded store and refuses a changed live head.
 func precheckStore(flags *flag.FlagSet, args []string) error {
-	backup := flags.String("backup", "", "published backup whose seal names the store's current head (default: this command seals one under -backups)")
+	restore := flags.Bool("restore", false, "restore a sealed backup into a fresh candidate and report newer live commits (default: newest seal under -backups). Add -swap and name -backup to replace the live store")
+	backup := flags.String("backup", "", "published backup, current head required unless -restore")
 	backups := flags.String("backups", "", "directory this command seals its own backup under (default: overgo-backups beside the checkout)")
 	checkout := flags.String("checkout", ".", "checkout whose plan, committed documents and commit messages the candidate must satisfy")
 	candidate := flags.String("candidate", "", "fresh candidate store directory (default: <store>.candidate)")
@@ -58,8 +60,8 @@ func precheckStore(flags *flag.FlagSet, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("usage: %s [-backup <published-backup> | -backups <dir>] [-checkout <dir>] [-candidate <dir>] [-swap] | -leftovers", flags.Name())
+	if flags.NArg() != 0 || *restore && (*leftovers || *swap && strings.TrimSpace(*backup) == "") {
+		return fmt.Errorf("usage: %s [-restore] [-backup <published-backup> | -backups <dir>] [-checkout <dir>] [-candidate <dir>] [-swap] | -leftovers", flags.Name())
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -78,29 +80,101 @@ func precheckStore(flags *flag.FlagSet, args []string) error {
 		}
 		return clioptions.WritePrettyJSON(os.Stdout, found)
 	}
-	// One hold of the gate's authority covers the seal, the candidate and the
-	// swap: no landing can move the head the backup sealed.
-	authority, err := authoritylock.Acquire(*checkout)
-	if err != nil {
-		return err
+	*candidate = cmp.Or(*candidate, filepath.Clean(repository)+".candidate")
+	if *restore && strings.TrimSpace(*backup) == "" {
+		*backup = ""
+		found, err := listLeftovers(repository, *backups)
+		if err != nil {
+			return err
+		}
+		for _, entry := range found {
+			if entry.Kind == leftoverBackup && entry.Keep {
+				*backup = entry.Path
+				break
+			}
+		}
+		if *backup == "" {
+			return fmt.Errorf("overgodb: no sealed backup in %s", *backups)
+		}
 	}
-	defer authority.Close()
+	// A drill reads live at the reported head and writes only to a fresh
+	// destination. Hold the authority for precheck and any cutover.
+	if !*restore || *swap {
+		authority, err := authoritylock.Acquire(*checkout)
+		if err != nil {
+			return err
+		}
+		defer authority.Close()
+	}
+	ctx, stop := processcontrol.SignalContext(context.Background())
+	defer stop()
 	if strings.TrimSpace(*backup) == "" {
-		if *backup, err = sealBackup(context.Background(), repository, *backups); err != nil {
+		if *backup, err = sealBackup(ctx, repository, *backups); err != nil {
 			return err
 		}
 	}
-	*candidate = cmp.Or(*candidate, filepath.Clean(repository)+".candidate")
 	// The receipt prints whatever happened: a precheck that could not run,
 	// a refused verdict and a swap each leave their record.
-	result, err := precheck(context.Background(), repository, *backup, *checkout, *candidate)
+	var result receipt
+	if *restore {
+		result, err = restoreDrill(ctx, repository, *backup, *candidate)
+		if err == nil && *swap {
+			err = proveRebuilt(ctx, &result, *checkout)
+		}
+	} else {
+		result, err = precheck(ctx, repository, *backup, *checkout, *candidate)
+	}
 	if err != nil {
 		return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
 	}
 	err = conclude(&result, *swap, func() (string, error) {
-		return overgodb.ReplaceStore(context.Background(), repository, *candidate, result.HeadBefore)
+		return overgodb.ReplaceStore(ctx, repository, *candidate, result.HeadBefore)
 	})
 	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
+}
+
+type restoreStatus struct {
+	*sealStatus
+	NewerCommits  uint64 `json:"newer_live_commits"`
+	VerifiedBlobs int    `json:"verified_blobs"`
+}
+
+// restoreDrill never performs release or appends a proof. The scratch
+// store should open at exactly the sealed commit. A requested swap also
+// has to pass the normal consumer checks and live head comparison.
+func restoreDrill(ctx context.Context, repository, backup, candidate string) (receipt, error) {
+	result := receipt{OperationProof: overgodb.OperationProof{Backup: backup}, Candidate: candidate}
+	seal, err := overgodb.ReadBackupSeal(backup)
+	if err != nil {
+		return result, err
+	}
+	if inside, err := pathidentity.Contains(repository, candidate); err != nil {
+		return result, err
+	} else if inside {
+		return result, errors.New("overgodb: restore destination overlaps the live store")
+	}
+	live, err := overgodb.OpenReadOnly(repository)
+	if err != nil {
+		return result, err
+	}
+	head, sequence := live.Head()
+	_, err = live.ReadAt(ctx, seal.Head, seal.Sequence)
+	if err := errors.Join(err, live.Close()); err != nil {
+		return result, err
+	}
+	status, err := describeSeal(repository, backup, seal)
+	if err != nil {
+		return result, err
+	}
+	result.HeadBefore, result.SequenceBefore = head.String(), sequence
+	result.Restore = &restoreStatus{sealStatus: status, NewerCommits: sequence - seal.Sequence}
+	result.Restore.VerifiedBlobs, err = seal.Restore(ctx, backup, candidate)
+	if err != nil {
+		return result, err
+	}
+	result.HeadAfter, result.SequenceAfter = seal.Head.String(), seal.Sequence
+	result.Checks = []check{{Name: "sealed-journal", Passed: true}, {Name: "blob-identity", Passed: true}}
+	return result, nil
 }
 
 // sealBackup seals a backup of the store in service under directory, named

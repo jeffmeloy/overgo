@@ -618,9 +618,21 @@ a project. Available actions depend on the recipes registered on the server.
 Lip sync accepts narration, dialogue, music and mixed recordings. An optional
 aligned voice guide drives the performance while the original mix stays in
 the export. Preview a phrase and the silence on both sides before rendering
-a long track. In one H3 test a 30-frame delay moved a lip closure by 29
-frames, but the mouth was open for 24 frames of the added silence. Check
-singing separately from speech.
+a long track. Check singing separately from speech.
+
+For a pause, select the speaker's range and open **Listener and cues**.
+Move the timeline playhead to the start of the pause and choose **Add pause
+cue**. Adjust the end time and expression, then **Save performance**. This
+only directs the picture. Select an interval within that speaker's range,
+choose **Use for preview** and audition it with the same presenter to see
+the timed cues and silent listener.
+
+On one generated portrait at 24 fps, we rendered the same phrase twice
+with H3, then repeated both takes with a closed-lips cue during silence.
+With the phrase delayed by 30 frames, the cue reduced visible mouth
+opening during the pause from 22 frames to 10. Both takes closed on
+frame 39. With speech first, both mouths stayed closed over the last
+28 frames on visual review. The prompt can help but cannot enforce timing.
 
 ### Image enhancement
 

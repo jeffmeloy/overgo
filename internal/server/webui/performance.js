@@ -68,8 +68,22 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
     }
     for (const c of performance.cues || []) add(c);
     const message = el("p", { class: "refusal", role: "alert" });
+    const ordered = () => rows.map(read => read()).sort((a, b) => a.from - b.from);
+    function insert(expression) {
+      const cues = ordered();
+      const from = playhead ? playhead() : cues.reduce((at, c) => c.from <= at ? Math.max(at, c.to) : at, 0);
+      if (from >= samples || cues.some(c => c.from <= from && from < c.to)) {
+        message.textContent = from >= samples ? "Choose a free interval before the end." :
+          "This time already has a cue. Edit its expression or move the playhead.";
+        return;
+      }
+      message.textContent = "";
+      add({ from, to: cues.find(c => c.from > from)?.from ?? samples, expression });
+      changed();
+    }
     function value() {
-      const cues = rows.map(read => read()).sort((a, b) => a.from - b.from);
+      const cues = ordered();
+      message.textContent = "";
       let last = 0;
       for (const c of cues) {
         if (!(c.from >= last && c.to > c.from && c.to <= samples) || !(c.gaze || c.gesture || c.expression)) {
@@ -85,13 +99,10 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
       el("p", { class: "note", text: prompts ?
         "Visual prompts use seconds from the start of this " + (group ? "line" : "recorded range") + ". Word estimates divide the duration evenly." :
         "Choose an avatar recipe with a prompt to direct gaze, gestures and facial expressions." }),
-      list, message, prompts && button(playhead ? "Add cue at playhead" : "Add visual cue", () => {
-        const cues = rows.map(read => read());
-        const from = playhead ? playhead() : cues.reduce((at, c) => c.from <= at ? Math.max(at, c.to) : at, 0);
-        const to = Math.min(samples, ...cues.filter(c => c.from > from).map(c => c.from));
-        add({ from: from < samples ? from : 0, to });
-        changed();
-      }));
+      list, message, prompts && el("div", { class: "row" },
+        button(playhead ? "Add cue at playhead" : "Add visual cue", () => insert("")),
+        button("Add pause cue", () => insert("lips gently closed, relaxed jaw"), "quiet")),
+      prompts && el("p", { class: "note", text: "A pause cue asks the presenter to close their lips. Set the end time and preview the result. Audio stays unchanged." }));
     return { host, value };
   };
 }

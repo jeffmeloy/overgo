@@ -58,8 +58,19 @@ func TestWebUIBrowserStudioAudioDirection(t *testing.T) {
 	open()
 	check(`(press("Blue · 0.250 s – 2.000 s"), press("Listener and cues"), set("Silent listener","Red"),
   press("Add cue at playhead"), set("Cue start",.25), set("Cue end",1.5),
-  set("Gaze","left"), set("Gesture","wave"), set("Facial expression","smile"), press("Save performance"), true)`)
-	settle(`get("Gesture")?.value==="wave" && panel.textContent.includes("Red listening")`)
+  set("Gaze","left"), set("Gesture","wave"), set("Facial expression","smile"), has("Add pause cue"))`)
+	check(`(() => {
+  press("Add pause cue");
+  const rows = () => [...panel.querySelectorAll('[aria-label="Facial expression"]')].filter(laneShown);
+  const pause = rows().at(-1);
+  if (rows().length !== 2 || pause.value !== "lips gently closed, relaxed jaw" || pause.disabled) return false;
+  press("Add pause cue");
+  if (rows().length !== 2 || !panel.textContent.includes("already has a cue")) return false;
+  choose(pause, "lips gently closed");
+  press("Save performance");
+  return true;
+})()`)
+	settle(`get("Facial expression")?.value==="lips gently closed" && panel.textContent.includes("Red listening")`)
 	check(`(press("Blue · 0.250 s – 2.000 s"), move("End",44100), press("Split range"), true)`)
 	settle(`has("Blue · 1.000 s – 2.000 s")`)
 	check(`(press("Blue · 0.250 s – 1.000 s"),press("Merge with next"), true)`)
@@ -103,10 +114,13 @@ func TestWebUIBrowserStudioAudioDirection(t *testing.T) {
 	}
 	if len(r) != 3 || r[0].Speaker != "Blue" || r[0].Performance.Listener != "Red" || r[0].Text != "Hello." ||
 		r[1].Speaker != "" || r[2].Speaker != "Red" || r[2].Performance.Listener != "Blue" || r[2].Text != "" ||
-		len(r[0].Performance.Cues) != 1 || len(r[2].Performance.Cues) != 1 {
+		len(r[0].Performance.Cues) != 2 || len(r[2].Performance.Cues) != 1 {
 		t.Fatalf("wrong directions: %+v", r)
 	}
-	first, last := r[0].Performance.Cues[0], r[2].Performance.Cues[0]
+	pause, first, last := r[0].Performance.Cues[0], r[0].Performance.Cues[1], r[2].Performance.Cues[0]
+	if pause.From != 0 || pause.To != rate/4 || pause.Expression != "lips gently closed" {
+		t.Fatalf("pause did not end at the next direction: %+v", pause)
+	}
 	if first.From != rate/4 || first.To != 3*rate/4 || last.From != 0 || last.To != rate/2 ||
 		last.Gaze != "left" || last.Gesture != "wave" || last.Expression != "smile" {
 		t.Fatalf("cue moved or lost across the split: %+v, %+v", first, last)

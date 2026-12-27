@@ -12,17 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "pause-cue",
-          "title": "Offer the measured closed-lips direction as an editable pause cue in Media Studio.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAudioDirection$'",
-          "files": [
-            "internal/server/webui/performance.js",
-            "internal/server/webui_browser_audio_direction_test.go",
-            "README.md"
-          ],
-          "rationale": "Use the existing performance editor and cue format. Suggest a visual pause only on request. Keep the guide and mix intact, respect existing intervals and verify editing, saving, splitting and reopening. Report the four paired Ines renders and the remaining early opening without treating a prompt as a sync guarantee."
-        },
-        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

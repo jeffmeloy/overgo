@@ -8,19 +8,18 @@
   },
   "items": [
     {
-      "id": "control-vectors",
-      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
+      "id": "publish",
+      "title": "Bring the README up to date for publication.",
       "steps": [
         {
-          "id": "capability-preservation-check",
-          "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
-          "requires_win": true,
+          "id": "readme",
+          "title": "Describe Media Studio and experimental steering and refresh the five generated sections from the current scorecard.",
+          "verify": "go run ./cmd/validate -readme -check",
           "files": [
-            "cmd/evaluate",
-            "internal/controlvector"
+            "README.md",
+            "internal/scorecard/served_models.json"
           ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.\n\nNote: Q8_0 negative 8ee866fce (40/42). Require a new candidate, intact dev retention and fresh held prompts."
+          "rationale": "The latest record is scorecard-20261226T005756Z. Supply the missing labels for MiniMax H3 and Drama 3 from the measured recipes, distinguish clips from full projects and keep quality claims scoped to the actual evidence. Document the opt-in controls and practical workflows."
         }
       ]
     },
@@ -351,6 +350,23 @@
             "internal/inference"
           ],
           "rationale": "No input to start on. 1dda32bfe (code last at 8d469be5b) found no unaided donor win over the cited receiver and no frozen table and reader that fit: 2560 channels against 896. It starts when both exist and pay their cost. Inject native embeddings before projection, or a correction that starts at zero. Freeze hashed rows, spans and models. Reject lookup, cited, shuffled or placebo ties and retention loss. Test stale, revoked, collision, paraphrase, reload and rollback."
+        }
+      ]
+    },
+    {
+      "id": "control-vectors",
+      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
+      "steps": [
+        {
+          "id": "capability-preservation-check",
+          "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/controlvector"
+          ],
+          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes.\n\nNote: Q8_0 negative 8ee866fce (40/42). Require a new candidate, intact dev retention and fresh held prompts."
         }
       ]
     },

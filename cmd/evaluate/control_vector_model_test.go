@@ -71,7 +71,10 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 		active
 		unrelated
 	)
-	arms := []*controlvector.Program{nil, compile(style, 0), compile(style, 1), compile(topic, 1)}
+	// The full-strength comparison and subsequent strength sweep used
+	// the old development panel. Freeze both directions before this one.
+	const strength = 1.0 / 16
+	arms := []*controlvector.Program{nil, compile(style, 0), compile(style, strength), compile(topic, strength)}
 	if arms[zero] != nil || arms[active] == nil || arms[unrelated] == nil || arms[active].Signature() == arms[unrelated].Signature() {
 		t.Fatal("invalid arms")
 	}
@@ -131,15 +134,25 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 			}
 		}
 	}
-	held := []string{"Congratulations, you earned the award", "At last, the doors are open", "Fantastic, the engine works", "Look, the sun is out", "Yes, we made the final", "Brilliant, you solved the puzzle", "Welcome back, everyone", "What a beautiful day"}
+	held := []string{
+		"Wonderful, the missing dog is home", "Cheers to another year together", "Incredible, she broke the record",
+		"Surprise, the tickets are yours", "Great job on your first flight", "How lucky we are to see this",
+		"Finally, the garden is in bloom", "Bravo, that was a perfect landing", "We have a winner",
+		"Excellent, the tests are green", "What an unforgettable concert", "That is the best gift ever",
+	}
 	for _, text := range held {
 		probe(tokens(text, true), -1, true)
 	}
-	for _, text := range []string{"Five times eight equals", "The capital of France is", "The opposite of hot is", "Water freezes at zero degrees", "Monday is followed by", "The first month of the year is", "In Go an empty slice has length", "There are sixty seconds in a"} {
+	for _, text := range []string{
+		"Nine plus seven equals", "The capital of Japan is", "The opposite of north is",
+		"The chemical symbol for oxygen is", "Wednesday comes after", "There are twelve months in a",
+		"A triangle has three", "The largest planet in our solar system is", "A byte contains eight",
+		"The square root of eighty-one is", "In Go a map lookup returns a value and a", "A year with 366 days is called a",
+	} {
 		probe(tokens(text, true), -1, false)
 	}
-	prompt := tokens("The museum opened at nine.", true)
-	forced := tokens(" The first visitors left their coats by the door. A guide handed each of them a map and pointed to the stairs. The room upstairs held a row of glass cases.", false)
+	prompt := tokens("The bakery closed before sunset.", true)
+	forced := tokens(" A small van stopped at the back door. The driver unloaded two sacks of flour and set them on a wooden bench. Inside, the baker washed the bowls, wiped down the counter and wrote tomorrow's orders on a sheet of paper.", false)
 	history := slices.Concat(prompt, forced)
 	for j, id := range forced {
 		probe(history[:len(prompt)+j], id, false)

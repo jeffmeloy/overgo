@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "landmark-controls",
+          "title": "Measure frontal lip separation independently of crop and prompt on the early, delayed and silent controls.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioSpeechTimingControls$'",
+          "files": [
+            "cmd/evaluate/h3_shot_model_test.go"
+          ],
+          "rationale": "A zoom mislabels closed lips on the plain early take. Bind independent per-frame landmarks to all ten saved clips. Normalize inner lip distance by eye span. Freeze the midpoint between the first clip’s annotated open and closed extremes. Check both vowels and a 30 ± 1 frame closure shift. Test H3 with the same neutral prompt across early, delayed and silent guides. Reject any opening on 28–55 early, 0–29 late or all 56 silent frames before spending held recordings."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

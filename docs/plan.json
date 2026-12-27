@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "agent-turn",
-      "title": "Run one bounded tool loop under the active agent’s authority.",
-      "steps": [
-        {
-          "id": "chat",
-          "title": "Share the coordinator turn with the authenticated agent chat route.",
-          "verify": "go test -count=1 ./internal/agentloop -run '^TestTurnUsesOnlyBoundManuals$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAgentChatRunsAuthorizedTools$'",
-          "files": [
-            "internal/agentloop",
-            "internal/agenttool",
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Render bound manuals, generate, parse, authorize each call through the coordinator, append results and continue to an answer, step bound, cancellation or undecided mutation. Test exact stored identity with a scripted generator, a no-tools control, forged calls, mixed results and an undecided write. Reuse this turn in research and self-edit. Leave digest-frozen repair worker files untouched."
-        }
-      ]
-    },
-    {
       "id": "audio-analysis",
       "title": "Share timing and sound detection across footage checks, research and Media Studio.",
       "steps": [
@@ -648,7 +630,6 @@
           "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
           "depends_on": [
             "research-agent/retriever",
-            "agent-turn/chat",
             "audio-analysis/word-times",
             "media-turns/projected",
             "research-agent/locators"
@@ -1131,8 +1112,7 @@
             "edit-evidence/edit-forecast",
             "layer-reading/readout",
             "layer-reading/route-record",
-            "control-vectors/capability-preservation-check",
-            "agent-turn/chat"
+            "control-vectors/capability-preservation-check"
           ]
         },
         {
@@ -1146,8 +1126,7 @@
           ],
           "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities.",
           "depends_on": [
-            "edit-evidence/generated-tasks",
-            "agent-turn/chat"
+            "edit-evidence/generated-tasks"
           ]
         },
         {

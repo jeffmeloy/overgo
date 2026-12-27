@@ -3,6 +3,7 @@ package agentloop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -255,4 +257,103 @@ func readStageReceipt(t *testing.T, ctx context.Context, store *overgodb.Store, 
 		t.Fatalf("receipt %s content: found=%t err=%v", id, found, err)
 	}
 	return runrecord.ParseStageReceipt(content.Data)
+}
+
+func TestTurnUsesOnlyBoundManuals(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, store := coordinatorFixture(t)
+	read := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "probe.read"))(t)
+	write := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "probe.write"))(t)
+	prompt := []byte("use only these tools")
+	pid := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, prompt))(t)
+	policy := testutil.ArtifactID(t, artifact.KindProfile, "policy")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "turn/inputs", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: pid, Size: uint64(len(prompt)), MediaType: "text/plain"}, Data: prompt}}, Artifacts: []artifact.Descriptor{{ID: policy}}}))(t)
+	authority := runrecord.AgentAuthority{Repository: store}
+	decision := func(name string) artifact.ID {
+		id := testutil.ArtifactID(t, artifact.KindEvidence, name)
+		testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "decision/" + name, Artifacts: []artifact.Descriptor{{ID: id}}}))(t)
+		return id
+	}
+	activate := func(name string, tools ...artifact.ID) artifact.ID {
+		def := testcheck.Must(recipe.NewAgentDefinition(recipe.AgentDefinition{Name: name, Prompt: pid, ModelRecipe: c.identity.Recipe, ToolManuals: tools, Policies: []artifact.ID{policy}}))(t)
+		testcheck.Must(authority.Activate(ctx, "activate/"+name, def, decision(name)))(t)
+		return def.ID
+	}
+	ceiling := activate("reader", read.ID)
+	activate("writer", read.ID, write.ID)
+	activate("plain")
+	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "inspect"}}
+	calls := func(names ...string) modelapi.ChatMessage {
+		m := modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant}
+		for i, name := range names {
+			m.ToolCalls = append(m.ToolCalls, modelapi.ChatToolCall{ID: fmt.Sprintf("call-%d", i), Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: "{}"}})
+		}
+		return m
+	}
+	fixed := func(names ...string) GenerateTurn {
+		return func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+			return calls(names...), nil
+		}
+	}
+	s := &Session{ID: "reader:mixed"}
+	if _, err := c.Turn(ctx, s, "reader", history, fixed("probe.read", "probe.write")); err == nil || s.Steps != 0 {
+		t.Fatalf("forged batch admitted: %v", err)
+	}
+	if _, err := c.Turn(ctx, s, "plain", history, fixed("probe.read")); err == nil || s.Steps != 0 {
+		t.Fatalf("unbound inspection admitted: %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if _, err := c.Turn(cancelled, s, "reader", history, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		cancel()
+		return calls("probe.read"), nil
+	}); !errors.Is(err, context.Canceled) || s.Steps != 0 {
+		t.Fatalf("cancelled turn executed: %v", err)
+	}
+	testcheck.Must(c.Turn(ctx, nil, "reader", history, func(_ context.Context, _ []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		if len(tools) != 0 {
+			t.Fatalf("sessionless turn received tools: %v", tools)
+		}
+		return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "plain"}, nil
+	}))(t)
+	round := 0
+	answer := testcheck.Must(c.Turn(ctx, s, "reader", history, func(_ context.Context, messages []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		round++
+		if len(tools) != 1 || tools[0].Function.Name != "probe.read" || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != string(prompt) {
+			t.Fatalf("wrong generator input: %v %v", messages, tools)
+		}
+		if round == 1 {
+			return calls("probe.read", "probe.read"), nil
+		}
+		if len(messages) != 5 || messages[3].ToolCallID != "call-0" || messages[4].ToolCallID != "call-1" || messages[4].Role != modelapi.ChatRoleTool || messages[4].Content != `{"seen":true}` {
+			t.Fatalf("lost tool results: %v", messages)
+		}
+		return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "done"}, nil
+	}))(t)
+	if answer.Content != "done" || s.Steps != 2 || round != 2 {
+		t.Fatalf("answer=%v steps=%d generations=%d", answer, s.Steps, round)
+	}
+	op := testcheck.Must(MutationReceiptOperation(s.ID + "-step-1"))(t)
+	stimulus, ok, err := runrecord.ResolveAttemptStimulus(ctx, store, op, 1)
+	if err != nil || !ok || stimulus.Manual != read.ID || stimulus.Ceiling != ceiling {
+		t.Fatalf("wrong tool authority: %+v %v", stimulus, err)
+	}
+	if _, err := c.Turn(ctx, s, "reader", history, fixed("probe.read")); err == nil || !strings.Contains(err.Error(), "step bound") {
+		t.Fatalf("step bound: %v", err)
+	}
+	if _, err := c.Turn(ctx, &Session{ID: "writer:spent", Steps: c.maxSteps}, "writer", history, fixed("probe.write")); err == nil || !strings.Contains(err.Error(), "step bound") {
+		t.Fatalf("offered a write after the step bound: %v", err)
+	}
+	w := &Session{ID: "writer:pending"}
+	pending := testcheck.Must(c.Turn(ctx, w, "writer", history, fixed("probe.read", "probe.write")))(t)
+	if len(pending.ToolCalls) != 1 || pending.ToolCalls[0].Function.Name != "probe.write" || w.Steps != 1 {
+		t.Fatalf("undecided mutation: %v, %d steps", pending, w.Steps)
+	}
+	if _, err := c.Turn(ctx, w, "writer", history, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		testcheck.Must(authority.Pause(ctx, "pause/writer", "writer", decision("pause")))(t)
+		return calls("probe.read"), nil
+	}); err == nil || w.Steps != 1 {
+		t.Fatalf("paused agent executed: %v", err)
+	}
 }

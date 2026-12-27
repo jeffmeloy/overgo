@@ -1,16 +1,15 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
 
+	"overgo/internal/agentloop"
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
 	"overgo/internal/modelapi"
@@ -129,59 +128,63 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 	if !h.decodeBoundedJSON(response, request, &body) {
 		return
 	}
-	active, err := (runrecord.AgentAuthority{Repository: h.repository}).RequireActive(request.Context(), body.Agent)
+	if !h.requireChatFormatter(response) {
+		return
+	}
+	ctx := request.Context()
+	active, err := (runrecord.AgentAuthority{Repository: h.repository}).RequireActive(ctx, body.Agent)
 	description, described := h.interactionDescription()
-	if err != nil || !described || active.Definition.ModelRecipe != description.Identity.Recipe || len(body.Messages) == 0 {
+	serving := h.agentCoordinator.ServingIdentity()
+	if err != nil || !described || active.Definition.ModelRecipe != serving.Recipe || description.Identity.Recipe != serving.Recipe || description.Identity.Model != serving.Model {
 		writeAgentResult(response, http.StatusOK, nil, errors.Join(errors.New("server: active agent chat authority differs"), err))
 		return
 	}
-	for _, message := range body.Messages {
-		if message.Role == modelapi.ChatRoleSystem || message.ReasoningContent != "" || len(message.ToolCalls) != 0 ||
-			message.ToolCallID != "" || message.ToolResultError || len(message.Media) != 0 {
-			writeAgentResult(response, http.StatusOK, nil, errors.New("server: agent chat message is outside the supported contract"))
+	var session *agentloop.Session
+	if body.Session != "" {
+		id := agentSessionID(body.Agent, body.Session)
+		session, err = h.agentSessions.get(ctx, h.agentCoordinator, id)
+		if err != nil {
+			writeAgentResult(response, http.StatusOK, nil, err)
 			return
 		}
+		ctx = agenttool.WithOutputObserver(ctx, h.agentOutput(id))
 	}
-	prompt, found, err := artifact.ReadContent(request.Context(), h.repository, active.Definition.Prompt)
-	if err != nil || !found {
-		writeAgentResult(response, http.StatusOK, nil, errors.Join(errors.New("server: agent prompt content is unavailable"), err))
+	var answered chatResponse
+	var usage completionUsage
+	var failed *bufferedResponse
+	generate := func(ctx context.Context, messages []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		buffered := &bufferedResponse{header: http.Header{}}
+		maxTokens := h.config.MaxTokens
+		h.generateChat(buffered, request.WithContext(ctx), chatCompletionRequest{Messages: messages, Tools: tools, MaxTokens: &maxTokens}, false)
+		if writtenStatus(buffered.status) != http.StatusOK {
+			failed = buffered
+			return modelapi.ChatMessage{}, errors.New("server: agent generation failed")
+		}
+		answered = chatResponse{}
+		if err := json.Unmarshal(buffered.body.Bytes(), &answered); err != nil || len(answered.Choices) != 1 {
+			return modelapi.ChatMessage{}, errors.Join(errors.New("server: missing agent answer"), err)
+		}
+		usage.PromptTokens += answered.Usage.PromptTokens
+		usage.CompletionTokens += answered.Usage.CompletionTokens
+		usage.TotalTokens += answered.Usage.TotalTokens
+		usage.PromptTokenDetails.CachedTokens += answered.Usage.PromptTokenDetails.CachedTokens
+		return answered.Choices[0].Message, nil
+	}
+	answer, err := h.agentCoordinator.Turn(ctx, session, body.Agent, body.Messages, generate)
+	if failed != nil {
+		failed.relay(response)
 		return
 	}
-	messages := make([]modelapi.ChatMessage, 0, len(body.Messages)+1)
-	messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleSystem, Content: string(prompt.Data)})
-	messages = append(messages, body.Messages...)
-	maxTokens := h.config.MaxTokens
-	encoded, err := json.Marshal(chatCompletionRequest{Messages: messages, MaxTokens: &maxTokens})
+	if err == nil && session != nil && len(answer.ToolCalls) == 0 {
+		err = h.recordAgentTurn(ctx, session.ID, body.Messages[len(body.Messages)-1], answer)
+	}
 	if err != nil {
 		writeAgentResult(response, http.StatusOK, nil, err)
 		return
 	}
-	request.Body = http.NoBody
-	forwarded := request.Clone(request.Context())
-	forwarded.Body = io.NopCloser(bytes.NewReader(encoded))
-	forwarded.ContentLength = int64(len(encoded))
-	if body.Session == "" {
-		h.chatCompletions(response, forwarded)
-		return
-	}
-	// A session keeps each answered turn beside its tool steps, so the
-	// session's thread survives a reload or a restart.
-	buffered := &bufferedResponse{header: http.Header{}}
-	h.chatCompletions(buffered, forwarded)
-	var answered chatResponse
-	if writtenStatus(buffered.status) == http.StatusOK {
-		if err := json.Unmarshal(buffered.body.Bytes(), &answered); err != nil {
-			writeAgentResult(response, http.StatusOK, nil, fmt.Errorf("server: the agent's answered turn does not decode, so it is not kept: %w", err))
-			return
-		}
-	}
-	if len(answered.Choices) != 0 {
-		if err := h.recordAgentTurn(request.Context(), agentSessionID(body.Agent, body.Session), body.Messages[len(body.Messages)-1], answered.Choices[0].Message); err != nil {
-			writeAgentResult(response, http.StatusOK, nil, err)
-			return
-		}
-	}
-	buffered.relay(response)
+	answered.Choices[0].Message = answer
+	answered.Usage = usage
+	writeJSON(response, http.StatusOK, answered)
 }
 
 // aliasNamesUnder lists the names bound under an alias root, reading the

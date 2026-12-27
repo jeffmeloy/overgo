@@ -37,6 +37,7 @@ type Identity struct {
 // session serializes its own steps -- two concurrent proposals on one
 // session would race the inspection gate and fork the chain.
 type Session struct {
+	turn             sync.Mutex
 	mu               sync.Mutex
 	ID               string
 	Interaction      artifact.ID
@@ -453,6 +454,8 @@ func (c *Coordinator) approve(
 	return decision.ID, nil
 }
 
+var errUndecided = errors.New("mutation needs operator approval")
+
 // requireMutationDecision requires one action-bound preflight and the committed
 // grant for its exact subject, canonical arguments, effect, and inspection.
 func (c *Coordinator) requireMutationDecision(
@@ -471,7 +474,7 @@ func (c *Coordinator) requireMutationDecision(
 		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, err
 	}
 	if !found {
-		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q has no action-bound preflight", manual.Name)
+		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q has no action-bound preflight: %w", manual.Name, errUndecided)
 	}
 	if stimulus.Manual != manual.ID || stimulus.Arguments != plannedEffect.Arguments || stimulus.Effect != plannedEffect.ID ||
 		stimulus.Class != invocation.ClassMutation || stimulus.Inspection != session.Inspection ||
@@ -492,7 +495,7 @@ func (c *Coordinator) requireMutationDecision(
 		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, err
 	}
 	if !found {
-		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q has no committed approval decision", manual.Name)
+		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q has no committed approval decision: %w", manual.Name, errUndecided)
 	}
 	if decision.Answer != operatoraction.AnswerGrant {
 		return runrecord.AttemptStimulusBoundary{}, runrecord.HumanDecision{}, fmt.Errorf("agent loop: mutation %q approval decision is %q", manual.Name, decision.Answer)

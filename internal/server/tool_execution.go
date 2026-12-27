@@ -42,12 +42,16 @@ func issuedCallDigest(call modelapi.ChatToolCall) [sha256.Size]byte {
 // every call a turn returns is recorded as issued, so the client's replay of
 // it executes whichever protocol it arrives on.
 func (h *Handler) issueToolCalls(calls []modelapi.ChatToolCall, identity func(index int) string) {
+	nameToolCalls(calls, identity)
+	h.issuedCalls.record(calls...)
+}
+
+func nameToolCalls(calls []modelapi.ChatToolCall, identity func(index int) string) {
 	for index := range calls {
 		if calls[index].ID == "" {
 			calls[index].ID = identity(index)
 		}
 	}
-	h.issuedCalls.record(calls...)
 }
 
 func (r *issuedCallRegistry) record(calls ...modelapi.ChatToolCall) {

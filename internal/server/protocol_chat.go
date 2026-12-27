@@ -404,6 +404,12 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 	if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
 		return
 	}
+	h.generateChat(response, request, body, true)
+}
+
+// Agent calls are executed only through the coordinator. They must
+// neither consume pending client tools nor grant a client replay rights.
+func (h *Handler) generateChat(response http.ResponseWriter, request *http.Request, body chatCompletionRequest, clientTools bool) {
 	if body.N == 0 {
 		body.N = 1
 	}
@@ -420,7 +426,7 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 		writeInvalidRequest(response, err)
 		return
 	}
-	normalizedPrompt, err := h.normalizeChatPrompt(request.Context(), body, toolSelection.prompt, true)
+	normalizedPrompt, err := h.normalizeChatPrompt(request.Context(), body, toolSelection.prompt, clientTools)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return
@@ -523,6 +529,7 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 		body.N,
 		toolSelection.active,
 		parser,
+		clientTools,
 	)
 }
 
@@ -676,6 +683,7 @@ func (h *Handler) completeChat(
 	n int,
 	tools []modelapi.ChatTool,
 	parser chatOutputParse,
+	clientTools bool,
 ) {
 	choices := make([]chatChoice, 0, n)
 	var usage completionUsage
@@ -709,7 +717,10 @@ func (h *Handler) completeChat(
 				writeGenerationError(response, err)
 				return
 			}
-			h.issueToolCalls(message.ToolCalls, chatCallIdentity(id, choiceIndex))
+			nameToolCalls(message.ToolCalls, chatCallIdentity(id, choiceIndex))
+			if clientTools {
+				h.issuedCalls.record(message.ToolCalls...)
+			}
 		}
 		choices = append(choices, chatChoice{
 			Index:        choiceIndex,

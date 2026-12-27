@@ -439,6 +439,9 @@ func describe(request reflect.Type) ([]Control, string) {
 		}
 		controls = append(controls, control)
 	}
+	if request == reflect.TypeFor[latentvideo.ClipFinish]() {
+		latentvideo.FinishControls(controls)
+	}
 	return controls, ""
 }
 

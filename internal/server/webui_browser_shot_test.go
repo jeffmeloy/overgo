@@ -34,11 +34,25 @@ func TestWebUIBrowserStudioShotInputs(t *testing.T) {
 		{Name: "start_image", Type: workflowControlArtifact, Media: "image"},
 		{Name: "end_image", Type: workflowControlArtifact, Media: "image"},
 	}
+	endpoints.Controls = append(endpoints.Controls, clipFinishFields(t, "")...)
 	server := httptest.NewServer(h)
 	defer server.Close()
 	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?asset="+still.String())
 	defer browser.Close()
 	settle(`!!document.querySelector('#panel-bookstudio.active [aria-label="Video input"] option')`)
+	check(`([...document.querySelectorAll('#panel-bookstudio .studio-workspaces button')].find(b=>b.textContent==="Video").click(),true)`)
+	settle(`!!document.querySelector('#panel-bookstudio [aria-label="Video generation"] [aria-label="Video enhancement"]')`)
+	check(`(() => {
+  const box = document.querySelector('#panel-bookstudio [aria-label="Video enhancement"]');
+  box.open = true;
+  const pick = name => [...box.querySelectorAll("button")].find(b => b.textContent === name).click();
+  pick("Enhance 2×");
+  const doubled = box.querySelector("summary").textContent.includes("1280 × 960") &&
+    box.querySelector('[aria-label="Upscale quality"]').value === "clean-high";
+  pick("Restore footage");
+  return doubled && box.querySelector('[aria-label="Noise reduction"]').value === "3" &&
+    box.querySelector('[aria-label="Deblur"]').value === "2" && box.querySelector('[data-setting="upscale_level"]').hidden;
+})()`)
 	check(`(() => {
   window.animate = (recipe, role) => {
     const source = document.querySelector('[aria-label="Studio source"]');
@@ -75,7 +89,7 @@ func TestWebUIBrowserStudioShotInputs(t *testing.T) {
   mustEnd().click();
   set(model, "` + references.Recipe.String() + `");
   set(input("prompt"), "The visitor arrives.");
-  return mustEnd().checked && detail().includes("cannot set a closing frame") && !setting("end_image") &&
+  return mustEnd().checked && detail().includes("cannot set a closing frame") && !setting("end_image") && !setting("upscale") &&
     ["Person", "Setting", "Motion", "Sound"].every(name => role(name)) && detail().includes("1344 × 768");
 })()`)
 	settle(`!!pick("reference_1", "` + room.String() + `")`)

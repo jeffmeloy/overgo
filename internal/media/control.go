@@ -33,6 +33,8 @@ type Control struct {
 	// Advanced places optional tuning fields behind the page's disclosure.
 	Advanced bool   `json:"advanced,omitzero"`
 	Help     string `json:"help,omitzero"`
+	// Unavailable explains why an optional control cannot run on this installation.
+	Unavailable string `json:"unavailable,omitzero"`
 	// Choices are the values the model's artifact exports for the field (a speech model's voices); a page offers them
 	// instead of a free input.
 	Choices []string `json:"choices,omitempty"`

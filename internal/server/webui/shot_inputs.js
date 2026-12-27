@@ -31,6 +31,75 @@ function framing(fields, driven) {
   return [duration, size(""), output && "Output " + output].filter(Boolean).join(" · ");
 }
 
+// Reuse the recipe's live fields so saved settings, resets and the command
+// preview all describe the same finish. Image denoising has no upscale level.
+function enhancement({ el, action }, host, fields) {
+  const scale = fields.get("upscale"), level = fields.get("upscale_level");
+  const noise = fields.get("denoise"), blur = fields.get("deblur");
+  if (level?.control.with !== "upscale" || !scale || !noise || !blur) return;
+  const entries = [scale, level, noise, blur];
+  const summary = el("summary");
+  const panel = el("details", { class: "control-group", "aria-label": "Video enhancement" }, summary);
+  host.querySelector(".advanced-controls").before(panel);
+  const part = entry => entry.input.closest("label.control");
+  if (scale.control.unavailable) {
+    summary.textContent = "Video enhancement · Unavailable";
+    panel.append(el("p", { class: "note", text: scale.control.unavailable }));
+    for (const entry of entries) {
+      entry.hidden = part(entry).hidden = true;
+      entry.input.value = "";
+    }
+    return;
+  }
+  const automatic = level.control.default;
+  for (const entry of [scale, noise, blur]) entry.input.options[0].text = "Off";
+  for (const option of scale.input.options) if (option.value) option.text = option.value + "×";
+  for (const option of level.input.options) {
+    const name = option.value;
+    if (!name) option.text = automatic ? "Auto (" + automatic + ")" : "Choose quality";
+    else if (name === "bicubic") option.text = "Bicubic";
+    else option.text = name.startsWith("clean-") ? "Clean · " + name.slice(6) : "Compressed · " + name;
+  }
+  const preset = (text, factor = "", denoise = "", deblur = "") => action("chip", {
+    type: "button", text, onclick() {
+      scale.input.value = factor;
+      level.input.value = factor && !automatic ? "clean-high" : "";
+      noise.input.value = denoise;
+      blur.input.value = deblur;
+      scale.input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+  const issue = el("span", { role: "status", class: "note" });
+  panel.append(el("div", { class: "preset-chips" }, preset("Original"), preset("Clean up", "", "1", "1"),
+    preset("Enhance 2×", "2"), preset("Restore footage", "", "3", "2")),
+    el("div", { class: "control-grid" }, ...entries.map(part)),
+    el("p", { class: "note", text: "NVIDIA RTX reduces noise, then blur, then enlarges the clip before encoding. Use Clean for generated footage or Compressed to suppress compression artifacts." }), issue);
+
+  const shape = fields.get("class")?.control.shape || fields.get("source_artifact")?.control.shape;
+  const number = name => {
+    const entry = fields.get(name);
+    return Number(entry?.input.value || entry?.control.bounds?.default);
+  };
+  const update = () => {
+    const factor = number("upscale");
+    level.hidden = part(level).hidden = !factor;
+    if (!factor) level.input.value = "";
+    const multiplier = (number("scale") || 1) * (factor || 1);
+    const width = (number("width") || shape?.width) * multiplier;
+    const height = (number("height") || shape?.height) * multiplier;
+    const settings = [noise.input.value && "Noise " + noise.input.value, blur.input.value && "Deblur " + blur.input.value,
+      factor && factor + "×"].filter(Boolean);
+    const size = width > 0 && height > 0 ? " · " + width + " × " + height : "";
+    const text = "Video enhancement · " + (settings.join(" · ") || "Original") + size;
+    if (summary.textContent !== text) summary.textContent = text;
+    const message = factor && !level.input.value && !automatic ? "Choose an upscale quality. This machine has no measured default." : "";
+    if (issue.textContent !== message) issue.textContent = message;
+    return message;
+  };
+  scale.showChosen = update;
+  return update;
+}
+
 // Keep the editor's constraint across recipe changes, but start a fresh
 // request when opening a stored draft. The checkbox is never a model input.
 export function shotComposer(overgo) {
@@ -38,6 +107,8 @@ export function shotComposer(overgo) {
   const label = "Require closing frame";
   const required = controlInput({ type: "check", label, attrs: { type: "checkbox" } });
   return (host, fields, restore) => {
+    const finish = enhancement(overgo, host, fields);
+    if (!fields.has("prompt")) return finish;
     if (!restore) required.checked = false;
     const facts = el("div", { class: "note" });
     const support = el("div", { class: "note" });
@@ -105,7 +176,8 @@ export function shotComposer(overgo) {
       show(support, !available ? "Text only" : mandatory ? "Add the required media below." :
         "Text alone or with the inputs below." + (active("reference_1") ? " Fill references in order. Describe each picture’s role in the prompt. References cannot fix the opening or closing frame." : ""));
       show(issue, conflict());
-      return issue.textContent;
+      const finishIssue = finish?.();
+      return issue.textContent || finishIssue;
     };
   };
 }

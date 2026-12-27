@@ -294,7 +294,7 @@
           if (fields.size) controls.appendChild(overgo.presetControls(capability.recipe, fields));
           if (media) {
             controls.querySelector(".advanced-controls").open = !!expanded;
-            if (capability.task === "video-gen" && fields.has("prompt")) reviewShot = shots(controls, fields, restore);
+            if (capability.task === "video-gen") reviewShot = shots(controls, fields, restore);
             overgo.mediaSettings(controls, fields, reviewShot);
           }
         }

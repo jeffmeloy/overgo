@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -40,6 +41,37 @@ const (
 	denoiseLevelBase = 7
 	deblurLevelBase  = 11
 )
+
+// FinishControls gives the page the same choices that Validate admits. Missing
+// effects libraries leave the underlying video recipe available.
+func FinishControls(controls []media.Control) {
+	choices := func(low, high int) []string {
+		var values []string
+		for i := low; i <= high; i++ {
+			values = append(values, strconv.Itoa(i))
+		}
+		return values
+	}
+	for i := range controls {
+		c := &controls[i]
+		switch c.Name {
+		case "upscale":
+			c.Label, c.Choices = "Upscale", choices(smallestUpscale, largestUpscale)
+			if _, err := nvvfx.Found(); err != nil {
+				c.Unavailable = "Check the NVIDIA Video Effects installation and its registered library path."
+				if errors.Is(err, media.ErrNoEffectsRuntime) {
+					c.Unavailable = "Install or register the NVIDIA Video Effects runtime to enhance video."
+				}
+			}
+		case "upscale_level":
+			c.Label = "Upscale quality"
+		case "denoise":
+			c.Label, c.Choices = "Noise reduction", choices(1, strongestFinish)
+		case "deblur":
+			c.Label, c.Choices = "Deblur", choices(1, strongestFinish)
+		}
+	}
+}
 
 // UpscaleLevel names a level of RTX Video Super Resolution's upscaling: bicubic, the four trained on compressed video
 // (low to ultra), and the four for clean sources (clean-low to clean-ultra), which skip artifact suppression.

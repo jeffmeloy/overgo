@@ -620,6 +620,20 @@ aligned voice guide drives the performance while the original mix stays in
 the export. Preview the result before rendering a long track. Speech timing
 and full-song singing quality still need separate evaluation.
 
+### Video enhancement
+
+In **Media Studio → Video** or **Generation**, open **Video enhancement** on
+a supported video recipe. **Original** leaves the frames unchanged. Try
+**Clean up** for light noise and blur reduction, **Restore footage** for a
+stronger pass or **Enhance 2×** to double both dimensions. Adjust the settings
+independently and check the output dimensions before generating.
+
+NVIDIA Video Effects runs noise reduction and deblurring at strengths 1–4
+before optional 2×, 3× or 4× upscaling. Choose **Clean** for clean sources
+or **Compressed** to suppress compression artifacts. **Auto** uses the
+machine's measured upscale level when available. This step runs during clip
+generation and is separate from H3 refinement.
+
 ### Making a film
 
 BookStudio can use a chat model to write a script, image models to draw the

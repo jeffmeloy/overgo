@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -246,6 +247,21 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 	case f.Production.Avatar == "":
 		out.Waits = "Choose an avatar video recipe in Project Settings."
 	default:
+		from, to, rate := 0, int(math.Round(made.Seconds*mixRate)), mixRate
+		if shot == previewShot && f.Production.Mode == followAudio {
+			// A selection inside one turn should audition that speaker's
+			// directions on the recording clock, just like the final shot.
+			start, end := f.previewBounds()
+			ranges := f.Production.Ranges
+			i := sort.Search(len(ranges), func(i int) bool { return ranges[i].To > start })
+			if i < len(ranges) {
+				r := ranges[i]
+				if r.Speaker == p.ID && r.From <= start && end <= r.To {
+					performance = r.Performance
+					from, to, rate = start-r.From, end-r.From, f.Soundtrack.Rate
+				}
+			}
+		}
 		out.other, err = f.listener(p, performance.Listener)
 		if err != nil {
 			out.Waits = err.Error()
@@ -253,7 +269,7 @@ func (f *Film) planTake(p *Presenter, out *PresenterPreview, made Made, shot str
 		}
 		out.request = f.presenterRequest(p, out.Portrait, out.Audio)
 		out.cues = performance.Cues
-		out.request.Prompt = performance.Prompt(p.Framing, 0, int(math.Round(made.Seconds*mixRate)), mixRate)
+		out.request.Prompt = performance.Prompt(p.Framing, from, to, rate)
 		if shot == previewShot && f.Production.Mode == followAudio && len(f.Soundtrack.Guides[p.ID]) > 0 {
 			out.raw, err = digest(out.request, f.Soundtrack.Guides[p.ID], f.Production.Preview.From)
 		} else if shot == previewShot && f.Production.Mode == followAudio && len(f.Production.Stem) > 0 {

@@ -384,3 +384,47 @@ func TestRecordingSectionsStayOnTheMix(t *testing.T) {
 		}
 	}
 }
+
+// Audition a slice inside a directed turn. Preview seconds are on the mix,
+// but cue samples start at the turn and the prompt starts at the selection.
+func TestRecordedPreviewCues(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	const rate = 44100
+	mix := m.keep(testcheck.Must(media.EncodeWAVPCM16(tone(3), rate))(t), media.WAVMediaType)
+	p := Presenter{ID: "reader", Portrait: m.keep([]byte("face"), media.PNGMediaType), LikenessConsent: true, Framing: "headshot", Layout: "full"}
+	other := p
+	other.ID, other.Portrait = "guest", m.keep([]byte("guest"), media.PNGMediaType)
+	turn := AudioRange{From: rate / 2, To: 3 * rate, Speaker: p.ID, Performance: Performance{Listener: other.ID, Cues: []PerformanceCue{
+		{From: 0, To: 3 * rate / 4, Expression: "lips gently closed"},
+		{From: rate, To: 2 * rate, Gaze: "up"},
+		{From: 2 * rate, To: 5 * rate / 2, Gesture: "wave"},
+	}}}
+	f := m.create(Film{Script: Script{Title: "Pause"}, Production: Production{
+		Mode: followAudio, Avatar: "avatar", Recording: mix, Presenter: p.ID, Presenters: []Presenter{p, other},
+		Ranges: []AudioRange{turn}, Preview: PreviewSelection{From: 1, To: 2},
+	}})
+	preview := func() *PresenterPreview { return testcheck.Must(f.presenterPreview())(t) }
+	f.Made[preview().audioKey] = testcheck.Must(m.previewRange(t.Context(), f, ""))(t)
+	a := preview()
+	if !strings.HasSuffix(a.request.Prompt, " From 0.000000 to 0.250000 seconds, expression: lips gently closed. From 0.500000 to 1.000000 seconds, gaze: up.") {
+		t.Fatal(a.request.Prompt)
+	}
+	cues := f.Production.Ranges[0].Performance.Cues
+	cues[2].Gesture = "nod"
+	if preview().raw != a.raw {
+		t.Fatal("cue outside selection invalidated the take")
+	}
+	cues[0].Expression = "smile"
+	b := preview()
+	if b.raw == a.raw || b.Audio != a.Audio || !strings.Contains(b.request.Prompt, "smile") {
+		t.Fatal("cue edit must change only the picture")
+	}
+	if b.other == nil || b.other.Portrait != other.Portrait || b.asked == b.raw {
+		t.Fatal("missing silent listener")
+	}
+	f.Production.Presenter = other.ID
+	if c := preview(); c.other != nil || c.Waits != "" || strings.Contains(c.request.Prompt, "smile") {
+		t.Fatal("borrowed another speaker's directions")
+	}
+}

@@ -12,17 +12,6 @@
       "title": "Correct the tap order one comparison test reads and build the parts two or more later steps share, before any new model is downloaded.",
       "steps": [
         {
-          "id": "tap-rows",
-          "title": "Read one layer's rows from stacked taps through one accessor.",
-          "verify": "go test -count=1 ./internal/representation -run '^TestTapRowsReturnsOneLayer$'",
-          "files": [
-            "internal/representation",
-            "internal/evaluation",
-            "internal/inference"
-          ],
-          "rationale": "StackTaps stores token, then tap, then channel. internal/evaluation/qwen4_comparison_model_test.go:832 cuts the result into one chunk per layer as if layer came first, so its earliest differing layer is an index over token ranges. Add TapRows, which returns one layer's rows from a stacked value, and use it there; layer_input_capture.go writes the stack (:238) and reads none. Check it on a stack whose layers differ at a known layer and token. Every parity check and layer-compare read taps through it."
-        },
-        {
           "id": "reference-records",
           "title": "Give every reference capture one record format and one stage comparison.",
           "verify": "go test -count=1 ./internal/parity -run '^TestReferenceRecordsCompareByStage$'",
@@ -92,10 +81,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "ExtractLayerInputs taps the served device graph only for gated-hyper models; every other model takes the host or preloaded path (layer_input_capture.go:115-117), so a parity of taps would check a graph serving does not run. Admit every model whose weights are on the card to the served-graph tap. On the hermetic fixtures require the tapped rows to equal the host path's within the counted rounding bound, and outputs to be bit-identical with and without taps. Parity checks, readout and layer-compare use it.",
-          "depends_on": [
-            "shared-foundations/tap-rows"
-          ]
+          "rationale": "ExtractLayerInputs taps the served device graph only for gated-hyper models; every other model takes the host or preloaded path (layer_input_capture.go:115-117), so a parity of taps would check a graph serving does not run. Admit every model whose weights are on the card to the served-graph tap. On the hermetic fixtures require the tapped rows to equal the host path's within the counted rounding bound, and outputs to be bit-identical with and without taps. Parity checks, readout and layer-compare use it."
         }
       ]
     },
@@ -1432,52 +1418,6 @@
           ]
         }
       ]
-    }
-  ],
-  "answered": [
-    {
-      "id": "ami-audio-fetch",
-      "question": "Fetch AMI headset audio for meetings that have topic and summary annotations? The local shard (ami/ihm/test-00000-of-00004.parquet) holds EN2002a, EN2002b and EN2002c, which have words and segments only. After either answer the decision is no longer open and -next names research-agent/ami as written. Answered do not fetch, that step has no meeting with both audio and those annotations to build tasks from, and it and the five steps that await it directly or through another step (research-agent/baseline, after-wins/research-vision, after-wins/research-long-audio, after-wins/research-bookstudio, training-last/research-rl) need a rewrite or a retirement.",
-      "options": [
-        "fetch",
-        "do not fetch"
-      ],
-      "recommendation": "fetch",
-      "blocks": [
-        "research-agent/ami"
-      ],
-      "asked": "2026-12-27",
-      "answer": "fetch",
-      "owners_act": "download"
-    },
-    {
-      "id": "muse-glimmer-fresh-ranks",
-      "question": "Read fresh first-wave repair ranks in claims/muse-glimmer-standing, so that its result can assign Muse Glimmer a repair role?",
-      "options": [
-        "read fresh ranks",
-        "read only ranks already read"
-      ],
-      "recommendation": "read fresh ranks",
-      "blocks": [
-        "claims/muse-glimmer-standing"
-      ],
-      "asked": "2026-12-27",
-      "answer": "read fresh ranks",
-      "owners_act": "budget"
-    },
-    {
-      "id": "own-edit-base",
-      "question": "Which base does training-last/own-edit train its recurrent-state edit for?",
-      "options": [
-        "Qwen3.5-4B",
-        "Qwen3.5-9B"
-      ],
-      "recommendation": "Qwen3.5-4B",
-      "blocks": [
-        "training-last/own-edit"
-      ],
-      "asked": "2026-12-27",
-      "answer": "Qwen3.5-4B"
     }
   ]
 }

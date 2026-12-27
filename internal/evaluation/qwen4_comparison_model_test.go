@@ -32,6 +32,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
+	"overgo/internal/representation"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -826,10 +827,15 @@ func traceQwen4(t *testing.T, r *inference.Runner, prompts, histories [][]tokeni
 		}
 		trace.rows = append(trace.rows, rows)
 		stacked := testcheck.Must(r.ExtractLayerInputs(ctx, prompt, layers))(t)
-		if len(stacked.Data) == 0 || len(stacked.Data)%len(layers) != 0 {
-			t.Fatalf("%d layer inputs returned %d values", len(layers), len(stacked.Data))
+		streams := make([][]float32, len(layers))
+		for i := range layers {
+			rows := testcheck.Must(representation.TapRows(stacked, len(layers), i))(t)
+			streams[i] = make([]float32, 0, len(stacked.Data)/len(layers))
+			for _, row := range rows {
+				streams[i] = append(streams[i], row...)
+			}
 		}
-		trace.streams = append(trace.streams, slices.Collect(slices.Chunk(stacked.Data, len(stacked.Data)/len(layers))))
+		trace.streams = append(trace.streams, streams)
 	}
 	if memory := testcheck.Must(r.DeviceMemory(ctx))(t); memory.Experts != nil {
 		profile := testcheck.Must(r.ExpertProfile(ctx))(t)

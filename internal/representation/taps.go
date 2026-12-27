@@ -3,6 +3,7 @@ package representation
 import (
 	"errors"
 	"fmt"
+	"iter"
 
 	"overgo/internal/checked"
 	"overgo/internal/tensor"
@@ -24,10 +25,32 @@ func StackTaps(order []int32, values map[int32]reference.Value, width, tokens in
 	result := reference.Value{Shape: tensor.MustShape(uint64(count/tokens), uint64(tokens)), Data: make([]float32, count)}
 	for i, layer := range order {
 		v := values[layer].Data
-		for token := range tokens {
-			start := (token*len(order) + i) * width
-			copy(result.Data[start:start+width], v[token*width:])
+		rows, err := TapRows(result, len(order), i)
+		if err != nil {
+			return reference.Value{}, err
+		}
+		for token, row := range rows {
+			copy(row, v[token*width:])
 		}
 	}
 	return result, nil
+}
+
+// TapRows visits one requested tap's channel slice per token in order.
+// Each slice aliases the stack and is capped at the row boundary.
+func TapRows(stack reference.Value, taps, index int) (iter.Seq2[int, []float32], error) {
+	stride, tokens, valid := stack.MatrixExtents()
+	if !valid || taps <= 0 || index < 0 || index >= taps || stride%taps != 0 {
+		return nil, errors.New("representation: invalid tap matrix or index")
+	}
+	width := stride / taps
+	return func(yield func(int, []float32) bool) {
+		for token := range tokens {
+			start := token*stride + index*width
+			end := start + width
+			if !yield(token, stack.Data[start:end:end]) {
+				return
+			}
+		}
+	}, nil
 }

@@ -138,6 +138,7 @@ type ParallelSuite struct {
 // ParallelSuites are the suites every control-plane commit pays for.
 var ParallelSuites = []ParallelSuite{
 	{Pattern: "internal/bookstudio/*_test.go"},
+	{Pattern: "internal/landing/*_test.go"},
 	{Pattern: "cmd/train/*_test.go"},
 	{Pattern: "internal/plan/*_test.go"},
 	{Pattern: "cmd/plan/*_test.go"},

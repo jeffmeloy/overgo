@@ -39,6 +39,7 @@ func (w turnWaitLog) Write(p []byte) (int, error) {
 // (holdTurn), their tests are kept from the card and live data by build constraints, and from timed cells by the quiet
 // machine.
 func TestALandingsTestsWaitOnNoLaneTest(t *testing.T) {
+	t.Parallel()
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
 	key := repositoryKey(fixture.repo)

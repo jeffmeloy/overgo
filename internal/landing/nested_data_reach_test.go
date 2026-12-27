@@ -37,8 +37,7 @@ const (
 // archive beneath testdata, which the census measures as every file beneath testdata whatever its kind, owes its reader
 // TestCorpus alone (testdata-reach: its package reach had owed TestTok too).
 func TestADataFileBeneathAPackageOwesWhatMayReadIt(t *testing.T) {
-	// Serial: the data root is set to one of the test's own.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")

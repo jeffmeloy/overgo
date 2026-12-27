@@ -120,6 +120,7 @@ func TestAMethodSetChangeOwesTheTestsThatAskForIt(t *testing.T) {
 // test, behind a test of another value, or behind a test an || can skip, sees every exported method of what it is
 // handed.
 func TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct {
 		condition string
 		counts    bool

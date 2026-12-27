@@ -257,8 +257,7 @@ const (
 // its package's closure). So a change to the archive or to the reference owes TestIdentity, which reads it, and roots'
 // TestRoots, which may read it through the list, not TestUser, which only ran art's code.
 func TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt(t *testing.T) {
-	// Serial: the data root is set to one of the test's own.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
@@ -341,6 +340,7 @@ func TestAnUnprovenTestdataFileOwesOnlyThePackagesThatCanReadIt(t *testing.T) {
 //     made before the test ended, and this test refused a landing whenever a tick fell between its first two lines
 //     (2026-12-22). The coarse clock is waited past the file's own change first, so the rewrite is dated by it.
 func TestLegacyReadRequiresAnUnchangedFile(t *testing.T) {
+	t.Parallel()
 	directory := t.TempDir()
 	path := filepath.Join(directory, "model")
 	testcheck.NoError(t, os.WriteFile(path, []byte("old"), 0600))

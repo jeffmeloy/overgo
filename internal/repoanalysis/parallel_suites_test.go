@@ -21,9 +21,9 @@ import (
 // 41 s, cmd/plan 56 to about 26 s, internal/evaluation 50.3 to 11.7 s,
 // internal/overgodb 66.9 to about 15 s, internal/repoanalysis 64.3 to about
 // 26 s, internal/server 50.9 to about 17 s, and the media suite cmd/validate
-// now holds 339.8 to about 66 s in its complete run. In the gate suite only
-// the users of the shared live-checkout fixture are held, since its one-time
-// build belongs in the parallel phase.
+// now holds 339.8 to about 66 s in its complete run. The landing suite
+// isolates checkouts and records per fixture. Its serial groups can still
+// run independent cases together under one process environment.
 //
 // It holds the browser tests so too, which the webui lane runs side by side, each in a process of its own, and the
 // serial ones one at a time after the rest (internal/landing sideBySide): every package that holds them is a parallel
@@ -33,8 +33,8 @@ import (
 // from the suites it reads (ParallelSuites).
 func TestSuitesRunInParallel(t *testing.T) {
 	t.Parallel()
-	// The movie and training fixtures used to serialize both packages.
-	for _, dir := range []string{"internal/bookstudio", "cmd/train"} {
+	// Cover the full suites, including new fixtures.
+	for _, dir := range []string{"internal/bookstudio", "cmd/train", "internal/landing"} {
 		if !slices.ContainsFunc(ParallelSuites, func(s ParallelSuite) bool {
 			return s.Pattern == dir+"/*_test.go" && len(s.Markers) == 0 && len(s.Bound) == 0
 		}) {

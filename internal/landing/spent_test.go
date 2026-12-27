@@ -32,6 +32,7 @@ func (w firstWrite) Write(data []byte) (int, error) {
 // was waited for: a landing that finds a timed measurement running records
 // how long it waited for it.
 func TestLandingRecordsItsWaitsByCause(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	fixture := newRowFixture(t, map[string]string{"a.txt": "base\n", "internal/p/p.go": "// Package p is the fixture.\npackage p\n"})
 	fixture.commitPlan(rowPlan([2]string{"do", "true"}, [2]string{"refused", "false"}, [2]string{"moved", "git -C \"$(git rev-parse --path-format=absolute --git-common-dir)/..\" commit --allow-empty -q -m moved"}))
@@ -86,7 +87,8 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 
 	// A landing that finds a timed measurement running waits for it, and the
 	// wait is its record's.
-	measuring, _, err := quietmachine.Await(ctx, quietTestMachine, true, noWait)
+	machine := testcheck.MachineName("landing-waits")
+	measuring, _, err := quietmachine.Await(ctx, machine, true, noWait)
 	testcheck.NoError(t, err)
 	waiting := make(chan struct{})
 	l := &landing{Options: Options{Log: firstWrite{sync.OnceFunc(func() { close(waiting) })}}}
@@ -102,7 +104,7 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	release := testcheck.Must(l.holdQuiet(ctx, quietTestMachine))(t)
+	release := testcheck.Must(l.holdQuiet(ctx, machine))(t)
 	group.Wait()
 	testcheck.NoError(t, release())
 	if l.spent.Measurement <= 0 {

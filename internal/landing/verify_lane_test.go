@@ -3,6 +3,7 @@ package landing
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,8 +15,13 @@ import (
 // TestVerifyKeepsAnExactLanePassAfterCommit exercises the real landing,
 // including its failed undo and the next commit's coverage decision.
 func TestVerifyKeepsAnExactLanePassAfterCommit(t *testing.T) {
+	// Only this group sees the private machine and data root. Each
+	// parallel checkout changes its own model and holds its own turn.
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("verify-lane"))
-	for _, tc := range []struct {
+	data := t.TempDir()
+	testcheck.WriteTextFile(t, data, "overgodb-store/fixture", "")
+	t.Setenv("OVERGO_DATA_ROOT", data)
+	for i, tc := range []struct {
 		lane, tags, flag, constraint string
 		different, sibling           bool
 	}{
@@ -28,16 +34,15 @@ func TestVerifyKeepsAnExactLanePassAfterCommit(t *testing.T) {
 		{"models", CycleTags, "-tags=modeltest", "modeltest", true, true},
 	} {
 		t.Run(tc.lane+"/"+tc.flag, func(t *testing.T) {
+			t.Parallel()
 			group := lane{name: tc.lane, tags: tc.tags}
 			if group.name != "models-host" {
 				group.environment = []string{cudaTestEnvironment}
 			}
 			group.packages = []string{"./internal/p"}
-			data := t.TempDir()
-			testcheck.WriteTextFile(t, data, "overgodb-store/fixture", "")
-			t.Setenv("OVERGO_DATA_ROOT", data)
-			input := filepath.Join(data, "models", "input")
-			testcheck.WriteTextFile(t, data, "models/input", "initial")
+			name := "input-" + strconv.Itoa(i)
+			input := filepath.Join(data, "models", name)
+			testcheck.WriteTextFile(t, data, "models/"+name, "initial")
 			source := strings.Replace(shippedModelTest, "modeltest", "cudatest", 1)
 			if group.tags == CycleTags {
 				source = `//go:build ` + tc.constraint + `
@@ -46,7 +51,7 @@ package p
 import ("testing"; "os"; "path/filepath")
 func TestShipped(t *testing.T) {
 	if a() != "shipped" { t.Fatal(a()) }
-	if _, err:=os.ReadFile(filepath.Join(os.Getenv("OVERGO_DATA_ROOT"),"models","input"));err!=nil { t.Fatal(err) }
+	if _, err:=os.ReadFile(filepath.Join(os.Getenv("OVERGO_DATA_ROOT"),"models","` + name + `"));err!=nil { t.Fatal(err) }
 }
 `
 			}
@@ -69,7 +74,7 @@ func TestShipped(t *testing.T) {
 				files[extra] = "//go:build integration\n\npackage p\nfunc init() {panic(\"wrong build\")}\n"
 			}
 			f := newCheckedFixture(t, files, check)
-			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-lane-turn")), []lane{group})
+			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-lane-turn-"+name)), []lane{group})
 			f.git("update-ref", "refs/remotes/origin/main", "HEAD")
 			f.write(file, "package p\n\nfunc a() string { return \"shipped\" }\n")
 			var log strings.Builder
@@ -109,7 +114,7 @@ func TestShipped(t *testing.T) {
 				if pass.Reads[input] != plan.DataReadDigest(input) {
 					t.Fatalf("data read missing: %v", pass.Reads)
 				}
-				testcheck.WriteTextFile(t, data, "models/input", "modified data")
+				testcheck.WriteTextFile(t, data, "models/"+name, "modified data")
 				if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != "" {
 					t.Fatalf("changed model inherited the pass at %s", got)
 				}

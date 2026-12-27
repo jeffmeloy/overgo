@@ -35,6 +35,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 	key := plan.PassedTest("overgo/consumer", "TestConsumerModel")
 	ran := plan.ExecutedReach{Machine: plan.MachineIdentity(), Functions: []string{"shared/shared.go Value"}}
 	const (
+		changedData     = "failed before, the data changed"
 		consumerTest    = "//go:build modeltest\n\npackage consumer\n\nimport \"testing\"\n\nfunc TestConsumerModel(t *testing.T) { _ = Read() }\n"
 		unrelatedSource = "package unrelated\n\n// Other returns an unrelated value.\nfunc Other() int { return 1 }\n"
 	)
@@ -79,7 +80,7 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		{"failed before, an unrelated package's declarations changed", "unrelated/unrelated.go", unrelatedSource + "\n// K is an unrelated constant.\nconst K = 1\n", failedAt(&ran), true},
 		{"failed before, its own function changed", "consumer/consumer_model_test.go", strings.Replace(consumerTest, "_ = Read()", "_ = Read() + 1", 1), failedAt(&ran), false},
 		{"failed before, its own function deleted", "consumer/consumer_model_test.go", "//go:build modeltest\n\npackage consumer\n", failedAt(&ran), false},
-		{"failed before, the data changed", "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
+		{changedData, "unrelated/unrelated.go", strings.Replace(unrelatedSource, "1", "2", 1), func(t *testing.T, root string, at commits) {
 			failedAt(&ran)(t, root, at)
 			t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
 		}, false},
@@ -92,6 +93,11 @@ func TestTrunkIsRedOnlyWhileATestFails(t *testing.T) {
 		}, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			// The one row that changes the environment restores it before
+			// any of the independent checkouts resume.
+			if row.name != changedData {
+				t.Parallel()
+			}
 			root := t.TempDir()
 			git := fixtureGit(t, root)
 			git("init", "-q")

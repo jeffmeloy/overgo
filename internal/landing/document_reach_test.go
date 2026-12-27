@@ -44,8 +44,7 @@ const (
 // variable of the package reads it as the package's tests initialize, no one test can be told, and every test of clip
 // is owed.
 func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
-	// Serial: the data root is set to one of the test's own.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")

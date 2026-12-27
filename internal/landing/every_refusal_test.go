@@ -21,6 +21,7 @@ import (
 // (including direct Run invocations and interrupted runs) appends its stage
 // and cause to landing_refusals.json.
 func TestEveryStageRefusalIsRecorded(t *testing.T) {
+	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"})
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Items[0].Steps[0].Verify = "go test ./internal/p -run '^TestA$' -count=1"

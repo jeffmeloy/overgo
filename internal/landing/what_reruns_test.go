@@ -178,8 +178,7 @@ func reranStages(stage, main string) string {
 // own, is owed where that reach is a spawning mark, names nothing or was taken on another machine, and is left to its
 // lane's package reach where it names what ran here (SQA-835).
 func TestWhatAChangeReruns(t *testing.T) {
-	// Serial: the data root is set to one of the test's own, so the test kept at another one is owed wherever it runs.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")

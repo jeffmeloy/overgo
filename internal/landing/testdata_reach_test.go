@@ -48,8 +48,7 @@ func TestPrefix(t *testing.T) { _, _ = os.ReadFile("../../" + ("fixtures/frames/
 // alone; to the export template pins reads in production, TestFlow and TestPins; never imp's TestImp. A file a package
 // embeds is compiled into it, and owes every test that ran the embedding code, as before.
 func TestATestdataChangeReachesOnlyTheTestsThatReadIt(t *testing.T) {
-	// Serial: the data root is set to one of the test's own.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")

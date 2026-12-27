@@ -24,6 +24,7 @@ const laneTurnHolderEnvironment = "OVERGO_TEST_LANE_TURN_HOLDER"
 // TestLaneTurnHolder is a process of heldTurn: it holds the turn its environment names, says any wait for it and that
 // it holds it, and gives it up when its parent closes its input. It passes at once in any other run.
 func TestLaneTurnHolder(t *testing.T) {
+	// Serial: the holder process uses its standard streams to coordinate with its parent.
 	name := os.Getenv(laneTurnHolderEnvironment)
 	if name == "" {
 		return

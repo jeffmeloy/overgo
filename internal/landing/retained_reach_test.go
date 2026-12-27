@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +60,7 @@ func stoodAt(t *testing.T, trunk processlock.Trunk, tree, judge string, keys ...
 //   - where git no longer holds the tree it stood at, it is judged from its own commit, neither credited nor run
 //   - a landing that finds its lane's passes current keeps the tree it judged as theirs, under this program's digest
 func TestRetainedAndExecutedReachAgree(t *testing.T) {
+	t.Parallel()
 	fixture := newLevelFixture(t)
 	root, git, trunk := fixture.root, fixture.git, trunkAt(t, fixture.root)
 	var keys []string
@@ -147,7 +147,6 @@ func TestRetainedAndExecutedReachAgree(t *testing.T) {
 	}
 
 	// A landing whose change reaches the web UI lane and leaves its browser test's pass current keeps where it stood.
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(os.Getenv("OVERGO_DATA_ROOT"), "overgodb-store"), 0o700))
 	ctx := withLanes(t.Context(), []lane{pageLane})
 	landed := newCheckedFixture(t, map[string]string{"internal/p/p.go": pageSource("base"), "internal/p/page_test.go": pageTest}, shippedCheck)
 	land := func(reference, answer string) string {

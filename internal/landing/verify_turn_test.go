@@ -13,6 +13,7 @@ import (
 // TestVerifyHoldsOneTurnForCUDAOnly checks the turn inherited by each test
 // process, including the host invocation after the CUDA check and a refusal.
 func TestVerifyHoldsOneTurnForCUDAOnly(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	name := testcheck.MachineName("verify-cuda")
 	ctx := atLaneTurn(t.Context(), name)

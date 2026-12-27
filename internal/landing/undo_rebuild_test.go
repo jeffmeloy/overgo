@@ -13,6 +13,7 @@ import (
 // clock says nothing however long the run builds before its first test binary starts; once the tests have begun it
 // says them at the bound and not before, once; and tests that end before the bound are never said.
 func TestAnUndoRunsRebuildIsNoWait(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const bound = time.Minute
 		var said atomic.Int32

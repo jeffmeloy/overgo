@@ -32,6 +32,7 @@ func noWait() {}
 // tests are then never beside one another, so the cell reads the model's time. A side that
 // finds the machine busy says so when it starts waiting, not when it stops.
 func TestATimedMeasurementAndALandingNeverRunTogether(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	first, waited, err := quietmachine.Await(ctx, quietTestMachine, false, noWait)
 	if err != nil || waited != 0 {

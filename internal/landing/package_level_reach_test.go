@@ -51,6 +51,7 @@ const (
 // toolchain's, owes every test whose binary links the package, and so does a file a build compiles beside its Go
 // (assembly), as its lane's package reach decides.
 func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
+	t.Parallel()
 	fixture := newLevelFixture(t)
 	root, base, key := fixture.root, fixture.base, fixture.key
 	for _, row := range levelRows() {
@@ -76,6 +77,41 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 				if got := reached.packages; !slices.Equal(got, row.lane) && len(got)+len(row.lane) > 0 {
 					t.Errorf("the gate's lane runs %v for the change (%s); want %v", got, reached.by, row.lane)
 				}
+			}
+		})
+	}
+}
+
+// Pause after setup so both checkouts have published the same key before
+// either judges its edits, even with -parallel=1.
+func TestParallelGateFixturesAreIsolated(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"edited", "failed"} {
+		t.Run(name, func(t *testing.T) {
+			f := newLevelFixture(t)
+			trunk := trunkAt(t, f.root)
+			key := f.key("internal/kernel", "TestVersion")
+			function := levelKernel + " Version"
+			if name == "edited" {
+				testcheck.WriteTextFile(t, f.root, levelKernel, strings.Replace(levelCode, "return 1", "return 2", 1))
+			} else {
+				result := testcheck.Must(plan.ReadTestResults(trunk))(t)[key]
+				result.Failed, result.Ended = true, time.Now()
+				testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: result}))
+				function = levelKernel + " Load"
+				reach := plan.ExecutedReach{Commit: f.base, Machine: plan.MachineIdentity(), Functions: []string{function}}
+				testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
+			}
+			t.Parallel()
+			result := testcheck.Must(plan.ReadTestResults(trunk))(t)[key]
+			reach := testcheck.Must(plan.ReadTestReach(trunk))(t)[key]
+			if result.Commit != f.base || result.Failed != (name == "failed") || !reach.Ran(function) {
+				t.Fatalf("fixture kept result %+v and reach %v", result, slices.Collect(reach.Functions()))
+			}
+			holds, _, err := ExecutionHolds(t.Context(), f.root)("", f.base, reach)
+			testcheck.NoError(t, err)
+			if holds != (name == "failed") {
+				t.Fatalf("version still holds = %t in %s", holds, name)
 			}
 		})
 	}
@@ -113,8 +149,6 @@ func (levelFixture) key(directory, test string) string {
 // newLevelFixture commits the fixture and keeps each of its tests' passes, and what each executed, at that commit.
 func newLevelFixture(t *testing.T) levelFixture {
 	t.Helper()
-	// Serial: the data root is set to one of the test's own.
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
@@ -258,7 +292,7 @@ func levelRows() []levelRow {
 // The test and the importer sort before the stub. Neither can depend on
 // git grep having already visited the package's non-test Go file.
 func TestAssemblyCallersBeforeTheStub(t *testing.T) {
-	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
+	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")

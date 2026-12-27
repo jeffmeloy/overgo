@@ -25,6 +25,7 @@ const preflightHolderHelperEnv = "OVERGO_PREFLIGHT_HOLDER_HELPER"
 // processcontrol.TurnsHeld (which excludes the caller's own PID) observes a
 // real cross-process holder deterministically.
 func TestPreflightHolderHelper(t *testing.T) {
+	// Serial: the holder process uses its standard streams to coordinate with its parent.
 	purpose := os.Getenv(preflightHolderHelperEnv)
 	if purpose == "" {
 		return

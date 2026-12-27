@@ -97,6 +97,7 @@ func auditLaneFailures(t *testing.T) {
 }
 
 func TestLaneFailureAudit(t *testing.T) {
+	t.Parallel()
 	const records = "loop: the cycle's lanes run at a, which closed a row\n" +
 		"run\tp\tTestA\npass\tp\t1s\n" +
 		"loop: the cycle's lanes run at b under the runner built at d\n" +

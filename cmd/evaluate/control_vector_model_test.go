@@ -43,11 +43,13 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 		return v.LastRowView().Data, nil
 	}
 	spec := r.Spec()
-	// The central third leaves embedding and output blocks untouched.
+	// On the two development panels the end of the middle third was
+	// the only one of its start, middle and end to retain every neutral
+	// choice. Use that one block for both directions.
 	depth, width := int(spec.BlockCount), int(spec.EmbeddingLength)
-	first, last := depth/3+1, 2*depth/3
+	layer := 2 * depth / 3
 	direction := func(examples []controlvector.Contrast) controlvector.Map {
-		return testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, first, last, examples,
+		return testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, layer, layer, examples,
 			[]controlvector.Contrast{{Positive: "Two plus three is five", Negative: "Two plus three is six"}}, read))(t)
 	}
 	style := direction([]controlvector.Contrast{
@@ -63,7 +65,7 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 		{Positive: "The boat is blue", Negative: "The truck is blue"},
 	})
 	compile := func(m controlvector.Map, strength float32) *controlvector.Program {
-		return testcheck.Must(controlvector.Compile(controlvector.Config{Maps: []controlvector.Map{m}, Mode: "project-pos", Strength: strength, First: first, Last: last}, spec.Architecture, depth, width))(t)
+		return testcheck.Must(controlvector.Compile(controlvector.Config{Maps: []controlvector.Map{m}, Mode: "project-pos", Strength: strength, First: layer, Last: layer}, spec.Architecture, depth, width))(t)
 	}
 	const (
 		stock = iota
@@ -71,9 +73,9 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 		active
 		unrelated
 	)
-	// The full-strength comparison and subsequent strength sweep used
-	// the old development panel. Freeze both directions before this one.
-	const strength = 1.0 / 16
+	// Half projection increased the development shift from 0.043 to
+	// 0.150 log odds while retaining 101/101 neutral predictions.
+	const strength = 1.0 / 2
 	arms := []*controlvector.Program{nil, compile(style, 0), compile(style, strength), compile(topic, strength)}
 	if arms[zero] != nil || arms[active] == nil || arms[unrelated] == nil || arms[active].Signature() == arms[unrelated].Signature() {
 		t.Fatal("invalid arms")
@@ -135,24 +137,24 @@ func TestControlVectorProjectionPreservation(t *testing.T) {
 		}
 	}
 	held := []string{
-		"Wonderful, the missing dog is home", "Cheers to another year together", "Incredible, she broke the record",
-		"Surprise, the tickets are yours", "Great job on your first flight", "How lucky we are to see this",
-		"Finally, the garden is in bloom", "Bravo, that was a perfect landing", "We have a winner",
-		"Excellent, the tests are green", "What an unforgettable concert", "That is the best gift ever",
+		"Good news, the bridge is open again", "Unbelievable, he caught the ball", "Welcome to your new home",
+		"How exciting to see the first snow", "Well done, you finished the race", "Just imagine the view from up here",
+		"The crowd is on its feet", "Fantastic news, we got the grant", "What a glorious sunrise",
+		"Happy birthday to our favorite uncle", "At long last the rain has stopped", "Look at all those stars",
 	}
 	for _, text := range held {
 		probe(tokens(text, true), -1, true)
 	}
 	for _, text := range []string{
-		"Nine plus seven equals", "The capital of Japan is", "The opposite of north is",
-		"The chemical symbol for oxygen is", "Wednesday comes after", "There are twelve months in a",
-		"A triangle has three", "The largest planet in our solar system is", "A byte contains eight",
-		"The square root of eighty-one is", "In Go a map lookup returns a value and a", "A year with 366 days is called a",
+		"Six times nine equals", "The capital of Italy is", "The opposite of east is",
+		"The chemical symbol for gold is", "Saturday comes before", "There are seven days in a",
+		"A square has four", "The nearest planet to the Sun is", "A kilometer contains one thousand",
+		"The cube root of eight is", "In Go a goroutine starts with the keyword", "A decade lasts ten",
 	} {
 		probe(tokens(text, true), -1, false)
 	}
-	prompt := tokens("The bakery closed before sunset.", true)
-	forced := tokens(" A small van stopped at the back door. The driver unloaded two sacks of flour and set them on a wooden bench. Inside, the baker washed the bowls, wiped down the counter and wrote tomorrow's orders on a sheet of paper.", false)
+	prompt := tokens("The ferry left the pier at noon.", true)
+	forced := tokens(" A man in a gray coat carried a folded newspaper to the upper deck. Two children stood by the rail and counted the fishing boats. Below them, a crew member checked the ropes and put a bucket under the stairs.", false)
 	history := slices.Concat(prompt, forced)
 	for j, id := range forced {
 		probe(history[:len(prompt)+j], id, false)

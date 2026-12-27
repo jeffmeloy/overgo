@@ -12,18 +12,6 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
-          "id": "calibration",
-          "title": "Require distinct scales and matched source clips before choosing an automatic RTX level.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestTheDefaultUpscaleLevelIsTheReadingsBest$'",
-          "files": [
-            "internal/latentvideo/upscale_reading.go",
-            "internal/latentvideo/upscale_reading_test.go",
-            "cmd/validate/upscale_reading.go",
-            "cmd/validate/upscale_reading_test.go"
-          ],
-          "rationale": "A repeated score at 2× could masquerade as a missing 4× result. Reject repeated level and scale pairs and inconsistent source counts before reuse. Preserve the existing 24-clip calibration and the separate matched delivery comparison."
-        },
-        {
           "id": "delivery",
           "title": "Compare lower resolution generation plus RTX finishing with native output, H3 refinement and Lanczos at matched delivery sizes.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDeliveryAtMatchedSize$'",

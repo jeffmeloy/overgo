@@ -54,5 +54,8 @@ func upscaleReadingDue(roots dataroot.Roots, runtime, machine string) string {
 	case reading.Machine != machine:
 		return "the upscale reading was read on another machine"
 	}
+	if _, err := reading.Default(); err != nil {
+		return err.Error()
+	}
 	return ""
 }

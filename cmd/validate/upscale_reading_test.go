@@ -90,6 +90,16 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	if level := latentvideo.UpscaleLevel("").Default(); level != "high" {
 		t.Fatalf("with the data root's reading scoring high best, a request naming no level runs at %q", level)
 	}
+	reading, found, err := latentvideo.ReadUpscaleReading(roots)
+	if err != nil || !found {
+		t.Fatalf("missing calibration: %v", err)
+	}
+	reading.Levels[1] = reading.Levels[0]
+	testcheck.NoError(t, jsonfile.Write(latentvideo.UpscaleReadingPath(roots), reading, 0o600))
+	if invalid := due("-reached"); !strings.Contains(invalid.Reason, "repeated reading") {
+		t.Fatalf("duplicate measurement retained credit: %+v", invalid)
+	}
+	read(cell.Consumed, plan.MachineIdentity())
 	var out bytes.Buffer
 	testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-root", repository, "-reached"}, &out))
 	var closing Plan

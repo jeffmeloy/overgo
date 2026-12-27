@@ -35,6 +35,31 @@ func TestTheDefaultUpscaleLevelIsTheReadingsBest(t *testing.T) {
 	if got := testcheck.Must(WriteUpscaleReading(roots, reading))(t); got != "high" {
 		t.Fatalf("the reading's default is %s, want high: 185 summed over both factors, ultra read at one", got)
 	}
+	// A second reading of ultra at 2× cannot stand in for its missing 4×
+	// result, even if it would otherwise give ultra the highest total.
+	for _, extra := range []LevelReading{
+		reading.Levels[len(reading.Levels)-1],
+		{Level: "ultra", Factor: 4, Clips: 1, VMAF: 100},
+		{Level: "ultra", Factor: 1, VMAF: 100},
+	} {
+		bad := reading
+		bad.Levels = append(bad.Levels, extra)
+		if got, err := WriteUpscaleReading(roots, bad); err == nil {
+			t.Fatalf("mismatched calibration %+v selected %s", extra, got)
+		}
+	}
+	named := reading
+	named.Levels = []LevelReading{{Level: "high", Factor: 2, Clips: 2, VMAF: 99}}
+	for _, names := range [][]string{{"a", "a"}, {"a"}, {"a", ""}} {
+		named.Clips = names
+		if got, err := named.Default(); err == nil {
+			t.Fatalf("calibration with sources %q selected %s", names, got)
+		}
+	}
+	named.Clips = []string{"a", "b"}
+	if got := testcheck.Must(named.Default())(t); got != "high" {
+		t.Fatalf("matched named clips selected %s", got)
+	}
 	testcheck.NoError(t, finish.Validate())
 	if stages := finish.levels(); UpscaleLevel("").Default() != "high" || len(stages) != 1 || stages[0].level != upscaleLevels["high"] {
 		t.Fatalf("with the reading kept a page shows %q and an upscale naming no level runs %+v, want high", UpscaleLevel("").Default(), stages)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
-	"slices"
+	"strings"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
@@ -74,23 +74,41 @@ type RepairReading struct {
 // mean VMAF summed over those factors is highest. A reading that names a level the effect has not, or reads none at
 // every factor, names no default.
 func (reading UpscaleReading) Default() (UpscaleLevel, error) {
-	var factors []int
+	sources := make(map[string]bool, len(reading.Clips))
+	for _, clip := range reading.Clips {
+		if strings.TrimSpace(clip) == "" || sources[clip] {
+			return "", fmt.Errorf("latent video: blank or repeated upscale source %q", clip)
+		}
+		sources[clip] = true
+	}
+	clips := len(sources)
+	if clips == 0 && len(reading.Levels) > 0 {
+		// Early readings kept only a count, or no count at all.
+		clips = reading.Levels[0].Clips
+	}
+	type coverage [largestUpscale + 1]bool
+	var factors coverage
+	read := map[UpscaleLevel]coverage{}
+	totals := map[UpscaleLevel]float64{}
 	for _, level := range reading.Levels {
 		if _, named := upscaleLevels[level.Level]; !named {
 			return "", fmt.Errorf("latent video: the upscale reading reads level %q, which the effect has not", level.Level)
 		}
-		if !slices.Contains(factors, level.Factor) {
-			factors = append(factors, level.Factor)
+		if level.Factor < smallestUpscale || level.Factor > largestUpscale || level.Clips != clips || clips < 0 {
+			return "", fmt.Errorf("latent video: invalid scale or unmatched clip count for %s at %d×", level.Level, level.Factor)
 		}
-	}
-	totals, read := map[UpscaleLevel]float64{}, map[UpscaleLevel]int{}
-	for _, level := range reading.Levels {
+		seen := read[level.Level]
+		if seen[level.Factor] {
+			return "", fmt.Errorf("latent video: repeated reading for %s at %d×", level.Level, level.Factor)
+		}
+		seen[level.Factor] = true
+		read[level.Level] = seen
+		factors[level.Factor] = true
 		totals[level.Level] += level.VMAF
-		read[level.Level]++
 	}
 	best, bestTotal := UpscaleLevel(""), 0.0
 	for _, level := range reading.Levels {
-		if read[level.Level] == len(factors) && (best == "" || totals[level.Level] > bestTotal) {
+		if read[level.Level] == factors && (best == "" || totals[level.Level] > bestTotal) {
 			best, bestTotal = level.Level, totals[level.Level]
 		}
 	}

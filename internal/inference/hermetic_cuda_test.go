@@ -4,11 +4,14 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"math"
 	"reflect"
 	"slices"
 	"testing"
 
+	"overgo/internal/controlvector"
+	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -349,6 +352,94 @@ func TestServedGraphTapsMatchTheHostPath(t *testing.T) {
 			}
 			if _, err := r.ExtractLayerInputs(ctx, ids, []int32{int32(last + 1)}); err == nil {
 				t.Fatal("accepted tap past output")
+			}
+		})
+	}
+}
+
+// A private request must not hide the prior allocation from prefill eviction
+// or a capacity retry. Keep the old owner in the test to check its release.
+func TestRequestStateRespectsDeviceCacheCapacity(t *testing.T) {
+	path := testutil.HermeticLlamaGGUF(t, hermeticContext)
+	cfg := controlvector.Config{Mode: "add", Strength: 1, First: 1, Last: 1, Maps: []controlvector.Map{{Model: "llama", Layers: 1, Width: 8, Mode: "add", Directions: map[int][]float32{1: {1, 0, 0, 0, 0, 0, 0, 0}}}}}
+	control := testcheck.Must(controlvector.Compile(cfg, "llama", 1, 8))(t)
+	for _, tc := range []struct {
+		name     string
+		slots    int
+		pressure bool
+	}{
+		{"evict", 1, false}, {"reclaim", 2, true}, {"reuse", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{PromptCacheEntries: tc.slots}))(t)
+			defer r.Close()
+			h := heldForTest(r)
+			opts := modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1, 4}, MaxNewTokens: 1, ContinueAfterEOG: true, CachePrompt: true}
+			_, _, err := r.Generate(t.Context(), "", opts)
+			testcheck.NoError(t, err)
+			old := h.promptCaches[0]
+			owner := old.Device
+			if owner == nil || owner.storage == nil {
+				t.Fatal("no resident prompt")
+			}
+			opts.Control = control
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			observed := false
+			opts.OnPromptEvaluated = func(p modelapi.PromptEvaluation) {
+				observed = true
+				if p.Cached != 0 || p.RequestState == "" || len(h.promptCaches) != tc.slots {
+					t.Errorf("wrong prompt or pool size: %+v, slots %d", p, len(h.promptCaches))
+				}
+				if tc.pressure {
+					yielded, err := h.yieldPromptCaches(h.promptCaches[0].Device)
+					if err != nil || !yielded {
+						t.Errorf("previous allocation cannot yield: %v", err)
+					}
+				}
+				if (owner.storage == nil) != (tc.slots == 1 || tc.pressure) {
+					t.Error("prior device storage outside pool budget")
+				}
+			}
+			opts.OnToken = func(modelapi.TokenEvent) error {
+				cancel()
+				return ctx.Err()
+			}
+			_, _, err = r.Generate(ctx, "", opts)
+			if !observed || !errors.Is(err, context.Canceled) || r.currentAdapterSignature() != old.AdapterSignature {
+				t.Fatalf("failed to restore request state: %v", err)
+			}
+			for _, entry := range h.promptCaches {
+				if entry.Device == nil || entry.Device.storage == nil {
+					t.Fatal("restored a freed cache")
+				}
+			}
+			if tc.slots == 2 && !tc.pressure && h.promptCaches[0] != old {
+				t.Fatal("cancellation displaced surviving entry")
+			}
+			opts.Control = nil
+			opts.OnToken = nil
+			cached := -1
+			opts.OnPromptEvaluated = func(p modelapi.PromptEvaluation) { cached = p.Cached }
+			_, _, err = r.Generate(t.Context(), "", opts)
+			testcheck.NoError(t, err)
+			if cached < 0 || (cached > 0) != (tc.slots == 2 && !tc.pressure) {
+				t.Fatalf("wrong post-cancellation reuse: %d", cached)
+			}
+			if tc.slots == 1 {
+				// Stop exactly at the prefill boundary, before the new cache
+				// can displace its predecessor by being stored.
+				pending := h.promptCaches[0].Device
+				r.loraAdapters = []loadedLoRA{{adapter: &model.LoRAAdapter{Path: "test"}, scale: 1}}
+				restore := testcheck.Must(h.bindRequestState(t.Context(), modelapi.GenerateOptions{
+					CachePrompt: true, LoRAConfigured: true, LoRA: []modelapi.LoRAScale{{ID: 0, Scale: 0.5}},
+				}))(t)
+				err = h.releaseEvictedPromptCaches()
+				restore(&err)
+				testcheck.NoError(t, err)
+				if pending.storage != nil || r.loraAdapters[0].scale != 1 {
+					t.Fatal("LoRA prefill kept the evicted device cache or changed the default scale")
+				}
 			}
 		})
 	}

@@ -73,27 +73,25 @@ func (r heldRunner) bindRequestState(ctx context.Context, options modelapi.Gener
 		r.control = c
 	}
 
-	// A cancelled private request must leave the last saved prompt intact,
-	// even in a one-entry pool. Keep its owner until generation returns.
-	var held *cachedPrompt
+	// Remember the prior entry without removing it. Device eviction and
+	// pressure relief must see every allocation during the private prefill.
+	var prior *cachedPrompt
 	if options.CachePrompt && len(r.promptCaches) > 0 && r.promptCaches[0] != nil && r.promptCaches[0].AdapterSignature != r.currentAdapterSignature() {
-		held = r.promptCaches[0]
-		r.promptCaches = slices.Delete(r.promptCaches, 0, 1)
+		prior = r.promptCaches[0]
 	}
 	return func(result *error) {
 		r.control = previous
 		for i, scale := range saved {
 			r.loraAdapters[i].scale = scale
 		}
-		if held != nil {
-			if *result != nil || len(r.promptCaches) == 0 || r.promptCaches[0] == nil || r.promptCaches[0].AdapterSignature == held.AdapterSignature {
-				r.promptCaches = slices.Insert(r.promptCaches, 0, held)
-			} else {
-				r.promptCaches = slices.Insert(r.promptCaches, 1, held)
-			}
-			if err := r.trimPromptPool(max(r.promptCacheCapacity, 1)); err != nil {
-				*result = errors.Join(*result, err)
-			}
+		if prior == nil || *result == nil {
+			return
+		}
+		if index := slices.Index(r.promptCaches, prior); index >= 0 {
+			r.promotePromptCache(index)
+		} else if prior.Cache != nil {
+			// A host snapshot survives eviction. Never resurrect released device storage.
+			*result = errors.Join(*result, r.storePromptCache(prior))
 		}
 	}, nil
 }

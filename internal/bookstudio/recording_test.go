@@ -89,6 +89,25 @@ func TestStudioSoundtrackSources(t *testing.T) {
 		return AudioSource{Parts: []artifact.ID{save(name+".mov", "-f", "lavfi", "-i", "aevalsrc="+expression+":s=48000:d=0.1", "-c:a", "pcm_f32le")}}
 	}
 	first := stereo("first", "0.5|0.25+if(eq(n\\,0)\\,0.375\\,0)")
+	// The channels of one microphone share a non-binary gain. Their
+	// float32 difference contains rounding noise even with an exact fit.
+	shared := "0.5*sin(n)|0.3535*sin(n)"
+	weighted := SpeakerGuide{StereoDifference: true, Background: &recipecontract.SampleSpan{End: 2400}}
+	for _, extra := range []string{"", "+if(eq(n\\,4799)\\,1/16384\\,0)"} {
+		piece := stereo("shared"+fmt.Sprint(len(extra)), shared+extra)
+		track := m.create(project(piece.Parts[0])).Soundtrack
+		guide, err := m.channelGuide(ctx, track, weighted)
+		if extra == "" {
+			if err == nil || !strings.Contains(err.Error(), "cancel") {
+				t.Fatalf("accepted a guide containing only rounding noise: %v", err)
+			}
+		} else {
+			testcheck.NoError(t, err)
+			if got := media.StoredPCM16(decode(guide[0].File).Samples[4799]); got != -1.0/32768 {
+				t.Fatalf("lost a one-unit PCM16 difference: %v", got)
+			}
+		}
+	}
 	last := stereo("last", "0.5|0.25+if(eq(n\\,4799)\\,0.375\\,0)")
 	balanced := project(first.Parts[0])
 	balanced.Production.Sources = []AudioSource{first, last}

@@ -70,7 +70,7 @@ type AudioPiece struct {
 	Offset      int         `json:"offset,omitzero"` // first source sample after conversion to the output rate
 	File        artifact.ID `json:"file"`
 	MonoSignal  string      `json:"mono_signal,omitzero" says:"Digest of mono samples with the first nonzero sample made positive for polarity-independent guide comparison."`
-	Silent      bool        `json:"silent,omitzero" says:"Every sample of this mono piece is zero."`
+	Silent      bool        `json:"silent,omitzero" says:"Every sample of this mono piece rounds to zero in PCM16."`
 	From        int         `json:"from"`
 	To          int         `json:"to"`
 	Peaks       []int       `json:"peaks,omitzero"`
@@ -323,6 +323,10 @@ func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifac
 	// One peak per output pixel, across channels so opposite phases never cancel.
 	piece.Peaks = make([]int, min(n, limitsNow().Width.count()))
 	var polarity float32
+	// A fitted stereo difference may leave only float rounding noise.
+	// Require a sample that survives the editor's PCM16 conversion.
+	// Keep both the guide and its identity at their original precision.
+	piece.Silent = channels == 1
 	for i, x := range audio.Samples {
 		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
 			return errors.New("the recording contains a non-finite sample")
@@ -339,12 +343,14 @@ func (st *Studio) appendWAV(ctx context.Context, track *Soundtrack, file artifac
 			if polarity == 0 {
 				polarity = float32(math.Copysign(1, float64(x)))
 			}
+			if piece.Silent && media.StoredPCM16(x) != 0 {
+				piece.Silent = false
+			}
 			audio.Samples[i] = x * polarity
 		}
 	}
 	if channels == 1 {
 		piece.MonoSignal = media.SamplesSHA256(audio.Samples)
-		piece.Silent = polarity == 0
 	}
 	// Published speech is an output. The video client needs a file even
 	// for a complete selection. Production keeps the original output ID.
@@ -576,7 +582,7 @@ func (st *Studio) channelGuide(ctx context.Context, track *Soundtrack, source Sp
 		}
 	}
 	if source.StereoDifference && !slices.ContainsFunc(guide.Mix, func(p AudioPiece) bool { return !p.Silent }) {
-		return nil, errors.New("the stereo channels cancel completely. Choose one channel or upload a guide")
+		return nil, errors.New("the stereo channels cancel to silence at 16-bit precision. Choose one channel or upload a guide")
 	}
 	return guide.Mix, nil
 }

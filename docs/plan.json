@@ -242,15 +242,6 @@
       "title": "Verify the shared editor across workflows and remove duplicate paths only after parity.",
       "steps": [
         {
-          "id": "access",
-          "title": "Keep the editor usable on narrow screens, with a keyboard and during long jobs.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioAccess$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "Collapse the library and inspector into drawers on small screens. Test keyboard selection, time entry, focus after updates, accessible status and non-color error labels. Verify zoom, reduced motion and review on phone and desktop widths. A refresh, tab change or progress event must preserve drafts, scrolling, active playback and the selected time."
-        },
-        {
           "id": "journey",
           "title": "Prove image to performance to edited movie as one recoverable project.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCrossMediaProject$'",
@@ -260,7 +251,6 @@
           ],
           "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control.",
           "depends_on": [
-            "studio-release/access",
             "studio-production/export",
             "studio-edits/replace"
           ]

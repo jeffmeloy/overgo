@@ -1180,17 +1180,30 @@ export const studio = (function () {
       panel.append(incoming, chosen.host, canvas.host, trouble, view, said);
       // Opening a shared URL only reads the source. Creating a project is an explicit edit.
       const { studioLibrary, studioSource } = await import("/studio_source.js");
-      let cutaway = "";
+      let cutaway = "", sourceView;
+      const narrow = matchMedia("(max-width: 1050px)");
+      const resume = () => sourceView?.resume();
+      const suspend = () => sourceView?.suspend();
+      overgo.whileActive(() => { resume(); return suspend; });
+      overgo.listen(window, "pagehide", suspend);
+      overgo.listen(window, "pageshow", resume);
+      overgo.listen(narrow, "change", () => sourceView?.layout(narrow.matches));
+      function clearSource() {
+        sourceView?.close();
+        sourceView = null;
+        incoming.replaceChildren();
+      }
+      overgo.onRelease(clearSource);
       const preview = overgo.read(incoming, async signal => {
         const requested = asset;
         if (!requested) return null;
         try { return await studioLibrary(overgo, requested, signal); }
         catch (err) { throw new Error("Cannot open " + requested + ". " + overgo.friendlyError(err)); }
       }, page => {
-        incoming.replaceChildren();
+        clearSource();
         if (!page) return;
         if (overgo.mediaKind(page.item.descriptor.media_type) === "image") canvas.show("", page.item.descriptor.id);
-        incoming.append(studioSource(overgo, page, {
+        sourceView = studioSource(overgo, page, {
           button, pick, models, media, formats, films: listing.films,
           async create(start, title, production, files) {
             start.disabled = true;
@@ -1205,11 +1218,12 @@ export const studio = (function () {
             start.disabled = false;
           },
           insert: (id, picture) => selectFilm(id, "", picture)
-        }));
+        });
+        sourceView.layout(narrow.matches);
+        incoming.append(sourceView.host);
       }, { loading: null });
       function selectFilm(id, source = "", picture = "") {
-        for (const player of incoming.querySelectorAll("audio,video")) player.pause();
-        incoming.replaceChildren();
+        clearSource();
         asset = source;
         cutaway = picture;
         open = id;
@@ -1227,7 +1241,10 @@ export const studio = (function () {
         if (!location.hash.startsWith("#bookstudio?")) return;
         const query = new URLSearchParams(location.hash.split("?")[1]);
         const source = query.get("asset") || "";
-        selectFilm(source ? "" : query.get("film") || "", source, query.get("picture") || "");
+        const project = source ? "" : query.get("film") || "";
+        const picture = query.get("picture") || "";
+        if (source === asset && project === open && picture === cutaway && (film || incoming.querySelector(".studio-source"))) return;
+        selectFilm(project, source, picture);
       }
       const listed = overgo.quiet(api.get("/v1/models", { signal: overgo.signal }), "the form offers no model that writes");
       const recipes = overgo.quiet(api.get("/generation/capabilities", { signal: overgo.signal }), "the form offers no model that draws or speaks");

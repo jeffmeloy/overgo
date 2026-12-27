@@ -565,7 +565,7 @@ func TestWebUIBrowserStudioOpenAsset(t *testing.T) {
 	link := `document.querySelector('#panel-artifacts a[href^="#bookstudio?asset="]')`
 	settle(link + `?.textContent === "Open in Studio"`)
 	check(`(() => { ` + link + `.click(); return true; })()`)
-	picture := `document.querySelector('#panel-bookstudio [aria-label="Studio source"] img')?.naturalWidth > 0`
+	picture := `document.querySelector('#panel-bookstudio [aria-label="Studio source"] .studio-stage img')?.naturalWidth > 0`
 	settle(picture)
 	testcheck.NoError(t, browser.Reload(ctx))
 	settle(picture)

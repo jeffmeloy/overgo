@@ -61,6 +61,9 @@ func trainE4B(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
+	if err := session.selectTokens(window); err != nil {
+		return err
+	}
 	loadStarted := time.Now()
 	model, err := e4btrain.LoadArtifact(ctx, *modelPath, window)
 	if err != nil {

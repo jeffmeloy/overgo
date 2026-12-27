@@ -81,6 +81,7 @@ func AudioTextProcessor(repository artifact.Repository, source *dataset.AudioPay
 		if err != nil {
 			return Example{}, err
 		}
+		example.Source = inspection.Signal.Source.Audio
 		example.Values = append(example.Values, Value{Role: RoleTarget, Modality: recipecontract.ModalityText, Encoding: EncodingUTF8, Data: []byte(pair.Target)})
 		return example, nil
 	}, nil

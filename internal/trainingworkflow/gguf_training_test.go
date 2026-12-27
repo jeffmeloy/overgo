@@ -12,6 +12,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -116,6 +117,7 @@ func TestTrainingLoadsGGUFWeights(t *testing.T) {
 	ctx := t.Context()
 	// The trained model registers against the store's architecture profiles.
 	recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)
+	trainingdatatest.File(t, roots.Store, datasetPath)
 	result := testcheck.Must(Execute(ctx, Request{
 		Repository: store, Recipe: recipeID, Observations: store,
 		ModelDirectory: modelPath, DatasetPath: datasetPath,

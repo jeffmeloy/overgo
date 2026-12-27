@@ -26,6 +26,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -103,6 +104,7 @@ func newRewardFixture(t *testing.T, rewards func(context.Context, trainingworkfl
 	testcheck.NoError(t, os.MkdirAll(roots.Datasets, 0o755))
 	testcheck.NoError(t, os.WriteFile(fixture.datasetPath, []byte(rows), 0o600))
 	fixture.dataset = testutil.ArtifactID(t, artifact.KindDataset, rows)
+	trainingdatatest.Source(t, store, fixture.dataset)
 	split := testutil.ArtifactID(t, artifact.KindDatasetShard, "all\x00"+rows)
 	profile := func(name string) artifact.ID {
 		return testutil.ArtifactID(t, artifact.KindProfile, "reward workspace "+name)

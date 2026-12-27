@@ -22,6 +22,7 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -97,6 +98,7 @@ func TestTheCaptionProjectorTrainsThroughTheNineB(t *testing.T) {
 	store, from, out := roots.Store, filepath.Join(roots.Checkpoints, "from.safetensors"), filepath.Join(roots.Checkpoints, "out")
 	capturePath := filepath.Join(roots.Datasets, "capture.samples.json")
 	testcheck.NoError(t, jsonfile.Write(capturePath, capture, 0o600))
+	trainingdatatest.File(t, roots.Store, capturePath)
 	start := rae.EncoderBridge{Weight: make([]float32, width*encoderWidth), Bias: make([]float32, width)}
 	for at := range start.Weight {
 		start.Weight[at] = float32(draws.NormFloat64() * scale)

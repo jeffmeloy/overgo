@@ -68,6 +68,7 @@ func trainSeq2Seq(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	// The run trains on at most one record per update; the loss the run is
 	// held to is the mean over exactly those records.
 	var pairs []seq2seq.TrainingPair
+	var items []trainingworkflow.TrainingItem
 	for line := range bytes.Lines(raw) {
 		if len(pairs) == *steps {
 			break
@@ -81,6 +82,13 @@ func trainSeq2Seq(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 		if err != nil {
 			return err
 		}
+		for _, value := range example.Values {
+			item, err := trainingworkflow.TextItem(id, string(value.Data))
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
+		}
 		pair, err := generator.TrainingPair(example)
 		if err != nil {
 			return err
@@ -89,6 +97,9 @@ func trainSeq2Seq(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	}
 	if len(pairs) == 0 {
 		return fmt.Errorf("%s: dataset %s holds no records", name, *datasetPath)
+	}
+	if _, err := session.authority.CheckInputs(items, nil); err != nil {
+		return err
 	}
 	var sequence int
 	for _, pair := range pairs {
@@ -113,6 +124,11 @@ func trainSeq2Seq(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 		parameters, len(pairs), config.BaseLearningRate, config.Momentum)
 	return boundedRun{name: name, plan: runPlan, session: session,
 		step: func(step int) (optimizer.ObservedStepResult, error) {
+			for _, item := range wrappedBatch(items, step, 2) {
+				if err := session.authority.ReadInput(item); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+			}
 			loss, err := trainer.Step(pairs[step%len(pairs)])
 			return optimizer.ObservedStepResult{
 				Loss: loss, Step: step + 1, LearningRate: config.LearningRate(step + 1), GradientL2: trainer.GradientL2(),

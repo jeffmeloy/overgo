@@ -230,6 +230,7 @@ func (run codecRun) observed(ctx context.Context, manifest string) (err error) {
 		return err
 	}
 	side := parts.collection.Side()
+	var items []trainingworkflow.TrainingItem
 	examples := make([]rae.BridgeExample, len(corpus.clips))
 	for index := range corpus.clips {
 		path, err := corpus.admitted(index)
@@ -244,11 +245,19 @@ func (run codecRun) observed(ctx context.Context, manifest string) (err error) {
 		if err != nil {
 			return err
 		}
+		read, err := frameItems(path, trainingworkflow.TrainingItem{Name: corpus.clips[index], Digest: fmt.Sprintf("%x", corpus.digests[index])}, picture, side)
+		if err != nil {
+			return err
+		}
+		items = append(items, read...)
 		tokens, err := pictureSourceTokens(parts.source, picture, side, parts.tokens, pictureDigest(picture)+codecTokenExtension)
 		if err != nil {
 			return err
 		}
 		examples[index] = rae.BridgeExample{SourceTokens: tokens, Picture: picture}
+	}
+	if _, err := session.authority.CheckInputs(items, nil); err != nil {
+		return err
 	}
 	plan, trainer, err := run.trainer(parts)
 	if err != nil {
@@ -257,6 +266,11 @@ func (run codecRun) observed(ctx context.Context, manifest string) (err error) {
 	config := plan.Optimizer()
 	return boundedRun{name: run.name, plan: plan, session: session,
 		step: func(step int) (optimizer.ObservedStepResult, error) {
+			for _, item := range wrappedBatch(items, step, run.batch*2) {
+				if err := session.authority.ReadInput(item); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+			}
 			loss, err := trainer.Step(ctx, wrappedBatch(examples, step, run.batch))
 			return optimizer.ObservedStepResult{
 				Loss: loss, Step: step + tensor.SingletonExtent, LearningRate: config.LearningRate(step + tensor.SingletonExtent), GradientL2: trainer.GradientL2(),
@@ -325,6 +339,11 @@ func (run codecRun) judged(ctx context.Context, alias string, recipeID artifact.
 				examples[index] = rae.BridgeExample{SourceTokens: tokens[example.Record], Picture: dtype.ConvertSlice[float32](example.Target)}
 			}
 			for step := range plan.Updates() {
+				for _, record := range wrappedBatch(shown, step, run.batch) {
+					if err := trainingworkflow.ReadObjective(ctx, record.Record); err != nil {
+						return trainingprogram.Checkpoint{}, err
+					}
+				}
 				batch := wrappedBatch(examples, step, run.batch)
 				if proof {
 					// A proof read no tokens before training: it reads them

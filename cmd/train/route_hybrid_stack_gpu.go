@@ -145,6 +145,9 @@ func trainHybridStack(ctx context.Context, flags *flag.FlagSet, args []string) (
 	if err != nil {
 		return err
 	}
+	if err := session.selectTokens(tokens); err != nil {
+		return err
+	}
 	fmt.Printf("artifact: %s\n", *modelPath)
 	fmt.Printf("objective tokens: case=%q ids=%v (%d prediction rows)\n", *caseName, tokens, len(tokens)-1)
 
@@ -219,6 +222,9 @@ func trainHybridStack(ctx context.Context, flags *flag.FlagSet, args []string) (
 		now := time.Now()
 		wall := now.Sub(previous)
 		previous = now
+		if err := session.readFixed(); err != nil {
+			return err
+		}
 		session.observer.SampleStep()
 		fmt.Printf("step %d/%d  loss=%.6f  wall=%s\n", step+1, plan.Updates(), loss, wall.Round(time.Millisecond))
 		if !checked.Finite64(loss) {

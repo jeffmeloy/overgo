@@ -25,6 +25,7 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/workflowrecipe"
 )
@@ -649,6 +650,7 @@ func trainingAuthority(t *testing.T, store *overgodb.Store, policyDirectory, ref
 	}
 	raw := testcheck.Must(os.ReadFile(datasetPath))(t)
 	dataset, _ := artifact.IdentifyBytes(artifact.KindDataset, raw)
+	trainingdatatest.Source(t, store, dataset)
 	split, _ := artifact.IdentifyBytes(artifact.KindDatasetShard, append([]byte("all\x00"), raw...))
 	processorName := "text-utf8"
 	var evaluators []artifact.ID

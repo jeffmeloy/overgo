@@ -24,6 +24,7 @@ import (
 	"overgo/internal/pytorchzip"
 	"overgo/internal/recipecontract"
 	"overgo/internal/sampling"
+	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -422,6 +423,8 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	}
 
 	var batches []latentvideo.DiTTrainBatch
+	var selected []trainingworkflow.TrainingItem
+	var sources [][]trainingworkflow.TrainingItem
 	if *vidgenRoot != "" {
 		// Real corpus batches: each clip is decoded, VAE-encoded into the
 		// normalized latent space, and conditioned on its own recorded
@@ -464,10 +467,28 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 		}
 		for clipIndex, clip := range clips {
 			clipStarted := time.Now()
+			raw, err := os.ReadFile(dataroot.ReadPath(clip.Path))
+			if err != nil {
+				return err
+			}
+			container := trainingworkflow.BytesItem(clip.Name, raw)
 			sourcePixels, err := latentvideo.DecodeClipSource(ctx, ffmpeg, clip.Path, sourceShape)
 			if err != nil {
 				return err
 			}
+			if err := checkClip(clip.Path, container); err != nil {
+				return err
+			}
+			video, err := trainingworkflow.MediaItem(clip.Name, trainingdata.Value{Modality: recipecontract.ModalityVideo, Shape: []int{sourceShape.Channels, sourceShape.Frames, sourceShape.Height, sourceShape.Width}, Encoding: trainingdata.EncodingFloat32LE, Data: tokenBytes(sourcePixels)})
+			if err != nil {
+				return err
+			}
+			caption, err := trainingworkflow.TextItem(clip.Name, clip.Caption)
+			if err != nil {
+				return err
+			}
+			start := len(selected)
+			selected = append(selected, container, video, caption)
 			x0, err := latentvideo.EncodeClipLatent(ctx, vaeCheckpoint, encoderGraph, sourcePlan, sourcePixels)
 			if err != nil {
 				return err
@@ -480,6 +501,8 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 			if err != nil {
 				return err
 			}
+			selected = append(selected, trainingworkflow.BytesItem(clip.Name, tokenBytes(text)))
+			sources = append(sources, selected[start:])
 			if clipTextDim != textDim {
 				return fmt.Errorf("train -route dit:clip %q text width %d != projection width %d", clip.Name, clipTextDim, textDim)
 			}
@@ -508,6 +531,15 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 			source = tileLatent(g3Latent, g3Shape, geometry.LatentFrames, geometry.LatentHeight, geometry.LatentWidth)
 		}
 		x0 := tileLatent(x0Seed, x0Shape, geometry.LatentFrames, geometry.LatentHeight, geometry.LatentWidth)
+		prompt, err := trainingworkflow.TextItem("conditioning", g1.Prompt)
+		if err != nil {
+			return err
+		}
+		selected = append(selected, prompt, trainingworkflow.BytesItem("latent", tokenBytes(x0)), trainingworkflow.BytesItem("text", tokenBytes(rawText)))
+		if source != nil {
+			selected = append(selected, trainingworkflow.BytesItem("source", tokenBytes(source)))
+		}
+		sources = append(sources, selected)
 		batch, err := mixBatch(x0, source, rawText, textTokens, *scheduleIndex, fixture.NoisePlan.Seed)
 		if err != nil {
 			return err
@@ -515,9 +547,25 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 		batches = append(batches, batch)
 	}
 
+	selection, err := session.authority.CheckSelection(ctx, store, selected, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("training selection=%s shared=0\n", selection)
+	for _, item := range selected {
+		fmt.Printf("input=%q sha256=%s\n", item.Name, item.Digest)
+	}
 	fmt.Printf("objective: flow-matching MSE over %d latent elements, %d batches\n", noiseElements, len(batches))
 	run := boundedRun{name: name, plan: plan, session: session,
-		step: func(step int) (optimizer.ObservedStepResult, error) { return trainer.Step(batches[step%len(batches)]) },
+		step: func(step int) (optimizer.ObservedStepResult, error) {
+			index := step % len(batches)
+			for _, input := range sources[index] {
+				if err := session.authority.ReadInput(input); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+			}
+			return trainer.Step(batches[index])
+		},
 		// The mean flow-matching MSE across every batch, so descent is judged on the whole conditioning set, not one clip.
 		loss: meanLoss(batches, trainer.Loss),
 	}

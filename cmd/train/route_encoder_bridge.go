@@ -26,8 +26,12 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
+	"overgo/internal/overgodb"
 	"overgo/internal/rae"
+	"overgo/internal/recipecontract"
 	"overgo/internal/tensor"
+	"overgo/internal/trainingdata"
+	"overgo/internal/trainingworkflow"
 	"overgo/internal/vitencoder"
 )
 
@@ -189,6 +193,30 @@ func signedUnit(unit []float32) []float32 {
 	return signed
 }
 
+// frameItems checks the container across decode and the pixels actually
+// supplied to the encoder. A second encoding can still be the same frame.
+func frameItems(path string, clip trainingworkflow.TrainingItem, picture []float32, side int) ([]trainingworkflow.TrainingItem, error) {
+	if err := checkClip(path, clip); err != nil {
+		return nil, err
+	}
+	frame, err := trainingworkflow.MediaItem(clip.Name, trainingdata.Value{Modality: recipecontract.ModalityImage, Encoding: trainingdata.EncodingFloat32LE, Shape: []int{3, side, side}, Data: tokenBytes(signedUnit(picture))})
+	if err != nil {
+		return nil, err
+	}
+	return []trainingworkflow.TrainingItem{clip, frame}, nil
+}
+
+func checkClip(path string, clip trainingworkflow.TrainingItem) error {
+	raw, err := os.ReadFile(dataroot.ReadPath(path))
+	if err != nil {
+		return err
+	}
+	if trainingworkflow.BytesItem(clip.Name, raw).Digest != clip.Digest {
+		return fmt.Errorf("training input: clip %s changed during decode", clip.Name)
+	}
+	return nil
+}
+
 // bridgeTokens computes one picture's two token grids.
 func bridgeTokens(ctx context.Context, pair *rae.Autoencoder, source *vitencoder.Encoder, picture []float32) (bridgeFrame, error) {
 	pixels, err := pair.EncoderInput(ctx, picture)
@@ -339,6 +367,7 @@ func trainEncoderBridge(ctx context.Context, flags *flag.FlagSet, args []string)
 		return fmt.Errorf("%s: the source encoder, the collection and the bridged pair sit beside each other", flags.Name())
 	}
 	held := map[string]bool{}
+	var excluded []trainingworkflow.TrainingItem
 	if *exclude != "" {
 		var suite evaluation.ReconstructionSuite
 		if err := jsonfile.DecodeStrict(dataroot.ReadPath(*exclude), &suite); err != nil {
@@ -346,6 +375,7 @@ func trainEncoderBridge(ctx context.Context, flags *flag.FlagSet, args []string)
 		}
 		for _, testCase := range suite.Cases {
 			held[testCase.Clip] = true
+			excluded = append(excluded, trainingworkflow.TrainingItem{Name: testCase.Clip, Digest: testCase.SHA256})
 		}
 	}
 	entries, err := os.ReadDir(dataroot.ReadPath(*clips))
@@ -384,11 +414,41 @@ func trainEncoderBridge(ctx context.Context, flags *flag.FlagSet, args []string)
 		return err
 	}
 	frames := make([]bridgeFrame, *fitFrames+*judgeFrames)
+	var fitItems, judgeItems []trainingworkflow.TrainingItem
 	for index := range frames {
-		if frames[index], err = clipBridgeFrame(ctx, pair, source, filepath.Join(*clips, names[index]), cacheDirectory); err != nil {
+		path := filepath.Join(*clips, names[index])
+		raw, err := os.ReadFile(dataroot.ReadPath(path))
+		if err != nil {
 			return err
 		}
+		clip := trainingworkflow.BytesItem(names[index], raw)
+		if frames[index], err = clipBridgeFrame(ctx, pair, source, path, cacheDirectory); err != nil {
+			return err
+		}
+		items, err := frameItems(path, clip, frames[index].picture, pair.Side())
+		if err != nil {
+			return err
+		}
+		items = append(items, trainingworkflow.BytesItem(names[index], tokenBytes(frames[index].source)), trainingworkflow.BytesItem(names[index], tokenBytes(frames[index].target)))
+		if index < *fitFrames {
+			fitItems = append(fitItems, items...)
+		} else {
+			judgeItems = append(judgeItems, items...)
+		}
 		fmt.Fprintf(os.Stderr, "  tokens %d/%d\n", index+tensor.SingletonExtent, len(frames))
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	selection, err := (trainingworkflow.SessionAuthority{}).CheckSelection(ctx, store, fitItems, append(judgeItems, excluded...))
+	if err != nil {
+		return err
 	}
 	_, _, sourceWidth := source.Shape()
 	targetWidth, _ := pair.Latent()
@@ -404,10 +464,14 @@ func trainEncoderBridge(ctx context.Context, flags *flag.FlagSet, args []string)
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		FitFrames   int                     `json:"fit_frames"`
-		FitResidual float64                 `json:"fit_residual"`
-		Rung        composition.AdapterRung `json:"rung"`
-		Judged      bridgeVerdict           `json:"judged"`
-		Out         string                  `json:"out"`
-	}{FitFrames: *fitFrames, FitResidual: fit.Residual, Rung: fit.Rung, Judged: verdict, Out: *out})
+		Selection   string                          `json:"selection"`
+		Fit         []trainingworkflow.TrainingItem `json:"fit_inputs"`
+		Judge       []trainingworkflow.TrainingItem `json:"judge_inputs"`
+		Shared      int                             `json:"shared"`
+		FitFrames   int                             `json:"fit_frames"`
+		FitResidual float64                         `json:"fit_residual"`
+		Rung        composition.AdapterRung         `json:"rung"`
+		Judged      bridgeVerdict                   `json:"judged"`
+		Out         string                          `json:"out"`
+	}{Selection: selection.String(), Fit: fitItems, Judge: judgeItems, FitFrames: *fitFrames, FitResidual: fit.Residual, Rung: fit.Rung, Judged: verdict, Out: *out})
 }

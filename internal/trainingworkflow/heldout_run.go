@@ -68,6 +68,7 @@ type HeldoutRun struct {
 // observation, the trained checkpoint, the view, plan, both reports and the
 // verdict.
 type HeldoutResult struct {
+	Shared                                                         int
 	Observation, Trained, View, Plan, Baseline, Candidate, Verdict artifact.ID
 	// Samples is the document of generations a sampled run published, and is
 	// zero for a run that did not sample.
@@ -89,6 +90,8 @@ type HeldoutResult struct {
 // stream a checkpoint records its position in; Heldout is the exact
 // evaluation inputs a held-out verdict binds.
 type ObjectiveData struct {
+	source, seal      artifact.ID
+	items             map[string][]TrainingItem
 	Examples          map[string]HeldoutExample
 	Training, Heldout artifact.ID
 	// Order is the training records as a seeded stream read them, the order
@@ -122,7 +125,7 @@ func RunHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun) (Hel
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	return runHeldout(ctx, store, run, modelID, objective, session.Program.Definition().ID)
+	return runHeldout(ctx, store, run, modelID, objective, session)
 }
 
 // resolveHeldoutAuthority resolves one model, objective alias and exact recipe before execution.
@@ -151,7 +154,8 @@ func resolveHeldoutAuthority(ctx context.Context, store *overgodb.Store, modelPa
 }
 
 // runHeldout uses authority fixed before model execution, without re-resolving a mutable alias.
-func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, modelID artifact.ID, objective trainingprogram.ObjectiveDocument, recipeID artifact.ID) (HeldoutResult, error) {
+func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, modelID artifact.ID, objective trainingprogram.ObjectiveDocument, session SessionAuthority) (HeldoutResult, error) {
+	recipeID := session.Program.Definition().ID
 	training, heldout, err := objectiveMemberships(ctx, store, objective)
 	if err != nil {
 		return HeldoutResult{}, err
@@ -172,6 +176,10 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 		}
 		cases = append(cases, evaluation.HeldoutCase{Record: record.ID, Values: example.Target, Label: example.Label, Answers: example.Answers})
 	}
+	shared, err := run.Data.checkInputs(session, trainingExamples, heldout)
+	if err != nil {
+		return HeldoutResult{}, err
+	}
 	plan, err := evaluation.CompileHeldoutPlan(objective, view, cases)
 	if err != nil {
 		return HeldoutResult{}, err
@@ -190,10 +198,13 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 		return HeldoutResult{}, err
 	}
 	observer.Phase(runrecord.PhaseLoad, run.Load)
-	trained, trainErr := run.Train(ctx, recipeID, trainingExamples)
+	trained, trainErr := run.Train(context.WithValue(ctx, objectiveReadKey{}, session.use), recipeID, trainingExamples)
 	// A cancelled run's outcome records too.
 	observation, err := observer.Finish(context.WithoutCancel(ctx), modelID, recipeID, trainErr, uint64(len(trainingExamples)))
 	if err := errors.Join(trainErr, err); err != nil {
+		return HeldoutResult{}, err
+	}
+	if err := session.RecordInputs(ctx, store, trained, nil); err != nil {
 		return HeldoutResult{}, err
 	}
 	if run.Proof {
@@ -213,7 +224,7 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	result.Reads = reads
+	result.Reads, result.Shared = reads, shared
 	return result, observer.Verify(ctx, recipeID, observation, trained.ID(), result.Verdict)
 }
 
@@ -293,7 +304,12 @@ func seededObjectiveExamples(ctx context.Context, reader artifact.Reader, object
 		return ObjectiveData{}, err
 	}
 	modalities := []recipecontract.Modality{modality}
-	data := ObjectiveData{Examples: map[string]HeldoutExample{}}
+	data := ObjectiveData{Examples: map[string]HeldoutExample{}, items: map[string][]TrainingItem{}, source: objective.Dataset}
+	if render, ok := ctx.Value(renderingKey{}).(rendering); ok && render.rendered == objective.Dataset {
+		for n, items := range render.items {
+			data.items[dataset.RecordID(objective.Dataset, dataset.InventoryAssetName, uint64(n))] = items
+		}
+	}
 	for _, membership := range []dataset.Membership{training, heldout} {
 		shuffled := seed != 0 && membership.ID == training.ID
 		authority := trainingdata.Authority{
@@ -318,6 +334,11 @@ func seededObjectiveExamples(ctx context.Context, reader artifact.Reader, object
 			return ObjectiveData{}, fmt.Errorf("training workflow: %s membership: %w", membership.Partition, errors.Join(err, closeErr))
 		}
 		for _, record := range read {
+			item, err := exampleItem(ctx, record)
+			if err != nil {
+				return ObjectiveData{}, err
+			}
+			data.items[record.ID] = append(data.items[record.ID], item)
 			if data.Examples[record.ID], err = decode(record); err != nil {
 				return ObjectiveData{}, fmt.Errorf("training workflow: record %s: %w", record.ID, err)
 			}
@@ -326,7 +347,8 @@ func seededObjectiveExamples(ctx context.Context, reader artifact.Reader, object
 			}
 		}
 	}
-	return data, nil
+	data.seal, err = data.binding()
+	return data, err
 }
 
 // membershipExamples is the training membership's examples in the order a

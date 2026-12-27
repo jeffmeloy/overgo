@@ -17,6 +17,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 )
 
 // The things that happen to a model's training recipes in a lifecycle.
@@ -305,6 +306,7 @@ func newRecipeLifecycle(t *testing.T) *recipeLifecycle {
 	modelPath := filepath.Join(roots.Models, "model.safetensors")
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("weights"), 0o600))
 	for index := range lifecycleRecipes {
+		trainingdatatest.Raw(t, lifecycle.directory, fmt.Appendf(nil, "the dataset of objective %d", index))
 		id := testcheck.Must(BootstrapRecipe(ctx, lifecycle.store, modelPath, fmt.Appendf(nil, "the dataset of objective %d", index), TokenContract))(t)
 		definition := testcheck.Must(recipe.RequireDefinition(ctx, lifecycle.store, id))(t)
 		lifecycle.recipes, lifecycle.model = append(lifecycle.recipes, definition), definition.Model

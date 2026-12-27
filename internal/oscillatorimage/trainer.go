@@ -59,16 +59,18 @@ type TrainStepResult struct {
 }
 
 type Trainer struct {
-	model     *Model
-	pack      *optimizer.TensorPack
-	grads     Grads
-	stepper   optimizer.Stepper
-	execution trainingprogram.Execution[trainingState]
-	config    optimizer.Config
-	step      int
-	rng       *rand.Rand
-	init      []float32
-	dImage    []float32
+	// BeforeSample can reject a procedural draw before the forward pass.
+	BeforeSample func(step int, phases []float32) error
+	model        *Model
+	pack         *optimizer.TensorPack
+	grads        Grads
+	stepper      optimizer.Stepper
+	execution    trainingprogram.Execution[trainingState]
+	config       optimizer.Config
+	step         int
+	rng          *rand.Rand
+	init         []float32
+	dImage       []float32
 }
 
 type trainingState struct {
@@ -196,22 +198,25 @@ func (m *Model) classTargetLoss(image []float32, dImage []float32) float64 {
 	return loss
 }
 
-// sampleInit fills uniform class phases.
-func (t *Trainer) sampleInit(dst []float32) {
-	for i := range dst {
-		dst[i] = float32((t.rng.Float64()*2 - 1) * math.Pi)
+// DrawPhases draws one procedural example in training order. The caller
+// can reuse the same buffer when checking a complete draw sequence.
+func (m *Model) DrawPhases(rng *rand.Rand, dst []float32) []float32 {
+	n := m.Cfg.NClasses * (len(m.Omega) + len(m.OmegaCond))
+	if cap(dst) < n {
+		dst = make([]float32, n)
 	}
+	dst = dst[:n]
+	for i := range dst {
+		dst[i] = float32((rng.Float64()*2 - 1) * math.Pi)
+	}
+	return dst
 }
 
 // Loss evaluates a fixed-seed objective.
 func (t *Trainer) Loss(seed int64) float64 {
 	m := t.model
 	classes := m.Cfg.NClasses
-	init := make([]float32, classes*(len(m.Omega)+len(m.OmegaCond)))
-	rng := rand.New(rand.NewSource(seed))
-	for i := range init {
-		init[i] = float32((rng.Float64()*2 - 1) * math.Pi)
-	}
+	init := m.DrawPhases(rand.New(rand.NewSource(seed)), nil)
 	image, _ := m.trainingForwardTrace(init, m.Drive, classes)
 	return m.classTargetLoss(image, nil)
 }
@@ -228,13 +233,12 @@ func (state *trainingState) forward() error {
 	t := state.trainer
 	m := t.model
 	classes := m.Cfg.NClasses
-	initSize := classes * (len(m.Omega) + len(m.OmegaCond))
-	if cap(t.init) < initSize {
-		t.init = make([]float32, initSize)
-	} else {
-		t.init = t.init[:initSize]
+	t.init = m.DrawPhases(t.rng, t.init)
+	if t.BeforeSample != nil {
+		if err := t.BeforeSample(t.step, t.init); err != nil {
+			return err
+		}
 	}
-	t.sampleInit(t.init)
 	image, trace := m.trainingForwardTrace(t.init, m.Drive, classes)
 	state.trace = trace
 	if cap(t.dImage) < len(image) {

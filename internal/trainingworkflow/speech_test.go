@@ -25,6 +25,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -70,6 +71,7 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 	testcheck.NoError(t, os.WriteFile(path, raw.Bytes(), 0o600))
 	asset := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, raw.Bytes()))(t)
 	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "latents", Artifact: asset, Records: 3}}))(t)
+	trainingdatatest.Source(t, store, version.ID)
 	training := testcheck.Must(dataset.NewMembership(version.ID, 9, "train", []dataset.Record{{ID: dataset.RecordID(version.ID, "latents", 0), Group: "one"}, {ID: dataset.RecordID(version.ID, "latents", 1), Group: "two"}}))(t)
 	heldout := testcheck.Must(dataset.NewMembership(version.ID, 9, "heldout", []dataset.Record{{ID: dataset.RecordID(version.ID, "latents", 2), Group: "three"}}))(t)
 	versionContent := testcheck.Must(version.Content())(t)

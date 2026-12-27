@@ -8,28 +8,6 @@
   },
   "items": [
     {
-      "id": "data-isolation",
-      "title": "Trace training inputs to permitted sources and reject overlap with scored cases on every route.",
-      "steps": [
-        {
-          "id": "trainer-overlap-gate",
-          "title": "Refuse untraceable, disallowed and overlapping training inputs before optimization on every route.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainerRefusesHeldOutOverlap$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestEveryTrainingRouteChecksInputUse$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestHeldoutRunTrainsOnlyOnTrainingRecords$'",
-          "files": [
-            "internal/trainingworkflow",
-            "cmd/train",
-            "internal/runrecord",
-            "internal/trainingdata",
-            "internal/dataset",
-            "internal/curation",
-            "cmd/loop",
-            "cmd/evaluate"
-          ],
-          "rationale": "Bind selected items and actual reads to fresh and resumed runs. Include objective checkpoint and resume IDs, raw paths, DiT clips and LibriSpeech. Enforce at ResolveSessionAuthority and cover encoder-bridge separately. Audit all routes with actual records, then require refusal before updates on missing proof, changed inputs, forbidden use or overlap. Report shared counts beside verdicts. Check clean, tampered and resumed inputs. No claims about pretraining."
-        }
-      ]
-    },
-    {
       "id": "data-measurement-inputs",
       "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
       "steps": [
@@ -1811,10 +1789,7 @@
             "internal/runrecord",
             "cmd/train"
           ],
-          "rationale": "Record base and candidate host phases first. Resolve from existing verdicts by model, objective, plan, ordered held inputs, scoring code, protocol and relevant seeds. Verify report identity, partial records, a changed key and bit-identical fresh versus reused answers. Preserve access and budget charges. Never reuse the candidate verdict. Measure actual host time saved.",
-          "depends_on": [
-            "data-isolation/trainer-overlap-gate"
-          ]
+          "rationale": "Record base and candidate host phases first. Resolve from existing verdicts by model, objective, plan, ordered held inputs, scoring code, protocol and relevant seeds. Verify report identity, partial records, a changed key and bit-identical fresh versus reused answers. Preserve access and budget charges. Never reuse the candidate verdict. Measure actual host time saved."
         },
         {
           "id": "powered-split-assigner",
@@ -1847,7 +1822,6 @@
           "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate.",
           "depends_on": [
             "training-prep/powered-split-assigner",
-            "data-isolation/trainer-overlap-gate",
             "measurement-coverage/retention"
           ]
         },
@@ -1861,10 +1835,7 @@
             "internal/trainingprogram",
             "cmd/train"
           ],
-          "rationale": "Probe variable-length host batches first. Use already encoded lengths, keep complete conversations and the 512-token limit and count skipped long examples. Check loss masks, boundaries, padding, token totals and exact replay across resume. Compare coverage and host cost at fixed tokens. Keep the existing default until matched evidence supports a change.",
-          "depends_on": [
-            "data-isolation/trainer-overlap-gate"
-          ]
+          "rationale": "Probe variable-length host batches first. Use already encoded lengths, keep complete conversations and the 512-token limit and count skipped long examples. Check loss masks, boundaries, padding, token totals and exact replay across resume. Compare coverage and host cost at fixed tokens. Keep the existing default until matched evidence supports a change."
         },
         {
           "id": "membership-permutation-check",
@@ -1888,10 +1859,7 @@
             "cmd/train",
             "cmd/evaluate"
           ],
-          "rationale": "On a random training-only sample from each new pool count mixed and uniform rewards, skipped groups and sampled tokens, wall and GPU seconds by group. Keep GRPO zero-update behavior on ties. Test all-tied, mixed and resumed samples, overlap refusal and exact reconciliation with the existing reward session. Use the same report before own-edit, research-rl and any reward-based adapter. Spend comes from the declared run budget.",
-          "depends_on": [
-            "data-isolation/trainer-overlap-gate"
-          ]
+          "rationale": "On a random training-only sample from each new pool count mixed and uniform rewards, skipped groups and sampled tokens, wall and GPU seconds by group. Keep GRPO zero-update behavior on ties. Test all-tied, mixed and resumed samples, overlap refusal and exact reconciliation with the existing reward session. Use the same report before own-edit, research-rl and any reward-based adapter. Spend comes from the declared run budget."
         },
         {
           "id": "reward-math",
@@ -1982,7 +1950,6 @@
           "depends_on": [
             "claims/lptune-savings",
             "measurement-coverage/retention",
-            "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
@@ -2003,7 +1970,6 @@
             "dory/parity",
             "claims/dory-loop-cost",
             "measurement-coverage/retention",
-            "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
@@ -2024,7 +1990,6 @@
             "after-wins/research-vision",
             "after-wins/research-long-audio",
             "measurement-coverage/retention",
-            "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
@@ -2046,7 +2011,6 @@
             "dory/loop-block",
             "claims/dory-loop-cost",
             "measurement-coverage/retention",
-            "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
@@ -2066,7 +2030,6 @@
           "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
           "depends_on": [
             "measurement-coverage/retention",
-            "data-isolation/trainer-overlap-gate",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report",

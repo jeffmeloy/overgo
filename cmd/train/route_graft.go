@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -107,11 +108,15 @@ func graftViability(ctx context.Context, flags *flag.FlagSet, args []string, out
 	if flags.NArg() != 0 || *targetDir == "" || *donorDir == "" || *tokensPath == "" || *recordStore == "" || *out == "" {
 		return errors.New("usage: train -route graft -target <dir> -donor <dir> -tokens <ids.json> -record <overgodb> -out <dir> [options]")
 	}
-	var tokens []int
-	if err := jsonfile.Decode(dataroot.ReadPath(*tokensPath), &tokens); err != nil {
+	raw, err := os.ReadFile(dataroot.ReadPath(*tokensPath))
+	if err != nil {
 		return err
 	}
-	if len(tokens) < graftWindows*(*window) {
+	var tokens []int
+	if err := json.Unmarshal(raw, &tokens); err != nil {
+		return err
+	}
+	if *window <= 0 || *window > len(tokens)/graftWindows {
 		return fmt.Errorf("need at least %d tokens for two train windows and one held-out window, got %d", graftWindows*(*window), len(tokens))
 	}
 	probeConfig := trainingworkflow.GraftConfig{
@@ -127,7 +132,7 @@ func graftViability(ctx context.Context, flags *flag.FlagSet, args []string, out
 		return err
 	}
 	defer func() { _ = store.Close() }()
-	session, err := bridgeSession(ctx, store, *targetDir, *tokensPath)
+	session, err := bridgeSession(ctx, store, raw, &probeConfig)
 	if err != nil {
 		return err
 	}
@@ -157,23 +162,24 @@ func graftViability(ctx context.Context, flags *flag.FlagSet, args []string, out
 	if result.Ship {
 		verdict = "SHIP"
 	}
-	fmt.Fprintf(output, "verdict: %s -- %s\n", verdict, result.Reason)
+	fmt.Fprintf(output, "verdict: %s -- %s shared=0\n", verdict, result.Reason)
 	fmt.Fprintln(output, "audit: host-reference execution; single corpus slice; verdict binds only this artifact pair, layer, and budget")
 	return nil
 }
 
 // bridgeSession binds the token recipe bootstrapped over the token stream for
 // the graft target, the session the trained bridges publish under.
-func bridgeSession(ctx context.Context, store *overgodb.Store, targetDir, tokensPath string) (routeSession, error) {
-	weights, err := trainingworkflow.IdentifyModelWeights(targetDir)
+func bridgeSession(ctx context.Context, store *overgodb.Store, raw []byte, config *trainingworkflow.GraftConfig) (routeSession, error) {
+	weights, err := trainingworkflow.IdentifyModelWeights(config.TargetDir)
 	if err != nil {
 		return routeSession{}, err
 	}
-	tokens, err := os.ReadFile(dataroot.ReadPath(tokensPath))
+	session, err := recipeSessionOver(ctx, store, weights, raw, trainingworkflow.TokenContract)
 	if err != nil {
 		return routeSession{}, err
 	}
-	return recipeSessionOver(ctx, store, weights, tokens, trainingworkflow.TokenContract)
+	return session, config.BindWindows(session.authority)
+
 }
 
 // publishBridges publishes each seed's trained bridge as a checkpoint in its
@@ -181,6 +187,7 @@ func bridgeSession(ctx context.Context, store *overgodb.Store, targetDir, tokens
 // the token stream each.
 func publishBridges(ctx context.Context, session routeSession, out string, outcomes []trainingworkflow.GraftSeedOutcome, steps int) error {
 	for _, outcome := range outcomes {
+		session.authority = outcome.Inputs
 		if err := session.publishPlanned(ctx, filepath.Join(out, fmt.Sprintf("seed-%d", outcome.Seed)), outcome.Bridge, steps); err != nil {
 			return err
 		}
@@ -264,11 +271,15 @@ func runSynthesize(
 	steps, window int, lrScale, momentum float64,
 	output io.Writer,
 ) error {
-	var tokens []int
-	if err := jsonfile.Decode(dataroot.ReadPath(tokensPath), &tokens); err != nil {
+	raw, err := os.ReadFile(dataroot.ReadPath(tokensPath))
+	if err != nil {
 		return err
 	}
-	if len(tokens) < graftWindows*window {
+	var tokens []int
+	if err := json.Unmarshal(raw, &tokens); err != nil {
+		return err
+	}
+	if window <= 0 || window > len(tokens)/graftWindows {
 		return fmt.Errorf("need at least %d tokens, got %d", graftWindows*window, len(tokens))
 	}
 	proposalID, err := artifact.ParseID(proposalText)
@@ -299,18 +310,19 @@ func runSynthesize(
 	if err != nil {
 		return err
 	}
-	session, err := bridgeSession(ctx, store, targetDir, tokensPath)
-	if err != nil {
-		return err
-	}
-	outcome, err := trainingworkflow.SynthesizeBridge(store, proposal, trainingworkflow.GraftConfig{
+	config := trainingworkflow.GraftConfig{
 		TargetDir: targetDir, DonorDir: donorDir,
 		GraftLayer: -1, DonorLayer: -1,
 		Seeds: graftSeeds, Steps: steps,
 		BaseLR: 0, LRScale: lrScale, Momentum: momentum,
 		Train:   [][]int{tokens[:window], tokens[window : graftTrainWindows*window]},
 		HeldOut: tokens[graftTrainWindows*window : graftWindows*window],
-	}, recipe.Decider{CodeCommit: revision, Derivation: deciderID})
+	}
+	session, err := bridgeSession(ctx, store, raw, &config)
+	if err != nil {
+		return err
+	}
+	outcome, err := trainingworkflow.SynthesizeBridge(store, proposal, config, recipe.Decider{CodeCommit: revision, Derivation: deciderID})
 	if err != nil {
 		return err
 	}

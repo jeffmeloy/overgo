@@ -50,11 +50,11 @@ func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
 	// Every series continues at level 5; the forecaster starts at 0 and
 	// training moves it to the mean target of what it is shown.
 	examples := map[string]HeldoutExample{}
-	for _, record := range slices.Concat(training.Records, heldout.Records) {
-		examples[record.ID] = HeldoutExample{Input: []float64{5, 5, 5}, Target: []float64{5, 5}}
+	for i, record := range slices.Concat(training.Records, heldout.Records) {
+		examples[record.ID] = HeldoutExample{Input: []float64{float64(i), 5, 5}, Target: []float64{5, 5}}
 	}
 	level := 0.0
-	data := ObjectiveData{Examples: examples, Training: derived(artifact.KindProfile, "training stream"), Heldout: derived(artifact.KindProfile, "held-out stream")}
+	data := fixtureSeriesData(t, source, examples, derived)
 	run := HeldoutRun{
 		Alias: alias, ModelPath: modelPath, Data: data, Host: true,
 		Train: func(_ context.Context, _ artifact.ID, shown []HeldoutExample) (trainingprogram.Checkpoint, error) {
@@ -154,15 +154,15 @@ func TestAnObjectiveRunChargesExposureBeforeItReads(t *testing.T) {
 	const alias = "objective.registered.forecast-charge"
 	modelPath, modelID := registerObjective(t, ctx, store, roots.Models, objective, alias)
 	examples := map[string]HeldoutExample{}
-	for _, record := range slices.Concat(training.Records, heldout.Records) {
-		examples[record.ID] = HeldoutExample{Input: []float64{5, 5, 5}, Target: []float64{5, 5}}
+	for i, record := range slices.Concat(training.Records, heldout.Records) {
+		examples[record.ID] = HeldoutExample{Input: []float64{float64(i), 5, 5}, Target: []float64{5, 5}}
 	}
 	level, trained := 0.0, false
 	candidate := func() trainingprogram.Checkpoint { return recordedCheckpoint(t, store, modelID, source, training.ID) }
 	var chargedAtRead []uint64
 	run := HeldoutRun{
 		Alias: alias, ModelPath: modelPath, Host: true,
-		Data: ObjectiveData{Examples: examples, Training: derived(artifact.KindProfile, "training stream"), Heldout: derived(artifact.KindProfile, "held-out stream")},
+		Data: fixtureSeriesData(t, source, examples, derived),
 		Train: func(context.Context, artifact.ID, []HeldoutExample) (trainingprogram.Checkpoint, error) {
 			level, trained = 5, true
 			return candidate(), nil
@@ -187,4 +187,15 @@ func TestAnObjectiveRunChargesExposureBeforeItReads(t *testing.T) {
 	if reads, err := evaluation.ChargeHeldoutRead(ctx, store, objective, heldout.ID, derived(artifact.KindCheckpoint, "a third candidate")); err != nil || reads != 3 {
 		t.Fatalf("a third candidate = %d, %v; want the third read of the set", reads, err)
 	}
+}
+
+// The stand-in series have distinct histories and the same target.
+func fixtureSeriesData(t *testing.T, source artifact.ID, examples map[string]HeldoutExample, derived func(artifact.Kind, string) artifact.ID) ObjectiveData {
+	t.Helper()
+	data := ObjectiveData{Examples: examples, Training: derived(artifact.KindProfile, "training stream"), Heldout: derived(artifact.KindProfile, "held-out stream"), source: source, items: map[string][]TrainingItem{}}
+	for id, example := range examples {
+		data.items[id] = []TrainingItem{testcheck.Must(ValueItem(id, example))(t)}
+	}
+	data.seal = testcheck.Must(data.binding())(t)
+	return data
 }

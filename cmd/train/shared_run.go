@@ -54,6 +54,11 @@ func (run boundedRun) trained(ctx context.Context) error {
 	if trained, declared := run.plan.Objective(), run.session.authority.Objective; trained != declared {
 		return fmt.Errorf("%s: the trainer steps %s, but the session's recipe declares %s; its checkpoint would name a program the run did not execute", run.name, trained, declared)
 	}
+	if run.session.scratch != nil {
+		if err := run.session.authority.CheckRaw(run.session.data); err != nil {
+			return err
+		}
+	}
 	started := time.Now()
 	if !run.session.opened.IsZero() {
 		run.session.recordLoad(time.Since(run.session.opened))
@@ -81,6 +86,9 @@ func (run boundedRun) descend(ctx context.Context) error {
 	started := time.Now()
 	for step := range run.plan.Updates() {
 		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := run.session.readFixed(); err != nil {
 			return err
 		}
 		stepStarted := time.Now()
@@ -160,6 +168,29 @@ type routeSession struct {
 	// resumed is the checkpoint the run continues, whose run plan starts from
 	// it rather than from the session's model.
 	resumed *trainingprogram.Checkpoint
+	// fixed holds only the sources a route reuses for every update.
+	fixed []trainingworkflow.TrainingItem
+}
+
+func (session *routeSession) selectTokens(tokens any) error {
+	item, err := trainingworkflow.ValueItem("tokens", tokens)
+	if err != nil {
+		return err
+	}
+	if _, err := session.authority.CheckInputs([]trainingworkflow.TrainingItem{item}, nil); err != nil {
+		return err
+	}
+	session.fixed = []trainingworkflow.TrainingItem{item}
+	return nil
+}
+
+func (session routeSession) readFixed() error {
+	for _, item := range session.fixed {
+		if err := session.authority.ReadInput(item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // generationContract is the contract of a trainer that steps kind from
@@ -207,6 +238,9 @@ func recipeSessionOver(ctx context.Context, store *overgodb.Store, weights strin
 	}
 	session, err := bindSession(ctx, store, recipeID)
 	if err != nil {
+		return routeSession{}, err
+	}
+	if err := session.authority.CheckRaw(data); err != nil {
 		return routeSession{}, err
 	}
 	session.weights, session.data = weights, data
@@ -453,6 +487,11 @@ func (session routeSession) publish(ctx context.Context, target string, program 
 		}
 		if candidate.Definition.ID.Valid() {
 			fmt.Printf("model=%s recipe=%s is listed; its one measurement follows this run\n", candidate.Inventory.Manifest.ID, candidate.Definition.ID)
+		}
+	}
+	if session.data != nil || session.scratch != nil {
+		if err := session.authority.RecordInputs(ctx, session.store, checkpoint, session.resumed); err != nil {
+			return trainingprogram.Checkpoint{}, err
 		}
 	}
 	if session.published != nil {

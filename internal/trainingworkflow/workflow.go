@@ -235,7 +235,7 @@ func admittedRun(ctx context.Context, request Request, observer *Observer, input
 		optimizerPlan: muonPlan, optimizerConfig: optimizerConfig,
 		inputDirectory: inputDirectory, model: model, encode: encode, raw: raw,
 		resumed: resumed, resumeStream: resumeStream, stepSample: observer.SampleStep,
-	}.run()
+	}.run(authority)
 	observer.Phase(runrecord.PhaseForwardBackward, time.Since(trainStarted))
 	return result, runErr
 }
@@ -272,7 +272,7 @@ type densePrepared struct {
 	cases   []producedCase
 }
 
-func (session denseSession) run() (Result, error) {
+func (session denseSession) run(inputs SessionAuthority) (Result, error) {
 	prepared, err := session.prepare()
 	if err != nil {
 		return Result{}, err
@@ -300,6 +300,9 @@ func (session denseSession) run() (Result, error) {
 			return Result{}, err
 		}
 	}
+	if err := inputs.checkDense(session.ctx, session.request.Repository, session.raw, prepared); err != nil {
+		return Result{}, err
+	}
 	result, state, err := session.execute(prepared, plan)
 	if err != nil {
 		return Result{}, err
@@ -320,8 +323,15 @@ func (session denseSession) run() (Result, error) {
 		err = RecordCheckpointDocument(session.ctx, session.request.Observations, result.Checkpoint)
 	default:
 		var candidate modelintake.Candidate
-		candidate, err = RecordCheckpoint(session.ctx, session.request.Observations, session.request.OutputDirectory, result.Checkpoint)
+		receipt, receiptErr := inputs.inputEvidence(result.Checkpoint, &session.resumed)
+		if receiptErr != nil {
+			return Result{}, receiptErr
+		}
+		candidate, err = recordCheckpoint(session.ctx, session.request.Observations, session.request.OutputDirectory, result.Checkpoint, &receipt)
 		result.Candidate = candidate.Definition.ID
+	}
+	if err == nil && session.request.Observations != nil && session.request.Proof {
+		err = inputs.RecordInputs(session.ctx, session.request.Observations, result.Checkpoint, &session.resumed)
 	}
 	return result, err
 }

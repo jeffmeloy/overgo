@@ -30,7 +30,18 @@ func TestDescendantBeatsParent(t *testing.T) {
 	profile := scratchmodeltest.Profile(t)
 	for index, seed := range []int64{17, 29, 43} {
 		construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: corpus.TrainingDocuments(), Seed: seed, Steps: steps}, profile))(t)
-		runs[index] = testcheck.Must(TrainSeed(corpus, construction, trainingprogram.BuiltinOptimizerPolicy(), steps))(t)
+		train := construction.Split().Train
+		reads := 0
+		runs[index] = testcheck.Must(TrainSeed(corpus, construction, trainingprogram.BuiltinOptimizerPolicy(), steps, func(doc string) error {
+			if doc != train[reads%len(train)] {
+				return fmt.Errorf("wrong controller document on read %d", reads)
+			}
+			reads++
+			return nil
+		}))(t)
+		if reads != steps {
+			t.Fatalf("%d controller reads for %d steps", reads, steps)
+		}
 		t.Logf("seed %d: loss %.6f -> %.6f; action %.3f -> %.3f; modality %.3f -> %.3f",
 			seed, runs[index].Evidence.Initial.Loss, runs[index].Evidence.Final.Loss,
 			runs[index].Evidence.Initial.ActionAccuracy, runs[index].Evidence.Final.ActionAccuracy,

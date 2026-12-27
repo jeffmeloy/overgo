@@ -73,6 +73,9 @@ func trainAdapter(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	if err != nil {
 		return err
 	}
+	if err := session.selectTokens(ids); err != nil {
+		return err
+	}
 	input, target, err := trainingdata.AdjacentTokenRows(ids)
 	if err != nil {
 		return err
@@ -117,6 +120,9 @@ func trainAdapter(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	runErr := func() error {
 		for index := range result.Losses {
 			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := session.readFixed(); err != nil {
 				return err
 			}
 			loss, err := trained.Step(worker, example)

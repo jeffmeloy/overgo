@@ -58,7 +58,7 @@ type SeedRun struct {
 // documents derive for one seed, for steps updates on the device, one
 // training document of its split per update in order, and judges it on the
 // corpus's held-out records before and after.
-func TrainSeed(corpus Corpus, construction scratchmodel.Construction, policy trainingprogram.OptimizerPolicy, steps int) (SeedRun, error) {
+func TrainSeed(corpus Corpus, construction scratchmodel.Construction, policy trainingprogram.OptimizerPolicy, steps int, read func(string) error) (SeedRun, error) {
 	started := processmeasure.NewStopwatch()
 	if steps <= 0 {
 		return SeedRun{}, errors.New("controller training: steps must be positive")
@@ -89,7 +89,11 @@ func TrainSeed(corpus Corpus, construction scratchmodel.Construction, policy tra
 	}
 	train := construction.Split().Train
 	for step := 1; step <= steps; step++ {
-		tokens, tokenErr := construction.Tokens(train[(step-1)%len(train)])
+		doc := train[(step-1)%len(train)]
+		if err := read(doc); err != nil {
+			return SeedRun{}, err
+		}
+		tokens, tokenErr := construction.Tokens(doc)
 		if tokenErr != nil {
 			return SeedRun{}, tokenErr
 		}

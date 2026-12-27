@@ -24,7 +24,7 @@ func ValidSourceUse(use string) bool { return use == UseTrain || use == UseEval 
 type CatalogSource struct {
 	Name               string      `json:"name"`
 	Dataset            artifact.ID `json:"dataset"`
-	Inventory          artifact.ID `json:"inventory"`
+	Inventory          artifact.ID `json:"inventory,omitzero"`
 	Source             string      `json:"source"`
 	Terms              string      `json:"terms"`
 	Use                string      `json:"use"`
@@ -229,5 +229,55 @@ func (s *SourceAudit) inspectFiles(ctx context.Context, row CatalogCoverageEntry
 		}
 	}
 	s.Files.Missing = len(pending)
+	return nil
+}
+
+// CheckTrainingUse requires an explicit grant for the exact dataset. For
+// registered sources the grant must also name the active inventory and alias.
+// A raw file is identified directly by its bytes and has no inventory.
+// A prohibition on any alias applies to the whole version.
+func CheckTrainingUse(ctx context.Context, reader artifact.Reader, source artifact.ID, claims []CatalogSource) error {
+	catalog, _, err := ResolveCatalog(ctx, reader)
+	if err != nil {
+		return err
+	}
+	bindings := map[string]CatalogEntry{}
+	for _, entry := range catalog.Catalog {
+		if entry.Dataset == source {
+			bindings[entry.Name] = entry
+		}
+	}
+	found := false
+	for _, claim := range claims {
+		if claim.Dataset != source {
+			continue
+		}
+		if !ValidName(claim.Name) || !knownFact(claim.Source) || !knownFact(claim.Terms) || claim.Use != UseTrain || !claim.TrainingPermitted || claim.TrainingProhibited || prohibitedTerms(claim.Terms) {
+			return fmt.Errorf("training input: %s lacks permission for %s", claim.Name, source)
+		}
+		if len(bindings) > 0 || claim.Inventory.Valid() {
+			target, ok, err := reader.ResolveAlias(ctx, registeredAlias(claim.Name))
+			if err != nil {
+				return err
+			}
+			entry := bindings[claim.Name]
+			if !ok || target != source || !claim.Inventory.Valid() || entry.Inventory != claim.Inventory {
+				return fmt.Errorf("training input: %s differs from its registered dataset or inventory", claim.Name)
+			}
+			inventory, status, detail := validateCatalogEntry(ctx, reader, entry)
+			if status != CatalogEntryPublished || len(inventory.Files) == 0 {
+				return fmt.Errorf("training input: %s lacks a published inventory: %s", claim.Name, detail)
+			}
+			for _, file := range inventory.Files {
+				if !artifact.ValidHexDigest(file.Digest) {
+					return fmt.Errorf("training input: %s is not pinned by its inventory", file.Path)
+				}
+			}
+		}
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("training input: missing permission for %s", source)
+	}
 	return nil
 }

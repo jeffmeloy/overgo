@@ -204,6 +204,9 @@ func (t storedTensor) ReadAt(data []byte, offset int64) (int, error) {
 // which lists it (publishTrainedModel), and returns it; any other
 // checkpoint of trained tensors returns no candidate.
 func RecordCheckpoint(ctx context.Context, store artifact.Repository, directory string, checkpoint trainingprogram.Checkpoint) (modelintake.Candidate, error) {
+	return recordCheckpoint(ctx, store, directory, checkpoint, nil)
+}
+func recordCheckpoint(ctx context.Context, store artifact.Repository, directory string, checkpoint trainingprogram.Checkpoint, inputs *artifact.Content) (modelintake.Candidate, error) {
 	directory, err := filepath.Abs(directory)
 	if err != nil {
 		return modelintake.Candidate{}, err
@@ -211,6 +214,10 @@ func RecordCheckpoint(ctx context.Context, store artifact.Repository, directory 
 	batch, err := checkpoint.Batch("training/evidence/checkpoint/"+checkpoint.ID().String()+"/"+directory, directory)
 	if err != nil {
 		return modelintake.Candidate{}, err
+	}
+	if inputs != nil {
+		batch.Contents = append(batch.Contents, *inputs)
+		batch.Lineage = append(batch.Lineage, artifact.Lineage{Child: inputs.Descriptor.ID, Parent: checkpoint.ID(), Relation: artifact.RelationDependsOn})
 	}
 	if err := publishWithParents(ctx, store, batch); err != nil {
 		return modelintake.Candidate{}, err

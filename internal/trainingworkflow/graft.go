@@ -51,6 +51,28 @@ type GraftConfig struct {
 	Momentum float64
 	Train    [][]int
 	HeldOut  []int
+	inputs   SessionAuthority
+}
+
+// BindWindows checks the actual token slices before any seed trains.
+func (config *GraftConfig) BindWindows(authority SessionAuthority) error {
+	var items []TrainingItem
+	for i, window := range config.Train {
+		item, err := ValueItem(fmt.Sprintf("window-%d", i), window)
+		if err != nil {
+			return err
+		}
+		items = append(items, item)
+	}
+	held, err := ValueItem("held out", config.HeldOut)
+	if err != nil {
+		return err
+	}
+	if _, err = authority.CheckInputs(items, []TrainingItem{held}); err != nil {
+		return err
+	}
+	config.inputs = authority
+	return nil
 }
 
 // GraftSeedOutcome is one seed's bridge training and held-out loss.
@@ -61,6 +83,7 @@ type GraftSeedOutcome struct {
 	// Bridge is the seed's trained bridge, whose weights and optimizer
 	// state a checkpoint publishes.
 	Bridge *densecausal.Graft
+	Inputs SessionAuthority `json:"-"`
 }
 
 // GraftResult is a viability run's verdict and the identities it binds.
@@ -210,6 +233,9 @@ func runGraftViability(config GraftConfig, targetID, donorID artifact.ID) (resul
 		DonorContract: donor.contract, DonorTensor: donor.gateName, GraftLayer: graftLayer, Baseline: baseline,
 	}
 	worst := math.Inf(-1)
+	if config.inputs.use == nil {
+		return GraftResult{}, errors.New("graft: missing training window admission")
+	}
 	for _, seed := range config.Seeds {
 		graft, err := densecausal.NewGraft(
 			target, graftLayer,
@@ -218,7 +244,18 @@ func runGraftViability(config GraftConfig, targetID, donorID artifact.ID) (resul
 		if err != nil {
 			return GraftResult{}, err
 		}
-		losses, err := target.TrainBridge(graft, config.Train, config.BaseLR, config.Momentum, config.Steps)
+		// Share the admitted windows, but each seed has its own cursor and reads.
+		inputs := config.inputs
+		use := *inputs.use
+		use.reads = nil
+		inputs.use = &use
+		losses, err := target.TrainBridge(graft, config.Train, config.BaseLR, config.Momentum, config.Steps, func(index int, window []int) error {
+			item, err := ValueItem(fmt.Sprintf("window-%d", index), window)
+			if err != nil {
+				return err
+			}
+			return inputs.ReadInput(item)
+		})
 		if err != nil {
 			return GraftResult{}, fmt.Errorf("graft: seed %d: %w", seed, err)
 		}
@@ -229,7 +266,7 @@ func runGraftViability(config GraftConfig, targetID, donorID artifact.ID) (resul
 		if math.IsNaN(heldOut) || math.IsInf(heldOut, 0) {
 			return GraftResult{}, fmt.Errorf("graft: seed %d held-out loss is non-finite", seed)
 		}
-		result.Outcomes = append(result.Outcomes, GraftSeedOutcome{Seed: seed, TrainLosses: losses, HeldOut: heldOut, Bridge: graft})
+		result.Outcomes = append(result.Outcomes, GraftSeedOutcome{Seed: seed, TrainLosses: losses, HeldOut: heldOut, Bridge: graft, Inputs: inputs})
 		worst = max(worst, heldOut)
 	}
 	result.WorstHeldOut = worst

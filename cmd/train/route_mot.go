@@ -19,6 +19,7 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 	"overgo/internal/trainingprogram"
+	"overgo/internal/trainingworkflow"
 )
 
 // The image grid's axes, in the order the vision golden records them.
@@ -135,6 +136,22 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	}
 	blockLast, err := vg.VisionTensors["block_last"].Load(*fixturesDir, vg.BlockLastAsset)
 	if err != nil {
+		return err
+	}
+	prompt, err := trainingworkflow.ValueItem("prompt", fg.InputIDs)
+	if err != nil {
+		return err
+	}
+	maskItem, err := trainingworkflow.ValueItem("mask", fg.PrefillTensors.InputImageMaskPositions)
+	if err != nil {
+		return err
+	}
+	vision, err := trainingworkflow.ValueItem("vision", blockLast)
+	if err != nil {
+		return err
+	}
+	session.fixed = []trainingworkflow.TrainingItem{prompt, maskItem, vision}
+	if _, err := session.authority.CheckSelection(ctx, store, session.fixed, nil); err != nil {
 		return err
 	}
 	merger, err := patchtower.LoadMergerWeights(src, spec)

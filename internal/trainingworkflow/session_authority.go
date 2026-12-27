@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/trainingprogram"
@@ -13,6 +14,7 @@ import (
 
 // SessionAuthority binds recipe topology and optimizer policy.
 type SessionAuthority struct {
+	use       *inputUse
 	Program   recipe.Program
 	Objective trainingprogram.ObjectiveKind
 	Optimizer trainingprogram.OptimizerPolicy
@@ -64,12 +66,19 @@ func ResolveSessionAuthority(ctx context.Context, repository artifact.Reader, mo
 	// objective dependency FAILS CLOSED -- a recipe that declares an
 	// objective it cannot produce is refused, never silently downgraded
 	// to module-chain inference.
+	var source artifact.ID
 	if objectiveID, bound := program.Definition().PrimaryDependency(recipe.DependencyObjective); bound {
 		document, loadErr := trainingprogram.LoadObjective(ctx, repository, objectiveID)
 		if loadErr != nil {
 			return SessionAuthority{}, fmt.Errorf("training workflow: recipe objective %s: %w", objectiveID, loadErr)
 		}
 		objective, err = document.Kind, nil
+		source = document.Dataset
+		if membership, found, err := dataset.LoadMembership(ctx, repository, document.Split); err != nil {
+			return SessionAuthority{}, err
+		} else if found && (membership.Source != source || membership.Partition != dataset.UseTrain) {
+			return SessionAuthority{}, fmt.Errorf("training input: %s is not the training membership of %s", document.Split, source)
+		}
 	}
 	if err != nil {
 		return SessionAuthority{}, err
@@ -78,5 +87,9 @@ func ResolveSessionAuthority(ctx context.Context, repository artifact.Reader, mo
 	if err != nil {
 		return SessionAuthority{}, err
 	}
-	return SessionAuthority{Program: program, Objective: objective, Optimizer: policy}, nil
+	use, err := loadInputUse(ctx, repository, source)
+	if err != nil {
+		return SessionAuthority{}, err
+	}
+	return SessionAuthority{use: use, Program: program, Objective: objective, Optimizer: policy}, nil
 }

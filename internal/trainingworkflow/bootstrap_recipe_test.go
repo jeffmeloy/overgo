@@ -20,6 +20,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -99,6 +100,7 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(datasetPath, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 	ctx := t.Context()
 	recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)
+	trainingdatatest.File(t, roots.Store, datasetPath)
 	modelID := testcheck.Must(identifyModel(modelPath))(t)
 	status := func() recipe.Status {
 		t.Helper()

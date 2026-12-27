@@ -68,9 +68,13 @@ type Value struct {
 
 // Example preserves source identity across processing and batching.
 type Example struct {
-	ID     string
-	Group  string
-	Values []Value
+	// Source identifies a separately addressed recording. SourceRecord
+	// distinguishes samples of a shared latent producer.
+	Source       artifact.ID `json:",omitzero"`
+	SourceRecord string      `json:",omitempty"`
+	ID           string
+	Group        string
+	Values       []Value
 }
 
 // Processor converts one raw record. Binding supplies its profile identity.

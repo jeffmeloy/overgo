@@ -17,6 +17,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -151,6 +152,7 @@ func registerTableSplit(t *testing.T, ctx context.Context, store *overgodb.Store
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("table-%04d.json", table)), data, 0o600))
 	}
 	source, training := registerSplit(t, ctx, store, "tables", corpus, len(tables), groups)
+	trainingdatatest.Source(t, store, source)
 	return registerTableObjective(t, ctx, store, root, source, training, metric)
 }
 

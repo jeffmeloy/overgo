@@ -251,6 +251,9 @@ func trainTable(ctx context.Context, trainer *tabularicl.Trainer, requests map[s
 		}
 		index := step % len(shown)
 		record := shown[index].Record
+		if err := trainingworkflow.ReadObjective(ctx, record); err != nil {
+			return err
+		}
 		var result tabularicl.TrainStepResult
 		var err error
 		if index+len(shown) < updates {

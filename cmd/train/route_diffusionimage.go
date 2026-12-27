@@ -45,7 +45,7 @@ func trainDiffusionImage(ctx context.Context, flags *flag.FlagSet, args []string
 	if *model == "" || *manifest == "" || *out == "" || *steps <= 0 {
 		return fmt.Errorf("%s: model, images, out, and positive steps required", name)
 	}
-	batch, err := manifestImages(*manifest)
+	batch, identity, err := manifestImages(*manifest)
 	if err != nil {
 		return err
 	}
@@ -60,12 +60,23 @@ func trainDiffusionImage(ctx context.Context, flags *flag.FlagSet, args []string
 	}
 	defer store.Close()
 	// The trainer steps flow matching from the manifest's images to images.
-	session, err := openSessionAs(ctx, store, weights, *manifest,
+	session, err := openSessionOver(ctx, store, weights, identity,
 		generationContract(trainingprogram.ObjectiveFlowMatching, recipecontract.ModalityImage, recipecontract.ModalityImage, trainingprogram.MetricImagePSNRUnit))
 	if err != nil {
 		return err
 	}
 	defer session.settle(ctx, &err)
+	var items []trainingworkflow.TrainingItem
+	for _, example := range batch.Examples {
+		item, err := trainingworkflow.MediaItem(example.ID, example.Values[0])
+		if err != nil {
+			return err
+		}
+		items = append(items, item)
+	}
+	if _, err := session.authority.CheckInputs(items, nil); err != nil {
+		return err
+	}
 	loaded, err := diffusionimage.Load(directory)
 	if err != nil {
 		return err
@@ -95,6 +106,11 @@ func trainDiffusionImage(ctx context.Context, flags *flag.FlagSet, args []string
 	}
 	return boundedRun{name: name, plan: plan, session: session,
 		step: func(step int) (optimizer.ObservedStepResult, error) {
+			for _, item := range items {
+				if err := session.authority.ReadInput(item); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+			}
 			loss, err := mean(trainer.TrainOTBatch(batch, otSigmaMin, seed))
 			return optimizer.ObservedStepResult{
 				Loss: loss, Step: step + 1, LearningRate: config.LearningRate(step + 1), GradientL2: trainer.GradientL2(),
@@ -110,13 +126,14 @@ func trainDiffusionImage(ctx context.Context, flags *flag.FlagSet, args []string
 
 // manifestImages reads the images a manifest names, one per line relative to
 // the manifest, as one batch of image targets.
-func manifestImages(manifest string) (trainingdata.Batch, error) {
+func manifestImages(manifest string) (trainingdata.Batch, []byte, error) {
 	raw, err := os.ReadFile(dataroot.ReadPath(manifest))
 	if err != nil {
-		return trainingdata.Batch{}, err
+		return trainingdata.Batch{}, nil, err
 	}
 	process := trainingdata.ImageProcessor(trainingdata.RoleTarget)
 	var batch trainingdata.Batch
+	var files [][]byte
 	for line := range bytes.Lines(raw) {
 		name := string(bytes.TrimSpace(line))
 		if name == "" {
@@ -124,16 +141,17 @@ func manifestImages(manifest string) (trainingdata.Batch, error) {
 		}
 		data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(filepath.Dir(manifest), name)))
 		if err != nil {
-			return trainingdata.Batch{}, err
+			return trainingdata.Batch{}, nil, err
 		}
 		example, err := process(context.Background(), trainingdata.RawRecord{ID: name, Group: name, Data: data})
 		if err != nil {
-			return trainingdata.Batch{}, fmt.Errorf("image %s: %w", name, err)
+			return trainingdata.Batch{}, nil, fmt.Errorf("image %s: %w", name, err)
 		}
+		files = append(files, data)
 		batch.Examples = append(batch.Examples, example)
 	}
 	if len(batch.Examples) == 0 {
-		return trainingdata.Batch{}, fmt.Errorf("manifest %s names no images", manifest)
+		return trainingdata.Batch{}, nil, fmt.Errorf("manifest %s names no images", manifest)
 	}
-	return batch, nil
+	return batch, trainingworkflow.MediaIdentity(raw, files), nil
 }

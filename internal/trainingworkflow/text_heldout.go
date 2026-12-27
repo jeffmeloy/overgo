@@ -321,6 +321,25 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 				}
 			}
 			first := resumed.done
+			session.use.previous, session.use.resume = resumed.checkpoint, resumed.resume
+			windows := make([]TrainingItem, len(batches))
+			for i, batch := range batches {
+				var mask []bool
+				if trained != nil {
+					mask = trained[i]
+				}
+				window, err := ValueItem(fmt.Sprintf("window-%d", first+i), struct {
+					Tokens  []int
+					Trained []bool
+				}{batch, mask})
+				if err != nil {
+					return trainingprogram.Checkpoint{}, err
+				}
+				windows[i] = window
+			}
+			if _, err := session.CheckInputs(windows, nil); err != nil {
+				return trainingprogram.Checkpoint{}, err
+			}
 			lane := "cuda-resident"
 			if request.Host {
 				lane = "host-reference"
@@ -371,6 +390,9 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 			// The run reports each update, counted from the run's first, and stops between updates
 			// once its context ends.
 			observe := func(step int, loss float64, stepWall time.Duration) error {
+				if err := session.ReadInput(windows[step]); err != nil {
+					return err
+				}
 				done := first + step + 1
 				if request.Progress != nil {
 					fmt.Fprintf(request.Progress, "step %d/%d loss %.6f wall %s backend %s\n",
@@ -436,7 +458,7 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 			}
 			return nextTokens(model, example, records[example.Record].trained)
 		},
-	}, modelID, objective, session.Program.Definition().ID)
+	}, modelID, objective, session)
 	if err == nil && sampling != nil {
 		result.Samples, err = sampling.publish(ctx, store, result.Trained)
 	}

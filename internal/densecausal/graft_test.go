@@ -108,7 +108,7 @@ func TestTrainBridgeReducesTrainingLoss(t *testing.T) {
 	frozenProbe := append([]float32(nil), target.Weights["model.layers.0.mlp.gate_proj.weight"]...)
 	donorProbe := append([]float32(nil), graft.DonorGate...)
 	batches := [][]int{{3, 1, 4, 1, 5, 9, 2, 6}, {2, 7, 1, 8, 2, 8, 1, 8}}
-	losses := testcheck.Must(target.TrainBridge(graft, batches, 0.1, 0.9, 12))(t)
+	losses := testcheck.Must(target.TrainBridge(graft, batches, 0.1, 0.9, 12, nil))(t)
 	// Batches alternate, so progress is same-batch: step 10 vs step 0.
 	if len(losses) != 12 || !(losses[10] < losses[0]) {
 		t.Fatalf("bridge training did not reduce loss: %v", losses)
@@ -131,7 +131,7 @@ func TestTrainBridgeReducesTrainingLoss(t *testing.T) {
 func TestTrainedBridgeCheckpointRoundTripIsBitExact(t *testing.T) {
 	target, donor := graftFixtureModels(t)
 	graft := fixtureGraft(t, target, donor, 17)
-	if _, err := target.TrainBridge(graft, [][]int{{3, 1, 4, 1, 5, 9, 2, 6}}, 0.1, 0.9, 2); err != nil {
+	if _, err := target.TrainBridge(graft, [][]int{{3, 1, 4, 1, 5, 9, 2, 6}}, 0.1, 0.9, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	program := testcheck.Must(trainingprogram.CompileObjectiveProgram(trainingprogram.ObjectiveTokenPrediction, nil, graft.OptimizerPlan()))(t)

@@ -118,8 +118,9 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 	}
 	dataAuthority := trainingdata.Authority{Dataset: objective.Dataset, Split: objective.Split, Seed: spec.Seed, Shuffle: spec.Shuffle,
 		Processors: []artifact.ID{processorContent.Descriptor.ID}, Signature: objective.Signature}
-	data, err := trainingdata.Materialize(ctx, repository, dataAuthority, []trainingdata.ProcessorBinding{{Artifact: processorContent.Descriptor.ID,
-		Modalities: []recipecontract.Modality{recipecontract.ModalityAudio, recipecontract.ModalityText}, Process: processor}})
+	bindings := []trainingdata.ProcessorBinding{{Artifact: processorContent.Descriptor.ID,
+		Modalities: []recipecontract.Modality{recipecontract.ModalityAudio, recipecontract.ModalityText}, Process: processor}}
+	data, err := trainingdata.Materialize(ctx, repository, dataAuthority, bindings)
 	if err != nil {
 		return result, err
 	}
@@ -215,6 +216,14 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 	}
 	result.Backend, result.Objective, result.Optimizer = "host-reference", trainingprogram.ObjectiveCTC, state.Config
 	request.Steps = result.Plan.Updates()
+	held, err := heldAudio(ctx, repository, dataAuthority, bindings, spec.MemoryBytes)
+	if err != nil {
+		return result, err
+	}
+	checkRead, err := authority.audioSelection(ctx, data, resumeStream, request.Steps, spec.MemoryBytes, held)
+	if err != nil {
+		return result, err
+	}
 	execution, err := adapter.Bind(ctx)
 	if err != nil {
 		return result, err
@@ -230,6 +239,9 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 			return result, errors.New("audio training: source processor returned an invalid batch")
 		}
 		example := batch.Examples[0]
+		if err := checkRead(example); err != nil {
+			return result, err
+		}
 		if len(example.Values) != len(objective.Signature.Inputs)+len(objective.Signature.Outputs) || example.Values[0].Role != trainingdata.RoleInput || example.Values[1].Role != trainingdata.RoleTarget || example.Values[1].Modality != recipecontract.ModalityText || example.Values[1].Encoding != trainingdata.EncodingUTF8 {
 			return result, errors.New("audio training: source processor returned an invalid pair")
 		}
@@ -283,6 +295,9 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 		return result, err
 	}
 	if err := publishAudioTrainingFacts(ctx, repository, batch); err != nil {
+		return result, err
+	}
+	if err := authority.RecordInputs(ctx, repository, result.Checkpoint, &resumed); err != nil {
 		return result, err
 	}
 	candidate, err := modelrecipe.AdaptedTranscriptionDefinition(base, result.Checkpoint.ID())

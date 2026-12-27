@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
@@ -148,6 +149,9 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 	if request.Average {
 		decay = conversationAverageDecay
 	}
+	// Carry the reviewed source only across this exact rendering. A caller
+	// naming the generated objective directly has no such provenance.
+	ctx = context.WithValue(ctx, renderingKey{}, rendering{request.Dataset, registered.Dataset, inventory.items})
 	result, err := RunTextHeldout(ctx, store, TextHeldoutRequest{
 		Alias: alias, ModelDirectory: request.ModelDirectory, OutputDirectory: request.OutputDirectory,
 		Steps: request.Steps, MaximumSequence: conversationWindow, Host: true,
@@ -162,7 +166,14 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 // files that render to its bytes (the first, then each later one that renders the same and so coalesces into it),
 // and the conversations skipped as unusable, with their reasons. Every file of the dataset is a source of one
 // record or a skip.
+type renderingKey struct{}
+type rendering struct {
+	source, rendered artifact.ID
+	items            map[int][]TrainingItem
+}
+
 type conversationInventory struct {
+	items   map[int][]TrainingItem
 	records [][]byte
 	sources [][]string
 	skipped []SkippedConversation
@@ -183,10 +194,33 @@ func conversationRecords(ctx context.Context, store *overgodb.Store, source arti
 	if err != nil {
 		return conversationInventory{}, err
 	}
-	var inventory conversationInventory
+	version, found, err := dataset.Load(ctx, store, source)
+	if err != nil || !found || len(version.Assets) != 1 {
+		return conversationInventory{}, errors.Join(err, errors.New("conversation dataset: missing version"))
+	}
+	manifest, found, err := dataset.LoadInventory(ctx, store, version.Assets[0].Artifact)
+	if err != nil || !found {
+		return conversationInventory{}, errors.Join(err, errors.New("conversation dataset: missing inventory"))
+	}
+	pinned := map[string]string{}
+	for _, entry := range manifest.Files {
+		pinned[entry.Path] = entry.Digest
+	}
+	inventory := conversationInventory{items: map[int][]TrainingItem{}}
 	seen := map[string]int{}
 	for _, file := range files {
-		segments, err := conversationSegments(file, render, prompts)
+		raw, err := os.ReadFile(dataroot.ReadPath(file))
+		if err != nil {
+			return conversationInventory{}, err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(raw)) != pinned[filepath.Base(file)] {
+			return conversationInventory{}, fmt.Errorf("conversation dataset: %s differs from its inventory", file)
+		}
+		if err := checkMarkers(raw); err != nil {
+			return conversationInventory{}, err
+		}
+		var doc dataset.Conversation
+		segments, err := conversationSegments(file, raw, &doc, render, prompts)
 		if err == nil {
 			err = learnable(tokens, segments)
 		}
@@ -201,7 +235,16 @@ func conversationRecords(ctx context.Context, store *overgodb.Store, source arti
 		if err != nil {
 			return conversationInventory{}, err
 		}
-		if index, held := seen[string(record)]; held {
+		content, err := curation.ConversationItem(doc)
+		if err != nil {
+			return conversationInventory{}, err
+		}
+		index, held := seen[string(record)]
+		if !held {
+			index = len(inventory.records)
+		}
+		inventory.items[index] = append(inventory.items[index], TrainingItem{Name: filepath.Base(file), Digest: content.Digest(), Content: content})
+		if held {
 			inventory.sources[index] = append(inventory.sources[index], filepath.Base(file))
 			continue
 		}
@@ -250,13 +293,8 @@ func conversationFiles(ctx context.Context, store *overgodb.Store, source artifa
 
 // conversationSegments reads one conversation file, renders it and cuts it
 // into the stretches a run learns and the ones it reads.
-func conversationSegments(file string, render ConversationRenderer, prompts bool) ([]conversationSegment, error) {
-	data, err := os.ReadFile(dataroot.ReadPath(file))
-	if err != nil {
-		return nil, err
-	}
-	var conversation dataset.Conversation
-	if err := json.Unmarshal(data, &conversation); err != nil || len(conversation.Messages) == 0 {
+func conversationSegments(file string, data []byte, conversation *dataset.Conversation, render ConversationRenderer, prompts bool) ([]conversationSegment, error) {
+	if err := json.Unmarshal(data, conversation); err != nil || len(conversation.Messages) == 0 {
 		return nil, fmt.Errorf("training workflow: %s is not a conversation: %w", filepath.Base(file), errors.Join(err, errors.New("no messages")))
 	}
 	segments, err := segmentConversation(conversation.Messages, render, prompts)
@@ -286,7 +324,11 @@ func PreviewConversations(ctx context.Context, store *overgodb.Store, source art
 	}
 	preview := Preview{Objective: trainingprogram.ObjectiveTokenPrediction, Records: len(files), Position: position}
 	for index := position; index < min(len(files), position+limit); index++ {
-		segments, err := conversationSegments(files[index], render, prompts)
+		raw, err := os.ReadFile(dataroot.ReadPath(files[index]))
+		if err != nil {
+			return Preview{}, err
+		}
+		segments, err := conversationSegments(files[index], raw, new(dataset.Conversation), render, prompts)
 		if err != nil {
 			return Preview{}, err
 		}

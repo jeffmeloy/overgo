@@ -27,6 +27,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -48,7 +49,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 	version, err := dataset.NewVersion([]dataset.Asset{{Name: "speech", Artifact: metadataID, Records: 1}})
 	testcheck.NoError(t, err)
 	sourceID := fmt.Sprintf("%s/speech/0", version.ID)
-	membership, err := dataset.NewMembership(version.ID, 0, "selected", []dataset.Record{{ID: sourceID, Group: l.fixture.record.RowID}})
+	membership, err := dataset.NewMembership(version.ID, 0, dataset.UseTrain, []dataset.Record{{ID: sourceID, Group: l.fixture.record.RowID}})
 	testcheck.NoError(t, err)
 	membershipContent, err := membership.Content()
 	testcheck.NoError(t, err)
@@ -64,6 +65,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 		Lineage: append([]artifact.Lineage{membership.Lineage()}, version.Lineage()...),
 	}
 	l.commit(t, batch, nil)
+	trainingdatatest.Licensed(t, l.store, version.ID, librispeechPath(t, "README.md"), "LibriSpeech clean "+l.fixture.record.Split, "cc-by-4.0")
 	inspection, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), l.policy)
 	l.content(t, inspection, err)
 	profile, found := l.base.PrimaryDependency(recipe.DependencyProcessorProfile)

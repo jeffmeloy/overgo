@@ -217,7 +217,7 @@ func (gr *Graft) branchBackward(m *Model, preBranch, dy []float32, seq int, g Gr
 // TrainBridge runs bridge-only Muon: donor and target stay frozen, the two
 // bridge matrices advance through the shared optimizer with the derived or
 // supplied learning rate. Returns per-step training losses.
-func (m *Model) TrainBridge(gr *Graft, batches [][]int, baseLR, mu float64, steps int) ([]float64, error) {
+func (m *Model) TrainBridge(gr *Graft, batches [][]int, baseLR, mu float64, steps int, read func(int, []int) error) ([]float64, error) {
 	if steps <= 0 || len(batches) == 0 {
 		return nil, fmt.Errorf("densecausal: bridge training needs steps and batches")
 	}
@@ -232,7 +232,13 @@ func (m *Model) TrainBridge(gr *Graft, batches [][]int, baseLR, mu float64, step
 	gr.muon = opt
 	losses := make([]float64, 0, steps)
 	for step := range steps {
-		batch := batches[step%len(batches)]
+		index := step % len(batches)
+		batch := batches[index]
+		if read != nil {
+			if err := read(index, batch); err != nil {
+				return nil, err
+			}
+		}
 		loss, err := m.GraftLossAndBridgeGrads(gr, batch, bridgeGradients)
 		if err != nil {
 			return nil, err

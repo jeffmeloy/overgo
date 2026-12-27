@@ -588,15 +588,27 @@ step copies its weights to the device and back. Optimizer state keeps the resolv
 settings, update count, and momentum. Suitability is assessed per task through
 training evidence.
 
-`cmd/train` is the one entry point. A registered recipe trains a checkpoint;
-`-objective <alias>` trains a text model on a registered objective's training
-split and publishes the model and the held-out verdict that binds it; `-route
-<trainer>` runs a bounded family trainer by name. A training recipe activates on
-the verification its first successful run records.
+Use `cmd/train` with a registered recipe, `-objective <alias>` for a training
+split with a held-out verdict, or `-route <trainer>` for a bounded family
+trainer. A training recipe activates when its first successful run verifies it.
 
-```powershell
-go run ./cmd/train -route oscillatorimage -model Un-0 -steps 2
-```
+Before a fresh or resumed run, put `training-use.json` beside the store in
+the private data root. Its two arrays describe the inputs and the questions
+or media the model is scored on.
+
+- Each `sources` entry names the `name`, `dataset` ID, `source`, `terms`,
+  `use` and `training_permitted` flag. Registered versions also need the
+  current `inventory` ID. Use `go run ./cmd/overgodb query -dataset-audit`
+  to check IDs and disk contents. Only an explicit grant for `train` can
+  admit a source. A prohibition on another alias blocks the same version.
+- Each `scored` entry gives a `reference` and `sha256`. Include the
+  original `messages` for matching questions inside longer prompts. Use
+  [decoded item identities](internal/curation/reference_overlap.go) for
+  media. The owner supplies this inventory. The check can only detect
+  overlap with the supplied references and the run's own held-out items.
+
+The trainer refuses missing evidence. A successful run links its input
+record to the checkpoint so the selection and recorded reads can be audited.
 
 See the [optimizer](internal/hostoptimizer/optimizer.go) and
 [training compatibility](docs/TRAINING_COMPATIBILITY.md) for implementation and

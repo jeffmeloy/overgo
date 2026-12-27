@@ -1,6 +1,7 @@
 package trainingworkflow
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 )
 
 const synthesisComponentTensor = "model.layers.0.mlp.gate_proj.weight"
@@ -47,11 +49,16 @@ func TestCompositeSynthesisUsesComponentSessionLifetimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	decider := recipe.Decider{CodeCommit: strings.Repeat("a", 40), Derivation: derivation}
-	outcome := testcheck.Must(SynthesizeBridge(store, proposal, GraftConfig{
+	config := GraftConfig{
 		TargetDir: targetDir, DonorDir: donorDir, GraftLayer: -1, DonorLayer: -1,
 		Seeds: []int64{7}, Steps: 1, BaseLR: 0.01, Momentum: 0.9,
 		Train: [][]int{{1, 2, 3, 4}, {2, 3, 4, 1}}, HeldOut: []int{1, 3, 2, 4},
-	}, decider))(t)
+	}
+	raw := testcheck.Must(json.Marshal(config.Train))(t)
+	trainingdatatest.Raw(t, store.DataRoots().Store, raw)
+	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, raw))(t)
+	testcheck.NoError(t, config.BindWindows(SessionAuthority{use: testcheck.Must(loadInputUse(t.Context(), store, source))(t)}))
+	outcome := testcheck.Must(SynthesizeBridge(store, proposal, config, decider))(t)
 	want := recipe.DecisionRefused
 	if outcome.Result.Ship {
 		want = recipe.DecisionAccepted

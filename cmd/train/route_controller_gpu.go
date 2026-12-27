@@ -78,19 +78,23 @@ func trainController(ctx context.Context, flags *flag.FlagSet, args []string) er
 	fmt.Printf("scratch model=%s parameters=%d training documents=%d seed=%d\n",
 		construction.ID(), parameters, len(construction.Split().Train), *seed)
 	runErr := func() error {
+		read, err := checkControllerInputs(session.authority, spec, corpus, construction.Split())
+		if err != nil {
+			return err
+		}
 		// The resident trainer takes its updates in one call, so the run
 		// stops only before training and before publication.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		started := time.Now()
-		run, err := controllertrain.TrainSeed(corpus, construction, session.authority.Optimizer, *steps)
+		run, err := controllertrain.TrainSeed(corpus, construction, session.authority.Optimizer, *steps, read)
 		session.observer.Phase(runrecord.PhaseForwardBackward, time.Since(started))
 		if err != nil {
 			return err
 		}
 		before, after := run.Evidence.Initial, run.Evidence.Final
-		fmt.Printf("held-out: loss %.6f -> %.6f action accuracy %.3f -> %.3f modality accuracy %.3f -> %.3f\n",
+		fmt.Printf("held-out: shared=0 loss %.6f -> %.6f action accuracy %.3f -> %.3f modality accuracy %.3f -> %.3f\n",
 			before.Loss, after.Loss, before.ActionAccuracy, after.ActionAccuracy, before.ModalityAccuracy, after.ModalityAccuracy)
 		if !checked.Finite64(after.Loss) || !(after.Loss < before.Loss) {
 			return fmt.Errorf("%s: held-out loss did not descend: before=%.6f after=%.6f", name, before.Loss, after.Loss)
@@ -105,4 +109,42 @@ func trainController(ctx context.Context, flags *flag.FlagSet, args []string) er
 		return err
 	}()
 	return session.finish(ctx, plan, runErr)
+}
+
+func checkControllerInputs(authority trainingworkflow.SessionAuthority, spec controllertrain.Spec, corpus controllertrain.Corpus, split scratchmodel.Split) (func(string) error, error) {
+	byDocument := map[string]trainingworkflow.TrainingItem{}
+	selected := map[string]bool{}
+	for _, doc := range split.Train {
+		selected[doc] = true
+	}
+	var train, held []trainingworkflow.TrainingItem
+	for i, records := range [][]controllertrain.Record{spec.Train, spec.Holdout} {
+		for _, record := range records {
+			doc, err := corpus.CandidateDocument(record.Prompt, record.Action)
+			if err != nil {
+				return nil, err
+			}
+			prompt, err := trainingworkflow.TextItem(record.ID, record.Prompt)
+			if err != nil {
+				return nil, err
+			}
+			input, err := trainingworkflow.TextItem(record.ID, doc)
+			if err != nil {
+				return nil, err
+			}
+			if i == 0 && selected[doc] {
+				train = append(train, prompt, input)
+				byDocument[doc] = input
+			} else {
+				held = append(held, prompt, input)
+			}
+		}
+	}
+	if len(byDocument) != len(selected) {
+		return nil, fmt.Errorf("training input: matched %d of %d controller documents", len(byDocument), len(selected))
+	}
+	if _, err := authority.CheckInputs(train, held); err != nil {
+		return nil, err
+	}
+	return func(doc string) error { return authority.ReadInput(byDocument[doc]) }, nil
 }

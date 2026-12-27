@@ -25,6 +25,7 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -122,8 +123,11 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 	t.Run("the bridge of the representation autoencoder takes a step", func(t *testing.T) {
 		liveRoots := testcheck.Must(dataroot.Resolve())(t)
 		roots, created := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-		testcheck.NoError(t, created.Close())
 		pair, manifest := installedBridgedPair(t, liveRoots, roots, 2)
+		corpus := testcheck.Must(readClipCorpus(manifest))(t)
+		version := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, corpus.identity))(t)
+		trainingdatatest.Licensed(t, created, version, liveRoots.Dataset("VidGen", "README.md"), "VidGen-1M clips", "apache-2.0")
+		testcheck.NoError(t, created.Close())
 		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 		out := filepath.Join(roots.Checkpoints, "out")
 		testcheck.NoError(t, runRoute(t.Context(), []string{"codec", "-frames", manifest, "-batch", "2", "-steps", "1",
@@ -167,6 +171,7 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "out")
 	cache := filepath.Join(roots.Checkpoints, "cache")
 	source, training := registerSplit(t, ctx, store, "frames", pictures, frames, nil)
+	trainingdatatest.Licensed(t, store, source, liveRoots.Dataset("VidGen", "README.md"), "VidGen-1M first frames", "apache-2.0")
 	registerObjective(t, ctx, store, roots.Models, pictureObjectiveAlias, trainingprogram.ObjectiveSpec{
 		Name: "frames", Kind: trainingprogram.ObjectiveImageLatent,
 		Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityImage}, Outputs: []recipecontract.Modality{recipecontract.ModalityImage}},

@@ -23,6 +23,7 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/workflowrecipe"
 )
@@ -247,6 +248,7 @@ func newDPOFixture(t *testing.T, datasetData []byte, split *dataset.SplitPlan) d
 	datasetPath := filepath.Join(roots.Datasets, "preference.jsonl")
 	testcheck.NoError(t, os.WriteFile(datasetPath, datasetData, 0o600))
 	dataset := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, datasetData))(t)
+	trainingdatatest.Source(t, store, dataset)
 	trainingSplit := testcheck.Must(artifact.IdentifyBytes(artifact.KindDatasetShard, append([]byte("all\x00"), datasetData...)))(t)
 	metric := trainingprogram.MetricTokenAccuracy
 	if split != nil {

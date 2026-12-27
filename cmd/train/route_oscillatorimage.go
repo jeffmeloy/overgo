@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math/rand"
 	"os"
 
 	"overgo/internal/artifact"
@@ -94,6 +95,26 @@ func trainOscillatorImage(ctx context.Context, flags *flag.FlagSet, args []strin
 		return err
 	}
 	defer trainer.Close()
+	item := func(step int, phases []float32) trainingworkflow.TrainingItem {
+		return trainingworkflow.BytesItem(fmt.Sprintf("draw-%d", step), tokenBytes(phases))
+	}
+	draws := rand.New(rand.NewSource(seed))
+	selected := make([]trainingworkflow.TrainingItem, plan.Updates())
+	var phases []float32
+	for step := range selected {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		phases = scratch.DrawPhases(draws, phases)
+		selected[step] = item(step, phases)
+	}
+	held := item(0, scratch.DrawPhases(rand.New(rand.NewSource(evalSeed)), phases))
+	if _, err := session.authority.CheckInputs(selected, []trainingworkflow.TrainingItem{held}); err != nil {
+		return err
+	}
+	trainer.BeforeSample = func(step int, phases []float32) error {
+		return session.authority.ReadInput(item(step, phases))
+	}
 	return boundedRun{name: flags.Name(), plan: plan, session: session,
 		step: func(int) (optimizer.ObservedStepResult, error) {
 			result, err := trainer.Step()

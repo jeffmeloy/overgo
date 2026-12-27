@@ -249,6 +249,26 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 		}
 	}
 	loadStarted := time.Now()
+	var items []trainingworkflow.TrainingItem
+	process := trainingdata.ImageProcessor(trainingdata.RoleTarget)
+	for _, picture := range pictures {
+		example, err := process(ctx, trainingdata.RawRecord{ID: picture.Path, Group: picture.Path, Data: picture.Data})
+		if err != nil {
+			return err
+		}
+		frame, err := trainingworkflow.MediaItem(picture.Path, example.Values[0])
+		if err != nil {
+			return err
+		}
+		caption, err := trainingworkflow.TextItem(picture.Path, picture.Caption)
+		if err != nil {
+			return err
+		}
+		items = append(items, frame, caption)
+	}
+	if _, err := session.authority.CheckInputs(items, nil); err != nil {
+		return err
+	}
 	examples, largest, err := mossPrepare(ctx, directory, profile, pictures, *size)
 	if err != nil {
 		return err
@@ -346,7 +366,13 @@ func trainMOSS(ctx context.Context, flags *flag.FlagSet, args []string) (err err
 			stream := rand.New(rand.NewPCG(uint64(seed), uint64(step)))
 			var total float64
 			for range *batch {
-				example := examples[stream.IntN(len(examples))]
+				index := stream.IntN(len(examples))
+				for _, item := range items[2*index : 2*index+2] {
+					if err := session.authority.ReadInput(item); err != nil {
+						return optimizer.ObservedStepResult{}, err
+					}
+				}
+				example := examples[index]
 				noised, target, timestep := path(stream, example)
 				loss, err := trainer.Accumulate(ctx, example, noised, target, timestep)
 				if err != nil {

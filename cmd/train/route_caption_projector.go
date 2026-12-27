@@ -17,7 +17,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
-	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
@@ -26,10 +25,12 @@ import (
 	"overgo/internal/rae"
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
+	"overgo/internal/strictjson"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 	"overgo/internal/trainingprogram"
+	"overgo/internal/trainingworkflow"
 )
 
 const (
@@ -57,6 +58,7 @@ var captionDevice func(ctx context.Context, path string, length int) (captionMod
 // captionSequence is one sample's training sequence: its clip and the identity of its frame's tokens, the prompt's
 // tokens then its caption's, padded to the run's length, and which tokens the loss reads.
 type captionSequence struct {
+	caption trainingworkflow.TrainingItem
 	vid     string
 	frame   artifact.ID
 	tokens  []int
@@ -95,7 +97,11 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 		return fmt.Errorf("%s: capture, placeholder, from, out and positive steps and batch required", name)
 	}
 	var capture evaluation.CaptionTrainingCapture
-	if err := jsonfile.DecodeStrict(dataroot.ReadPath(*capturePath), &capture); err != nil {
+	raw, err := os.ReadFile(dataroot.ReadPath(*capturePath))
+	if err != nil {
+		return err
+	}
+	if err := strictjson.DecodeBytes(raw, &capture); err != nil {
 		return err
 	}
 	if capture.TextModel, err = rebaseCapturePath(roots, capture.TextModel); err != nil {
@@ -125,13 +131,16 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 		return err
 	}
 	defer store.Close()
-	session, err := openSessionAs(ctx, store, *from, *capturePath,
+	session, err := openSessionOver(ctx, store, *from, raw,
 		generationContract(trainingprogram.ObjectiveTokenPrediction, recipecontract.ModalityImage, recipecontract.ModalityText, trainingprogram.MetricGeneratedAnswer))
 	if err != nil {
 		return err
 	}
 	session.proof = *proof
 	defer session.settle(ctx, &err)
+	if err := checkCaptionInputs(session.authority, capture, *held); err != nil {
+		return err
+	}
 	bridge, err := rae.LoadEncoderBridge(*from)
 	if err != nil {
 		return err
@@ -186,7 +195,16 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	}
 	return boundedRun{name: name, plan: plan, session: session,
 		step: func(step int) (optimizer.ObservedStepResult, error) {
-			samples, err := samplesOf(wrappedBatch(trained, step, *batch))
+			batch := wrappedBatch(trained, step, *batch)
+			for _, sequence := range batch {
+				if err := session.authority.ReadInput(sequence.caption); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+				if err := session.authority.ReadInput(trainingworkflow.TrainingItem{Name: sequence.vid, Digest: sequence.frame.DigestHex()}); err != nil {
+					return optimizer.ObservedStepResult{}, err
+				}
+			}
+			samples, err := samplesOf(batch)
 			if err != nil {
 				return optimizer.ObservedStepResult{}, err
 			}
@@ -320,7 +338,11 @@ func captionSequences(ctx context.Context, capture evaluation.CaptionTrainingCap
 			caption = append(caption, text.End)
 		}
 		caption = caption[:min(len(caption), captionTokens)]
-		sequence := captionSequence{vid: sample.Vid, frame: sample.Frame, tokens: make([]int, length), trained: make([]bool, length)}
+		item, err := trainingworkflow.TextItem(sample.Vid, sample.Caption)
+		if err != nil {
+			return nil, nil, err
+		}
+		sequence := captionSequence{caption: item, vid: sample.Vid, frame: sample.Frame, tokens: make([]int, length), trained: make([]bool, length)}
 		for at, id := range built.TokenIDs {
 			sequence.tokens[at] = int(id)
 		}
@@ -383,4 +405,37 @@ func rebaseCapturePath(roots dataroot.Roots, recorded string) (string, error) {
 		}
 	}
 	return recorded, nil
+}
+
+func checkCaptionInputs(authority trainingworkflow.SessionAuthority, capture evaluation.CaptionTrainingCapture, held int) error {
+	fit, judge := evaluation.HeldBack(capture.Samples, capture.Samples, held)
+	items := func(samples []evaluation.CapturedCaption) ([]trainingworkflow.TrainingItem, error) {
+		var items []trainingworkflow.TrainingItem
+		for _, sample := range samples {
+			raw, err := os.ReadFile(dataroot.ReadPath(filepath.Join(capture.Tokens, sample.Vid+captionTokensSuffix)))
+			if err != nil {
+				return nil, err
+			}
+			frame := trainingworkflow.BytesItem(sample.Vid, raw)
+			if sample.Frame.Kind() != artifact.KindFile || frame.Digest != sample.Frame.DigestHex() {
+				return nil, fmt.Errorf("training input: frame %s differs from the tokens the capture recorded", sample.Vid)
+			}
+			caption, err := trainingworkflow.TextItem(sample.Vid, sample.Caption)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, frame, caption)
+		}
+		return items, nil
+	}
+	train, err := items(fit)
+	if err != nil {
+		return err
+	}
+	scored, err := items(judge)
+	if err != nil {
+		return err
+	}
+	_, err = authority.CheckInputs(train, scored)
+	return err
 }

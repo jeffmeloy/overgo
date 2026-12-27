@@ -98,6 +98,9 @@ func trainMixture(ctx context.Context, flags *flag.FlagSet, args []string) (err 
 	}
 	trainingWindow := tokens[:window]
 
+	if err := session.selectTokens(trainingWindow); err != nil {
+		return err
+	}
 	// The pack is optimizer storage only: the model's compiled layer bindings
 	// alias its own weight slices, so updates scatter back into those slices
 	// after every step rather than repointing the map.

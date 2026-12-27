@@ -89,7 +89,7 @@ func SpeechLatentProcessor(reader artifact.Reader, profile SpeechLatentProfile) 
 		for index, value := range record.Latents {
 			binary.LittleEndian.PutUint32(payload[binaryschema.Uint64Bytes+index*binaryschema.Uint32Bytes:], math.Float32bits(value))
 		}
-		return Example{ID: raw.ID, Group: raw.Group, Values: []Value{
+		return Example{ID: raw.ID, Group: raw.Group, Source: record.Source, SourceRecord: record.SourceRecord, Values: []Value{
 			{Role: RoleInput, Modality: recipecontract.ModalityText, Encoding: EncodingUTF8, Data: []byte(record.Text)},
 			{Role: RoleTarget, Modality: recipecontract.ModalityAudio, Encoding: speechLatentEncoding, Shape: []int{record.Frames, profile.Width}, Data: payload},
 		}}, nil

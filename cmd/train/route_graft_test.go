@@ -1,15 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -34,6 +37,7 @@ func TestGraftPublishesEachSeedsBridge(t *testing.T) {
 	}
 	tokens, storePath, out := filepath.Join(roots.Datasets, "tokens.json"), roots.Store, filepath.Join(roots.Checkpoints, "bridges")
 	testcheck.NoError(t, os.WriteFile(tokens, []byte("[1, 2, 3, 4, 2, 3, 4, 1, 1, 3, 2, 4]"), 0o600))
+	trainingdatatest.File(t, roots.Store, tokens)
 	testcheck.NoError(t, runRoute(t.Context(), []string{"graft", "-target", targetDir, "-donor", donorDir, "-tokens", tokens,
 		"-record", storePath, "-out", out, "-steps", "1", "-window", "4"}))
 	store := overgodbtest.Create(t, storePath)
@@ -42,6 +46,26 @@ func TestGraftPublishesEachSeedsBridge(t *testing.T) {
 		_, recorded, err := store.Artifact(t.Context(), checkpoint.ID())
 		if err != nil || !recorded || checkpoint.Optimizer.Step != 1 || checkpoint.ParameterCount != checkpoint.Optimizer.Parameters() {
 			t.Fatalf("seed %d checkpoint %s at step %d recorded %t (%v), want the one-step bridge recorded", seed, checkpoint.ID(), checkpoint.Optimizer.Step, recorded, err)
+		}
+		edges, err := store.Children(t.Context(), checkpoint.ID())
+		testcheck.NoError(t, err)
+		var receipt struct {
+			Reads []trainingworkflow.TrainingItem
+		}
+		for _, edge := range edges {
+			if edge.Child.Kind() != artifact.KindEvidence {
+				continue
+			}
+			content, found, err := artifact.ReadContent(t.Context(), store, edge.Child)
+			testcheck.NoError(t, err)
+			if found && content.Descriptor.Schema == "overgo/training-inputs/v1" {
+				testcheck.NoError(t, json.Unmarshal(content.Data, &receipt))
+				break
+			}
+		}
+		want := testcheck.Must(trainingworkflow.ValueItem("window-0", []int{1, 2, 3, 4}))(t)
+		if len(receipt.Reads) != 1 || receipt.Reads[0].Name != want.Name || receipt.Reads[0].Digest != want.Digest {
+			t.Fatalf("seed %d read %v, want only its first window", seed, receipt.Reads)
 		}
 	}
 }

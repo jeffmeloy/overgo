@@ -17,6 +17,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -58,6 +59,9 @@ func TestTrainRoutesReachTheMediaTrainers(t *testing.T) {
 		testcheck.NoError(t, file.Close())
 		manifest := filepath.Join(roots.datasets, "manifest.txt")
 		testcheck.NoError(t, os.WriteFile(manifest, []byte("gradient.png\n"), 0o600))
+		_, identity, err := manifestImages(manifest)
+		testcheck.NoError(t, err)
+		trainingdatatest.Raw(t, roots.store, identity)
 		requireRoutePublishesIn(t, roots, "diffusionimage", "-model", model, "-images", manifest)
 	})
 
@@ -65,14 +69,6 @@ func TestTrainRoutesReachTheMediaTrainers(t *testing.T) {
 
 // routeTestSteps is how many updates a route test trains.
 const routeTestSteps = 2
-
-// requireRoutePublishes trains route with args for routeTestSteps updates
-// into a fresh store and holds it to publishing a checkpoint recorded there
-// at its last step, which it returns.
-func requireRoutePublishes(t *testing.T, route string, args ...string) (trainingprogram.Checkpoint, string) {
-	t.Helper()
-	return requireRoutePublishesIn(t, newRouteDataRoot(t), route, args...)
-}
 
 // requireRoutePublishesIn trains route inside roots and verifies the published checkpoint.
 func requireRoutePublishesIn(t *testing.T, roots routeDataRoot, route string, args ...string) (trainingprogram.Checkpoint, string) {

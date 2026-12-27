@@ -111,6 +111,9 @@ func trainForecast(ctx context.Context, trainer *seriesforecast.Trainer, shown [
 			return err
 		}
 		example := shown[step%len(shown)]
+		if err := trainingworkflow.ReadObjective(ctx, example.Record); err != nil {
+			return err
+		}
 		result, err := trainer.Step(dtype.ConvertSlice[float32](example.Input), dtype.ConvertSlice[float32](example.Target))
 		if err != nil {
 			return err

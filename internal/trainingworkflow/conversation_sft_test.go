@@ -15,6 +15,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -63,6 +64,7 @@ func registerConversations(t *testing.T, conversations []dataset.Conversation) c
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, fmt.Sprintf("%02d.json", index+1)), data, 0o600))
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "chats", directory, dataset.ModalityStructured))(t)
+	trainingdatatest.Source(t, store, registered.Dataset)
 	return conversationRun{store: store, model: model, source: registered.Dataset, work: filepath.Join(roots.Datasets, "work"), root: roots.Checkpoints}
 }
 

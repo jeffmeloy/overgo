@@ -76,6 +76,9 @@ func trainThoughtBank(ctx context.Context, flags *flag.FlagSet, args []string) (
 	if len(tokens) < need {
 		return fmt.Errorf("%s: dataset yields %d tokens, need %d", name, len(tokens), need)
 	}
+	if err := session.selectTokens(tokens[:need]); err != nil {
+		return err
+	}
 	for _, token := range tokens[:need] {
 		if token < 0 || token >= weights.VocabSize {
 			return fmt.Errorf("%s: token %d outside the checkpoint's vocabulary of %d", name, token, weights.VocabSize)

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"maps"
@@ -12,11 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"encoding/binary"
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
-
 	"overgo/internal/gguf"
 	"overgo/internal/hostmath"
 	"overgo/internal/latentimage"
@@ -168,7 +167,7 @@ func trainHeadStimulus(run organRun, weights latentimage.FinalLayerWeights, load
 	fmt.Printf("trainable parameters=%d hidden=%d out=%d derived_lr=%.4g derived_momentum=%.4f rows=%d load_wall=%s\n",
 		trainer.ParameterCount(), weights.Hidden, weights.Out,
 		trainer.Config().BaseLearningRate, trainer.Config().Momentum, run.rows, time.Since(loadStart).Round(time.Millisecond))
-	xF32, zF32, targetF32, err := stimulus(session, run.rows, weights.Hidden, weights.Out)
+	xF32, zF32, targetF32, err := run.stimulus(session, run.rows, weights.Hidden, weights.Out)
 	if err != nil {
 		return err
 	}
@@ -337,10 +336,12 @@ func runTernaryMaster(run organRun, tensorName string) error {
 	fmt.Printf("trainable parameters=%d matrix=%dx%d dtype=%v derived_lr=%.4g derived_momentum=%.4f rows=%d load_wall=%s"+"\n",
 		len(masters), out, in, info.Type, config.BaseLearningRate, config.Momentum, rows, time.Since(loadStart).Round(time.Millisecond))
 
-	xF32, _, targetF32, err := stimulus(session, rows, in, out)
+	xF32, _, targetF32, err := run.stimulus(session, rows, in, out)
 	if err != nil {
 		return err
 	}
+	// The ternary master uses the input and target only.
+	run.session.fixed = []trainingworkflow.TrainingItem{run.session.fixed[0], run.session.fixed[2]}
 	target := targetF32
 	evaluate := func(weights []float32) float64 {
 		y := make([]float32, rows*out)
@@ -461,10 +462,12 @@ func runLatentBridge(run organRun) error {
 		trainer.ParameterCount(), weights.Hidden, weights.Latent,
 		trainer.Config().BaseLearningRate, trainer.Config().Momentum, run.rows, time.Since(loadStart).Round(time.Millisecond))
 
-	hidden, _, _, err := stimulus(session, run.rows, weights.Hidden, 1)
+	hidden, _, _, err := run.stimulus(session, run.rows, weights.Hidden, 1)
 	if err != nil {
 		return err
 	}
+	// The latent bridge consumes only the hidden input.
+	run.session.fixed = run.session.fixed[:1]
 	return run.train(session, trainer,
 		func(int) (optimizer.ObservedStepResult, error) { return trainer.Step(hidden) },
 		func() (float64, error) { return trainer.Loss(hidden) })
@@ -472,7 +475,7 @@ func runLatentBridge(run organRun) error {
 
 // stimulus: the committed deterministic probe pair — xorshift32 seeded rows,
 // documented in the evidence as probe stimulus rather than pipeline data.
-func stimulus(session trainingprogram.TrainingSessionPlan, rows, hidden, flowDim int) (x, z, target []float32, err error) {
+func (run *organRun) stimulus(session trainingprogram.TrainingSessionPlan, rows, hidden, flowDim int) (x, z, target []float32, err error) {
 	derived, err := session.Seed("stimulus")
 	if err != nil {
 		return nil, nil, nil, err
@@ -494,6 +497,13 @@ func stimulus(session trainingprogram.TrainingSessionPlan, rows, hidden, flowDim
 		z[i] = next() * 0.2
 		target[i] = next()
 	}
+	items := []trainingworkflow.TrainingItem{
+		trainingworkflow.BytesItem("x", tokenBytes(x)), trainingworkflow.BytesItem("z", tokenBytes(z)), trainingworkflow.BytesItem("target", tokenBytes(target)),
+	}
+	if _, err := run.session.authority.CheckSelection(run.ctx, run.session.store, items, nil); err != nil {
+		return nil, nil, nil, err
+	}
+	run.session.fixed = items
 	return x, z, target, nil
 }
 
@@ -550,7 +560,7 @@ func trainFlowHead(run organRun, timestep float64) error {
 		trainer.ParameterCount(), plan.Hidden, plan.FlowDim,
 		trainer.Config().BaseLearningRate, trainer.Config().Momentum, run.rows, time.Since(loadStart).Round(time.Millisecond))
 
-	x, z, target, err := stimulus(session, run.rows, plan.Hidden, plan.FlowDim)
+	x, z, target, err := run.stimulus(session, run.rows, plan.Hidden, plan.FlowDim)
 	if err != nil {
 		return err
 	}

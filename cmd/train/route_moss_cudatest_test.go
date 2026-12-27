@@ -18,7 +18,9 @@ import (
 	"overgo/internal/peft"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
+	"overgo/internal/trainingworkflow"
 	"path/filepath"
 	"testing"
 )
@@ -38,6 +40,9 @@ func TestMOSSRoute(t *testing.T) {
 	store, out, adapterOut, served := filepath.Join(dataBase, "overgodb-store"), filepath.Join(checkpoints, "checkpoint"), filepath.Join(checkpoints, "adapter"), filepath.Join(models, "served")
 	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
 	t.Setenv(dataroot.Env, dataBase)
+	_, identity, err := trainingworkflow.PictureManifest(manifest)
+	testcheck.NoError(t, err)
+	trainingdatatest.Raw(t, store, identity)
 	arguments := []string{"moss", "-model", root, "-pictures", manifest, "-size", fmt.Sprint(mossRouteSize), "-rank", "2", "-alpha", "2", "-steps", "6", "-out", out, "-adapter", adapterOut, "-served", served}
 	heldout, report := filepath.Join(filepath.Dir(manifest), "heldout.tsv"), filepath.Join(checkpoints, "heldout.json")
 	testcheck.NoError(t, os.WriteFile(heldout, []byte("held-0.png\ta red square\n"), 0o600))

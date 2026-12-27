@@ -81,9 +81,10 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 	if err != nil {
 		return result, err
 	}
-	data, err := trainingdata.Materialize(ctx, repository, trainingdata.Authority{Dataset: objective.Dataset, Split: objective.Split,
-		Processors: objective.Processors, Signature: objective.Signature, Seed: spec.Seed, Shuffle: spec.Shuffle},
-		[]trainingdata.ProcessorBinding{{Artifact: profile.Descriptor.ID, Modalities: []recipecontract.Modality{recipecontract.ModalityText, recipecontract.ModalityAudio}, Process: processor}})
+	dataAuthority := trainingdata.Authority{Dataset: objective.Dataset, Split: objective.Split,
+		Processors: objective.Processors, Signature: objective.Signature, Seed: spec.Seed, Shuffle: spec.Shuffle}
+	bindings := []trainingdata.ProcessorBinding{{Artifact: profile.Descriptor.ID, Modalities: []recipecontract.Modality{recipecontract.ModalityText, recipecontract.ModalityAudio}, Process: processor}}
+	data, err := trainingdata.Materialize(ctx, repository, dataAuthority, bindings)
 	if err != nil {
 		return result, err
 	}
@@ -204,6 +205,14 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 	if err != nil {
 		return result, err
 	}
+	held, err := heldAudio(ctx, repository, dataAuthority, bindings, spec.MemoryBytes)
+	if err != nil {
+		return result, err
+	}
+	checkRead, err := authority.audioSelection(ctx, data, cursor, updates, spec.MemoryBytes, held)
+	if err != nil {
+		return result, err
+	}
 	observer.Phase(runrecord.PhaseLoad, time.Since(loaded))
 	trained := time.Now()
 	for step := range updates {
@@ -219,6 +228,9 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 			return result, errors.New("speech training: expected one sequence per update")
 		}
 		example := batch.Examples[0]
+		if err := checkRead(example); err != nil {
+			return result, err
+		}
 		text, latents, frames, seed, err := trainingdata.SpeechLatents(example)
 		if err != nil {
 			return result, err
@@ -274,6 +286,9 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 		return result, err
 	}
 	if err := PublishTrainingEvidence(ctx, repository, TrainingEvidencePublication{Batch: batch}); err != nil {
+		return result, err
+	}
+	if err := authority.RecordInputs(ctx, repository, result.Checkpoint, &resumed); err != nil {
 		return result, err
 	}
 	candidate, err := modelrecipe.AdaptedSpeechDefinition(base, result.Checkpoint.ID())

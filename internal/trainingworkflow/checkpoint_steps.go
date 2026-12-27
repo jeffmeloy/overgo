@@ -166,10 +166,11 @@ func readAverage(directory string, plan optimizer.Plan) (*optimizer.Average, err
 // when it kept none, and for an adapter run the trainer over the adapter as it
 // stood.
 type resumedRun struct {
-	done    int
-	state   densecausal.TrainState
-	average *optimizer.Average
-	adapter *loratrain.Trainer
+	checkpoint, resume artifact.ID
+	done               int
+	state              densecausal.TrainState
+	average            *optimizer.Average
+	adapter            *loratrain.Trainer
 }
 
 // restoreRun reads the checkpoint in directory, which must be one an earlier run of
@@ -197,7 +198,7 @@ func restoreRun(directory string, modelID artifact.ID, objective trainingprogram
 	if err != nil {
 		return resumedRun{}, err
 	}
-	resumed := resumedRun{done: state.Step, state: state, average: average}
+	resumed := resumedRun{checkpoint: checkpoint.ID(), resume: checkpoint.Resume, done: state.Step, state: state, average: average}
 	if lora {
 		adapter, err := peft.Load(filepath.Join(directory, LoRAAdapterDirectory))
 		if err != nil {

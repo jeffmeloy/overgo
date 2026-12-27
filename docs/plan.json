@@ -14,7 +14,7 @@
         {
           "id": "imagesr",
           "title": "Run the requested original Kandinsky ImageSR 2.0 Q8_0 as an optional image method.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKandinskyImageSRReference$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/mediacapability -run '^TestKandinskyImageSRReference$'",
           "files": [
             "internal/latentimage",
             "internal/mediacapability",

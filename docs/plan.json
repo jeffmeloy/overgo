@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "moss-floor-reuse",
-      "title": "Eliminate duplicate MOSS Ultra and Turbo verification draws.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Use each served adapter latent for both recording fidelity and the BF16 comparison.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^(TestUltraSectionsHoldTheirGoldenFloors|TestTheTurboSectionsHoldTheirGoldenFloors|TestMOSSAdapterSectionsMultiplyAsComfyUI)$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "SQA-1054. The adapter check repeats four INT8 renders at the same checkpoint, precision and inputs as the floor checks. Keep the direct merge oracle, separate BF16 loads, changed-input negatives, unchanged latent and picture floors, stage counts and memory release. Compare the eight adapter latent hashes with the prior run. Preserve distinct Wan checkpoints, first-load and second-request assertions."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

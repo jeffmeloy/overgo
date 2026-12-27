@@ -75,7 +75,7 @@ func mirroredPicture(t *testing.T, request Request) Request {
 // Turbo on the real prompt (moss-real-prompt), its sampler 331, prompts 27 and 325, sharpening 336, loader 341 and
 // picture 147, drawn from noise and so held against other noise.
 var turboCases = []goldenCase{
-	{name: "text to image Turbo", run: "real-1", slug: "text-to-image-turbo", sampler: "331", finished: "147", control: reseeded,
+	{name: "text to image Turbo", compareMerge: true, run: "real-1", slug: "text-to-image-turbo", sampler: "331", finished: "147", control: reseeded,
 		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["675.megapixels"] != 0.5625 || recording.Set["104.value"] != realPrompt || len(recording.Texts["27"]) != 1 || recording.Texts["27"][0] != realPrompt {
@@ -83,7 +83,7 @@ var turboCases = []goldenCase{
 			}
 			return turboSection(t, recording, "331", "27", "325", "336", "341")
 		}},
-	{name: "image to image Turbo", run: "pass-1", slug: "image-to-image-turbo", sampler: "198", finished: "344", control: mirroredPicture,
+	{name: "image to image Turbo", compareMerge: true, run: "pass-1", slug: "image-to-image-turbo", sampler: "198", finished: "344", control: mirroredPicture,
 		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			if recording.Set["8.image"] != "overgo-recorder-input.png" || recording.Set["685.megapixels"] != 0.5625 {
@@ -93,7 +93,7 @@ var turboCases = []goldenCase{
 			request.Image, request.Denoise = base64.StdEncoding.EncodeToString(ultraPictureBytes(t)), recording.inputs("198")["denoise"].(float64)
 			return request
 		}},
-	{name: "depth control Turbo", run: "pass-1", slug: "depth-control-turbo", sampler: "48", finished: "364", control: mirroredPicture,
+	{name: "depth control Turbo", compareMerge: true, run: "pass-1", slug: "depth-control-turbo", sampler: "48", finished: "364", control: mirroredPicture,
 		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			estimator, control := recording.inputs("366:41"), recording.inputs("366:46")

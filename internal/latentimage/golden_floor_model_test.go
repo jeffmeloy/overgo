@@ -11,9 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/media"
+	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -57,6 +61,7 @@ type goldenFloor struct{ latent, picture float64 }
 type goldenCase struct {
 	name, run, slug   string
 	sampler, finished string
+	compareMerge      bool
 	request           func(t testing.TB, recording comfySection) Request
 	control           func(t *testing.T, request Request) Request
 }
@@ -131,7 +136,7 @@ var goldenCases = []goldenCase{
 			request.Sharpen = textSection(t, recording, imageToImageSampler, "585", "586", "603").Sharpen
 			return request
 		}},
-	{name: "depth control", run: "pass-1", slug: "depth-control", sampler: depthControlSampler, finished: "610",
+	{name: "depth control", compareMerge: true, run: "pass-1", slug: "depth-control", sampler: depthControlSampler, finished: "610",
 		request: func(t testing.TB, recording comfySection) Request {
 			t.Helper()
 			request, _ := depthControlSection(t, recording)
@@ -223,33 +228,79 @@ func holdGoldenFloors(t *testing.T, root string, profile Profile, cases []golden
 // final latent's with its input changed.
 type goldenReading struct{ latent, picture, control float64 }
 
-// readGoldenCase draws a case as its recording asks it, and with its input changed, on the root, and reads its
-// agreement with its recording. Its generator is closed as it returns, whatever stops it, and the changed draw keeps
-// its final latent alone, its picture never decoded (SQA-410).
+// The served latent is also the INT8 arm of the adapter comparison. A
+// separate load draws the BF16 control. Only the served image is decoded.
 func readGoldenCase(t *testing.T, root string, profile Profile, golden goldenCase) goldenReading {
 	t.Helper()
-	ctx := t.Context()
 	recording := readComfySection(t, golden.run, golden.slug)
 	request := golden.request(t, recording)
 	wantLatent, wantPicture := recording.latent(t, golden.sampler), recording.picture(t, golden.finished)
-	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, generator)
-	drawn := func(request Request, decode bool) (latent []float32, picture []byte) {
+	ctx, stages := processmeasure.WithDeviceStages(t.Context(), driver.StagePeakBytes, driver.ResetStagePeakBytes)
+	held, watch := driver.ProcessCurrentBytes(), processmeasure.NewStopwatch()
+	draw := func(merged bool) goldenReading {
 		t.Helper()
-		session := testcheck.Must(generator.prepare(ctx, request))(t)
-		testcheck.Must(generator.integrate(ctx, session))(t)
-		latent = testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t).Data
-		if decode {
-			picture = testcheck.Must(generator.decode(ctx, session))(t).Data
+		served := samplingInt8
+		samplingInt8 = merged
+		defer func() { samplingInt8 = served }()
+		loaded := processmeasure.Stage(ctx, "section generator loaded")
+		generator, err := LoadGenerator(ctx, root, profile, request)
+		loaded()
+		testcheck.NoError(t, err)
+		defer closeReporting(t, generator)
+		latent := func(r Request) []float32 {
+			t.Helper()
+			session := testcheck.Must(generator.prepare(ctx, r))(t)
+			testcheck.Must(generator.integrate(ctx, session))(t)
+			return testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t).Data
 		}
-		return latent, picture
+		final := latent(request)
+		t.Logf("%s, int8 %t: the final latent hashes %s", golden.name, merged, sha256Hex(driver.Bytes(final)))
+		reading := goldenReading{latent: decibelsOverSquares(t, final, wantLatent)}
+		if merged {
+			picture := testcheck.Must(generator.decode(ctx, generator))(t)
+			reading.picture = pictureDecibels(t, picture.Data, wantPicture)
+			changed := golden.control(t, request)
+			testcheck.NoError(t, generator.Reset(ctx, changed))
+			reading.control = decibelsOverSquares(t, latent(changed), wantLatent)
+		}
+		return reading
 	}
-	latent, picture := drawn(request, true)
-	reading := goldenReading{latent: decibelsOverSquares(t, latent, wantLatent), picture: pictureDecibels(t, picture, wantPicture)}
-	changed := golden.control(t, request)
-	testcheck.NoError(t, generator.Reset(ctx, changed))
-	controlLatent, _ := drawn(changed, false)
-	reading.control = decibelsOverSquares(t, controlLatent, wantLatent)
+	if !samplingInt8 {
+		t.Fatal("the served sections require INT8 projections")
+	}
+	adapter := golden.compareMerge
+	if adapter && len(request.applied()) == 0 {
+		t.Fatalf("%s is missing its recorded adapters", golden.name)
+	}
+	var before float64
+	if adapter {
+		before = draw(false).latent
+	}
+	reading := draw(true)
+	if adapter {
+		t.Logf("%s: the final latent keeps %.2f dB with its adapters merged into int8 projections, %.2f dB in BF16", golden.name, reading.latent, before)
+		if !(reading.latent >= before) {
+			t.Errorf("%s keeps %.2f dB of its recording's latent with its adapters merged into int8 projections, %.2f dB in BF16; want the merge's at least BF16's", golden.name, reading.latent, before)
+		}
+	}
+	wall := testcheck.Must(watch.Elapsed())(t)
+	var ledger strings.Builder
+	testcheck.Must(stages.Report(&ledger, time.Duration(wall)))(t)
+	t.Logf("%s:\n%s", golden.name, ledger.String())
+	times := map[string]int{}
+	for _, part := range testcheck.Must(stages.Parts())(t) {
+		times[part.Name] = part.Times
+	}
+	loads := 1
+	if adapter {
+		loads++
+	}
+	if times["section generator loaded"] != loads || times["picture denoised"] != loads+1 || times["picture decoded"] != 1 {
+		t.Errorf("%s: want one draw per precision, one changed input and only the served picture decoded, got %v", golden.name, times)
+	}
+	if left := driver.ProcessCurrentBytes(); left > held {
+		t.Errorf("%s left %d bytes on the device after closing, over the %d held before it loaded", golden.name, left, held)
+	}
 	t.Logf("%s: the final latent keeps %.2f dB, the finished picture %.2f dB over %d-pixel squares; with its input changed the latent keeps %.2f dB",
 		golden.name, reading.latent, reading.picture, pictureSquare, reading.control)
 	return reading

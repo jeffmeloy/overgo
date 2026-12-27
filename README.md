@@ -641,11 +641,17 @@ the recording by 30 frames shifted the mouth movements by 29 frames.
 The mouth still opened half a second before the recording started.
 Preview the first words and the framing before using it on a longer passage.
 
+For a quiet opening, start the first speaker’s range at the first word.
+Preview the opening frame before approving the take. Lip sync holds
+that frame over the lead-in, including in the exported MP4. This keeps
+the original audio and avoids animating the pause. If the first frame
+already shows an open mouth, use a cutaway instead.
+
 For a completely still face, assign the gap to **Hold picture**, then
 choose **Edit cutaway**. Pick a saved portrait with closed lips in
 **Cutaway source**, leave **Presenter width** at zero and choose **Place
 picture**. The gap plays the original audio without generating another
-take. A hold on its own repeats the previous frame, even if the mouth
+take. A later hold repeats the previous frame, even if the mouth
 was open.
 
 To keep the same framing during a pause, set **In** and **Out** on the

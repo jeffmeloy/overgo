@@ -49,9 +49,23 @@ func (r *rendition) place(screens []Screen) []Screen {
 	// Reader screens are ordered and disjoint. Seek directly to the
 	// selection, retaining the last approved picture across silent holds.
 	first := sort.Search(len(screens), func(i int) bool { return screens[i].At+screens[i].Samples > r.From })
-	if first > 0 {
-		if i := first - 1 - screens[first-1].holdBack; i >= 0 {
-			held = last(screens[i])
+	previous := first - 1
+	if previous >= 0 {
+		previous -= screens[previous].holdBack
+	}
+	if previous >= 0 {
+		held = last(screens[previous])
+	} else {
+		// Before the first recorded turn, Lip sync holds its opening
+		// picture. A chapter or selection may end before the turn starts.
+		// Only a leading run of holds has holdBack equal to i+1.
+		i := sort.Search(len(screens), func(i int) bool { return screens[i].holdBack <= i })
+		if i < len(screens) {
+			s := screens[i]
+			if s.approved && s.Clip.Valid() && strings.HasPrefix(s.Scene, "recording/") {
+				start := (s.Offset-s.guideSkip)*fps/r.rate + framesCovering(s.guideSkip, r.rate, fps)
+				held = layer{s.Shot, s.Clip, start, true}
+			}
 		}
 	}
 	end := sort.Search(len(screens), func(i int) bool { return screens[i].At >= r.To })

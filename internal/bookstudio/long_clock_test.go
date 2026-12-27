@@ -32,6 +32,45 @@ func TestStudioLongRecordingClock(t *testing.T) {
 	t.Run("joins", testChapterJoins)
 	t.Run("guided joins", testGuideJoins)
 	t.Run("mix", testOriginalMix)
+	t.Run("opening", testRecordingOpening)
+}
+
+func testRecordingOpening(t *testing.T) {
+	const rate, onset = 44100, 55125 // 30 frames before the first word
+	clip := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("speaker")))(t)
+	mix := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("mix")))(t)
+	insert := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("insert")))(t)
+	var s State
+	s.Production.Mode = followAudio
+	s.Soundtrack = &Soundtrack{Rate: rate, Samples: 2 * rate, Mix: []AudioPiece{{To: 2 * rate, File: mix}}}
+	s.Production.Ranges = []AudioRange{{From: onset, To: 2 * rate, Speaker: "reader"}}
+	s.Recorded = []RecordedShot{{From: onset, To: 2 * rate, Approved: true, Clip: clip}}
+	s.readerScreens()
+	s.Output = s.outputTimeline()
+	req := OutputRequest{Scope: "production", Quality: "final", Height: s.Output.Resolutions[0].Height}
+	r := testcheck.Must(s.rendition(req))(t)
+	if len(r.pictures) != 2 || r.pictures[0].frames != 30 || r.pictures[1].frames != 18 ||
+		r.pictures[0].base != (layer{s.Screens[0].Shot, clip, 0, true}) || r.pictures[1].base.hold ||
+		r.pictures[1].base.frame != 0 || len(r.sound) != 1 || &r.sound[0] != &s.Soundtrack.Mix[0] {
+		t.Fatalf("expected the approved first frame until speech begins over the intact mix: %+v", r)
+	}
+	// A selection may contain only a gap. Include explicit holds and a
+	// cutaway, then trim the take past the repeated continuation frames.
+	s.includeGaps()
+	s.Screens[0].Pictures = []PictureCut{{From: rate / 4, To: rate / 2, Picture: insert}}
+	first := &s.Screens[1]
+	first.guideSkip = 22 * rate / 24
+	first.Offset = first.guideSkip + rate/4
+	req.Scope, req.From, req.To = "selection", 1, rate
+	pictures := func() []pictureRange { return testcheck.Must(s.rendition(req))(t).pictures }
+	p := pictures()
+	if len(p) != 3 || p[1].base.file != insert || p[0].base != (layer{first.Shot, clip, 28, true}) || p[0].base != p[2].base {
+		t.Fatalf("wrong opening around insert: %+v", p)
+	}
+	first.approved = false
+	if pictures()[0].base.file.Valid() {
+		t.Fatal("unapproved opening visible before the take")
+	}
 }
 
 func testGuideJoins(t *testing.T) {
@@ -311,6 +350,9 @@ func testOriginalMix(t *testing.T) {
 	s := testcheck.Must(m.State(ctx, id))(t)
 	req := OutputRequest{Revision: s.Revision, Scope: "selection", From: 1, To: total, Quality: "draft", Height: s.Output.Resolutions[0].Height}
 	r := testcheck.Must(s.rendition(req))(t)
+	if r.pictures[0].base.file.Valid() {
+		t.Fatal("an appended rehearsal leaked into the unassigned recording")
+	}
 	// Resume from the saved sample bounds after the first picture checkpoint.
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()

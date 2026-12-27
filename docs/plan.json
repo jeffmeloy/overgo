@@ -23,7 +23,7 @@
             "internal/mediacapability",
             "internal/server"
           ],
-          "rationale": "Always accept aligned user-supplied stems. Qualify any installed local separator against the original mix and known isolated tracks on speech over noise and singing over instruments. Check delay, duration, missing consonants, crosstalk and downstream sync before offering automatic guidance. Expose accepted guides for A/B preview and discard. Keep manual assignment usable without separation weights. Compare the installed stereo dialogue filter on known centered and off-center voices first. Measure its delay and test the recovered tail. Reject a guide that follows a competing speaker."
+          "rationale": "Keep aligned manual stems usable without weights. Compare local separation with the original mix and isolated sources on speech over noise and singing over instruments. Start with stereo dialogue, centered and off-center. Measure delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject a guide following a competing voice. Offer automatic guidance, A/B preview and discard only after qualification."
         },
         {
           "id": "sync",
@@ -35,7 +35,7 @@
             "internal/latentvideo",
             "internal/bookstudio"
           ],
-          "rationale": "Pin consented speech, narrative, mixed sound and silence. Use independent mouth landmarks or annotated closures and sustained notes, matched shifted guides, identity crops and blind review. Freeze tolerances from annotated controls first. Inspect starts, joins and ends, false motion in gaps, drift and visible seams. Report outcomes by source type. Qualify spoken performances independently of singing. Check framing and reject false openings on the Ines controls (f7a19bfb8) before held trials. The paired timing replay at 1fb53fe7a still detects openings in silent frames. Keep the one-frame bound on each half of a phrase."
+          "rationale": "Pin consented speech, narrative, mixed sound and silence. Freeze tolerances on annotated controls. Use independent mouth landmarks or annotated closures and sustained notes, shifted guides, identity crops and blind review. Check framing, starts, joins, ends, drift, seams and false openings. Require the Ines controls before held trials, including one-frame timing on both halves (1fb53fe7a). Report by source type and qualify speech separately from singing."
         },
         {
           "id": "dub",

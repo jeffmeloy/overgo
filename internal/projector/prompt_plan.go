@@ -79,7 +79,7 @@ type compiledMediaPromptProgram struct {
 	Video           videoPromptFunc
 	Audio           audioPromptFunc
 	AudioSampleRate func() (int, error)
-	History         mediaHistoryPromptFunc
+	History         func(imagePromptEncoder) mediaHistoryPromptFunc
 }
 
 func (program compiledImagePromptProgram) execute(

@@ -91,8 +91,8 @@ func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawM
 	if document.PromptString == "" {
 		return nativePrompt{}, errors.New("prompt_string must not be empty")
 	}
-	if len(document.MultimodalData) == 0 || len(document.MultimodalData) > 8 {
-		return nativePrompt{}, errors.New("multimodal prompt requires one to eight media items")
+	if len(document.MultimodalData) == 0 || len(document.MultimodalData) > media.MaxPromptItems {
+		return nativePrompt{}, fmt.Errorf("multimodal prompt requires 1 to %d media items", media.MaxPromptItems)
 	}
 	if strings.Count(document.PromptString, nativeMediaMarker) != len(document.MultimodalData) {
 		return nativePrompt{}, errors.New("prompt_string media marker count must match multimodal_data")
@@ -323,11 +323,31 @@ func isRemoteMediaSource(source string) bool {
 	return strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")
 }
 
+// One prompt shares its decoded pixel budget across every image or frame.
+// Check dimensions before multiplication and the remaining budget before subtraction.
+type promptPixels uint64
+
+func (remaining *promptPixels) take(width, height int) error {
+	if width <= 0 || height <= 0 || width > maxImageDimension || height > maxImageDimension {
+		return errors.New("dimensions exceed limit")
+	}
+	pixels := promptPixels(width) * promptPixels(height)
+	if pixels > maxImagePixels {
+		return errors.New("pixel count exceeds limit")
+	}
+	if pixels > *remaining {
+		return errors.New("exceeds aggregate pixel limit")
+	}
+	*remaining -= pixels
+	return nil
+}
+
 func validateMultimodalImages(data [][]byte) error {
 	if len(data) == 0 {
 		return errors.New("multimodal image data is empty")
 	}
-	var totalBytes, totalPixels uint64
+	var totalBytes uint64
+	remaining := promptPixels(media.MaxPromptImagePixels)
 	for index, encoded := range data {
 		if len(encoded) > maxImageBytes {
 			return fmt.Errorf("multimodal_data image %d exceeds decoded image limit", index)
@@ -340,17 +360,8 @@ func validateMultimodalImages(data [][]byte) error {
 		if err != nil {
 			return fmt.Errorf("multimodal_data image %d is unsupported", index)
 		}
-		if config.Width <= 0 || config.Height <= 0 ||
-			config.Width > maxImageDimension || config.Height > maxImageDimension {
-			return fmt.Errorf("multimodal_data image %d dimensions exceed limit", index)
-		}
-		pixels := uint64(config.Width) * uint64(config.Height)
-		if pixels > maxImagePixels {
-			return fmt.Errorf("multimodal_data image %d pixel count exceeds limit", index)
-		}
-		totalPixels += pixels
-		if totalPixels > maxRequestImagePixels {
-			return errors.New("multimodal images exceed aggregate pixel limit")
+		if err := remaining.take(config.Width, config.Height); err != nil {
+			return fmt.Errorf("multimodal_data image %d %w", index, err)
 		}
 	}
 	return nil
@@ -512,23 +523,14 @@ func validateVideoFrames(frames []image.Image) error {
 	if len(frames) == 0 {
 		return errors.New("server: video has no frames")
 	}
-	var totalPixels uint64
+	remaining := promptPixels(media.MaxPromptImagePixels)
 	for index, frame := range frames {
 		if frame == nil {
 			return fmt.Errorf("server: video frame %d is nil", index)
 		}
 		bounds := frame.Bounds()
-		width, height := bounds.Dx(), bounds.Dy()
-		if width <= 0 || height <= 0 || width > maxImageDimension || height > maxImageDimension {
-			return fmt.Errorf("server: video frame %d dimensions exceed limit", index)
-		}
-		pixels := uint64(width) * uint64(height)
-		if pixels > maxImagePixels {
-			return fmt.Errorf("server: video frame %d pixel count exceeds limit", index)
-		}
-		totalPixels += pixels
-		if totalPixels > maxRequestImagePixels {
-			return errors.New("server: video frames exceed aggregate pixel limit")
+		if err := remaining.take(bounds.Dx(), bounds.Dy()); err != nil {
+			return fmt.Errorf("server: video frame %d %w", index, err)
 		}
 	}
 	return nil

@@ -58,7 +58,6 @@ const (
 	maxMediaBytes                 = 24 << 20
 	maxImageDimension             = 16384
 	maxImagePixels                = 16 << 20
-	maxRequestImagePixels         = 32 << 20
 	maxCompletionChoices          = 8
 )
 

@@ -27,6 +27,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/devicestats"
+	"overgo/internal/media"
 	"overgo/internal/modelapi"
 
 	"overgo/internal/libraryintake"
@@ -1789,8 +1790,46 @@ func TestNativeCompletionMultipleImagesPreservesOrder(t *testing.T) {
 	}
 }
 
+func TestPromptMediaLimitAcrossTurns(t *testing.T) {
+	t.Parallel()
+	h := testcheck.Must(New(Config{
+		ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
+		ImageProjector: &fakeQwen3VLProjector{},
+	}, &historyGenerator{&fakeGenerator{}}))(t)
+	imageData := base64.StdEncoding.EncodeToString(tinyPNG(t).Data)
+	for _, n := range []int{media.MaxPromptItems, media.MaxPromptItems + 1} {
+		check := func(p nativePrompt, err error) {
+			t.Helper()
+			if n == media.MaxPromptItems {
+				if err != nil || len(p.Images) != n {
+					t.Fatalf("accepted %d of %d pictures: %v", len(p.Images), n, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "media items") {
+				t.Fatalf("expected a media count refusal for %d pictures, got %v", n, err)
+			}
+		}
+		data := slices.Repeat([]string{imageData}, n)
+		check(h.parseNativeMultimodalPrompt(t.Context(), testcheck.Must(json.Marshal(map[string]any{
+			"prompt_string": strings.Repeat(nativeMediaMarker, n), "multimodal_data": data,
+		}))(t)))
+		parts := slices.Repeat([]modelapi.ChatMediaPart{{Type: modelapi.ChatMediaImage, Data: imageData}}, n)
+		for _, messages := range [][]modelapi.ChatMessage{
+			{{Role: modelapi.ChatRoleUser, Media: parts}},
+			{{Role: modelapi.ChatRoleUser, Media: parts[:1]}, {Role: modelapi.ChatRoleUser, Media: parts[1:]}},
+		} {
+			check(h.parseChatMultimodalPrompt(t.Context(), chatCompletionRequest{Messages: messages}, nil))
+		}
+	}
+}
+
 func TestValidateMultimodalImagesEnforcesGeometryBudgets(t *testing.T) {
 	t.Parallel()
+	frame := &image.RGBA{Rect: image.Rect(0, 0, 4096, 4096)}
+	frames := []image.Image{frame, frame}
+	testcheck.NoError(t, validateVideoFrames(frames))
+	if err := validateVideoFrames(append(frames, &image.RGBA{Rect: image.Rect(0, 0, 1, 1)})); err == nil || !strings.Contains(err.Error(), "aggregate pixel limit") {
+		t.Fatalf("one pixel beyond the shared video budget: %v", err)
+	}
 	oversizedImage := make([]byte, maxImageBytes+1)
 	aggregateImage := func() []byte {
 		data := make([]byte, maxMediaBytes/2+1)

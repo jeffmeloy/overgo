@@ -82,8 +82,16 @@ func catalogRunner[S any, T fileRunner](
 }
 
 func dispatchPrograms(images compiledImagePromptProgram, media compiledMediaPromptProgram) promptDispatch {
-	images.Encode = rememberImages(images.Encode)
-	return promptDispatch{images: images.execute, video: media.Video, audio: media.Audio, audioSampleRate: media.AudioSampleRate, media: media.History}
+	dispatch := promptDispatch{video: media.Video, audio: media.Audio, audioSampleRate: media.AudioSampleRate}
+	if images.Encode != nil {
+		dispatch.memory = &imageMemory{encode: images.Encode}
+		images.Encode = dispatch.memory.image
+	}
+	dispatch.images = images.execute
+	if media.History != nil {
+		dispatch.media = media.History(images.Encode)
+	}
+	return dispatch
 }
 
 func imagePrompts[T any](images func(T) compiledImagePromptProgram) runnerPrompts[T] {

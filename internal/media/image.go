@@ -9,6 +9,10 @@ import (
 )
 
 const (
+	// MaxPromptItems and MaxPromptImagePixels bound a server prompt across all turns.
+	MaxPromptItems       = 8
+	MaxPromptImagePixels = 32 << 20
+
 	// PNGMediaType identifies Portable Network Graphics image content.
 	PNGMediaType       = "image/png"
 	RGBChannels        = 3

@@ -12,18 +12,6 @@
       "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
       "steps": [
         {
-          "id": "projector-media-memory",
-          "title": "Share the server media limit with the picture cache and qualify clip and audio tower reuse separately.",
-          "verify": "go test -count=1 ./internal/projector -run '^TestProjectorMediaMemoryBoundMatchesServerLimit$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestProjectedTurnAgainstCold$'",
-          "files": [
-            "internal/projector",
-            "internal/media",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "56b5d9ecc reuses prompt state but still projects media. Derive picture capacity from the shared media limit. Test consecutive repeats up to that limit, eviction, cancellation, changed pixels and pressure. Price retained bytes, tower, prefill and decode on exact and changed requests. Qualify audio and clips separately only on measured total gain and cold-equivalent answers. Bind model and preprocessing identity. Avoid duplicated buffers."
-        },
-        {
           "id": "lossy-passages",
           "title": "Freeze disjoint teacher-forced code, reasoning and math passages for the two lossy serving comparisons.",
           "verify": "go test -count=1 ./internal/dataset -run '^TestLossyServingPassagesPinAndIsolate$'",

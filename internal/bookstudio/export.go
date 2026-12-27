@@ -55,7 +55,7 @@ type (
 )
 
 // Give lets a film's file be used: the film, its subtitles, or an export of it, which is there only meanwhile.
-func (st *Studio) Give(ctx context.Context, id, part string, use func(path string)) error {
+func (st *Studio) Give(ctx context.Context, id, part string, output *OutputRequest, use func(path string)) error {
 	film, err := st.Film(ctx, id)
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func (st *Studio) Give(ctx context.Context, id, part string, use func(path strin
 			if err != nil {
 				return err
 			}
-			if err := errors.Join(st.Export(ctx, id, archive), archive.Close()); err != nil {
+			if err := errors.Join(st.Export(ctx, id, archive, output), archive.Close()); err != nil {
 				return err
 			}
 			use(archive.Name())
@@ -86,7 +86,7 @@ func (st *Studio) Give(ctx context.Context, id, part string, use func(path strin
 
 // Export writes a film for an editing program: a zip archive with its timeline, its subtitles, its clips and its
 // recordings. A shot that is on screen together with the one before it is on another track.
-func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
+func (st *Studio) Export(ctx context.Context, id string, to io.Writer, output *OutputRequest) error {
 	view, err := st.State(ctx, id)
 	if err != nil {
 		return err
@@ -97,7 +97,17 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 	}
 	edited := len(view.order) != 0
 	var parts []part
-	if film.Production.Mode == movie {
+	var selected *rendition
+	if output != nil {
+		if film.Production.Mode != movie {
+			return errors.New("only movie timelines support a scoped editing archive")
+		}
+		selected, err = view.rendition(*output)
+		if err != nil {
+			return err
+		}
+		parts = selected.chapters
+	} else if film.Production.Mode == movie {
 		parts, err = film.timeline()
 		if err != nil {
 			return err
@@ -108,8 +118,21 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 	const shotTracks = 2
 	list := editList{Version: "5", Name: film.Script.Title, Rate: rate, Width: now.Width.count(), Height: now.Height.count(),
 		Video: make([]editTrack, shotTracks), Audio: make([]editTrack, shotTracks+1)}
+	if selected != nil {
+		list.Width, list.Height = selected.Resolution.Width, selected.Height
+		list.Duration = (selected.To - selected.From) / frameSamples()
+	}
 	archive := zip.NewWriter(to)
 	add := func(name string, file artifact.ID, start, from, runs int, tracks ...*editTrack) error {
+		if selected != nil {
+			end := min(start+runs, list.Duration)
+			from += max(0, -start)
+			start = max(0, start)
+			runs = end - start
+			if runs <= 0 {
+				return nil
+			}
+		}
 		data, _, err := st.file(ctx, file)
 		if err != nil {
 			return err
@@ -130,6 +153,9 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		return nil
 	}
 	start, track := 0, 0
+	if selected != nil {
+		start = -parts[0].from
+	}
 	for _, each := range parts {
 		for _, shot := range each.shots {
 			if shot.over > 0 {
@@ -155,7 +181,7 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 		start += each.runs
 	}
 	shown := cues(parts)
-	if o := view.Output; o != nil {
+	if o := view.Output; o != nil && film.Production.Mode != movie {
 		frame := func(sample int) int { return framesCovering(sample, o.Rate, rate.Timebase) }
 		start = frame(o.Samples)
 		caption := func(from, to int, text string) {
@@ -193,12 +219,17 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer) error {
 			}
 		}
 	}
-	list.Duration = start
+	words := subtitles(shown)
+	if selected != nil {
+		words = selected.words
+	} else {
+		list.Duration = start
+	}
 	timeline, err := xml.MarshalIndent(list, "", " ")
 	if err != nil {
 		return err
 	}
-	for name, text := range map[string]string{"timeline.xml": xml.Header + "<!DOCTYPE xmeml>\n" + string(timeline), "subtitles.srt": subtitles(shown)} {
+	for name, text := range map[string]string{"timeline.xml": xml.Header + "<!DOCTYPE xmeml>\n" + string(timeline), "subtitles.srt": words} {
 		into, err := archive.Create(name)
 		if err != nil {
 			return err

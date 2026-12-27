@@ -263,7 +263,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       editor.replaceChildren(strip, display, el("p", { text: [s.speaker, s.caption].filter(Boolean).join(" · ") }), wave, seek, position, sound,
         grid(field("Snap to", snap), field("Apply picture to", scope), field("In (s)", from), field("Out (s)", to)),
         el("div", { class: "row" }, button("Set in", () => mark(from, 0)), button("Set out", () => mark(to, 1)),
-          saved.mode !== "movie" && button("Send selection to output", () => output.select(absolute(from), absolute(to))),
+          button("Send selection to output", () => output.select(absolute(from), absolute(to))),
           command("Trim shot", "trim", () => ({ from: absolute(from) - s.at, to: absolute(to) - s.at })),
           command("Split at playhead", "split", () => ({ from: snapped(s.at + Number(seek.value)) - s.at }))),
         grid(field("Slip source by (s)", slip), field("Place before", before)),

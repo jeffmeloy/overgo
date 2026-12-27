@@ -40,9 +40,12 @@ type placedLine struct {
 
 // part is a chapter of the film, which is put together by itself: a change of one shot leaves the others as they are.
 type part struct {
-	titles []string // shown before its first shot, the largest first
-	shots  []placed
-	runs   int
+	from, to int // half-open output interval within the chapter, zero end means the whole chapter
+	size     Resolution
+	draft    bool
+	titles   []string // shown before its first shot, the largest first
+	shots    []placed
+	runs     int
 }
 
 // transition is the signed gap between pictures, including title cards at

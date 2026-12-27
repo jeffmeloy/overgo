@@ -25,23 +25,6 @@
       ]
     },
     {
-      "id": "studio-production",
-      "title": "Edit full BookStudio movies, audiobooks and mixed productions from the same workspace.",
-      "steps": [
-        {
-          "id": "export",
-          "title": "Export a range, chapter or full production while keeping finished work reusable.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioLongExport$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Exercise the real page with approved saved shots spanning chapters. Offer preview, final MP4, captions and supported editor interchange. Surface missing approvals before work. Interrupt mid-export, resume, decode chapter joins and verify titles, sound, captions, durations and reused outputs. Keep a human-approved golden reference and the live plain-text writer trial separate."
-        }
-      ]
-    },
-    {
       "id": "studio-edits",
       "title": "Bring BookStudio selections and local editors to any imported still or video.",
       "steps": [
@@ -158,8 +141,7 @@
           ],
           "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
           "depends_on": [
-            "studio-directions/song",
-            "studio-production/export"
+            "studio-directions/song"
           ]
         }
       ]
@@ -176,10 +158,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control.",
-          "depends_on": [
-            "studio-production/export"
-          ]
+          "rationale": "From a saved image make a variation, attach spoken audio, choose a take, continue a compatible clip, insert an edited cutaway and export two scenes. Use saved model responses with actual media operations. Restart the server mid-flow. Assert IDs, revision conflict recovery, locked tracks and decoded output. Replay old Generation and BookStudio links before retiring any duplicate control."
         }
       ]
     },

@@ -107,7 +107,7 @@ type (
 		Extend   *extension     `json:"extend,omitzero" says:"Start a shot from imported footage or extend a saved take."`
 		Revision int            `json:"revision,omitzero" says:"The revision reviewed before starting a film or shot."`
 		Branch   *takeBranch    `json:"branch,omitzero" says:"Make a variation from one saved movie take without changing the chosen take."`
-		Output   *OutputRequest `json:"output,omitzero" says:"Render approved avatar takes at the reviewed revision."`
+		Output   *OutputRequest `json:"output,omitzero" says:"Render approved takes at the reviewed revision."`
 		Film     string         `json:"film"`
 		Shot     string         `json:"shot,omitzero" says:"The only shot to make."`
 		Until    string         `json:"until,omitzero" one:"stages" says:"The last stage to make, to look at the result before the next."`
@@ -200,6 +200,9 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 			now.SequenceError = err.Error()
 		}
 		now.applyPictures()
+		if now.Production.Mode == movie && len(now.Shown) != 0 {
+			now.Output = now.outputTimeline()
+		}
 	}()
 	now.Run, _ = st.progress(id, 0)
 	now.Run.Said = now.Run.Said[max(0, len(now.Run.Said)-1):]

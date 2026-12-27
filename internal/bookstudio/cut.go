@@ -65,6 +65,23 @@ const (
 type assembly struct {
 	args  []string
 	texts map[string]string // files with the words that are drawn, by name
+	size  Resolution
+}
+
+func (p part) resolution() Resolution {
+	now := limitsNow()
+	return cmp.Or(p.size, Resolution{now.Width.count(), now.Height.count()})
+}
+
+func (p part) frames() int { return cmp.Or(p.to, p.runs) - p.from }
+
+func (p part) shows(shot placed) bool {
+	return shot.at < cmp.Or(p.to, p.runs) && shot.at+shot.runs > p.from
+}
+
+func (p part) hears(line placedLine) bool {
+	rate := limitsNow().FramesPerSecond.Value
+	return line.at*rate < float64(cmp.Or(p.to, p.runs)) && (line.at+line.runs)*rate > float64(p.from)
 }
 
 // assemble writes the command for a chapter. level gives the filter that brings a voice to its loudness, for one input
@@ -72,14 +89,15 @@ type assembly struct {
 func (p part) assemble(level func(file artifact.ID, from, runs float64, after string) (string, error)) (assembly, error) {
 	now := limitsNow()
 	rate, fade := now.FramesPerSecond.Value, now.FadeSeconds.Value/2 // half of it into black, half out of it
-	made := assembly{texts: map[string]string{}}
+	size := p.resolution()
+	made := assembly{texts: map[string]string{}, size: size}
 	var graph, voices []string
 	add := func(format string, args ...any) { graph = append(graph, fmt.Sprintf(format, args...)) }
 	input := func(file artifact.ID) int {
 		made.args = append(made.args, "-i", file.DigestHex())
 		return len(made.args)/2 - 1
 	}
-	frame := fmt.Sprintf("%d:%d", now.Width.count(), now.Height.count())
+	frame := fmt.Sprintf("%d:%d", size.Width, size.Height)
 	samples := func(frames int) int { return frames * mixRate / now.FramesPerSecond.count() }
 	picture, sound, runs := "", "", 0
 	join := func(nextPicture, nextSound string, frames, over int, black bool) {
@@ -105,7 +123,10 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		}
 		picture, sound, runs = "v"+name, "a"+name, runs+frames-over
 	}
-	if len(p.titles) > 0 {
+	// Assemble the intersecting shots at their original lengths so that a
+	// selection through a fade or dissolve starts at the same phase.
+	origin := 0
+	if len(p.titles) > 0 && p.from < p.shots[0].at {
 		seconds := float64(p.shots[0].at) / rate
 		words, err := made.words(p.titles, true)
 		if err != nil {
@@ -116,6 +137,12 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		join("tv", "ta", p.shots[0].at, 0, false)
 	}
 	for i, shot := range p.shots {
+		if !p.shows(shot) {
+			continue
+		}
+		if picture == "" {
+			origin = shot.at
+		}
 		from, seconds := float64(shot.from)/rate, float64(shot.runs)/rate
 		in := input(shot.clip)
 		video := in
@@ -157,7 +184,7 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 			back := fmt.Sprintf("b%d", insert)
 			add("[%d:v]scale=%s:force_original_aspect_ratio=decrease,pad=%s:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS+(%.9f)/TB[%s]", insert, frame, frame, start-float64(c.Offset)/mixRate, back)
 			if c.Inset > 0 {
-				width := max(2, now.Width.count()*c.Inset/100/2*2)
+				width := max(2, size.Width*c.Inset/100/2*2)
 				add("[%s]split[base%d][original%d]", source, insert, insert)
 				add("[original%d]scale=%d:-2[small%d]", insert, width, insert)
 				source = fmt.Sprintf("base%d", insert)
@@ -177,6 +204,9 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 	}
 	for _, shot := range p.shots {
 		for _, line := range shot.lines {
+			if !p.hears(line) {
+				continue
+			}
 			heard, ok := effectsNow()[line.effect]
 			if !ok {
 				return made, fmt.Errorf("there is no way to hear a voice named %q: %v", line.effect, keys(effectsNow()))
@@ -190,7 +220,11 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 				filter += fmt.Sprintf(",atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS",
 					int(math.Round(line.from*mixRate)), int(math.Round((line.from+line.runs)*mixRate)))
 			}
-			in, delay := input(line.recording), int(math.Round(line.at*mixRate))
+			in, delay := input(line.recording), int(math.Round(line.at*mixRate))-samples(origin)
+			if delay < 0 {
+				filter += fmt.Sprintf(",atrim=start_sample=%d,asetpts=PTS-STARTPTS", -delay)
+				delay = 0
+			}
 			add("[%d:a]%s%s,adelay=%dS:all=1[l%d]", in, filter, gain, delay, in)
 			voices = append(voices, fmt.Sprintf("[l%d]", in))
 		}
@@ -201,9 +235,14 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		add("[under][told]amix=inputs=2:duration=first:normalize=0[mixed]")
 		sound = "mixed"
 	}
-	add("[%s]apad,atrim=end_sample=%d,asettb=1/%d,asetpts=N[whole]", sound, samples(p.runs), mixRate)
+	from, to := p.from-origin, cmp.Or(p.to, p.runs)-origin
+	if from != 0 || to != runs {
+		add("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[range]", picture, from, to)
+		picture = "range"
+	}
+	add("[%s]apad,atrim=start_sample=%d:end_sample=%d,asettb=1/%d,asetpts=N[whole]", sound, samples(from), samples(to), mixRate)
 	made.args = append(made.args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+picture+"]", "-map", "[whole]")
-	made.args = append(append(made.args, strings.Fields(encode)...), "-c:a", "pcm_s16le", "-f", "mov")
+	made.args = append(append(made.args, videoEncoding(p.draft)...), "-c:a", "pcm_s16le", "-movie_timescale", strconv.Itoa(mixRate), "-f", "mov")
 	return made, nil
 }
 
@@ -211,7 +250,7 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 func (a *assembly) words(lines []string, titles bool) (string, error) {
 	now := limitsNow()
 	const small = 0.6 // of a title's size: for the chapter's title below the film's, and for what is read in a shot
-	size := now.TitleHeight.Value * now.Height.Value
+	size := now.TitleHeight.Value * float64(a.size.Height)
 	var filter strings.Builder
 	var rows []struct {
 		text string
@@ -223,7 +262,7 @@ func (a *assembly) words(lines []string, titles bool) (string, error) {
 			letters *= small
 		}
 		// A letter is about half as wide as it is high, and the text fills four fifths of the picture.
-		for _, row := range wrapped(line, int(now.Width.Value*4/5/(letters/2))) {
+		for _, row := range wrapped(line, int(float64(a.size.Width)*4/5/(letters/2))) {
 			rows = append(rows, struct {
 				text string
 				size float64
@@ -235,9 +274,9 @@ func (a *assembly) words(lines []string, titles bool) (string, error) {
 	for _, row := range rows {
 		height += row.size * between
 	}
-	at, box := now.Height.Value/8, ":box=1:boxcolor=black@0.45:boxborderw=12"
+	at, box := float64(a.size.Height)/8, ":box=1:boxcolor=black@0.45:boxborderw=12"
 	if titles {
-		at, box = (now.Height.Value-height)/2, ""
+		at, box = (float64(a.size.Height)-height)/2, ""
 	}
 	for _, row := range rows {
 		name, err := digest(row.text)
@@ -268,15 +307,19 @@ func wrapped(text string, letters int) []string {
 func (p part) files() []artifact.ID {
 	var files []artifact.ID
 	for _, shot := range p.shots {
-		files = append(files, shot.clip)
-		if shot.picture.Valid() {
-			files = append(files, shot.picture)
-		}
-		for _, c := range shot.pictures {
-			files = append(files, c.Picture)
+		if p.shows(shot) {
+			files = append(files, shot.clip)
+			if shot.picture.Valid() {
+				files = append(files, shot.picture)
+			}
+			for _, c := range shot.pictures {
+				files = append(files, c.Picture)
+			}
 		}
 		for _, line := range shot.lines {
-			files = append(files, line.recording)
+			if p.hears(line) {
+				files = append(files, line.recording)
+			}
 		}
 	}
 	slices.SortFunc(files, artifact.CompareID)
@@ -285,7 +328,7 @@ func (p part) files() []artifact.ID {
 
 // unmeasured takes the place of a voice's level where only what a chapter is made of matters.
 func unmeasured(artifact.ID, float64, float64, string) (string, error) {
-	return fmt.Sprint(limitsNow().Loudness.Value, limitsNow().LoudestPeak.Value), nil
+	return levelFilter(0), nil
 }
 
 // cutting is the step that puts the film together, when it changed since it was last. While shots are missing it waits.
@@ -300,15 +343,15 @@ func (f *Film) cutting(missing bool) ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
-	asked := []string{subtitles(cues(parts))}
+	var list strings.Builder
 	for _, each := range parts {
 		name, err := each.name()
 		if err != nil {
 			return nil, err
 		}
-		asked = append(asked, name)
+		fmt.Fprintf(&list, "file '%s'\n", name)
 	}
-	name, err := digest(asked)
+	name, err := movieKey(list.String(), subtitles(cues(parts)))
 	if err != nil || f.Cut != nil && f.Cut.Asked == name {
 		return nil, err
 	}
@@ -320,6 +363,17 @@ func (f *Film) cutting(missing bool) ([]Step, error) {
 			return nil
 		}, err
 	}}}, nil
+}
+
+// The automatic cut and an explicit final export share the same identity
+// when they play the same chapters, mix and captions.
+func movieMix() []string {
+	now := limitsNow()
+	return []string{"-map", "0:a", "-af", fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=11", now.Loudness.Value, now.LoudestPeak.Value), "-ar", strconv.Itoa(mixRate), "-ac", "2"}
+}
+
+func movieKey(list, words string) (string, error) {
+	return digest(list, movieMix(), words)
 }
 
 // name is a chapter's file: it is another one when anything in the chapter changes, or how chapters are put together.
@@ -334,6 +388,18 @@ func (p part) name() (string, error) {
 
 const folderMode = fs.FileMode(0o755)
 
+func (st *Studio) chapter(ctx context.Context, home string, p part) (string, bool, error) {
+	name, err := p.name()
+	if err != nil {
+		return "", false, err
+	}
+	path := filepath.Join(home, name)
+	if ok, err := checkpointMatches(path, p.resolution(), p.frames()); ok || err != nil {
+		return name, ok, err
+	}
+	return name, false, st.assemble(ctx, p, path)
+}
+
 // cut puts the film together in its folder. Chapters that did not change are taken as they are.
 func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error) {
 	now := limitsNow()
@@ -347,21 +413,13 @@ func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error
 	current := map[string]bool{cut.Film: true, cut.Subtitles: true}
 	frames := 0
 	for _, each := range parts {
-		name, err := each.name()
+		name, _, err := st.chapter(ctx, home, each)
 		if err != nil {
 			return cut, err
 		}
 		current[name] = true
 		frames += each.runs
 		fmt.Fprintf(&list, "file '%s'\n", name)
-		if _, err := os.Stat(filepath.Join(home, name)); errors.Is(err, fs.ErrNotExist) {
-			err = st.assemble(ctx, each, filepath.Join(home, name))
-			if err != nil {
-				return cut, err
-			}
-		} else if err != nil {
-			return cut, err
-		}
 	}
 	shown := cues(parts)
 	// The subtitles come to their name with the film: written there first, they were another film's when it could not be put
@@ -372,12 +430,11 @@ func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error
 		return cut, err
 	}
 	const unfinished = "unfinished.mp4"
-	args, streams := []string{"-f", "concat", "-i", chapters}, []string{"-map", "0:v", "-map", "0:a"}
+	args, streams := []string{"-f", "concat", "-i", chapters}, append([]string{"-map", "0:v"}, movieMix()...)
 	if len(shown) > 0 {
 		args, streams = append(args, "-i", unfinishedWords), append(streams, "-map", "1:s", "-c:s", "mov_text")
 	}
-	args = append(append(args, streams...), "-c:v", "copy", "-af", fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=11", now.Loudness.Value, now.LoudestPeak.Value))
-	if _, err := ffmpeg(ctx, home, append(args, "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-movflags", "+faststart", unfinished)...); err != nil {
+	if _, err := ffmpeg(ctx, home, append(append(args, streams...), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movie_timescale", strconv.Itoa(mixRate*now.FramesPerSecond.count()), "-movflags", "+faststart", unfinished)...); err != nil {
 		return cut, err
 	}
 	if err := errors.Join(fsatomic.Replace(filepath.Join(home, unfinished), filepath.Join(home, cut.Film)),
@@ -413,7 +470,13 @@ func (st *Studio) assemble(ctx context.Context, chapter part, file string) error
 		if _, err := ffmpeg(ctx, folder, append(assembled.args, made)...); err != nil {
 			return err
 		}
-		return fsatomic.Replace(filepath.Join(folder, made), file)
+		temp := filepath.Join(folder, made)
+		if ok, err := checkpointMatches(temp, chapter.resolution(), chapter.frames()); err != nil {
+			return err
+		} else if !ok {
+			return errors.New("encoded chapter does not cover the requested frames")
+		}
+		return fsatomic.Replace(temp, file)
 	})
 }
 
@@ -433,6 +496,12 @@ func level(ctx context.Context, folder, file string, from, runs float64, after s
 	if loudness < silent {
 		return "", nil
 	}
+	return levelFilter(loudness), nil
+}
+
+func levelFilter(loudness float64) string {
+	// Compensate for the limiter's lookahead. Otherwise every leveled
+	// take starts five milliseconds late and loses the same time at its end.
 	peak := math.Pow(10, limitsNow().LoudestPeak.Value/20)
-	return fmt.Sprintf(",volume=%.2fdB,alimiter=limit=%.3f:level=false", limitsNow().Loudness.Value-loudness, peak), nil
+	return fmt.Sprintf(",volume=%.2fdB,alimiter=limit=%.3f:level=false:latency=true", limitsNow().Loudness.Value-loudness, peak)
 }

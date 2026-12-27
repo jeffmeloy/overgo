@@ -14,6 +14,7 @@ import (
 	"overgo/internal/bookstudio"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/strictjson"
 )
 
 // ownRequests answers what this process asks of itself, by every rule that holds for what others ask of it.
@@ -117,9 +118,21 @@ func (h *Handler) studioTools(response http.ResponseWriter, request *http.Reques
 // studioFile gives a finished film, its subtitles, or an export of it for an editing program.
 func (h *Handler) studioFile(response http.ResponseWriter, request *http.Request) {
 	asked := request.URL.Query()
-	err := h.studio.Give(request.Context(), asked.Get("film"), asked.Get("part"), func(file string) {
+	var output *bookstudio.OutputRequest
+	if asked.Has("output") {
+		output = new(bookstudio.OutputRequest)
+		if err := strictjson.DecodeBytes([]byte(asked.Get("output")), output); err != nil {
+			writeStudioError(response, err)
+			return
+		}
+	}
+	err := h.studio.Give(request.Context(), asked.Get("film"), asked.Get("part"), output, func(file string) {
 		response.Header().Set("Cache-Control", "no-cache") // a film that is put together again has the same name
-		response.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(file)}))
+		name := filepath.Base(file)
+		if output != nil && asked.Get("part") == "export" {
+			name = asked.Get("film") + "-" + output.Scope + ".zip"
+		}
+		response.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
 		if strings.HasSuffix(file, ".srt") {
 			response.Header().Set("Content-Type", "application/x-subrip")
 		}

@@ -4,7 +4,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"os"
 )
 
 // The ISO base media file format's box layout (ISO/IEC 14496-12, sections 4.2,
@@ -47,6 +49,45 @@ type MP4Shape struct {
 // The rate is the average over the track, rounded to a whole frame per second.
 func DecodeMP4Shape(data []byte) (MP4Shape, error) {
 	return new(mp4Walk).shape(data)
+}
+
+// MP4FileShape reads a saved movie's sample tables without loading its
+// media payload. A chapter's PCM alone can be hundreds of megabytes.
+func MP4FileShape(path string) (MP4Shape, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return MP4Shape{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return MP4Shape{}, err
+	}
+	var walk mp4Walk
+	var prefix [mp4LargeBoxHeader]byte
+	for at := int64(0); at < info.Size(); {
+		left := info.Size() - at
+		data := prefix[:min(left, mp4LargeBoxHeader)]
+		if _, err := f.ReadAt(data, at); err != nil {
+			return MP4Shape{}, err
+		}
+		size, header, err := boxSize(data, uint64(left))
+		if err != nil {
+			return MP4Shape{}, err
+		}
+		switch string(data[mp4TypeOffset:mp4BoxHeader]) {
+		case "moov", "moof":
+			body, err := io.ReadAll(io.NewSectionReader(f, at+int64(header), int64(size-header)))
+			if err != nil {
+				return MP4Shape{}, err
+			}
+			if err := walk.boxes(body); err != nil {
+				return MP4Shape{}, err
+			}
+		}
+		at += int64(size)
+	}
+	return walk.shape(nil)
 }
 
 // MP4FrameGrid rejects clips whose masks cannot be sampled at a uniform
@@ -104,24 +145,32 @@ func (w *mp4Walk) samples(count, delta uint64) {
 
 var errMP4Overrun = errors.New("media: an MP4 box overruns what holds it")
 
+func boxSize(data []byte, available uint64) (uint64, uint64, error) {
+	if len(data) < mp4BoxHeader {
+		return 0, 0, errMP4Overrun
+	}
+	size, header := uint64(binary.BigEndian.Uint32(data)), uint64(mp4BoxHeader)
+	switch size {
+	case 0:
+		size = available
+	case mp4LargeSize:
+		if len(data) < mp4LargeBoxHeader {
+			return 0, 0, errMP4Overrun
+		}
+		size, header = binary.BigEndian.Uint64(data[mp4BoxHeader:]), mp4LargeBoxHeader
+	}
+	if size < header || size > available {
+		return 0, 0, errMP4Overrun
+	}
+	return size, header, nil
+}
+
 // boxes walks the boxes data holds, one after another.
 func (w *mp4Walk) boxes(data []byte) error {
 	for len(data) > 0 {
-		if len(data) < mp4BoxHeader {
-			return errMP4Overrun
-		}
-		size, header := uint64(binary.BigEndian.Uint32(data)), uint64(mp4BoxHeader)
-		switch size {
-		case 0:
-			size = uint64(len(data))
-		case mp4LargeSize:
-			if len(data) < mp4LargeBoxHeader {
-				return errMP4Overrun
-			}
-			size, header = binary.BigEndian.Uint64(data[mp4BoxHeader:]), mp4LargeBoxHeader
-		}
-		if size < header || size > uint64(len(data)) {
-			return errMP4Overrun
+		size, header, err := boxSize(data, uint64(len(data)))
+		if err != nil {
+			return err
 		}
 		if err := w.box(string(data[mp4TypeOffset:mp4BoxHeader]), data[header:size]); err != nil {
 			return err
@@ -149,7 +198,11 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 		if len(body) < 3*mp4Field {
 			return errMP4Overrun
 		}
-		w.handler = string(body[2*mp4Field : 3*mp4Field])
+		// QuickTime MOV also puts a data handler under minf. It describes
+		// where the bytes live and must not replace the track's media type.
+		if string(body[mp4Field:2*mp4Field]) != "dhlr" {
+			w.handler = string(body[2*mp4Field : 3*mp4Field])
+		}
 	case "moov", "mdia", "minf", "stbl", "mvex", "moof", "traf":
 		return w.boxes(body)
 	case "stts":

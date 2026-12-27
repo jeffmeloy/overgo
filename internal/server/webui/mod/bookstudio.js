@@ -474,7 +474,7 @@ export const studio = (function () {
         reader.host.hidden = !film.lines?.length;
         if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,
           speechControls(film.production).some(c => c.name === "reference_text"));
-        finished.show(storyboard.hidden === !!film.cut?.output ? film.cut || null : null, film.id);
+        finished.show(finished.host.hidden ? null : film.cut || null, film.id);
         follow();
         if (storyboard.hidden) return;
         chain.status.show(film.id, film.revision, film.chain, film.run.running, film.extension);

@@ -152,9 +152,13 @@ func TestTheFilmKeepsPictureAndSoundTogether(t *testing.T) {
 	if len(before) != 2 || kept != 1 || len(after) != 4 {
 		t.Errorf("of %v, %d are kept; the folder has %v", before, kept, after)
 	}
-	// A film whose file was deleted is put together again.
+	// A film whose file was deleted is put together again. A torn
+	// checkpoint still has the right name but no usable sample table.
+	checkpoint := testcheck.Must(filepath.Glob(filepath.Join(home, "*.mov")))(t)[0]
+	testcheck.NoError(t, os.Truncate(checkpoint, 16))
 	testcheck.NoError(t, os.Remove(filepath.Join(home, film.Cut.Film)))
 	testcheck.NoError(t, m.run(id, ""))
+	testcheck.Must(media.MP4FileShape(checkpoint))(t)
 	testcheck.Must(os.Stat(filepath.Join(home, film.Cut.Film)))(t)
 	// The subtitles are those of the film that is there. With a line changed and no room for the new film, the change is
 	// taken back: the film is the one of before it, and its subtitles had been the new ones.
@@ -277,7 +281,7 @@ func (m *served) editArchive(id string) (editList, map[string]string) {
 	t := m.t
 	t.Helper()
 	var archive bytes.Buffer
-	testcheck.NoError(t, m.Export(context.Background(), id, &archive))
+	testcheck.NoError(t, m.Export(context.Background(), id, &archive, nil))
 	files := map[string]string{}
 	for _, file := range testcheck.Must(zip.NewReader(bytes.NewReader(archive.Bytes()), int64(archive.Len())))(t).File {
 		files[file.Name] = string(testcheck.Must(io.ReadAll(testcheck.Must(file.Open())(t)))(t))
@@ -326,7 +330,7 @@ func TestAFileTheStoreDoesNotHoldIsNamed(t *testing.T) {
 		if err := m.run(id, ""); err == nil || !strings.Contains(err.Error(), "film: Crossing: the store has no longer "+file.String()) || m.film(id).Cut != nil {
 			t.Errorf("without %s the film is put together: %v", name, err)
 		}
-		if err := m.Export(context.Background(), id, io.Discard); err == nil || !strings.Contains(err.Error(), file.String()) {
+		if err := m.Export(context.Background(), id, io.Discard, nil); err == nil || !strings.Contains(err.Error(), file.String()) {
 			t.Errorf("without %s the film is exported: %v", name, err)
 		}
 	}

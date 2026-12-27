@@ -1,10 +1,13 @@
 package bookstudio
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -27,11 +30,20 @@ type Resolution struct {
 }
 
 type OutputTimeline struct {
-	Rate        int            `json:"rate"`
-	Samples     int            `json:"samples"`
-	Chapters    []AudioChapter `json:"chapters,omitzero"`
-	Resolutions []Resolution   `json:"resolutions"`
-	Complete    bool           `json:"complete"`
+	FrameSamples int            `json:"frame_samples,omitzero"`
+	Blocked      string         `json:"blocked,omitzero"`
+	Review       []outputReview `json:"review,omitzero"`
+	Rate         int            `json:"rate"`
+	Samples      int            `json:"samples"`
+	Chapters     []AudioChapter `json:"chapters,omitzero"`
+	Resolutions  []Resolution   `json:"resolutions"`
+	Complete     bool           `json:"complete"`
+}
+
+type outputReview struct {
+	From int    `json:"from"`
+	To   int    `json:"to"`
+	Shot string `json:"shot"`
 }
 
 // A script has a known duration up to the first missing reading. Earlier
@@ -41,6 +53,40 @@ func (s *State) outputTimeline() *OutputTimeline {
 	o := &OutputTimeline{Rate: mixRate, Complete: true, Resolutions: []Resolution{
 		{l.FirstWidth.count(), l.FirstHeight.count()}, {l.Width.count(), l.Height.count()},
 	}}
+	if s.Production.Mode == movie {
+		o.FrameSamples = frameSamples()
+		o.Blocked = s.SequenceError
+		// A missing source has no clock. Never silently close its gap by
+		// exporting the remaining screens as the complete movie.
+		for _, scene := range s.Script.Scenes {
+			for _, shot := range scene.Shots {
+				shown := s.Shown[shot.ID]
+				if !shown.Clip.Valid() || shown.Waits != "" {
+					o.Blocked = fmt.Sprintf("Review shot %s first. %s", shot.ID, shown.Waits)
+					if !shown.Clip.Valid() && len(s.Takes[shot.ID]) > 0 {
+						o.Blocked = fmt.Sprintf("Approve shot %s with Keep this take first.", shot.ID)
+					}
+					return o
+				}
+			}
+		}
+		for i, screen := range s.Screens {
+			if i == 0 || screen.Chapter != s.Screens[i-1].Chapter {
+				title := "Chapter " + screen.Chapter
+				if n, _ := strconv.Atoi(screen.Chapter); n > 0 && n <= len(s.Script.Chapters) {
+					title = cmp.Or(s.Script.Chapters[n-1], title)
+				}
+				// The title belongs to the following chapter.
+				o.Chapters = append(o.Chapters, AudioChapter{o.Samples, title})
+			}
+			o.Samples = screen.At + screen.Samples
+			source := cmp.Or(screen.Source, screen.Shot)
+			if s.Keep[source] != screen.Sound.String() {
+				o.Review = append(o.Review, outputReview{screen.At, o.Samples, source})
+			}
+		}
+		return o
+	}
 	if s.Production.Mode == followAudio {
 		t := s.Soundtrack
 		o.Rate, o.Samples, o.Chapters = t.Rate, t.Samples, t.Chapters
@@ -66,6 +112,7 @@ type rendition struct {
 	sound      []AudioPiece
 	words      string
 	pictures   []pictureRange
+	chapters   []part
 }
 
 func (s *State) rendition(req OutputRequest) (*rendition, error) {
@@ -74,10 +121,13 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 		return nil, errors.New(s.SequenceError)
 	}
 	if o == nil || req.Quality != "draft" && req.Quality != "final" {
-		return nil, errors.New("choose draft or final quality for a reader project")
+		return nil, errors.New("choose draft or final quality for a project with a timeline")
 	}
 	if req.Revision != s.Revision {
 		return nil, ErrChanged
+	}
+	if o.Blocked != "" {
+		return nil, errors.New(o.Blocked)
 	}
 	size := find(o.Resolutions, func(r *Resolution) bool { return r.Height == req.Height })
 	if size == nil {
@@ -113,6 +163,37 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 		if r.Captions && from < to && strings.TrimSpace(words) != "" {
 			shown = append(shown, cue{float64(from-r.From) / float64(r.rate), float64(to-r.From) / float64(r.rate), strings.Join(strings.Fields(words), " ")})
 		}
+	}
+	if s.Production.Mode == movie {
+		if req.From%o.FrameSamples != 0 || req.To%o.FrameSamples != 0 {
+			return nil, errors.New("choose whole frames for the movie range")
+		}
+		for _, v := range o.Review {
+			if v.From < req.To && v.To > req.From {
+				return nil, fmt.Errorf("approve shot %s with Keep this take first", v.Shot)
+			}
+		}
+		parts, err := s.timeline()
+		if err != nil {
+			return nil, err
+		}
+		start := 0
+		for _, p := range parts {
+			p.from = max(0, r.From/o.FrameSamples-start)
+			p.to = min(p.runs, r.To/o.FrameSamples-start)
+			if p.from < p.to {
+				p.size, p.draft = *size, req.Quality == "draft"
+				r.chapters = append(r.chapters, p)
+			}
+			start += p.runs
+		}
+		if r.Captions {
+			for _, c := range cues(parts) {
+				caption(int(math.Round(c.from*mixRate)), int(math.Round(c.to*mixRate)), c.text)
+			}
+			r.words = subtitles(shown)
+		}
+		return r, nil
 	}
 	originalMix := s.Production.Mode == followAudio && len(s.order) == 0
 	if originalMix {

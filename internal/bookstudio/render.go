@@ -133,14 +133,31 @@ func (p pictureRange) command(r *rendition) ([]artifact.ID, []string) {
 		out = "out"
 	}
 	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+out+"]", "-frames:v", strconv.Itoa(p.frames))
-	if r.Quality == "draft" {
-		args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p")
-	} else {
-		args = append(args, strings.Fields(encode)...)
-	}
+	args = append(args, videoEncoding(r.Quality == "draft")...)
 	// A one-frame insert and a long performance must have the same decode
 	// delay and an integral track duration when concatenated without recoding.
 	return files, append(args, "-bf", "0", "-movie_timescale", strconv.Itoa(fps), "range.mp4")
+}
+
+func videoEncoding(draft bool) []string {
+	if draft {
+		return []string{"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"}
+	}
+	return strings.Fields(encode)
+}
+
+// An interrupted or truncated file cannot stand in for the requested
+// frames. Leave read failures other than a missing file visible.
+func checkpointMatches(path string, size Resolution, frames int) (bool, error) {
+	shape, err := media.MP4FileShape(path)
+	if err != nil {
+		var pathError *os.PathError
+		if errors.As(err, &pathError) && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		return false, nil
+	}
+	return shape.Frames == frames && shape.Width == size.Width && shape.Height == size.Height && shape.FPS == limitsNow().FramesPerSecond.count(), nil
 }
 
 // A finished, independently playable range is its own checkpoint. A stop
@@ -153,25 +170,15 @@ func (st *Studio) picture(ctx context.Context, home string, r *rendition, p pict
 	}
 	name := "range-" + key + ".mp4"
 	path := filepath.Join(home, name)
-	valid := func(path string) (bool, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return false, err
-		}
-		shape, err := media.DecodeMP4Shape(data)
-		return err == nil && shape.Frames == p.frames && shape.FPS == limitsNow().FramesPerSecond.count() && shape.Width == r.Resolution.Width && shape.Height == r.Height, nil
-	}
-	if ok, err := valid(path); ok {
-		return name, true, nil
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", false, err
+	if ok, err := checkpointMatches(path, r.Resolution, p.frames); ok || err != nil {
+		return name, ok, err
 	}
 	err = st.stored(ctx, files, func(folder string) error {
 		if _, err := ffmpeg(ctx, folder, args...); err != nil {
 			return err
 		}
 		temp := filepath.Join(folder, "range.mp4")
-		if ok, err := valid(temp); err != nil {
+		if ok, err := checkpointMatches(temp, r.Resolution, p.frames); err != nil {
 			return err
 		} else if !ok {
 			return errors.New("encoded picture does not cover the requested frames")
@@ -240,11 +247,21 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 	}
 	var list strings.Builder
 	current := make(map[string]bool)
-	for i, p := range r.pictures {
+	kind, count := "picture", len(r.pictures)
+	if len(r.chapters) > 0 {
+		kind, count = "chapter", len(r.chapters)
+	}
+	for i := range count {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name, reused, err := st.picture(ctx, home, r, p)
+		var name string
+		var reused bool
+		if len(r.chapters) > 0 {
+			name, reused, err = st.chapter(ctx, home, r.chapters[i])
+		} else {
+			name, reused, err = st.picture(ctx, home, r, r.pictures[i])
+		}
 		if err != nil {
 			return err
 		}
@@ -254,15 +271,47 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		if reused {
 			verb = "Reused"
 		}
-		say(fmt.Sprintf("%s picture %d of %d", verb, i+1, len(r.pictures)))
+		say(fmt.Sprintf("%s %s %d of %d", verb, kind, i+1, count))
+	}
+	var key string
+	if len(r.chapters) > 0 {
+		key, err = movieKey(list.String(), r.words)
+	} else {
+		key, err = digest(list.String(), r.sound, r.From, r.To, r.rate, r.words)
+	}
+	if err != nil {
+		return err
+	}
+	if prev := s.Cut; prev != nil && prev.Asked == key && prev.Output != nil {
+		frames := framesCovering(r.To-r.From, r.rate, limitsNow().FramesPerSecond.count())
+		ok, err := checkpointMatches(filepath.Join(home, prev.Film), r.Resolution, frames)
+		if err != nil {
+			return err
+		}
+		if ok && r.words != "" {
+			data, err := os.ReadFile(filepath.Join(home, prev.Subtitles))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			ok = string(data) == r.words
+		}
+		if ok {
+			say("Reused MP4")
+			return st.record(ctx, s.ID, func(now *Film) error {
+				if now.Revision != pending.Revision {
+					return ErrChanged
+				}
+				cut := *prev
+				cut.Output = &r.OutputRequest
+				now.Cut, now.Pending = &cut, nil
+				return nil
+			})
+		}
 	}
 	say("Assembling the original sound")
 	err = st.stored(ctx, nil, func(dir string) error {
 		dir, err := filepath.Abs(dir)
 		if err != nil {
-			return err
-		}
-		if err := st.soundtrackFile(ctx, dir, r); err != nil {
 			return err
 		}
 		playlist, err := os.CreateTemp(home, "ranges-*.txt")
@@ -274,11 +323,18 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		if err := errors.Join(err, playlist.Close()); err != nil {
 			return err
 		}
-		args := []string{"-f", "concat", "-i", filepath.Base(playlist.Name()), "-f", "f32le", "-ar", strconv.Itoa(r.rate), "-ac", "2", "-i", filepath.Join(dir, "mix.f32")}
-		streams := []string{"-map", "0:v", "-map", "1:a"}
-		key, err := digest(list.String(), r.sound, r.From, r.To, r.rate, r.words)
-		if err != nil {
-			return err
+		args := []string{"-f", "concat", "-i", filepath.Base(playlist.Name())}
+		streams := []string{"-map", "0:v"}
+		textTrack := "1:s"
+		if len(r.chapters) > 0 {
+			streams = append(streams, movieMix()...)
+		} else {
+			if err := st.soundtrackFile(ctx, dir, r); err != nil {
+				return err
+			}
+			args = append(args, "-f", "f32le", "-ar", strconv.Itoa(r.rate), "-ac", "2", "-i", filepath.Join(dir, "mix.f32"))
+			streams = append(streams, "-map", "1:a")
+			textTrack = "2:s"
 		}
 		base := "output-" + key
 		cut := &Cut{Output: &r.OutputRequest, Asked: key, Film: base + ".mp4", Seconds: float64(r.To-r.From) / float64(r.rate)}
@@ -289,7 +345,7 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 				return err
 			}
 			args = append(args, "-i", srt)
-			streams = append(streams, "-map", "2:s", "-c:s", "mov_text")
+			streams = append(streams, "-map", textTrack, "-c:s", "mov_text")
 		}
 		say("Writing MP4")
 		current[cut.Film], current[cut.Subtitles] = true, true
@@ -326,7 +382,11 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 			continue
 		}
 		old := s.Cut != nil && s.Cut.Output != nil && (name == s.Cut.Film || name == s.Cut.Subtitles)
-		if old || r.Scope == "production" && strings.HasPrefix(name, "range-") && strings.HasSuffix(name, ".mp4") {
+		checkpoint := strings.HasPrefix(name, "range-") && strings.HasSuffix(name, ".mp4")
+		if len(r.chapters) > 0 {
+			checkpoint = strings.HasSuffix(name, ".mov") && r.Quality == "final"
+		}
+		if old || r.Scope == "production" && checkpoint {
 			err = errors.Join(err, os.Remove(filepath.Join(home, name)))
 		}
 	}

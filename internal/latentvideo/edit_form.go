@@ -245,14 +245,9 @@ func SourceFramesContent(source SourceVideo) (artifact.Content, error) {
 // values from 0 to 1 as sourceVideoFromGIF gives them. Nothing is smoothed:
 // the frames hold no dither. Every frame is the size of the first.
 func sourceVideoFromFrames(data []byte, policy editPolicy, profile Profile) (SourceVideo, error) {
-	reader := bytes.NewReader(data)
-	var frames []image.Image
-	for reader.Len() > 0 {
-		frame, err := png.Decode(reader)
-		if err != nil {
-			return SourceVideo{}, fmt.Errorf("latent video: source frame %d: %w", len(frames), err)
-		}
-		frames = append(frames, frame)
+	frames, err := media.DecodePNGFrames(bytes.NewReader(data), math.MaxInt)
+	if err != nil {
+		return SourceVideo{}, err
 	}
 	return fitEditFrames(frames, policy, profile, false)
 }

@@ -28,8 +28,8 @@ func TestExternalProcessLifecycle(t *testing.T) {
 	if err != nil || receipt.ExitCode != 0 {
 		t.Fatalf("synthesize clip = (%+v, %v)", receipt, err)
 	}
-	frames := testcheck.Must(decodeFFmpegFrames(t.Context(), ffmpeg, clip, nil, 4, 3))(t)
-	if len(frames) == 0 {
-		t.Fatal("decoded no frames")
+	frames := testcheck.Must(DecodeVideoFile(t.Context(), clip, ffmpeg, 4, 3))(t)
+	if len(frames) != 3 {
+		t.Fatalf("decoded %d frames, want the first three", len(frames))
 	}
 }

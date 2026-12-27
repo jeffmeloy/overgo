@@ -174,7 +174,7 @@ func DecodeEncodedVideo(ctx context.Context, data []byte, configuredFFmpeg strin
 		return nil, err
 	}
 	return decodeEncodedFile(data, func(path string) ([]image.Image, error) {
-		return decodeFFmpegFrames(ctx, ffmpeg, path, nil, fps, maximum)
+		return decodeFFmpegFrames(ctx, ffmpeg, path, fps, maximum, "")
 	})
 }
 
@@ -198,7 +198,7 @@ func DecodeVideoFile(ctx context.Context, path, configuredFFmpeg string, fps flo
 	if err != nil {
 		return nil, err
 	}
-	return decodeFFmpegFrames(ctx, ffmpeg, absolutePath, nil, fps, maximum)
+	return decodeFFmpegFrames(ctx, ffmpeg, absolutePath, fps, maximum, "")
 }
 
 func validateVideoDecode(fps float64, maximum int) error {
@@ -277,21 +277,11 @@ func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fp
 		return nil, err
 	}
 	scale := ",scale=" + strconv.Itoa(width) + ":" + strconv.Itoa(height) + ResizeSiting + fit
-	return decodeFFmpegFiltered(ctx, ffmpeg, absolutePath, nil, frameRateFilter(fps)+scale, maximum)
+	return decodeFFmpegFrames(ctx, ffmpeg, absolutePath, fps, maximum, scale)
 }
 
-// frameRateFilter is the FFmpeg filter that samples a clip at fps frames a second.
-func frameRateFilter(fps float64) string {
-	return "fps=" + strconv.FormatFloat(fps, 'g', -tensor.SingletonExtent, float64Bits)
-}
-
-func decodeFFmpegFrames(ctx context.Context, ffmpeg, input string, stdin io.Reader, fps float64, maximum int) ([]image.Image, error) {
-	return decodeFFmpegFiltered(ctx, ffmpeg, input, stdin, frameRateFilter(fps), maximum)
-}
-
-// decodeFFmpegFiltered decodes up to maximum frames of input through an
-// FFmpeg video filter.
-func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Reader, filter string, maximum int) ([]image.Image, error) {
+func decodeFFmpegFrames(ctx context.Context, ffmpeg, input string, fps float64, maximum int, scale string) ([]image.Image, error) {
+	filter := "fps=" + strconv.FormatFloat(fps, 'g', -tensor.SingletonExtent, float64Bits) + scale
 	framePipe, frameSink := io.Pipe()
 	var stderr processcontrol.TailWriter
 	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
@@ -299,46 +289,57 @@ func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Re
 		Args: []string{
 			"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
 			"-i", dataroot.ReadPath(input), "-vf", filter, "-frames:v", strconv.Itoa(maximum),
-			"-f", "image2pipe", "-vcodec", "png", "pipe:1",
+			// Keep PNG's pixel formats and frame boundaries. The local reader
+			// consumes each frame immediately, so skip prediction and compression.
+			"-f", "image2pipe", "-vcodec", "png", "-pred", "none", "-compression_level", "0", "pipe:1",
 		},
-		Stdin:  stdin,
 		Stdout: frameSink,
 		Stderr: &stderr,
 	})
 	if err != nil {
 		return nil, errors.Join(err, frameSink.Close())
 	}
-	waitDone := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		defer close(waitDone)
-		_, _ = supervised.Wait(ctx)
-		_ = frameSink.Close()
-	}()
-	reader := bufio.NewReader(framePipe)
-	frames := make([]image.Image, tensor.FirstOffset, maximum)
-	for len(frames) < maximum {
-		frame, decodeErr := png.Decode(reader)
-		if errors.Is(decodeErr, io.EOF) || errors.Is(decodeErr, io.ErrUnexpectedEOF) {
-			break
+		receipt, err := supervised.Wait(ctx)
+		if err != nil || receipt.ExitCode != 0 && !receipt.TreeTerminated {
+			err = errors.Join(err, fmt.Errorf("media: FFmpeg exit %d: %s", receipt.ExitCode, strings.TrimSpace(stderr.Tail())))
 		}
-		if decodeErr != nil {
-			// The frame that would not decode is the failure: the decoder is only stopped.
-			_ = supervised.Terminate()
-			<-waitDone
-			return nil, decodeErr
+		done <- errors.Join(err, frameSink.Close())
+	}()
+	frames, err := DecodePNGFrames(framePipe, maximum)
+	if err != nil {
+		// Wait joins the stdout copier. Release a blocked write before
+		// waiting even if the child has already exited.
+		return nil, errors.Join(err, framePipe.Close(), supervised.Terminate(), <-done)
+	}
+	_, drainErr := io.Copy(io.Discard, framePipe)
+	if err := errors.Join(drainErr, <-done); err != nil {
+		return nil, err
+	}
+	if len(frames) == 0 {
+		return nil, errors.New("media: FFmpeg produced no video frames")
+	}
+	return frames, nil
+}
+
+// DecodePNGFrames reads up to maximum consecutive pictures. Only EOF
+// between pictures ends a clip. png.Decode reports unexpected EOF even
+// when no part of another picture was available.
+func DecodePNGFrames(src io.Reader, maximum int) ([]image.Image, error) {
+	reader := bufio.NewReader(src)
+	var frames []image.Image
+	for len(frames) < maximum {
+		if _, err := reader.Peek(1); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		frame, err := png.Decode(reader)
+		if err != nil {
+			return nil, fmt.Errorf("media: source frame %d: %w", len(frames), err)
 		}
 		frames = append(frames, frame)
-	}
-	// Drain any tail bytes so a bounded decode never breaks the pipe
-	// under the writer; the sink closes when the process exits.
-	_, _ = io.Copy(io.Discard, framePipe)
-	<-waitDone
-	receipt, err := supervised.Wait(ctx)
-	if err != nil || receipt.ExitCode != 0 && !receipt.TreeTerminated {
-		return nil, fmt.Errorf("media: FFmpeg exit %d: %v: %s", receipt.ExitCode, err, strings.TrimSpace(stderr.Tail()))
-	}
-	if len(frames) == tensor.FirstOffset {
-		return nil, errors.New("media: FFmpeg produced no video frames")
 	}
 	return frames, nil
 }

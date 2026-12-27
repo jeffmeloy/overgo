@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"image/png"
 	"path/filepath"
 	"testing"
 
@@ -81,6 +82,27 @@ func TestDecodeEncodedVideoGIF(t *testing.T) {
 	decoded := testcheck.Must(DecodeEncodedVideo(t.Context(), data.Bytes(), "", tensor.PairedExtent, tensor.SingletonExtent))(t)
 	if len(decoded) != tensor.SingletonExtent || decoded[tensor.FirstOffset].Bounds() != image.Rect(0, 0, tensor.PairedExtent, tensor.PairedExtent) {
 		t.Fatalf("decoded frames = %d, bounds=%v", len(decoded), decoded[tensor.FirstOffset].Bounds())
+	}
+}
+
+func TestVideoFrameBoundaries(t *testing.T) {
+	var stream bytes.Buffer
+	for _, c := range []color.Gray16{{Y: 1234}, {Y: 45678}} {
+		frame := image.NewGray16(image.Rect(0, 0, 1, 1))
+		frame.SetGray16(0, 0, c)
+		testcheck.NoError(t, png.Encode(&stream, frame))
+	}
+	raw := stream.Bytes()
+	frames := testcheck.Must(DecodePNGFrames(bytes.NewReader(raw), 3))(t)
+	if len(frames) != 2 || frames[0].At(0, 0) != (color.Gray16{Y: 1234}) || frames[1].At(0, 0) != (color.Gray16{Y: 45678}) {
+		t.Fatal("expected two complete 16-bit frames at clean EOF")
+	}
+	short := raw[:len(raw)-1]
+	if got, err := DecodePNGFrames(bytes.NewReader(short), 2); err == nil || got != nil {
+		t.Fatal("returned a partial clip with a truncated second picture")
+	}
+	if got := testcheck.Must(DecodePNGFrames(bytes.NewReader(short), 1))(t); len(got) != 1 {
+		t.Fatal("the requested first frame was complete")
 	}
 }
 

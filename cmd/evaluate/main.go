@@ -147,6 +147,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	lossyReference   string
 	auditPower       bool
 	auditTask        string
 	auditEffect      float64
@@ -202,6 +203,7 @@ type evaluationTools struct {
 // toolFlags binds the additional options for mixed requests.
 func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	tools := &evaluationTools{evaluationOptions: o}
+	flags.StringVar(&tools.lossyReference, "lossy-reference", "", "compare -model-path with this local reference on frozen teacher-forced passages, repeating the reference")
 	flags.StringVar(&tools.importCache, "import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
 	flags.BoolVar(&tools.listSuites, "list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
 	flags.StringVar(&tools.declareDomains, "declare-domain", "", "comma-separated eval domains to declare for the positional model path (e.g. dna)")
@@ -339,6 +341,12 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("lossy-reference") {
+		if len(given) != 2 || flag.NArg() != 0 || o.modelPath == "" || o.lossyReference == "" {
+			return errors.New("usage: evaluate -lossy-reference reference -model-path candidate")
+		}
+		return compareLossy(ctx, o.lossyReference, o.modelPath)
+	}
 	if given.Has("upscale-ref2va") {
 		if len(given) != 4 || flag.NArg() != 0 || o.ref2vaUpscale == "" || o.modelPath == "" || o.mediaOut == "" || !given.Has("render-set") {
 			return errors.New("usage: evaluate -upscale-ref2va clip.safetensors -model-path upscaler.safetensors -media-out new.safetensors -render-set width=1344,height=768")

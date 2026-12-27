@@ -121,3 +121,33 @@ func TestNegativeLogProbabilityIsStableAndRejectsInvalidData(t *testing.T) {
 		}
 	}
 }
+
+func TestLossyTeacherRowsMatchPerplexity(t *testing.T) {
+	t.Parallel()
+	runner := openPromptCacheHostRunner(t)
+	original := testcheck.Must(runner.TokenizerID())(t)
+	const text = "abcda"
+	ids := testcheck.Must(runner.TokenizeText(text, true, false))(t)
+	rows := testcheck.Must(runner.TeacherLogits(t.Context(), ids))(t)
+	score := testcheck.Must(runner.Perplexity(t.Context(), text))(t)
+	width := runner.VocabularyLen()
+	if len(score.Scores) != len(ids)-1 || len(rows) != width*len(score.Scores) || len(rows) == 0 {
+		t.Fatalf("missing positions: %d logits for %d ids", len(rows), len(ids))
+	}
+	for i, s := range score.Scores {
+		got := testcheck.Must(negativeLogProbability(rows[i*width:(i+1)*width], int(ids[i+1])))(t)
+		if s.TokenID != ids[i+1] || got != s.NegativeLogLik {
+			t.Fatalf("position %d: %v versus %v", i+1, got, s)
+		}
+	}
+	for i, m := range runner.file.Metadata {
+		if m.Key == "tokenizer.ggml.tokens" {
+			m.Value.Data = []string{"different"}
+			runner.file.Metadata[i] = m
+			break
+		}
+	}
+	if testcheck.Must(runner.TokenizerID())(t) == original {
+		t.Fatal("different vocabulary retained tokenizer identity")
+	}
+}

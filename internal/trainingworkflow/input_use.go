@@ -120,9 +120,13 @@ func BytesItem(name string, data []byte) TrainingItem {
 	return TrainingItem{Name: name, Digest: fmt.Sprintf("%x", sha256.Sum256(data))}
 }
 
+func contentItem(name string, item curation.OverlapItem) TrainingItem {
+	return TrainingItem{Name: name, Digest: item.Digest(), Content: item}
+}
+
 func TextItem(name, text string) (TrainingItem, error) {
-	item, err := curation.ConversationItem(dataset.Conversation{Messages: []dataset.ChatMessage{{Role: "user", Content: text}}})
-	return TrainingItem{Name: name, Digest: item.Digest(), Content: item}, err
+	item, err := curation.QuestionItem(text)
+	return contentItem(name, item), err
 }
 
 // CheckInputs checks a selection against the scored index and this run's
@@ -263,7 +267,7 @@ func (s SessionAuthority) CheckRaw(data []byte) error {
 
 func MediaItem(name string, value trainingdata.Value) (TrainingItem, error) {
 	content, err := curation.DecodedItem(value)
-	return TrainingItem{Name: name, Digest: content.Digest(), Content: content}, err
+	return contentItem(name, content), err
 }
 
 func (s SessionAuthority) inputEvidence(checkpoint trainingprogram.Checkpoint, previous *trainingprogram.Checkpoint) (artifact.Content, error) {

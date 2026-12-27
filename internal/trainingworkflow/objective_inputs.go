@@ -44,7 +44,7 @@ func exampleItem(ctx context.Context, record trainingdata.Example) (TrainingItem
 				}
 				if len(doc.Messages) > 0 {
 					item, err := curation.ConversationItem(dataset.Conversation{Messages: doc.Messages})
-					return TrainingItem{Name: record.ID, Digest: item.Digest(), Content: item}, err
+					return contentItem(record.ID, item), err
 				}
 			}
 			return TextItem(record.ID, string(value.Data))

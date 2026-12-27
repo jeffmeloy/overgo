@@ -226,6 +226,11 @@ type OverlapItem struct {
 // Digest identifies the decoded item without its leading system message.
 func (item OverlapItem) Digest() string { return item.digest }
 
+// QuestionItem gives a single text passage the same identity in training and evaluation.
+func QuestionItem(text string) (OverlapItem, error) {
+	return ConversationItem(dataset.Conversation{Messages: []dataset.ChatMessage{{Role: "user", Content: text}}})
+}
+
 // ConversationItem accepts a single user turn for a benchmark question.
 // Fold whitespace while retaining punctuation, math and code for whole
 // matches. Like the reference, exclude the leading system template.

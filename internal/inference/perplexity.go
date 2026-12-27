@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
@@ -164,6 +166,67 @@ func (r heldRunner) perplexityWithOptionsHeld(
 	return result, nil
 }
 
+// TokenizerID hashes the GGUF tokenizer metadata including byte tokens,
+// merge ranks and special-token settings, independent of tensor precision.
+func (r *Runner) TokenizerID() (artifact.ID, error) {
+	if r == nil || r.file == nil {
+		return artifact.ID{}, errRunnerNil
+	}
+	var entries []gguf.Metadata
+	for _, m := range r.file.Metadata {
+		if strings.HasPrefix(m.Key, "tokenizer.") || m.Key == tokenizer.MetadataEOSTokenIDs {
+			entries = append(entries, m)
+		}
+	}
+	if len(entries) == 0 {
+		return artifact.ID{}, errors.New("inference: no tokenizer metadata")
+	}
+	slices.SortFunc(entries, func(a, b gguf.Metadata) int { return strings.Compare(a.Key, b.Key) })
+	h, err := artifact.NewHasher(artifact.KindTokenizer)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if err := gguf.Write(h, entries, nil, gguf.WriteOptions{}); err != nil {
+		return artifact.ID{}, err
+	}
+	id, _ := h.ID()
+	return id, nil
+}
+
+// TeacherLogits reads the same next-token rows as continuous perplexity,
+// including the full vocabulary for distribution comparisons.
+func (r *Runner) TeacherLogits(ctx context.Context, ids []tokenizer.TokenID) ([]float32, error) {
+	if r == nil || len(ids) < 2 || len(ids) > int(r.spec.ContextLength) {
+		return nil, errors.New("inference: invalid teacher sequence length")
+	}
+	held, err := r.lockOpen()
+	if err != nil {
+		return nil, err
+	}
+	defer r.mu.Unlock()
+	logits, err := held.teacherRows(ctx, ids, held.outputTensor())
+	return logits.Data, err
+}
+
+func (r heldRunner) teacherRows(ctx context.Context, ids []tokenizer.TokenID, outputInfo gguf.TensorInfo) (reference.Value, error) {
+	hidden, _, err := r.forwardCachedLocked(ctx, ids[:len(ids)-1], nil)
+	if err != nil {
+		return reference.Value{}, err
+	}
+	logits, err := r.logitsBatch(ctx, outputInfo, hidden)
+	if err != nil {
+		return reference.Value{}, err
+	}
+	vocabularySize := uint64(r.vocab.Len())
+	if !tensor.IsMatrix(logits.Shape, vocabularySize, uint64(len(ids)-1)) {
+		return reference.Value{}, fmt.Errorf(
+			"inference: logits shape %v is incompatible",
+			logits.Shape.Slice(),
+		)
+	}
+	return logits, nil
+}
+
 func (r heldRunner) scoreTokenWindow(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
@@ -174,20 +237,9 @@ func (r heldRunner) scoreTokenWindow(
 	if firstTarget < 1 || firstTarget >= len(ids) {
 		return nil, sequencescore.Score{}, errors.New("invalid first target position")
 	}
-	hidden, _, err := r.forwardCachedLocked(ctx, ids[:len(ids)-1], nil)
+	logits, err := r.teacherRows(ctx, ids, outputInfo)
 	if err != nil {
 		return nil, sequencescore.Score{}, err
-	}
-	logits, err := r.logitsBatch(ctx, outputInfo, hidden)
-	if err != nil {
-		return nil, sequencescore.Score{}, err
-	}
-	vocabularySize := uint64(r.vocab.Len())
-	if !tensor.IsMatrix(logits.Shape, vocabularySize, uint64(len(ids)-1)) {
-		return nil, sequencescore.Score{}, fmt.Errorf(
-			"inference: logits shape %v is incompatible",
-			logits.Shape.Slice(),
-		)
 	}
 	scores := make([]TokenScore, 0, len(ids)-firstTarget)
 	var continuation sequencescore.Accumulator

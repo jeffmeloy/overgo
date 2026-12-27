@@ -8,25 +8,6 @@
   },
   "items": [
     {
-      "id": "data-measurement-inputs",
-      "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
-      "steps": [
-        {
-          "id": "lossy-passages",
-          "title": "Freeze disjoint teacher-forced code, reasoning and math passages for the two lossy serving comparisons.",
-          "verify": "go test -count=1 ./internal/dataset -run '^TestLossyServingPassagesPinAndIsolate$'",
-          "files": [
-            "internal/dataset",
-            "internal/curation",
-            "internal/evaluation",
-            "internal/inference",
-            "cmd/evaluate"
-          ],
-          "rationale": "Sample only comparison or audit shares with proven terms, provenance and no suite overlap. Exclude role play, prompt-only LongWriter and unverified sources. Pin render, tokenizer, passage, split and source digests. Check determinism, changed content and injected leaks. Both model readers score their reference twice, report variation and per-kind deltas without an invented cutoff. Defer importance matrices until a native lower-bit writer has demonstrated need."
-        }
-      ]
-    },
-    {
       "id": "measurement-coverage",
       "title": "Explain regressions and track memory, held quality and training retention.",
       "steps": [
@@ -862,8 +843,7 @@
             "dory/reference-capture",
             "dory/deltaproduct",
             "dory/loop-block",
-            "dory/q8",
-            "data-measurement-inputs/lossy-passages"
+            "dory/q8"
           ]
         },
         {
@@ -1174,8 +1154,7 @@
           ],
           "rationale": "Add the sixth geometry, two KV heads of 128 under 32 queries, in builder_cell and block_cells. Decide numerical parity with the hermetic cell suite. Prove int8 admission and ring wrap on the model. On frozen passages repeat F32 and report per-kind and per-layer attention differences, every changed token and reference lead, cache bytes per token and speed at the window and full context.",
           "depends_on": [
-            "muse-glimmer/parity",
-            "data-measurement-inputs/lossy-passages"
+            "muse-glimmer/parity"
           ]
         },
         {

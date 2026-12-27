@@ -11,17 +11,20 @@ import (
 
 // paritySubcommands lists the reference comparisons validate -parity runs by name.
 var paritySubcommands = map[string]func(flags *flag.FlagSet, args []string) error{
+	"kandinsky-vsr":    kandinskyVSRParity,
 	"sensenova":        senseNovaParity,
 	"vqa":              vqaParity,
 	"moss-transformer": mossTransformerParity,
 	"xmemtransfer":     xmemParity,
 }
 
+func parityNames() string { return strings.Join(slices.Sorted(maps.Keys(paritySubcommands)), ", ") }
+
 // runParity dispatches args (the parity name, then its flags) to the named
 // comparison, parsing its flags on a set named for it whose usage goes to
 // output.
 func runParity(args []string, output io.Writer) error {
-	names := strings.Join(slices.Sorted(maps.Keys(paritySubcommands)), ", ")
+	names := parityNames()
 	if len(args) == 0 {
 		return fmt.Errorf("validate -parity needs a name: %s", names)
 	}

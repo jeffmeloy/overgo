@@ -7,6 +7,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -151,6 +152,22 @@ func TestParameterizedDecodeCapacityStaysWithinPageClass(t *testing.T) {
 	if compiledBeyond.matches(beyond, beyondSource, 1, plan, true, adapters) {
 		t.Fatal("a session compiled without block selection matched a step that selects blocks")
 	}
+	runner.cellLayers = []bool{true}
+	for _, pair := range []struct {
+		a, b   uint32
+		replay bool
+	}{{5, 7, true}, {7, 5, true}, {4, 6, false}, {5, 8, false}} {
+		got := runner.cacheAppendPlan(append(appendFor(pair.a), appendFor(pair.b)...), plan)
+		if got.replay != pair.replay {
+			t.Fatalf("cell pasts %d/%d replay=%t want %t", pair.a, pair.b, got.replay, pair.replay)
+		}
+	}
+	mixed := append(appendFor(5), appendFor(7)...)
+	mixed[1].Projected = &modelapi.ProjectedInputs{}
+	if runner.cacheAppendPlan(mixed, deviceOutputPlan{}).replay {
+		t.Fatal("replayed a projected input on the second branch")
+	}
+	runner.cellLayers = nil
 	multiple := appendFor(2)
 	multiple[0].Tokens = []tokenizer.TokenID{1, 2}
 	if got := runner.cacheAppendPlan(multiple, deviceOutputPlan{}); got.CapacityTokens != 4 || got.replay {

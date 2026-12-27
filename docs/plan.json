@@ -12,15 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "unequal-replay",
-          "title": "Reuse the decode graph for unequal prompt lengths within one cache capacity.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestParameterizedDecodeCapacityStaysWithinPageClass$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^TestUnequalCellBranchesReplay$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "Distinct calibration prompts expose the equal-past guard in cacheAppendPlan. Let cell branches with matching source and destination capacity and block-selection policy update their own positions. Compare against independent logits and confirm replay, preserving the fallback across capacity classes. Remeasure concurrency separately before recording any width."
-        },
-        {
           "id": "concurrent-panel",
           "title": "Measure concurrent sequences against one at a time.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestConcurrentSequencesAgainstSequential$'",

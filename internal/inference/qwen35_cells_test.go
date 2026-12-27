@@ -106,3 +106,46 @@ func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 		t.Fatalf("over the cells %d drafts emit %v, plain decoding %v", drafted, speculated, decoded)
 	}
 }
+
+// The first decode builds one graph. Replays must refresh both branches'
+// positions independently, including when the shorter prompt comes last.
+func TestUnequalCellBranchesReplay(t *testing.T) {
+	path := writeHermeticQwen35GGUFShaped(t, "d", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)
+	r := cacheRunnerOpener(t, path)(false)
+	if r.cellLayers == nil {
+		t.Fatal("expected attention cells")
+	}
+	batch := func(width int) *ContinuousBatch {
+		b := testcheck.Must(r.NewContinuousBatch(ContinuousBatchOptions{Device: true, MaxSequences: width}))(t)
+		t.Cleanup(func() { testcheck.NoError(t, b.Close()) })
+		return b
+	}
+	together := batch(2)
+	alone := []*ContinuousBatch{batch(1), batch(1)}
+	inputs := []SequenceBatchInput{
+		{ID: 1, Tokens: []tokenizer.TokenID{1, 3, 4, 5, 6, 7, 4, 5, 6, 7, 3, 4}},
+		{ID: 2, Tokens: []tokenizer.TokenID{1, 6, 5, 4, 3, 6, 7, 4, 3}},
+	}
+	var session *deviceDecodeSession
+	for step := range 4 {
+		outputs := testcheck.Must(together.Step(t.Context(), inputs))(t)
+		for i, in := range inputs {
+			want := testcheck.Must(alone[i].Step(t.Context(), []SequenceBatchInput{in}))(t)[0]
+			got := outputs[i]
+			if got.Position != want.Position || len(got.Logits) == 0 || !slices.Equal(got.Logits, want.Logits) {
+				t.Fatalf("step %d sequence %d differs at positions %d/%d: %v vs %v", step, in.ID, got.Position, want.Position, got.Logits, want.Logits)
+			}
+			inputs[i].Tokens = []tokenizer.TokenID{tokenizer.TokenID(3 + i + step)}
+		}
+		if step == 0 {
+			continue
+		}
+		first, second := together.sequences[1].device, together.sequences[2].device
+		if step == 1 {
+			session = first.session
+		}
+		if session == nil || first.session != session || second.session != session || session.replays != uint64(step-1) {
+			t.Fatalf("step %d failed to reuse the two-branch session", step)
+		}
+	}
+}

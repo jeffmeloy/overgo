@@ -832,7 +832,7 @@ func (r *Runner) cacheAppendPlan(appends []deviceBatchAppend, plan deviceOutputP
 		if appended == 0 || past == nil || past.Tokens == 0 || !past.storage.aliases(past) || uint64(past.Tokens)+uint64(appended) > uint64(r.spec.ContextLength) || past.Tokens == math.MaxUint32 {
 			return none
 		}
-		result.replay = result.replay && (span || appended == 1)
+		result.replay = result.replay && (span || appended == 1) && (len(appends) == 1 || item.Projected == nil)
 		current := r.cacheCapacity(past, past.Tokens, 0)
 		next := r.cacheCapacity(past, past.Tokens+appended, item.Reserve)
 		if current < past.Tokens || next < past.Tokens+appended {
@@ -841,8 +841,14 @@ func (r *Runner) cacheAppendPlan(appends []deviceBatchAppend, plan deviceOutputP
 		if index == 0 {
 			result.CacheAppendPlan = tensor.CacheAppendPlan{ActiveTokens: past.Tokens, SourceCapacityTokens: current, CapacityTokens: next}
 			count = appended
-		} else if next != result.CapacityTokens || current != result.SourceCapacityTokens || past.Tokens != result.ActiveTokens || appended != count {
+		} else if next != result.CapacityTokens || current != result.SourceCapacityTokens || appended != count {
 			return none
+		} else if past.Tokens != result.ActiveTokens {
+			// Each attention cell branch has its own runtime positions. Only the
+			// page geometry and the graph's block-selection mode must agree.
+			if r.cellLayers == nil || appended != 1 || r.program.Model.SelectsAttentionBlocks(past.Tokens+appended) != r.program.Model.SelectsAttentionBlocks(result.ActiveTokens+count) {
+				return none
+			}
 		}
 	}
 	return result
@@ -1096,9 +1102,6 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 		}
 	}
 	builder := r.newGraphBuilder()
-	if capacity != 0 {
-		builder.SetCacheAppendPlan(appendPlan.CacheAppendPlan)
-	}
 	builder.SetPromptExperts(plan.promptExperts)
 	hostFeeds := make(map[*tensor.Tensor]reference.Value)
 	var deviceFeeds tensor.InputBindings[driver.DevicePtr]
@@ -1109,6 +1112,11 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	}
 	outputs := make([]*tensor.Tensor, 0, len(appends)*(1+2*len(r.weights.Layers)))
 	for index, appendInput := range appends {
+		if capacity != 0 {
+			branchPlan := appendPlan.CacheAppendPlan
+			branchPlan.ActiveTokens = appendInput.Past.Tokens
+			builder.SetCacheAppendPlan(branchPlan)
+		}
 		// A cell runner's step reads its cells at the capacity its storage holds them at (compileDeviceCacheTargetPlans).
 		var cells uint32
 		if r.cellsRunner() {

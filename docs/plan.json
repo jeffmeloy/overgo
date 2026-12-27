@@ -8,6 +8,21 @@
   },
   "items": [
     {
+      "id": "studio-section-playback",
+      "title": "Preview directed sections on the main Lip sync monitor.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Play saved cutaways and camera changes over the original recording on the section monitor.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioSongArrangement$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "The monitor ignores the saved still and second camera visible on the timeline. Reuse the muted timeline layer, follow the source sample clock and leave ambiguous repeated edits in Timeline. Verify the return to the performance, the picture offset and unchanged audio without rendering."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

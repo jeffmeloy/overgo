@@ -273,6 +273,9 @@ const idleScript = `(() => {
   // eight, once no interval gave the wait time (2026-11-27).
   idle.busy = () => document.readyState !== "complete" || idle.work > 0 || idle.timeouts.size > 0 ||
     ((window.overgo && window.overgo.awaiting) || 0) > 0 || ((window.overgo && window.overgo.remounting) || 0) > 0 || idle.hashQueued() ||
+    // The fetch observer drains a separate copy. The app can still
+    // be consuming its body, which also keeps laneTabBuilt false.
+    (window.overgo?.api?.inFlight?.() || 0) > 0 ||
     // Dynamic imports have no script element. The shell marks the active panel until its mount settles.
     !!document.querySelector('.panel.active[aria-busy="true"]') ||
     [...document.querySelectorAll("script[src], link[rel=stylesheet]")].some(loading) ||

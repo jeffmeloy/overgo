@@ -48,11 +48,20 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	// and microphone (an oscillator) drive the real recorder; prior intervals and audio contexts close on every switch.
 	check(`(() => {
   window.captureTracks=[];window.captureRequests=[];window.captureCleanup=[];
+  const microphones=new WeakMap();
   // Observe the native recorder's requested cadence without imposing a
   // wall deadline on a browser sharing the test machine.
   window.MediaRecorder=class extends MediaRecorder {
     constructor(stream, options) { super(stream, options); this.interval=options.videoKeyFrameIntervalDuration; }
-    start(slice) { window.captureCadence=this.interval>0 && this.interval<=slice; super.start(slice); }
+    start(slice) {
+      window.captureCadence=this.interval>0 && this.interval<=slice;
+      super.start(slice);
+      // Resume the fixture microphone when its recorder actually consumes
+      // it. A live audio track can still have a suspended clock after a
+      // camera switch, leaving the muxer waiting for its first sample.
+      const audio=microphones.get(this.stream);
+      window.captureAudio=audio.resume().then(()=>audio.state==='running');
+    }
   };
   window.captureReleaseAll=()=>{for(const fn of window.captureCleanup.splice(0)){try{fn();}catch{}}};
   navigator.mediaDevices.getUserMedia=async constraints=>{
@@ -74,7 +83,9 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
     const timer=setInterval(draw,50);
     window.captureCleanup.push(()=>clearInterval(timer));
     if(constraints.audio){
-      const audio=new AudioContext();await audio.resume();
+      const audio=new AudioContext({sinkId:{type:'none'}});
+      await audio.suspend();
+      microphones.set(stream,audio);
       const oscillator=audio.createOscillator(),destination=audio.createMediaStreamDestination();
       oscillator.connect(destination);oscillator.start();
       window.captureCleanup.push(()=>{try{oscillator.stop();}catch{} audio.close().catch(()=>{});});
@@ -122,7 +133,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	}
 	capture("preview")
 	activate("Record clip")
-	check(`window.captureCadence === true`)
+	check(`window.captureCadence === true && window.captureAudio`)
 	settle(`captureDialog().dataset.state==='recording' && captureDialog().querySelector('p').textContent.includes(' · ')`)
 	capture("recording")
 	activate("Stop recording")
@@ -136,6 +147,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	activate("Retake")
 	settle(`captureDialog().dataset.state==='preview'`)
 	activate("Record clip")
+	check(`window.captureAudio`)
 	settle(`captureDialog().dataset.state==='recording' && captureDialog().querySelector('p').textContent.includes(' · ')`)
 	activate("Stop recording")
 	settle(`captureDialog().dataset.state==='ready'`)
@@ -148,6 +160,7 @@ func TestWebUIBrowserVideoCapture(t *testing.T) {
 	activate("Record a clip")
 	settle(`captureDialog().dataset.state==='preview'`)
 	activate("Record clip")
+	check(`window.captureAudio`)
 	settle(`captureDialog().dataset.state==='error' && captureDialog().textContent.includes('exceeded the recording limit')`)
 	check(`captureTracks.every(track=>track.readyState==='ended')`)
 	activate("Close")

@@ -116,7 +116,10 @@ func hostLanes() []lane {
 			name: "webui", packages: webuiLanePackages, find: func(string) ([]string, error) { return webuiLanePackages, nil },
 			prefixes: []string{"internal/server/webui/", "internal/server/webui_", "internal/webuilane/",
 				"internal/server/workspace_manifest.json", "internal/server/workspace_schema.json"},
-			command:     []string{"test", "-json", "-parallel=1", "-timeout=0"},
+			// These private test binaries need counters and Go stack traces.
+			// Omitting DWARF cut the median of three fresh covered server
+			// links from 2.21 s to 1.01 s without sharing test processes.
+			command:     []string{"test", "-json", "-parallel=1", "-timeout=0", "-ldflags=-w"},
 			environment: []string{clioptions.WebUILaneEnvironment + "=1"},
 			gateOnly:    true,
 			// The server imports every model runtime; executed reach runs the browser tests that ran what a change reached.

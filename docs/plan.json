@@ -12,18 +12,6 @@
       "title": "Remove browser startup overhead and overlap independent Go checks when matched runs demonstrate a gain.",
       "steps": [
         {
-          "id": "browser-cost",
-          "title": "Measure browser discovery, startup, coverage and test time separately and remove the largest repeated cost.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestBrowserReachReuseMatchesFreshSelection$'",
-          "files": [
-            "internal/landing",
-            "internal/lanerunner",
-            "internal/webuilane",
-            "cmd/validate"
-          ],
-          "rationale": "Use actual process and test timings from coverage recovery while other work proceeds. Remove the largest measured startup or coverage cost. Compare selected cases, failures and per-test reach with fresh capture on historical diffs. Invalidate changed branches, shared setup, missing or stale inputs. Isolate sync.OnceValue initialization across tests. Run every due case. Compare small and full stage walls and memory. Avoid another runner."
-        },
-        {
           "id": "overlap",
           "title": "Run independent host and browser checks concurrently when the measured critical path improves.",
           "verify": "go test -count=1 ./internal/landing -run '^TestConcurrentGateMatchesSerialVerdicts$'",
@@ -32,10 +20,7 @@
             "internal/lanerunner",
             "internal/webuilane"
           ],
-          "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure.",
-          "depends_on": [
-            "browser-and-host-pace/browser-cost"
-          ]
+          "rationale": "Isolate goTestsWith results, scratch and logs. Bound CPU and memory from measured contention. Use context cancellation and join both runners. Preserve first failing stage and all diagnostics, with whole-tree checks after both. Check races, simultaneous failures, stale trees and interruption. Interleave the same diffs under serial and concurrent runs. Require lower wall, equivalent coverage and no extra unrelated refusals. Select serial before start under pressure."
         },
         {
           "id": "parallel-host",

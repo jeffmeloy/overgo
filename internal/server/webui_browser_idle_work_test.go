@@ -28,6 +28,28 @@ func TestWebUIBrowserIdleWaitCountsSoundAndFrames(t *testing.T) {
 	defer browser.Close()
 	settle(webuilane.TabBuilt("chat") + ` && !!document.querySelector('#panel-chat .composer textarea')`)
 
+	settle(`!__laneIdle.busy()`)
+	// A fetch can finish draining in the lane before the app consumes
+	// its copy. A tab waiting on that response cannot be idle yet.
+	check(`(async () => {
+  const original = window.fetch;
+  let release, reading;
+  const started = new Promise(resolve => { reading = resolve; });
+  const body = new Promise(resolve => { release = resolve; });
+  window.fetch = async () => ({ok: true, text: () => { reading(); return body; }});
+  let pending;
+  try {
+    pending = overgo.api.get("/workspace/manifest");
+    await started;
+    return overgo.api.inFlight() > 0 && !laneTabBuilt("chat") && __laneIdle.busy();
+  } finally {
+    window.fetch = original;
+    release("{}");
+    await pending;
+  }
+})()`)
+	settle(webuilane.TabBuilt("chat"))
+
 	// At rest the page runs no interval: the status line follows the server's events.
 	check(`(() => { if (__laneIdle.intervals.size !== 0) throw new Error('the page at rest runs ' + __laneIdle.intervals.size + ' intervals'); return true; })()`)
 

@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "join-controls",
+          "title": "Check timing and head movement together on the two-window whisper exports.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioSpeechTimingControls$'",
+          "files": [
+            "cmd/evaluate/h3_shot_model_test.go"
+          ],
+          "rationale": "The raw continuation followed the shift but opened through silence. A hold passed the mouth test while causing the largest head jump. Keep both failures and the shortened guide as controls, compare a closer pose, verify the repeated guide and delivered mix, and reuse the existing calibrated replay. These are used recordings. Keep held sync open."
+        },
+        {
           "id": "sync",
           "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

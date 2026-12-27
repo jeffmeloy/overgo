@@ -30,6 +30,7 @@ func TestTimedBenchmarksWaitBeforeLoading(t *testing.T) {
 		{"model.gguf", "hello"},
 		{"-compare", "cache_prompt", "model.gguf", "hello"},
 		{"strata"},
+		{"family-mix", "model.gguf"},
 	} {
 		if err := runBenchmark(ctx, args); !errors.Is(err, context.Canceled) {
 			t.Errorf("benchmark %v skipped machine admission: %v", args, err)

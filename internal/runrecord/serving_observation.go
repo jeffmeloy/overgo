@@ -77,6 +77,24 @@ type ServingResources struct {
 	DeviceToHostBytes uint64 `json:"device_to_host_bytes,omitzero"`
 }
 
+// FamilyRequest identifies a repeated, rendered benchmark request without
+// storing the prompt or answer. Mix binds the full ordered set. A different
+// template is a different request even when it emits the same bytes.
+type FamilyRequest struct {
+	Family      string      `json:"family"`
+	Case        artifact.ID `json:"case"`
+	Template    artifact.ID `json:"template"`
+	Prompt      artifact.ID `json:"prompt"`
+	Tokens      artifact.ID `json:"tokens"`
+	InputTokens int         `json:"input_tokens"`
+	MaxTokens   int         `json:"max_tokens"`
+	Protocol    string      `json:"protocol"`
+	Temperature float32     `json:"temperature"`
+	TopK        int         `json:"top_k"`
+	Seed        int64       `json:"seed"`
+	Mix         artifact.ID `json:"mix,omitzero"`
+}
+
 // ServingObservation defines one recipe-bound serving attempt.
 type ServingObservation struct {
 	Version           uint16                   `json:"version"`
@@ -99,6 +117,8 @@ type ServingObservation struct {
 	// SessionReused says the attempt was timed again on a model it had loaded and served: the warm request's second
 	// reading, or a longer prompt read after one unmeasured prompt of its size.
 	SessionReused bool                    `json:"session_reused,omitzero"`
+	FamilyRequest *FamilyRequest          `json:"family_request,omitempty"`
+	FirstTokenNS  uint64                  `json:"first_token_ns,omitzero"`
 	Usage         ServingUsage            `json:"usage"`
 	Resources     ServingResources        `json:"resources"`
 	Phases        []PhaseMetric           `json:"phases,omitempty"`
@@ -221,6 +241,9 @@ func (value ServingObservation) Content() (artifact.Content, error) {
 
 func (value ServingObservation) Lineage() []artifact.Lineage {
 	parents := []artifact.ID{value.Model, value.Recipe, value.Environment}
+	if value.FamilyRequest != nil {
+		parents = append(parents, value.FamilyRequest.Case)
+	}
 	for _, parent := range []artifact.ID{value.Previous, value.Compatibility} {
 		if parent.Valid() {
 			parents = append(parents, parent)
@@ -316,6 +339,15 @@ func canonicalizeServingObservation(value *ServingObservation) error {
 	}
 	if value.Policy.Valid() && value.Policy.Kind() != artifact.KindProfile {
 		return errors.New("run record: invalid serving policy")
+	}
+	if r := value.FamilyRequest; r != nil {
+		if value.Task != recipe.TaskInference || value.UserSize || value.LoadCache != (LoadCache{}) || !validLabel(r.Family) || r.Case.Kind() != artifact.KindDatasetShard ||
+			r.Template.Kind() != artifact.KindProfile || r.Prompt.Kind() != artifact.KindEvidence || r.Tokens.Kind() != artifact.KindEvidence ||
+			r.Mix.Kind() != artifact.KindProfile || r.Protocol == "" || r.InputTokens < 1 || r.MaxTokens < 2 ||
+			value.Outcome == OutcomeSucceeded && (!value.SessionReused || value.FirstTokenNS == 0 || value.FirstTokenNS >= value.MeasuredNS ||
+				value.Usage.InputTokens != uint64(r.InputTokens) || value.Usage.OutputTokens != uint64(r.MaxTokens) || value.Usage.CachedTokens > value.Usage.InputTokens) {
+			return errors.New("run record: invalid family request or incomplete warm reading")
+		}
 	}
 	if value.Operation.Valid() && (value.Operation.Kind() != artifact.KindEvidence || value.Operation == value.Environment) {
 		return errors.New("run record: invalid serving operation")

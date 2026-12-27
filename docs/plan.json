@@ -12,19 +12,6 @@
       "title": "Use independent content units, frozen overlap-checked comparison passages, rendered family mixes, and matched projector cache limits.",
       "steps": [
         {
-          "id": "benchmark-mix",
-          "title": "Use the same registered family requests and template rendering for recipe throughput and benchmarks.",
-          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestBenchmarkAndRecipeUseRegisteredFamilyMix$' \u0026\u0026 go test -count=1 ./cmd/recipe -run '^TestRecipeThroughputUsesRenderedMix$'",
-          "files": [
-            "internal/benchmarkrecord",
-            "internal/dataset",
-            "cmd/recipe",
-            "cmd/benchmark",
-            "internal/scorecard"
-          ],
-          "rationale": "Share the rendering and workload identity across both readers. Pin family, case, template, tokens and sampling parameters. Keep old word-list series separate. Prove equivalent requests and a changed-template miss. Report warm throughput and first-output by family with a matched baseline and sample counts. Avoid changing the historical scorecard series in place."
-        },
-        {
           "id": "projector-media-memory",
           "title": "Share the server media limit with the picture cache and qualify clip and audio tower reuse separately.",
           "verify": "go test -count=1 ./internal/projector -run '^TestProjectorMediaMemoryBoundMatchesServerLimit$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestProjectedTurnAgainstCold$'",

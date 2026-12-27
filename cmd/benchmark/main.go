@@ -269,6 +269,9 @@ func run(args []string) error {
 
 // runBenchmark admits timed work before loading a model or contacting a server.
 func runBenchmark(ctx context.Context, args []string) error {
+	if len(args) != 0 && args[0] == "family-mix" {
+		return runFamilyMix(ctx, args[1:], os.Stdout, os.Stderr)
+	}
 	if len(args) != 0 && args[0] == "strata" {
 		_, err := landing.Measuring(ctx, os.Stderr, func() error {
 			return runStrata(args[1:], os.Stdout, os.Stderr)

@@ -12,6 +12,25 @@
       "title": "Share non-destructive image and video enhancement across Media Studio, Gallery and BookStudio.",
       "steps": [
         {
+          "id": "source-receipts",
+          "title": "Verify the Git files beside the LFS weights in both Kandinsky downloads.",
+          "verify": "go test -count=1 ./cmd/hf-hub -run '^TestMixedHubReceipt$'",
+          "files": [
+            "internal/hfhub",
+            "cmd/hf-hub"
+          ],
+          "rationale": "The two model downloads failed receipt publication on ordinary Git files. Check blob IDs before reuse or publication, keep LFS SHA-256 authoritative and produce complete SHA-256 receipts. Refuse altered bytes, including same-size changes, and reuse verified downloads."
+        },
+        {
+          "id": "transformer-config",
+          "title": "Check the embedded Kandinsky transformer configuration against its companion before accepting either bundle.",
+          "verify": "go test -count=1 ./internal/modelartifact -run '^TestKandinskySuperResolutionBundles$'",
+          "files": [
+            "internal/modelartifact"
+          ],
+          "rationale": "Changing the patch size leaves matching query projection shapes. Require all public settings to match the GGUF transformer_config on both downloads. Permit JSON formatting differences and Diffusers metadata. Check both pinned releases and refuse the altered geometry."
+        },
+        {
           "id": "imagesr",
           "title": "Run the requested original Kandinsky ImageSR 2.0 Q8_0 as an optional image method.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentimage -run '^TestKandinskyImageSRReference$'",
@@ -22,7 +41,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Read kandinsky-imagesr with the original 50 visual blocks, baked conditioning and modulation, FLUX.1-schnell VAE and Q8_0 projections. Validate native-size restoration, 2× and 4× using the same x1 file, creativity 0–8 (default 4), pinned noise, timestep selection, tiles, color and seams. Compare intermediate tensors and full outputs with independent upstream fixtures. Share compatible primitives only after parity. Explain possible invented detail and gate controls on a verified local recipe."
+          "rationale": "Use original kandinsky-imagesr Q8_0 with 50 visual blocks and baked modulation. Match FLUX.1-schnell VAE mode times scale without shift, no random noise, one residual update, creativity 0–8 (default 4), 1×, 2× and 4× on x1 weights. Match replicated padding, bicubic tiles and boundary-aware Hann blending. Compare intermediate tensors, seams, color and full outputs with independent pinned upstream fixtures. Explain invented detail and expose only a verified recipe."
         },
         {
           "id": "saved-clip",

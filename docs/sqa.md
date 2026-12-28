@@ -122,9 +122,29 @@ Every change and every failure is judged through these five.
 - Reuse comes from stable inputs, verified by experiment, not from added caching machinery.
 - Behaviour is proven by few, varied cases with known answers; volume, timing budgets and repeated
   coverage of the same path are cost without proof.
-- Use the toolchain's native test runner, test cache and standard testing primitives (subtests,
-  parallelism, cleanup, temporary directories, environment and standard test helpers) wherever they
-  fit, instead of custom test runners, bespoke selection wrappers or hand-rolled harness code.
+- Lean into Go's native `go test` toolchain and standard testing library (`go test` content-hashed
+  cache, `-race` on concurrent/streaming packages, `-short` + build tags for fast vs slow tiers,
+  `t.Run` table-driven subtests, `t.Parallel()` on independent host tests, `t.Context()`,
+  `t.Cleanup()`, `t.TempDir()`, `t.Setenv()`, `testing/synctest` instead of `time.Sleep` for
+  timeout/cancellation/lease tests, `testing.B`/`b.Loop()`/`-benchmem` instead of hand-rolled
+  `time.Since` timing checks, `testing.F` fuzzing for binary/wire/text parsers, and package-local
+  shared read-only fixtures that open a model once per scenario) wherever they fit, instead of
+  growing custom test runners, bespoke selection wrappers, repeated fixture setup, or hand-rolled
+  harness code.
+- **Test hygiene and cleanup discipline:**
+  - Every test must earn its keep by catching a concrete defect faster or more clearly than another
+    test; delete redundant, tombstone, and low-signal tests (passing on empty/shape-only output or
+    re-proving the same path) rather than keeping them for historical comfort.
+  - Prefer fault-proving behavioral checks over source-text or AST self-inspection tests: keep
+    mechanical whole-tree invariants in `internal/landing`, and elsewhere prove that concrete broken
+    outputs or violated contracts fail the check instead of asserting file layout or wording.
+  - Avoid single-test micro-file sprawl (`one bug -> one *_test.go`); fold related cases into
+    cohesive package-local table-driven `t.Run` suites (with `t.Parallel()` on independent CPU/host
+    tests) while keeping helpers package-local so executed reach stays narrow.
+  - Attack measured sweep-time whales first: share warm model/fixture passes or retire redundant runs
+    in multi-minute GPU/judge tests so periodic full lane sweeps finish reliably; burn down
+    fragmented micro-files, brittle source-grep tests, and serial CPU tests opportunistically
+    whenever a package is already touched rather than running blind blanket rewrites.
 
 **Memory**
 - Peak memory is measured on real runs and reported against the baseline, like time.
@@ -135,9 +155,10 @@ Every change and every failure is judged through these five.
 - Delete what nothing uses: code, tests, commands, flags, steps, files and instructions.
 - One owner per concern; no hidden processing steps (a value encoded and decoded again, text passed and
   parsed back, a view built only to be read back).
-- Reuse or extract common components rather than duplicating logic across models, pipelines, tools or
-  tests: when two or more real callers need the same mechanism, factor one shared home for it (while
-  avoiding premature abstractions for a single caller or hypothetical use).
+- Build shared, composable primitives rather than feature-specific silos: when a second real consumer
+  needs the same mechanism (across models, video/audio pipelines, serving surfaces, tools or tests),
+  factor one shared home for it up front so one improvement sharpens every workflow together—while
+  avoiding premature abstractions for a single caller or hypothetical use.
 - Give each operation one authoritative implementation and one interface, which accepts only what it
   uses. Derive callers, configurations and representations from it. Keep a separate interface only
   where ownership, execution or compatibility differs, and state that reason where it is declared.
@@ -147,9 +168,20 @@ Every change and every failure is judged through these five.
     ensure shared code removes more work than it adds in widened test reruns.
   - Measures of progress: concrete counts rather than vague "complexity" or raw source size (keep
     the printed size balance, do not judge interface work by it)—fewer independent implementations,
-    fewer releases ignoring their context, fewer `WithoutCancel` wrappers around releases, fewer
-    multi-field hand copies (where not required by fixed record formats), consistent cancellation
-    and resource ownership, and fewer sites requiring coordinated edits.
+    fewer parallel session/runtime wrappers, fewer releases ignoring their context, fewer
+    `WithoutCancel` wrappers around releases, fewer multi-field hand copies (where not required by
+    fixed record formats), consistent cancellation and resource ownership, and fewer sites requiring
+    coordinated edits.
+  - Cadence: stop new interface drift at the door during feature work, and burn down existing drift
+    continuously and opportunistically whenever a change already touches a package—retiring
+    redundant sessions, hand-copied request structs and leftover workaround wrappers incrementally
+    rather than letting surface area accrete into a disruptive rewrite sprint.
+  - Go-native execution & test leverage: pair drift reductions with idiomatic Go performance—use
+    bounded goroutine concurrency and `context.Context` cancellation to overlap CPU/I/O work with
+    GPU execution, stream via `io.Reader`/`io.Writer` and caller-owned buffers instead of copying
+    intermediate structs/bytes, prefer stdlib primitives (`slices`, `maps`, `cmp.Or`, `errors.Join`,
+    `sync.Pool`) over custom wrappers, and collapse overlapping tests into parallel table-driven
+    subtests sharing one fixture or model load where safe for executed-reach tracking.
 - Look past literal copy-paste in production code: track structural repetition in tests as well as
   production and watch for parallel implementations expressing the same mechanism through
   inconsistent interfaces. Consolidate incrementally—keeping fixture helpers package-local (so

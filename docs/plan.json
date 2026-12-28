@@ -399,7 +399,7 @@
         {
           "id": "reference-oracles",
           "title": "Exercise dormant GGML, GGUF and tokenizer comparisons from the first compatible pinned reference build.",
-          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestEveryTestRunsSomewhere$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPinnedOracleComparisonsExecute$'",
+          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestEveryTestRunsSomewhere$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPinnedOracleComparisonsExecute$' \u0026\u0026 go test -count=1 -tags=wholetree ./internal/landing -run '^TestPinnedOracleComparisonsAcrossPackages$'",
           "card_work": true,
           "files": [
             "internal/landing",

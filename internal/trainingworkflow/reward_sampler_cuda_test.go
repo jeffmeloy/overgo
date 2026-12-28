@@ -156,7 +156,7 @@ func TestBootstrappedRewardRecipeRunsARewardSessionOnTheDevice(t *testing.T) {
 
 // residentTrainer is the device trainer a training command gives a session:
 // the resident trainer's one weighted step, on the first device.
-func residentTrainer(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, freezeLexical bool, resume *densecausal.TrainState, observe densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+func residentTrainer(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, freezeLexical bool, resume *densecausal.TrainState, observe densecausal.TrainObserver, _ []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 	worker, err := device.New(0)
 	if err != nil {
 		return nil, 0, densecausal.TrainState{}, err

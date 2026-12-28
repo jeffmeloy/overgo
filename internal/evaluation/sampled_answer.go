@@ -55,6 +55,7 @@ type SampledGroup struct {
 // and a reader, and is never tokenized to get them back: a tokenizer that
 // merges pieces gives other ids for the text of ids sampled apart.
 type SampledAnswer struct {
+	Replayed         bool                `json:"-"` // Set on retrieval only. The stored draw is unchanged.
 	Draw             uint64              `json:"draw"`
 	Seed             int64               `json:"seed"`
 	Completion       []tokenizer.TokenID `json:"completion"`
@@ -168,11 +169,13 @@ func SampleGroup(ctx context.Context, repository artifact.Repository, generator 
 	if err != nil {
 		return nil, err
 	}
+	recorded := held.written
 	answers := make([]SampledAnswer, draws)
 	for index := range answers {
 		if answers[index], err = group.sample(ctx, generator, held, index); err != nil {
 			return nil, errors.Join(err, held.write(ctx))
 		}
+		answers[index].Replayed = index < recorded
 	}
 	return answers, held.write(ctx)
 }

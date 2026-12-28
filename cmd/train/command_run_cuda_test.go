@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -45,9 +47,14 @@ func TestWorkbenchRewardRunTrainsInItsOwnProcessOnTheDevice(t *testing.T) {
 	}
 
 	request := fixture.request("trained")
+	var progress bytes.Buffer
+	request.Progress = &progress
 	result := testcheck.Must(trainingworkflow.ExecuteInCommand(ctx, os.Args[0], fixture.storePath, request))(t)
 	if len(result.GRPO) != 1 || !result.GRPO[0].Valid() || result.Checkpoint.Optimizer.Step != 1 {
 		t.Fatalf("the run returned the steps %+v and a checkpoint at step %d; want the one step the device took", result.GRPO, result.Checkpoint.Optimizer.Step)
+	}
+	if len(result.Rewards.Groups) != 1 || result.Rewards.Groups[0].DeviceStep == nil || *result.Rewards.Groups[0].DeviceStep <= 0 || result.Rewards.Groups[0].Resident == nil || *result.Rewards.Groups[0].Resident <= 0 || *result.Rewards.Groups[0].Resident > *result.Rewards.Groups[0].DeviceStep || !strings.Contains(progress.String(), "resident_forward_backward_and_device_update_seconds=") {
+		t.Fatalf("missing resident group timing: %+v, %s", result.Rewards, progress.String())
 	}
 	moved := false
 	trained := modelWeights(t, request.OutputDirectory)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
@@ -487,7 +488,7 @@ func TestRewardSessionPassesATiedGroupAcrossACheckpoint(t *testing.T) {
 	// The device here is a stand-in that steps the optimizer once for a group
 	// it is to learn from and says what it passed.
 	var handed [][]densecausal.WeightedSequence
-	device := func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+	device := func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, observe densecausal.TrainObserver, _ []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 		handed = groups
 		update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 		if err != nil {
@@ -502,12 +503,17 @@ func TestRewardSessionPassesATiedGroupAcrossACheckpoint(t *testing.T) {
 			}
 			update.Step()
 			losses = append(losses, 0.25)
+			testcheck.NoError(t, observe(len(losses), 0.25, 3*time.Millisecond))
 		}
 		return losses, skipped, update.Snapshot(), nil
 	}
 	resident := request
 	resident.Device, resident.Steps, resident.OutputDirectory = device, 2, filepath.Join(root, "device")
 	onDevice := testcheck.Must(Execute(t.Context(), resident))(t)
+	trace := onDevice.Rewards
+	if len(trace.Groups) != 2 || trace.Mixed != 1 || trace.Skipped != 1 || trace.Updated != 1 || trace.SampledTokens != 4 || trace.TrainedTokens != 2 || trace.Groups[0].DeviceStep == nil || *trace.Groups[0].DeviceStep != 3*time.Millisecond || trace.Groups[1].DeviceStep != nil || !trace.Groups[1].Skipped {
+		t.Fatalf("prepared reward report: %+v", trace)
+	}
 	signs := map[bool]int{}
 	for _, group := range handed {
 		for _, sequence := range group {

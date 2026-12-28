@@ -6,15 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"overgo/internal/modelapi"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -230,7 +231,7 @@ func TestRewardRunSamplesAndScoresItsOwnGroups(t *testing.T) {
 	// Each group is one call of the device trainer, here a stand-in that counts them.
 	calls := 0
 	device := request
-	device.Device = func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+	device.Device = func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver, _ []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 		calls++
 		update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 		if err != nil || len(groups) != 1 || len(groups[0]) != request.Rewards.Draws {
@@ -280,5 +281,95 @@ func TestControlSessionStepsOnPassedAnswersAlone(t *testing.T) {
 	request.Rewards, request.Host, request.Steps, request.OutputDirectory = &control, true, 1, filepath.Join(root, "control")
 	if _, err := Execute(t.Context(), request); err == nil || !strings.Contains(err.Error(), "weighted step") {
 		t.Fatalf("a control session held to the host = %v, want it refused", err)
+	}
+}
+
+func TestRewardPoolReportSeparatesTiedGroups(t *testing.T) {
+	t.Parallel()
+	root, req := rewardFixture(t)
+	var progress bytes.Buffer
+	req.Progress = &progress
+	run := func(name, resume string, steps int) Result {
+		r := req
+		r.OutputDirectory = filepath.Join(root, name)
+		if resume != "" {
+			r.ResumeDirectory = filepath.Join(root, resume)
+		}
+		r.Steps = steps
+		result := testcheck.Must(Execute(t.Context(), r))(t)
+		trace := result.Rewards
+		var tokens, trained uint64
+		var draw, score time.Duration
+		mixed := 0
+		for i, g := range trace.Groups {
+			if g.Position != result.StreamPosition-uint64(steps-i-1) || g.Skipped == g.Mixed || g.Tokens == 0 {
+				t.Fatalf("%s position %d: %+v", name, i, g)
+			}
+			if g.Mixed {
+				mixed++
+				trained += g.Tokens
+			}
+			tokens += g.Tokens
+			draw += g.Draw
+			score += g.Score
+		}
+		if len(trace.Groups) != steps || trace.Mixed != mixed || trace.Updated != len(result.GRPO) || trace.Updated != mixed || trace.Skipped != steps-mixed || int(result.Skipped) != trace.Skipped || tokens != trace.SampledTokens || trained != trace.TrainedTokens || draw != trace.Generation || score != trace.Scoring {
+			t.Fatalf("inconsistent %s: %+v", name, trace)
+		}
+		return result
+	}
+	whole := run("whole", "", 5)
+	if whole.Rewards.Mixed == 0 || whole.Rewards.Mixed == 5 || !strings.Contains(progress.String(), "reward pool before update:") {
+		t.Fatalf("missing mixed and tied groups: %+v %s", whole.Rewards, progress.String())
+	}
+	first := run("first", "", 4)
+	last := run("last", "first", 1)
+	if last.Rewards.Mixed != 0 || last.Rewards.Skipped != 1 || last.Checkpoint.Optimizer.Step != first.Checkpoint.Optimizer.Step || last.Rewards.SampledTokens+first.Rewards.SampledTokens != whole.Rewards.SampledTokens {
+		t.Fatalf("resumed tied group: %+v", last.Rewards)
+	}
+	bounded := req
+	bounded.OutputDirectory = filepath.Join(root, "bounded")
+	bounded.Steps, bounded.MaxProjectedWall = 5, time.Nanosecond
+	if res, err := Execute(t.Context(), bounded); err == nil || !strings.Contains(err.Error(), "projected wall exceeds session bound") || res.Checkpoint.ID().Valid() {
+		t.Fatalf("over-budget sample returned checkpoint %v, err %v", res.Checkpoint.ID(), err)
+	}
+	progress.Reset()
+	importScored(t, req.Repository.(*overgodb.Store), "input", "ab")
+	req.OutputDirectory = filepath.Join(root, "overlap")
+	req.Steps = 5
+	if _, err := Execute(t.Context(), req); err == nil || !strings.Contains(err.Error(), "held-out overlap") || strings.Contains(progress.String(), "reward pool before update:") {
+		t.Fatalf("overlapping pilot reached reporting: %v, %s", err, progress.String())
+	}
+}
+
+func TestMathBaseExcludesScoredProblemsAndNeverUpdates(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, store := overgodbtest.DataRoot(t)
+	id := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, []byte("math fixture")))(t)
+	held := "If 25 times a number is equal to 100, what is that number?"
+	importScored(t, store, "problem", held)
+	session := SessionAuthority{use: testcheck.Must(loadInputUse(ctx, store, id))(t)}
+	p := evaluation.MathProblem{ID: "example", Prompt: "Reason step by step. " + held + " Report the final number.", Problem: held}
+	if testcheck.Must(session.admitMath(p))(t) {
+		t.Fatal("admitted held problem")
+	}
+	p.Problem = "Find the hypotenuse."
+	if testcheck.Must(session.admitMath(p))(t) {
+		t.Fatal("admitted held question inside prompt")
+	}
+	p.Prompt = "Given legs of lengths 3 and 4. " + p.Problem
+	if !testcheck.Must(session.admitMath(p))(t) {
+		t.Fatal("excluded unseen question")
+	}
+	p.Problem = `{"do_not_train":true}`
+	if _, err := session.admitMath(p); err == nil {
+		t.Fatal("ignored publisher restriction")
+	}
+	var r MathReading
+	r.record(id, evaluation.MathDraws{Seeds: []int64{1, 2}, Passed: 1, Tokens: 8, Replayed: 1, ReplayedTokens: 3}, time.Second, time.Millisecond)
+	r.record(id, evaluation.MathDraws{Seeds: []int64{3, 4}, Passed: 0, Tokens: 12, Truncated: 2}, 2*time.Second, time.Millisecond)
+	if r.PassShare != 0.25 || r.Draws != 4 || r.Replayed != 1 || r.ReplayedTokens != 3 || r.Trace.Mixed != 1 || r.Trace.Skipped != 1 || r.Trace.Sampled != 2 || r.Trace.SampledTokens != 20 || r.Trace.Truncated != 2 || r.Trace.Generation != 3*time.Second || r.Trace.Scoring != 2*time.Millisecond || r.Trace.Updated != 0 || r.Trace.TrainedTokens != 0 || r.Trace.Update != 0 {
+		t.Fatalf("base reading %+v", r)
 	}
 }

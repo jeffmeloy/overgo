@@ -131,7 +131,7 @@ func (rewards RewardSampling) bound(ctx context.Context, store artifact.Reposito
 	return append(lineage, parent), nil
 }
 
-// RewardTrace is what a reward session that samples its own answers did:
+// RewardTrace covers both prepared and freshly drawn answers:
 // the groups it sampled, of which those it stepped on and those, their
 // answers all standing together, it passed; the tokens it sampled and the
 // tokens it trained on; the answers that ran to the output limit; the time
@@ -142,6 +142,8 @@ func (rewards RewardSampling) bound(ctx context.Context, store artifact.Reposito
 // the run and bounds nothing.
 // Stopped, when set, says why the session ended before its prompts did.
 type RewardTrace struct {
+	Groups                       []RewardGroupCost
+	Mixed                        int
 	Sampled, Updated, Skipped    int
 	SampledTokens, TrainedTokens uint64
 	Truncated                    int
@@ -253,7 +255,8 @@ func (session denseSession) produceRewards(prepared densePrepared, resume *dense
 		if err != nil {
 			return Result{}, densecausal.TrainState{}, err
 		}
-		trace.Generation += phaseClock() - began
+		draw := phaseClock() - began
+		trace.Generation += draw
 		began = phaseClock()
 		rollouts, passes := make([]trainingdata.Rollout, len(answers)), make([]bool, len(answers))
 		sampled := make([]float64, len(answers))
@@ -271,35 +274,33 @@ func (session denseSession) produceRewards(prepared densePrepared, resume *dense
 			for _, logarithm := range answer.LogProbabilities {
 				sampled[index] += logarithm
 			}
-			trace.SampledTokens += uint64(len(answer.Completion))
+
 			if answer.End == "output limit" {
 				trace.Truncated++
 			}
 		}
-		trace.Scoring += phaseClock() - began
-		trace.Sampled++
+		score := phaseClock() - began
+		trace.Scoring += score
 		rollout, err := trainingdata.NewRolloutGroup(produced.name, evaluator, produced.state, rollouts)
 		if err != nil {
 			return Result{}, densecausal.TrainState{}, err
 		}
-		began = phaseClock()
-		observations, stepped, err := session.stepRewards(rollout, passes, state)
+		observations, stepped, err := session.stepRewards(rollout, passes, state, trace)
 		if err != nil {
 			return Result{}, densecausal.TrainState{}, err
 		}
-		trace.Update += phaseClock() - began
+		cost := &trace.Groups[len(trace.Groups)-1]
+		cost.Draw, cost.Score = draw, score
 		state = stepped
 		if len(observations) == 0 {
-			trace.Skipped++
 			continue
 		}
-		trace.Updated++
+
 		// The step moved the weights: what was opened of them is no longer the model.
 		if err := sampler.release(); err != nil {
 			return Result{}, densecausal.TrainState{}, err
 		}
 		observation := observations[0]
-		trace.TrainedTokens += observation.CompletionTokens
 		// How the sampled answers stand under the weights after the step, a token: a description of the step.
 		// Opening those weights and reading the answers under them is the sampler's time.
 		began = phaseClock()
@@ -307,7 +308,9 @@ func (session denseSession) produceRewards(prepared densePrepared, resume *dense
 		if err != nil {
 			return Result{}, densecausal.TrainState{}, err
 		}
-		trace.Generation += phaseClock() - began
+		standingWall := phaseClock() - began
+		trace.Generation += standingWall
+		cost.Draw += standingWall
 		for index, standing := range after {
 			trace.Shift += (standing - sampled[index]) / float64(observation.CompletionTokens)
 		}
@@ -331,7 +334,7 @@ func (session denseSession) produceRewards(prepared densePrepared, resume *dense
 // says which answers passed every rule. A control session steps on those
 // alone, each weighed over its own tokens as a fine-tuning step weighs them,
 // and passes a group none of whose answers passed.
-func (session denseSession) stepRewards(group trainingdata.RolloutGroup, passes []bool, state densecausal.RLState) ([]trainingprogram.GRPOObservation, densecausal.RLState, error) {
+func (session denseSession) stepRewards(group trainingdata.RolloutGroup, passes []bool, state densecausal.RLState, trace *RewardTrace) ([]trainingprogram.GRPOObservation, densecausal.RLState, error) {
 	resume := &state
 	if !state.Stream.Identity.Valid() {
 		resume = nil
@@ -344,7 +347,7 @@ func (session denseSession) stepRewards(group trainingdata.RolloutGroup, passes 
 	}
 	// The step's observation is returned to whoever asked for the step, who observes it.
 	session.request.ObserveGRPO = nil
-	stepped, optimizer, err := session.rewardsOnDevice([]trainingdata.RolloutGroup{group}, resume, weigh)
+	stepped, optimizer, err := session.rewardsOnDevice([]trainingdata.RolloutGroup{group}, resume, trace, weigh)
 	return stepped.GRPO, densecausal.RLState{Optimizer: optimizer, Stream: group.State}, err
 }
 

@@ -55,9 +55,12 @@ func ReadParquetTextRows(ctx context.Context, path, column string, limit int, ob
 	if err != nil {
 		return err
 	}
-	leaf, maxDefinition, err := stringColumnLeaf(metadata, column)
+	leaf, levels, err := stringColumnLeaf(metadata, column)
 	if err != nil {
 		return err
+	}
+	if levels.repetition != 0 {
+		return errors.New("dataset: repeated parquet text needs a physical row reader")
 	}
 	emitted := uint64(0)
 	for _, group := range metadata.rowGroups {
@@ -68,7 +71,7 @@ func ReadParquetTextRows(ctx context.Context, path, column string, limit int, ob
 			return errors.New("dataset: parquet row group misses the string column")
 		}
 		stop := errors.New("parquet selection complete")
-		err := readColumnChunk(ctx, file, group.columns[leaf], maxDefinition, nil, func(_ uint64, value parquetValue) error {
+		err := readColumnChunk(ctx, file, group.columns[leaf], levels, nil, func(_ uint64, value parquetValue) error {
 			if !value.valid {
 				return nil
 			}
@@ -308,20 +311,22 @@ func parseColumnChunk(cursor *thriftCursor) (parquetColumn, error) {
 	return column, err
 }
 
+type parquetLevels struct{ definition, repetition int }
+
 // stringColumnLeaf finds the leaf index and maximum definition level
 // (leaf plus optional ancestors) of the named byte-array column; an
 // empty name prefers "sequence", then "text", then the first string
-// leaf. Repeated fields are outside the subset.
-func stringColumnLeaf(metadata parquetMetadata, column string) (int, int, error) {
+// leaf. Each optional or repeated ancestor adds one definition level.
+func stringColumnLeaf(metadata parquetMetadata, column string) (int, parquetLevels, error) {
 	type candidate struct {
-		leaf     int
-		optional int
-		name     string
-		path     string
+		leaf   int
+		levels parquetLevels
+		name   string
+		path   string
 	}
 	type frame struct {
 		remaining int64
-		optional  int
+		levels    parquetLevels
 		path      string
 	}
 	var candidates []candidate
@@ -331,26 +336,26 @@ func stringColumnLeaf(metadata parquetMetadata, column string) (int, int, error)
 		if len(stack) == 0 {
 			break
 		}
-		optional := stack[len(stack)-1].optional
+		levels := stack[len(stack)-1].levels
 		path := element.name
 		if parent := stack[len(stack)-1].path; parent != "" {
 			path = parent + "." + path
 		}
 		const repetitionOptional, repetitionRepeated = 1, 2
 		if element.repetition == repetitionRepeated {
-			return 0, 0, errors.New("dataset: repeated parquet fields are outside the supported subset")
+			levels.repetition++
 		}
-		if element.repetition == repetitionOptional {
-			optional++
+		if element.repetition == repetitionOptional || element.repetition == repetitionRepeated {
+			levels.definition++
 		}
 		stack[len(stack)-1].remaining--
 		if element.numChildren > 0 {
-			stack = append(stack, frame{remaining: element.numChildren, optional: optional, path: path})
+			stack = append(stack, frame{remaining: element.numChildren, levels: levels, path: path})
 		} else {
 			// An integer column is read, as decimal text, only when it is
 			// asked for by name: the column a caller leaves unnamed is text.
 			if element.hasKind && (element.kind == parquetTypeByteArray || column != "" && element.kind == parquetTypeInt64) {
-				candidates = append(candidates, candidate{leaf: leaf, optional: optional, name: element.name, path: path})
+				candidates = append(candidates, candidate{leaf: leaf, levels: levels, name: element.name, path: path})
 			}
 			leaf++
 			for len(stack) > 0 && stack[len(stack)-1].remaining == 0 {
@@ -359,7 +364,7 @@ func stringColumnLeaf(metadata parquetMetadata, column string) (int, int, error)
 		}
 	}
 	if len(candidates) == 0 {
-		return 0, 0, errors.New("dataset: parquet file carries no string column")
+		return 0, parquetLevels{}, errors.New("dataset: parquet file carries no string column")
 	}
 	wanted := []string{column}
 	if column == "" {
@@ -367,31 +372,32 @@ func stringColumnLeaf(metadata parquetMetadata, column string) (int, int, error)
 	}
 	for _, name := range wanted {
 		var matches int
-		var selectedLeaf, selectedOptional int
+		var selectedLeaf int
+		var selectedLevels parquetLevels
 		for _, found := range candidates {
 			if found.path == name || !strings.Contains(name, ".") && found.name == name {
 				matches++
-				selectedLeaf, selectedOptional = found.leaf, found.optional
+				selectedLeaf, selectedLevels = found.leaf, found.levels
 			}
 		}
 		if matches > 1 {
-			return 0, 0, fmt.Errorf("dataset: parquet column %q is ambiguous", name)
+			return 0, parquetLevels{}, fmt.Errorf("dataset: parquet column %q is ambiguous", name)
 		}
 		if matches == 1 {
-			return selectedLeaf, selectedOptional, nil
+			return selectedLeaf, selectedLevels, nil
 		}
 	}
 	if column != "" {
-		return 0, 0, fmt.Errorf("dataset: parquet column %q is absent", column)
+		return 0, parquetLevels{}, fmt.Errorf("dataset: parquet column %q is absent", column)
 	}
-	return candidates[0].leaf, candidates[0].optional, nil
+	return candidates[0].leaf, candidates[0].levels, nil
 }
 
 func readColumnChunk(
 	ctx context.Context,
 	file *os.File,
 	column parquetColumn,
-	maxDefinition int,
+	field parquetLevels,
 	budget *parquetBudget,
 	observe func(uint64, parquetValue) error,
 ) error {
@@ -462,7 +468,7 @@ func readColumnChunk(
 			if column.kind == parquetTypeInt64 && dictionary == nil {
 				return errors.New("dataset: parquet integer columns without a dictionary are outside the supported subset")
 			}
-			pageValues, err := decodeDataPage(payload, column.codec, header, maxDefinition, dictionary, plain, budget)
+			pageValues, err := decodeDataPage(payload, column.codec, header, field, dictionary, plain, budget)
 			if err != nil {
 				return err
 			}
@@ -591,17 +597,19 @@ func decodeDataPage(
 	payload []byte,
 	codec int64,
 	header parquetPageHeader,
-	maxDefinition int,
+	field parquetLevels,
 	dictionary []string,
 	plain plainDecoder,
 	budget *parquetBudget,
 ) ([]parquetValue, error) {
-	var levels, data []byte
+	maxDefinition := field.definition
+	var repeats, levels, data []byte
 	if header.v2 {
 		split := header.repLevelBytes + header.defLevelBytes
-		if header.repLevelBytes != 0 || header.defLevelBytes < 0 || split > int64(len(payload)) || split > header.uncompressedSize {
+		if header.repLevelBytes < 0 || header.defLevelBytes < 0 || split < 0 || split > int64(len(payload)) || split > header.uncompressedSize {
 			return nil, errors.New("dataset: parquet v2 level bytes exceed the page")
 		}
+		repeats = payload[:header.repLevelBytes]
 		levels = payload[header.repLevelBytes:split]
 		data = payload[split:]
 		if header.v2Compressed {
@@ -619,20 +627,46 @@ func decodeDataPage(
 			return nil, err
 		}
 		data = plain
-		if maxDefinition > 0 {
+		take := func() ([]byte, error) {
 			if len(data) < 4 {
-				return nil, errors.New("dataset: parquet definition levels are truncated")
+				return nil, errors.New("dataset: parquet levels are truncated")
 			}
 			length := int64(binary.LittleEndian.Uint32(data))
-			if length+4 > int64(len(data)) {
-				return nil, errors.New("dataset: parquet definition levels exceed the page")
+			if length > int64(len(data)-4) {
+				return nil, errors.New("dataset: parquet levels exceed the page")
 			}
-			levels = data[4 : 4+length]
+			part := data[4 : 4+length]
 			data = data[4+length:]
+			return part, nil
+		}
+		if field.repetition > 0 {
+			if repeats, err = take(); err != nil {
+				return nil, err
+			}
+		}
+		if maxDefinition > 0 {
+			if levels, err = take(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := budget.take(header.numValues, parquetValueBytes); err != nil {
 		return nil, err
+	}
+	// One prompt per physical row is safe to join to its answer. Reject
+	// continuations even across a page boundary, before exposing the group.
+	if field.repetition > 0 {
+		rep, err := decodeRLEHybrid(repeats, bitWidthFor(field.repetition), int(header.numValues), budget)
+		if err != nil {
+			return nil, err
+		}
+		for _, level := range rep {
+			if level != 0 {
+				return nil, errors.New("dataset: more than one parquet list element in a row")
+			}
+		}
+	} else if len(repeats) != 0 {
+		return nil, errors.New("dataset: unexpected parquet repetition levels")
 	}
 	rows := make([]parquetValue, int(header.numValues))
 	present := len(rows)

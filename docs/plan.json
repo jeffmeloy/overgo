@@ -1288,35 +1288,6 @@
       "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
       "steps": [
         {
-          "id": "reward-group-report",
-          "title": "Share a pre-run report of informative reward groups across all reward routes.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRewardPoolReportSeparatesTiedGroups$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestRewardSessionPassesATiedGroupAcrossACheckpoint$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "cmd/train",
-            "cmd/evaluate"
-          ],
-          "rationale": "On a random training-only sample from each new pool count mixed and uniform rewards, skipped groups and sampled tokens, wall and GPU seconds by group. Keep GRPO zero-update behavior on ties. Test all-tied, mixed and resumed samples, overlap refusal and exact reconciliation with the existing reward session. Use the same report before own-edit, research-rl and any reward-based adapter. Spend comes from the declared run budget."
-        },
-        {
-          "id": "reward-math",
-          "title": "Count distinct eligible DAPO problems and measure exact-answer base performance before testing a selector.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestExactMathRewardAndInformativeGroupReport$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/curation",
-            "internal/dataset",
-            "cmd/evaluate",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Deduplicate DAPO-Math-17k by problem across repeats. Require permitted use, an answer key and no overlap with held MATH suites. Report exclusions and base pass share with the shared reward report. Test equivalent answers, malformed input, duplicated items and a planted held problem. Pin a training-only sample and seeds. No model updates.",
-          "depends_on": [
-            "training-prep/reward-group-report"
-          ]
-        },
-        {
           "id": "reward-selector",
           "title": "Compare solve-rate selection with uniform sampling at equal total cost before exposing that option.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRewardSelectionAgainstMatchedRandom$'",
@@ -1326,10 +1297,7 @@
             "internal/evaluation",
             "internal/trainingworkflow"
           ],
-          "rationale": "Freeze a selector only on development draws. Compare against a random subset matched by items and tokens. Charge every sweep token and second within equal total sampled tokens. Use disjoint reporting draws, never sweep held groups. Report informative groups per cost and uncertainty. No arbitrary pass-rate band, replay share or training change. Require a paired gain before any later use. A negative leaves standard sampling available.",
-          "depends_on": [
-            "training-prep/reward-math"
-          ]
+          "rationale": "Freeze a selector only on development draws. Compare against a random subset matched by items and tokens. Charge every sweep token and second within equal total sampled tokens. Use disjoint reporting draws, never sweep held groups. Report informative groups per cost and uncertainty. No arbitrary pass-rate band, replay share or training change. Require a paired gain before any later use. A negative leaves standard sampling available."
         }
       ]
     },
@@ -1383,8 +1351,7 @@
           ],
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
-            "claims/lptune-savings",
-            "training-prep/reward-group-report"
+            "claims/lptune-savings"
           ]
         },
         {
@@ -1417,8 +1384,7 @@
           "depends_on": [
             "research-agent/baseline",
             "after-wins/research-vision",
-            "after-wins/research-long-audio",
-            "training-prep/reward-group-report"
+            "after-wins/research-long-audio"
           ]
         },
         {
@@ -1449,10 +1415,7 @@
             "cmd/train",
             "cmd/evaluate"
           ],
-          "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
-          "depends_on": [
-            "training-prep/reward-group-report"
-          ]
+          "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base."
         }
       ]
     }

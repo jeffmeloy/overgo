@@ -21,9 +21,14 @@ import (
 // unset and writes none.
 const rewardStepsEnvironment = "OVERGO_TRAIN_REWARD_STEPS"
 
+type rewardHandoff struct {
+	Steps []trainingprogram.GRPOObservation
+	Trace RewardTrace
+}
+
 // handRewardSteps writes a finished run's reward steps to the file its
 // starter named (handoffValue). The file must be new: one already there is another run's.
-func handRewardSteps(ctx context.Context, steps []trainingprogram.GRPOObservation) error {
+func handRewardSteps(ctx context.Context, steps rewardHandoff) error {
 	path := handoffValue(ctx, rewardStepsEnvironment)
 	if path == "" {
 		return nil
@@ -47,7 +52,7 @@ func handRewardSteps(ctx context.Context, steps []trainingprogram.GRPOObservatio
 // and Observations are (the overgodb-store under a data root): the command
 // resolves it through OVERGO_DATA_ROOT. A request the command's
 // flags cannot carry is refused before anything starts. Of the result only
-// Checkpoint is set, and GRPO when the request observes no steps itself;
+// Checkpoint, stream position and the reward report are set, and GRPO when the request observes no steps itself;
 // either way the steps arrive when the run has ended, not as it takes them.
 // The child's output goes to the request's Progress.
 func ExecuteInCommand(ctx context.Context, command, store string, request Request) (Result, error) {
@@ -95,7 +100,7 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 	if receipt.ExitCode != 0 {
 		return Result{}, fmt.Errorf("training workflow: the training command ended with status %d: %s", receipt.ExitCode, clioptions.CommandCause(refusal, tail.Tail()))
 	}
-	var observed []trainingprogram.GRPOObservation
+	var observed rewardHandoff
 	if err := jsonfile.DecodeStrict(steps, &observed); err != nil {
 		return Result{}, fmt.Errorf("training workflow: the training command ended without handing back its steps, as a training command of another build does: %w", err)
 	}
@@ -103,8 +108,11 @@ func ExecuteInCommand(ctx context.Context, command, store string, request Reques
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Checkpoint: checkpoint}
-	for _, step := range observed {
+	if len(observed.Steps) != observed.Trace.Updated || observed.Trace.Sampled != len(observed.Trace.Groups) || observed.Trace.Sampled != observed.Trace.Skipped+observed.Trace.Updated {
+		return Result{}, errors.New("training workflow: reward report disagrees with the steps returned by the training command")
+	}
+	result := Result{Checkpoint: checkpoint, Rewards: observed.Trace, Skipped: uint64(observed.Trace.Skipped), StreamPosition: checkpoint.Stream.Position}
+	for _, step := range observed.Steps {
 		if request.ObserveGRPO != nil {
 			request.ObserveGRPO(step)
 		} else {

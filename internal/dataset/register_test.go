@@ -182,3 +182,60 @@ func TestAdminTreesAreNotData(t *testing.T) {
 		t.Errorf("the inventory holds %q, want the dataset's own files %q", paths, want)
 	}
 }
+
+func TestPinDirectoryPreservesRegistration(t *testing.T) {
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	dir := registerFixtureIn(t, filepath.Join(roots.Datasets, "legacy"))
+	files, formats, total, err := walkDirectoryInventory(dir)
+	testcheck.NoError(t, err)
+	for i := range files {
+		info := testcheck.Must(os.Stat(filepath.Join(dir, files[i].Path)))(t)
+		files[i].ModifiedUnix = info.ModTime().Unix()
+		files[i].Digest = ""
+		files[i].Attributes = "retained"
+	}
+	inv := testcheck.Must(NewInventory(files))(t)
+	old := testcheck.Must(registerInventory(ctx, store, "legacy", dir, inv, formats, total, "video"))(t)
+	if _, err := CheckTrainingUse(ctx, store, old.Dataset, nil); err == nil {
+		t.Fatal("accepted an unpinned source")
+	}
+	extra := filepath.Join(dir, "unexpected.txt")
+	testcheck.NoError(t, os.WriteFile(extra, []byte("x"), 0600))
+	if _, err := PinDirectory(ctx, store, "legacy", old.Dataset); err == nil {
+		t.Fatal("pinned changed directory")
+	}
+	testcheck.NoError(t, os.Remove(extra))
+	current := testcheck.Must(PinDirectory(ctx, store, "legacy", old.Dataset))(t)
+	if got := testcheck.Must(VerifiedDirectory(ctx, store, "legacy", current))(t); got != dir {
+		t.Fatalf("verified %s, want %s", got, dir)
+	}
+	if current == old.Dataset {
+		t.Fatal("legacy inventory unchanged")
+	}
+	if _, err := CheckTrainingUse(ctx, store, current, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PinDirectory(ctx, store, "legacy", old.Dataset); err == nil {
+		t.Fatal("stale version published")
+	}
+	before, _ := store.Head()
+	if id := testcheck.Must(PinDirectory(ctx, store, "legacy", current))(t); id != current {
+		t.Fatal("pin moved on replay")
+	}
+	if after, _ := store.Head(); before != after {
+		t.Fatal("replay wrote to store")
+	}
+	got := testcheck.Must(InspectCatalog(ctx, store))(t).Entries[0].Entry
+	pinned, ok, err := LoadInventory(ctx, store, got.Inventory)
+	if err != nil || !ok || got.Modality != "video" || pinned.Files[0].Attributes != "retained" {
+		t.Fatalf("registration changed: %+v %v", got, err)
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "clip-a.mp4"), bytes.Repeat([]byte{1}, 4096), 0600))
+	if _, err := PinDirectory(ctx, store, "legacy", current); err == nil {
+		t.Fatal("accepted changed bytes")
+	}
+	if _, err := VerifiedDirectory(ctx, store, "legacy", current); err == nil {
+		t.Fatal("read changed bytes")
+	}
+}

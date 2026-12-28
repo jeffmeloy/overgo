@@ -71,7 +71,7 @@ func TestPlainIntegerPageAfterADictionaryReadsItsDecimalText(t *testing.T) {
 			err = readColumnChunk(t.Context(), file, parquetColumn{
 				kind: parquetTypeInt64, codec: parquetCodecUncompressed, numValues: int64(len(column.want)), compressedSize: int64(len(chunk)),
 				dictionaryOffset: start, dataPageOffset: start + int64(len(chunk)-len(column.data)), hasDictionary: true,
-			}, column.definition, &parquetBudget{remaining: int64(len(chunk)) << 8}, func(_ uint64, value parquetValue) error {
+			}, parquetLevels{definition: column.definition}, &parquetBudget{remaining: int64(len(chunk)) << 8}, func(_ uint64, value parquetValue) error {
 				read = append(read, value)
 				return nil
 			})

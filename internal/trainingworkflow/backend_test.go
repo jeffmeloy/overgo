@@ -21,7 +21,7 @@ func TestTextRunOnTheDeviceReachesTheDeviceTrainer(t *testing.T) {
 	t.Parallel()
 	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	reached := 0
-	device := func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, observe densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+	device := func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, observe densecausal.TrainObserver, _ []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 		reached++
 		// A text run hands the device each batch as a group of one sequence weighed by its mean.
 		batches := make([][]int, len(groups))
@@ -49,7 +49,7 @@ func TestTextRunOnTheDeviceReachesTheDeviceTrainer(t *testing.T) {
 // text run passes) trains on the device as it did.
 func TestDeviceRunRefusesWhatOnlyTheHostTrains(t *testing.T) {
 	t.Parallel()
-	device := func(*densecausal.Model, [][]densecausal.WeightedSequence, float64, float64, bool, *densecausal.TrainState, densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+	device := func(*densecausal.Model, [][]densecausal.WeightedSequence, float64, float64, bool, *densecausal.TrainState, densecausal.TrainObserver, []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 		return []float64{1}, 0, densecausal.TrainState{}, nil
 	}
 	callback := func(int, densecausal.TrainState, *optimizer.Average) error { return nil }

@@ -103,7 +103,7 @@ func TestParquetWorkspaceAndMalformedPages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &parquetBudget{remaining: int64(budget)}
-			if _, err := decodeDataPage(tc.payload, parquetCodecUncompressed, tc.header, 1, nil, decodePlainStrings, b); err == nil {
+			if _, err := decodeDataPage(tc.payload, parquetCodecUncompressed, tc.header, parquetLevels{definition: 1}, nil, decodePlainStrings, b); err == nil {
 				t.Fatal("malformed page decoded")
 			}
 		})
@@ -136,6 +136,51 @@ func TestParquetReadersRejectDamagedFraming(t *testing.T) {
 		if r, err := OpenParquetRows(t.Context(), path, []string{"text"}, budget); err == nil {
 			r.Close()
 			t.Errorf("sparse reader accepted damaged framing at %d", offset)
+		}
+	}
+}
+
+func TestParquetListLeafKeepsOnePhysicalRowPerAnswer(t *testing.T) {
+	t.Parallel()
+	table := parquetMetadata{schema: []parquetSchemaElement{
+		{name: "root", numChildren: 2},
+		{name: "prompt", numChildren: 1, repetition: 1},
+		{name: "list", numChildren: 1, repetition: 2},
+		{name: "content", kind: parquetTypeByteArray, hasKind: true, repetition: 1},
+		{name: "answer", kind: parquetTypeByteArray, hasKind: true, repetition: 1},
+	}}
+	leaf, field, err := stringColumnLeaf(table, "prompt.list.content")
+	if err != nil || leaf != 0 || field != (parquetLevels{definition: 3, repetition: 1}) {
+		t.Fatalf("prompt %d %+v %v", leaf, field, err)
+	}
+	if n, key, err := stringColumnLeaf(table, "answer"); err != nil || n != 1 || key != (parquetLevels{definition: 1}) {
+		t.Fatalf("answer %d %+v %v", n, key, err)
+	}
+	for _, v2 := range []bool{false, true} {
+		// Two repetition levels, an empty list then a present string.
+		for _, level := range []byte{0, 1} {
+			head := parquetPageHeader{v2: v2, numValues: 2}
+			reps, defs := []byte{4, level}, []byte{2, 1, 2, 3}
+			var page []byte
+			if v2 {
+				head.repLevelBytes, head.defLevelBytes = int64(len(reps)), int64(len(defs))
+			}
+			for _, levels := range [][]byte{reps, defs} {
+				if !v2 {
+					page = binary.LittleEndian.AppendUint32(page, uint32(len(levels)))
+				}
+				page = append(page, levels...)
+			}
+			page = append(page, 1, 0, 0, 0, 'x')
+			head.uncompressedSize = int64(len(page))
+			values, err := decodeDataPage(page, parquetCodecUncompressed, head, field, nil, decodePlainStrings, nil)
+			if level != 0 {
+				if err == nil {
+					t.Fatal("joined a list continuation as another row")
+				}
+			} else if err != nil || len(values) != 2 || values[0].valid || !values[1].valid || values[1].text != "x" {
+				t.Fatalf("v2 %t: rows %+v err %v", v2, values, err)
+			}
 		}
 	}
 }

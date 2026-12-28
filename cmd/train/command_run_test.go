@@ -123,7 +123,7 @@ const standInLoss = 0.25
 
 // stepsOnNoGradient stands in for the device trainer: it steps the optimizer
 // once for each group with a weight and passes a group with none.
-func stepsOnNoGradient(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+func stepsOnNoGradient(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver, _ []trainingworkflow.RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 	update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 	if err != nil {
 		return nil, 0, densecausal.TrainState{}, err

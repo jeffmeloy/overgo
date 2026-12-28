@@ -56,7 +56,7 @@ func orderedRewardFixture(t *testing.T, answers ...string) (string, Request) {
 // are refused. A sequence of no weight is left out, since the masked loss
 // refuses a window none of whose tokens it is to learn, and a group of none
 // takes no step and is counted as passed.
-func hostWeightedStep(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+func hostWeightedStep(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver, _ []RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 	update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 	if err != nil {
 		return nil, 0, densecausal.TrainState{}, err

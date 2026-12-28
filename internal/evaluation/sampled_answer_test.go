@@ -172,6 +172,12 @@ func TestSampledAnswerKeepsItsTokensAndProbabilities(t *testing.T) {
 			t.Fatalf("the first draw asked again = %+v (%v) after %d more calls, want the record %+v and nothing sampled", replayed, err, sampler.calls-calls, first)
 		}
 	}
+	// A partially recorded group costs only its new draws.
+	sampler.ids, sampler.chances = apart, []float64{0.5, 0.25, 1}
+	resumed := testcheck.Must(SampleGroup(ctx, store, sampler, group, 3))(t)
+	if !resumed[0].Replayed || !resumed[1].Replayed || resumed[2].Replayed || sampler.calls != calls+1 {
+		t.Fatal("replay and new draws conflated")
+	}
 	elsewhere := overgodbtest.Open(t, t.TempDir())
 	fresh := testcheck.Must(loadSampled(ctx, elsewhere, group))(t)
 	sampler.ids, sampler.chances = apart, []float64{0.5, 0.25, 1}

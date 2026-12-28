@@ -68,6 +68,119 @@ func RegisterDirectoryDatasetAs(
 	return registerInventory(ctx, repository, name, absolute, inventory, formats, totalBytes, declaredModality)
 }
 
+// VerifiedDirectory returns only an active registration whose entire
+// inventory still matches the files on disk.
+func VerifiedDirectory(ctx context.Context, reader artifact.Reader, name string, expected artifact.ID) (string, error) {
+	catalog, ok, err := ResolveCatalog(ctx, reader)
+	if err != nil || !ok {
+		return "", errors.Join(err, errors.New("dataset: missing catalog"))
+	}
+	for _, entry := range catalog.Catalog {
+		if entry.Name != name || entry.Dataset != expected {
+			continue
+		}
+		inv, status, detail := validateCatalogEntry(ctx, reader, entry)
+		if status != CatalogEntryPublished {
+			return "", fmt.Errorf("dataset: invalid inventory: %s", detail)
+		}
+		path, err := artifact.AvailablePath(ctx, reader, expected, artifact.LocationDirectory)
+		if err != nil {
+			return "", err
+		}
+		var audit SourceAudit
+		if err := audit.inspectFiles(ctx, CatalogCoverageEntry{Entry: entry, Available: true, Location: path}, inv, false, nil); err != nil {
+			return "", err
+		}
+		if !audit.Files.matches(entry) {
+			return "", fmt.Errorf("dataset: %s inventory differs: %+v", name, audit.Files)
+		}
+		return path, nil
+	}
+	return "", errors.New("dataset: registered version changed")
+}
+
+// PinDirectory binds a legacy catalog entry to the bytes now present,
+// only if every file still matches its recorded metadata. Preserve the
+// source, modality and file attributes when upgrading the inventory.
+func PinDirectory(ctx context.Context, store artifact.Repository, name string, expected artifact.ID) (artifact.ID, error) {
+	head, _ := store.Head()
+	catalog, ok, err := ResolveCatalog(ctx, store)
+	if err != nil || !ok {
+		return artifact.ID{}, errors.Join(err, errors.New("dataset: missing catalog"))
+	}
+	i := slices.IndexFunc(catalog.Catalog, func(e CatalogEntry) bool { return e.Name == name })
+	if i < 0 || catalog.Catalog[i].Dataset != expected {
+		return artifact.ID{}, errors.New("dataset: registered version changed")
+	}
+	entry := catalog.Catalog[i]
+	target, found, err := store.ResolveAlias(ctx, registeredAlias(name))
+	if err != nil || !found || target != expected {
+		return artifact.ID{}, errors.Join(err, errors.New("dataset: registration differs from catalog"))
+	}
+	locations, err := store.Locations(ctx, expected)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if len(locations) != 1 || locations[0].Kind != artifact.LocationDirectory {
+		return artifact.ID{}, errors.New("dataset: pinning requires one registered directory")
+	}
+	root := locations[0].Value
+	inventory, status, detail := validateCatalogEntry(ctx, store, entry)
+	if status != CatalogEntryPublished {
+		return artifact.ID{}, fmt.Errorf("dataset: invalid inventory: %s", detail)
+	}
+	current, _, _, err := walkDirectoryInventory(root)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if len(current) != len(inventory.Files) {
+		return artifact.ID{}, errors.New("dataset: directory membership changed")
+	}
+	for i, file := range inventory.Files {
+		live := current[i]
+		if live.Path != file.Path || live.Bytes != file.Bytes || file.Digest != "" && file.Digest != live.Digest {
+			return artifact.ID{}, fmt.Errorf("dataset: %s changed", file.Path)
+		}
+		if file.Digest == "" {
+			info, err := os.Stat(dataroot.ReadPath(filepath.Join(root, file.Path)))
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			if file.ModifiedUnix == 0 || file.ModifiedUnix != info.ModTime().Unix() {
+				return artifact.ID{}, fmt.Errorf("dataset: %s modification time differs", file.Path)
+			}
+			inventory.Files[i].ModifiedUnix = 0
+			inventory.Files[i].Digest = live.Digest
+		}
+	}
+	pinned, err := NewInventory(inventory.Files)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	if pinned.ID == entry.Inventory {
+		return expected, nil
+	}
+	version, err := NewVersion([]Asset{{Name: InventoryAssetName, Artifact: pinned.ID, Records: entry.Files}})
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	entry.Inventory, entry.Dataset = pinned.ID, version.ID
+	catalog.Catalog[i] = entry
+	updated, err := NewCatalog(catalog.Catalog)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	batch, _, err := registerBatch(ctx, store, name, root, pinned, version, updated)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	batch.ExpectedHead = &head
+	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
+		return artifact.ID{}, err
+	}
+	return version.ID, nil
+}
+
 // directoryInventory inventories the files under directory (walkDirectoryInventory) and refuses a directory that
 // holds none.
 func directoryInventory(directory string) (Inventory, []string, uint64, error) {

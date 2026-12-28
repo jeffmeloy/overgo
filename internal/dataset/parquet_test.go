@@ -125,8 +125,8 @@ func TestPlainStringsAndColumnSelection(t *testing.T) {
 		{name: "count", kind: 2, hasKind: true, repetition: 1},
 	}}
 	leaf, definition, err := stringColumnLeaf(metadata, "")
-	if err != nil || leaf != 1 || definition != 1 {
-		t.Fatalf("auto column = (%d, %d, %v), want the sequence leaf", leaf, definition, err)
+	if err != nil || leaf != 1 || definition != (parquetLevels{definition: 1}) {
+		t.Fatalf("auto column = (%d, %v, %v), want the sequence leaf", leaf, definition, err)
 	}
 	if leaf, _, err := stringColumnLeaf(metadata, "id"); err != nil || leaf != 0 {
 		t.Fatalf("named column = (%d, %v)", leaf, err)

@@ -12,22 +12,23 @@ import (
 	"overgo/internal/dataroot"
 )
 
-// ParquetRows reads selected byte-array columns by physical row number. It
+// ParquetRows reads selected byte-array columns by physical row number. It accepts a list leaf only when each row has at most one element. It
 // retains at most one decoded row group. Concurrent callers share that group;
 // returned strings are immutable and remain valid after the next read.
 // Read and Close are serialized; closing does not invalidate returned strings.
 type ParquetRows struct {
-	scanned             uint64
-	decoded             int
-	mu                  sync.Mutex
-	file                *os.File
-	metadata            parquetMetadata
-	columns             []string
-	leaves, definitions []int
-	ends                []uint64
-	maximumBytes        int64
-	group               int
-	values              [][]parquetValue
+	scanned      uint64
+	decoded      int
+	mu           sync.Mutex
+	file         *os.File
+	metadata     parquetMetadata
+	columns      []string
+	leaves       []int
+	levels       []parquetLevels
+	ends         []uint64
+	maximumBytes int64
+	group        int
+	values       [][]parquetValue
 }
 
 // OpenParquetRows opens a bounded, row-addressed source. maximumBytes bounds
@@ -56,12 +57,12 @@ func OpenParquetRows(ctx context.Context, path string, columns []string, maximum
 		if column == "" || slices.Contains(columns[:index], column) {
 			return fail(errors.New("dataset: empty or duplicate parquet column"))
 		}
-		leaf, definition, err := stringColumnLeaf(metadata, column)
+		leaf, levels, err := stringColumnLeaf(metadata, column)
 		if err != nil {
 			return fail(err)
 		}
 		r.leaves = append(r.leaves, leaf)
-		r.definitions = append(r.definitions, definition)
+		r.levels = append(r.levels, levels)
 	}
 	var total uint64
 	for _, group := range metadata.rowGroups {
@@ -121,7 +122,7 @@ func (r *ParquetRows) Read(ctx context.Context, row uint64) (map[string]*string,
 				return nil, err
 			}
 			values[index] = make([]parquetValue, int(count))
-			err := readColumnChunk(ctx, r.file, r.metadata.rowGroups[group].columns[leaf], r.definitions[index], budget, func(ordinal uint64, value parquetValue) error {
+			err := readColumnChunk(ctx, r.file, r.metadata.rowGroups[group].columns[leaf], r.levels[index], budget, func(ordinal uint64, value parquetValue) error {
 				values[index][ordinal] = value
 				return nil
 			})

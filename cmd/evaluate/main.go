@@ -154,6 +154,8 @@ type evaluationTools struct {
 	heldMedia        bool
 	lossyReference   string
 	auditPower       bool
+	pinMath          string
+	rewardMath       string
 	auditTask        string
 	auditEffect      float64
 	refImages        []string
@@ -211,6 +213,8 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	flags.BoolVar(&tools.heldMedia, "held-media", false, "score the frozen Wan, H3 and Drama 3 pilot without rendering again")
 	flags.StringVar(&tools.lossyReference, "lossy-reference", "", "compare -model-path with this local reference on frozen teacher-forced passages, repeating the reference")
 	flags.StringVar(&tools.importCache, "import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
+	flags.StringVar(&tools.pinMath, "pin-math-inventory", "", "upgrade the indicated registered DAPO-Math-17k dataset ID from metadata to content digests, preserving its catalog description")
+	flags.StringVar(&tools.rewardMath, "reward-math", "", "count eligible problems and select a seeded sample from this registered DAPO-Math-17k dataset ID. Add -model-path base.gguf -budget duration for four draws per problem, with no updates")
 	flags.BoolVar(&tools.listSuites, "list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
 	flags.StringVar(&tools.declareDomains, "declare-domain", "", "comma-separated eval domains to declare for the positional model path (e.g. dna)")
 	flags.StringVar(&tools.declareReferences, "declare-references", "", "JSON spec of published or externally measured reference scores per model location ({declarations:[{model, references:[{suite, metric, value, protocol, source}]}]})")
@@ -351,6 +355,53 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("reward-math") || given.Has("pin-math-inventory") {
+		pin := given.Has("pin-math-inventory")
+		value := o.rewardMath
+		if pin {
+			value = o.pinMath
+		}
+		pilot := !pin && given.Has("model-path") && given.Has("budget") && o.modelPath != "" && o.budget > 0 && len(given) == 3
+		if flag.NArg() != 0 || len(given) != 1 && !pilot {
+			return errors.New("usage: evaluate -pin-math-inventory dataset-id or -reward-math dataset-id [-model-path base.gguf -budget duration]")
+		}
+		id, err := artifact.ParseID(value)
+		if err != nil {
+			return err
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		if pilot {
+			var cancel context.CancelFunc
+			ctx, cancel = clioptions.Limited(ctx, o.budget, errors.New("math base reading exhausted its budget"))
+			defer cancel()
+		}
+		var store *overgodb.Store
+		if pin || pilot {
+			store, err = overgodb.OpenContext(ctx, roots.Store)
+		} else {
+			store, err = overgodb.OpenReadOnly(roots.Store)
+		}
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		if pin {
+			pinned, err := dataset.PinDirectory(ctx, store, trainingworkflow.MathSource, id)
+			if err != nil {
+				return err
+			}
+			fmt.Println(pinned)
+			return nil
+		}
+		report, err := trainingworkflow.MathBase(ctx, store, id, o.modelPath)
+		if err != nil {
+			return err
+		}
+		return clioptions.WriteJSON(os.Stdout, report)
+	}
 	if given.Has("search-documents") {
 		if len(given) != 1 || flag.NArg() != 0 || o.searchDocuments == "" {
 			return errors.New("usage: evaluate -search-documents request.json")

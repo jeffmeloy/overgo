@@ -44,8 +44,8 @@ func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 	request.Host, request.Device, request.Observations = false, hostWeightedStep, request.Repository.(artifact.Repository)
 	request.Steps, request.OutputDirectory = 1, filepath.Join(root, "first")
 	result := testcheck.Must(Execute(ctx, request))(t)
-	var handed []trainingprogram.GRPOObservation
-	if err := jsonfile.DecodeStrict(handoff, &handed); err != nil || len(handed) != 1 || !reflect.DeepEqual(handed, result.GRPO) {
+	var handed rewardHandoff
+	if err := jsonfile.DecodeStrict(handoff, &handed); err != nil || len(handed.Steps) != 1 || !reflect.DeepEqual(handed.Steps, result.GRPO) || !reflect.DeepEqual(handed.Trace, result.Rewards) {
 		t.Fatalf("the file the run's starter named holds %+v (%v); want the one step the run returned, %+v", handed, err, result.GRPO)
 	}
 	if !result.Observation.Valid() || result.Checkpoint.ID().Kind() != artifact.KindCheckpoint {
@@ -55,7 +55,7 @@ func TestRewardRunHandsItsStepsToItsStarter(t *testing.T) {
 	if _, err := Execute(ctx, request); err == nil || !strings.Contains(err.Error(), "reward steps handoff") {
 		t.Fatalf("a second run naming the same file = %v; want it refused, the file being another run's", err)
 	}
-	var kept []trainingprogram.GRPOObservation
+	var kept rewardHandoff
 	if err := jsonfile.DecodeStrict(handoff, &kept); err != nil || !reflect.DeepEqual(kept, handed) {
 		t.Fatalf("after the refused run the file holds %+v (%v); want the first run's steps still", kept, err)
 	}

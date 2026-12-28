@@ -86,7 +86,7 @@ type Result struct {
 	// Skipped counts the reward groups the session consumed and took no
 	// update for, their answers all standing together.
 	Skipped uint64
-	// Rewards is what a session that sampled its own answers did.
+	// Rewards reports prepared and on-policy groups, including skipped updates.
 	Rewards    RewardTrace
 	Checkpoint trainingprogram.Checkpoint
 	// Observation: committed session evidence.
@@ -171,7 +171,7 @@ func Execute(ctx context.Context, request Request) (Result, error) {
 	// A run that succeeded in a training command a workbench started leaves
 	// its reward steps where its starter reads them.
 	if runErr == nil {
-		runErr = handRewardSteps(ctx, result.GRPO)
+		runErr = handRewardSteps(ctx, rewardHandoff{Steps: result.GRPO, Trace: result.Rewards})
 	}
 	return result, runErr
 }
@@ -241,6 +241,7 @@ func admittedRun(ctx context.Context, request Request, observer *Observer, input
 }
 
 type denseSession struct {
+	plan            trainingprogram.TrainingSessionPlan
 	ctx             context.Context
 	request         Request
 	runtime         recipe.Program
@@ -286,6 +287,7 @@ func (session denseSession) run(inputs SessionAuthority) (Result, error) {
 		return Result{}, err
 	}
 	session.request.Steps = plan.Updates()
+	session.plan = plan
 	session.optimizerConfig = plan.Optimizer()
 	authority, err := compileAuthority(
 		session.ctx, session.request.Repository, session.runtime, session.optimizerPlan, session.inputDirectory,
@@ -425,7 +427,7 @@ func recipeObjective(ctx context.Context, reader artifact.Reader, definition rec
 // group is observed with its loss, its step and the step's rate; a device
 // step's gradient and update norms stay on the device and are reported as
 // none.
-func (session denseSession) rewardsOnDevice(groups []trainingdata.RolloutGroup, resume *densecausal.RLState, weigh func(trainingdata.RolloutGroup) ([]densecausal.WeightedSequence, error)) (Result, densecausal.TrainState, error) {
+func (session denseSession) rewardsOnDevice(groups []trainingdata.RolloutGroup, resume *densecausal.RLState, trace *RewardTrace, weigh func(trainingdata.RolloutGroup) ([]densecausal.WeightedSequence, error)) (Result, densecausal.TrainState, error) {
 	if session.request.Device == nil {
 		return Result{}, densecausal.TrainState{}, errors.New("training workflow: CUDA training needs the device trainer a training command supplies")
 	}
@@ -436,13 +438,50 @@ func (session denseSession) rewardsOnDevice(groups []trainingdata.RolloutGroup, 
 			return Result{}, densecausal.TrainState{}, err
 		}
 	}
+	first := len(trace.Groups)
+	prior := trace.Updated
+	trace.inspect(groups, weighted, session.request.Progress)
+	cursor := first
+	projected := prior > 0
+	observe := func(_ int, _ float64, elapsed time.Duration) error {
+		for cursor < len(trace.Groups) && trace.Groups[cursor].Skipped {
+			cursor++
+		}
+		if cursor >= len(trace.Groups) || elapsed < 0 {
+			return errors.New("training workflow: unexpected reward step measurement")
+		}
+		if !projected {
+			projected = true
+			if err := session.plan.AdmitStepWall((trace.Generation + trace.Scoring + trace.Update + elapsed) / time.Duration(cursor+1)); err != nil {
+				return err
+			}
+		}
+		trace.Groups[cursor].DeviceStep = &elapsed
+		cursor++
+		return nil
+	}
 	var optimizer *densecausal.TrainState
 	if resume != nil {
 		optimizer = &resume.Optimizer
 	}
-	losses, skipped, state, err := session.request.Device(session.model, weighted, session.optimizerConfig.BaseLearningRate, session.optimizerConfig.Momentum, false, optimizer, nil)
+	began := phaseClock()
+	losses, skipped, state, err := session.request.Device(session.model, weighted, session.optimizerConfig.BaseLearningRate, session.optimizerConfig.Momentum, false, optimizer, observe, trace.Groups[first:])
+	trace.Update += phaseClock() - began
+	if err == nil && !projected {
+		err = session.plan.AdmitStepWall((trace.Generation + trace.Scoring + trace.Update) / time.Duration(trace.Sampled))
+	}
 	if err != nil {
 		return Result{}, densecausal.TrainState{}, err
+	}
+	if len(losses) != trace.Updated-prior || skipped != len(groups)-len(losses) {
+		return Result{}, densecausal.TrainState{}, fmt.Errorf("training workflow: reward device returned %d updates and %d skips for %d groups with %d expected updates", len(losses), skipped, len(groups), trace.Updated-prior)
+	}
+	if session.request.Progress != nil {
+		for _, cost := range trace.Groups[first:] {
+			if cost.Resident != nil {
+				fmt.Fprintf(session.request.Progress, "reward group %d resident_forward_backward_and_device_update_seconds=%.9f\n", cost.Position, cost.Resident.Seconds())
+			}
+		}
 	}
 	result := Result{Backend: "cuda", Objective: session.objective, StreamPosition: groups[len(groups)-1].State.Position, Skipped: uint64(skipped)}
 	step, stepped := state.Step-len(losses), 0
@@ -472,7 +511,10 @@ func (session denseSession) execute(prepared densePrepared, plan trainingprogram
 		if session.request.Rewards != nil {
 			return session.produceRewards(prepared, resume)
 		}
-		return session.rewardsOnDevice(prepared.groups, resume, densecausal.RewardSequences)
+		var trace RewardTrace
+		result, state, err := session.rewardsOnDevice(prepared.groups, resume, &trace, densecausal.RewardSequences)
+		result.Rewards = trace
+		return result, state, err
 	}
 	if session.objective == trainingprogram.ObjectiveDPO {
 		var resume *densecausal.RLState

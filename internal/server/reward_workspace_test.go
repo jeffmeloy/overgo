@@ -40,7 +40,7 @@ type rewardTrainer struct {
 
 func (trainer *rewardTrainer) run(ctx context.Context, request trainingworkflow.Request) (trainingworkflow.Result, error) {
 	trainer.requests.Add(request)
-	request.Device = func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver) ([]float64, int, densecausal.TrainState, error) {
+	request.Device = func(model *densecausal.Model, groups [][]densecausal.WeightedSequence, learningRate, momentum float64, _ bool, resume *densecausal.TrainState, _ densecausal.TrainObserver, _ []trainingworkflow.RewardGroupCost) ([]float64, int, densecausal.TrainState, error) {
 		update, err := model.NewDenseUpdate(learningRate, momentum, resume)
 		if err != nil {
 			return nil, 0, densecausal.TrainState{}, err

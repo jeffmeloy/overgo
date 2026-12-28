@@ -1,5 +1,5 @@
 {
-  "campaign": "Astra and Neon consolidation for Overgo 069bc75fe, 2026-12-27. Restore correct GPU reclamation and current verification first. Reduce time from edit to a trustworthy verdict while preserving behavior, coverage, peak memory limits and owner authority. In the seven days ending with that landing, 614 of 855 commit attempts landed. Successful attempts took a median 93.8 seconds. Landed attempts spent 22,426 seconds in host tests, 17,947 in lanes and 17,412 in step verification. Recompute from landing_waits on adoption. Compare matched changes, cache state, environment and actual failures. Track median and p90 latency, refusals by cause, elapsed and repeated GPU hours, outstanding check time, oldest uncovered change and distinct judged candidates. Seek a sustained reduction in outstanding work. Never sum overlapping savings estimates.\n\nUse one queue. Check standing and actual due work before any long comparison. Preserve verified per-test credit across commits. A yielded, skipped or unbuilt check earns no new credit. Run the cheapest check that reproduces the defect first. Use existing lanes for required retests. Keep checks that decide a landing on its critical path. A real failure takes precedence over new work. Continue disjoint host work during GPU holds, external handoffs and data collection. Start the 4B work with host-generated tasks and cheap controls. Run expensive repair screens only after a new candidate has evidence. Use saved projects until the tested writer handoff is committed. Do not open reserved repair data or start training on the strength of a recommendation.\n\nUse the five lenses from docs/sqa.md when choosing implementation. Reproduce the fault, find sibling cases and fix the common cause. Verify the real reader against its producer, including a failing control. Measure host and device peaks. Prefer bounded streaming, shared operations and independent reference calculations. Consolidate related cases into package-local Go subtests, use the native cache, race checks for concurrent paths, deterministic clocks and benchmarks with allocation counts. Batch changes that invalidate many checks. Report what was removed, time saved and repeat failures. Automate manual recovery in the existing tool. Use measured values in the scorecard instead of timing assertions. Calibrate on recorded inputs and audit existing violations before tightening any rule. Stop speculative changes that do not pay for their cost.\n\nComplete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Media Studio in Overgo with BookStudio as one of its workspaces, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. Retain studio-audio/round-trip as the original first-release milestone. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Keep independent work ahead of conditional studies. Correct layer diagnostics before model trials. Share reference records, paired verdicts and request state before optimizing current models. Keep Studio qualification and the writer handoff ahead of new model trials. Start with Dory2.0 4B Q8_0, then Muse Glimmer 1.5 30B Q6_K. Use concepts only from glimmer-forge 3349606, LatentPort 45d1c54, DR-Tulu2 9ef5fd0 and live-weights 89f190c. Serve through profiles in native Go and CUDA. Use external builds only as pinned offline references. Verify licenses, source revisions and digests before staging models or datasets. Verify proposed sizes, architecture and defaults against the pinned assets. Share one draft interface and reuse existing kernels. Bind reference bounds before comparison. For float stages use twice the reference card-to-host distance, and require the reference token where its lead exceeds twice the logit bound. Print SignPower before exposure and use exact grouped paired comparisons. Interleave five speed rounds. For concurrency require each gain to exceed consecutive control spread. Never open the sealed second wave under the current scope. The 58 confirmation cases are that wave. Only an explicit owner scope change after a qualifying audit can release repair-advice/confirm. Keep wave 3 reserved. A negative or stopped required win leaves its dependents blocked. Continue independent steps. Train last, one pass per training item, only after a measured gap and the relevant wins. Keep the 4B to 9B bridge and 27B adapter contingent on their first wins.",
+  "campaign": "Astra and Neon consolidation for Overgo 069bc75fe, 2026-12-27. Restore correct GPU reclamation and current verification first. Reduce time from edit to a trustworthy verdict while preserving behavior, coverage, peak memory limits and owner authority. In the seven days ending with that landing, 614 of 855 commit attempts landed. Successful attempts took a median 93.8 seconds. Landed attempts spent 22,426 seconds in host tests, 17,947 in lanes and 17,412 in step verification. Recompute from landing_waits on adoption. Compare matched changes, cache state, environment and actual failures. Track median and p90 latency, refusals by cause, elapsed and repeated GPU hours, outstanding check time, oldest uncovered change and distinct judged candidates. Seek a sustained reduction in outstanding work. Never sum overlapping savings estimates.\n\nUse one queue. Check standing and actual due work before any long comparison. Preserve verified per-test credit across commits. A yielded, skipped or unbuilt check earns no new credit. Run the cheapest check that reproduces the defect first. Use existing lanes for required retests. Keep checks that decide a landing on its critical path. A real failure takes precedence over new work. Continue disjoint host work during GPU holds, external handoffs and data collection. Start the 4B work with host-generated tasks and cheap controls. Run expensive repair screens only after a new candidate has evidence. Use saved projects until the tested writer handoff is committed. Do not open reserved repair data or start training on the strength of a recommendation.\n\nUse the five lenses from docs/sqa.md when choosing implementation. Reproduce the fault, find sibling cases and fix the common cause. Verify the real reader against its producer, including a failing control. Measure host and device peaks. Prefer bounded streaming, shared operations and independent reference calculations. Consolidate related cases into package-local Go subtests, use the native cache, race checks for concurrent paths, deterministic clocks and benchmarks with allocation counts. Batch changes that invalidate many checks. Report what was removed, time saved and repeat failures. Automate manual recovery in the existing tool. Use measured values in the scorecard instead of timing assertions. Calibrate on recorded inputs and audit existing violations before tightening any rule. Stop speculative changes that do not pay for their cost.\n\nComplete the full Overgo master plan, source SHA-256 5da7a907a2f71b07e10cfa6dcd5f02891fe87ab20d8c26293a58ff5d0fb2ba6d. Add speech-driven video and editing in Overgo’s BookStudio, Chat and Fantasi using LocAvatar aee90da concepts only. Copy no code or workers. Check model and output rights, use consented likenesses and voices and reuse local weights by digest. Test R³ (2612.35479v2) against cheaper repair methods. Check availability before a draw. Extend native Go, the CUDA kernel manifest, model recipes and OvergoDB. Extend existing checks with one focused assertion on changed output. Use saved fixtures before model tests and require each named check to execute. Reuse matching evidence. Expand only for missing evidence, loss or a close call. Preserve budgets, audit isolation and prior controls. Require native capability, matched quality, cold and warm timing, memory and failure bounds. Report real losses. Mark only proven comparator rejections unsupported and only proven supply limits inapplicable for the affected test. A negative result closes only the experiment. No credit for a report or smoke alone. Build Media Studio in Overgo with BookStudio as one of its workspaces, starting from 5170f07d2. Let a single image, video, book or any audio track grow into a complete production. Share the existing Generation, Gallery, Jobs and BookStudio interfaces and Go operations. Keep one source of project truth in OvergoDB and immutable media in the artifact store. Adopt interaction ideas from LocAvatar aee90da and H3 Motion Context 4f4771d only. Copy no code and require no external UI or worker. Check model and output rights, consent for likenesses and voices, and local weights by digest. Work in priority order with dependencies. Use native Go and CUDA. Measure cold and warm time, peak memory, failures and quality against pinned controls. Skip unchanged work and bound retries. Retain studio-audio/round-trip as the original first-release milestone. Verifiers name proposed checks to add or integrate with existing suites. Extend existing suites before adding tests. Require actual assertions, a failing control and real execution. Keep host fixtures parallel and share expensive model runs. Use saved media in browser checks and reserve GPU work for unproven output. Keep unavailable options explained. Preserve the live writer and golden chapter gates when adopting these steps. Prioritize the shared workspace and any-track performance. Move the writer next after a committed, validated handoff. Keep independent work ahead of conditional studies. Correct layer diagnostics before model trials. Share reference records, paired verdicts and request state before optimizing current models. Keep Studio qualification and the writer handoff ahead of new model trials. Start with Dory2.0 4B Q8_0, then Muse Glimmer 1.5 30B Q6_K. Use concepts only from glimmer-forge 3349606, LatentPort 45d1c54, DR-Tulu2 9ef5fd0 and live-weights 89f190c. Serve through profiles in native Go and CUDA. Use external builds only as pinned offline references. Verify licenses, source revisions and digests before staging models or datasets. Verify proposed sizes, architecture and defaults against the pinned assets. Share one draft interface and reuse existing kernels. Bind reference bounds before comparison. For float stages use twice the reference card-to-host distance, and require the reference token where its lead exceeds twice the logit bound. Print SignPower before exposure and use exact grouped paired comparisons. Interleave five speed rounds. For concurrency require each gain to exceed consecutive control spread. Never open the sealed second wave under the current scope. The 58 confirmation cases are that wave. Only an explicit owner scope change after a qualifying audit can release repair-advice/confirm. Keep wave 3 reserved. A negative or stopped required win leaves its dependents blocked. Continue independent steps. Train last, one pass per training item, only after a measured gap and the relevant wins. Keep the 4B to 9B bridge and 27B adapter contingent on their first wins.\n\nUse the Fable additions to measure repair failures on the host, fix agent turns and reuse Media Studio selections and depth. Use concepts only from DeepSeek-Reasonix cd20bb50, StereoGraft 197dd025, Phollama 9747b75c, Alibaba open-code-review a2341f69 and lora-dataset-studio cb77e566. Copy no code, prompts or tests. These additions use local assets and existing routes. For repair development use generated tree tasks only. For refusal counts read only the frozen first-wave search receipt. Keep the separate 41-task repeatability study distinct. Before measuring edits, save selections and instructions in Studio and freeze their identities and film revisions. Mark them as measurement inputs. Use the 25 pinned v14 takes from 33aa46d50 for depth at native size. For Wan right views use the first 81 frames in order, centre-cropped to 512 square with ScaleLikeComfyUI. Count shorter exclusions. Run each new card measurement once via cmd/evaluate and retain its record with a host check regardless of outcome. Require named browser subtests to run with their page enabled.",
   "baseline": {
     "commit": "c6cc70b98",
     "production": 2801053,
@@ -7,6 +7,90 @@
     "doctrine": 91
   },
   "items": [
+    {
+      "id": "repair-evidence",
+      "title": "Host counts and one frozen task list for the repair worker.",
+      "steps": [
+        {
+          "id": "edit-refusals",
+          "title": "Count refused and malformed edit turns in the stored first-wave repair attempts by cause, and commit the record.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditRefusalsByCause$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Use only the 73 stored first-wave attempts named by repair_search.json. Keep the original exposure counts. Reconcile 198 submissions and 144 tested with separate counts for tool refusals, malformed calls, test failures and unknowns. Count turns and output tokens by cause and outcome, separating malformed turns at the output limit. Keep missing evidence visible. Commit the aggregate from cmd/evaluate and check it against the stored search totals."
+        },
+        {
+          "id": "tree-manifest",
+          "title": "Commit one frozen tree-repair manifest with its development and scoring splits.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairManifestHoldsItsSplits$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the generator from e4dfc9f1a on first-parent commits after b5b1d6094 through 3c0aea69b. Keep each admitted single-package change with a distinct package, item family, test and patch in order. Include the 180 s wall from repair_search.json in the identity. Verify commits, identity and split isolation. Print SignPower and worker context fit per split before spending card time."
+        }
+      ]
+    },
+    {
+      "id": "tool-turns",
+      "title": "A tool call that fails, is cut off or starts inside reasoning is handled by its cause.",
+      "steps": [
+        {
+          "id": "failure-to-model",
+          "title": "Return a failed tool call to the model with its cause, bounded by the session's steps left, and report a call cut at the output limit as that limit.",
+          "verify": "go test -count=1 ./internal/agentloop -run '^TestTurnReturnsAToolFailureToTheModel$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAToolCallCutAtTheOutputLimitSaysSo$'",
+          "files": [
+            "internal/agentloop",
+            "internal/server"
+          ],
+          "rationale": "Turn ends on any tool error (turn.go:127), so the model never reads the causes research.go words for it. Return a tool's own failure and refused arguments as an is_error tool result; agenttool/repair.go stays byte-equal: it is the repair worker's policy (:43). Still end on cancellation, authority change, store faults and an undecided write. A failed call takes no step (coordinator.go:207), so bound a turn's generations by the session's steps left (:138). A call cut at the output limit answers as that limit."
+        },
+        {
+          "id": "grammar-after-reasoning",
+          "title": "Hold the lazy tool grammar until the reasoning block ends, with the template's own markers, on Chat and Responses.",
+          "verify": "go test -count=1 ./internal/inference -run '^TestToolTriggerWaitsForReasoningEnd$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestToolGrammarFollowsReasoningOnChatAndResponses$'",
+          "files": [
+            "internal/modelapi",
+            "internal/sampling",
+            "internal/inference",
+            "internal/server"
+          ],
+          "rationale": "The lazy trigger is the first \u003ctool_call\u003e anywhere (chat_tool_grammar.go:89, gbnf.go:1061): one inside an open reasoning block starts the grammar there and the parser returns the call as reasoning (chat_reasoning_stream.go:61). The required form writes \u003cthink\u003e (:83) where templates declare one of three marker pairs (chat_parse.go:137). Responses passes thinking false (protocol_responses.go:209) after rendering it on (:844). Match the trigger from the block's end; the test asserts the block is scanned once."
+        }
+      ]
+    },
+    {
+      "id": "agent-session",
+      "title": "The server holds an agent session's history and its running turn.",
+      "steps": [
+        {
+          "id": "history",
+          "title": "Rebuild an agent session's history from its recorded turns and steps, so each turn's prompt extends the last.",
+          "verify": "go test -count=1 ./internal/server -run '^TestAgentChatNextTurnExtendsTheLastPrompt$'",
+          "files": [
+            "internal/server",
+            "internal/agentloop"
+          ],
+          "rationale": "Across turns the page resends user and assistant text only (chat.js:1109) and the turn record keeps the user message and final answer (agent_session_recovery.go:70-81); a step record keeps one call under the server's own call id (coordinator.go:766-781), not the model's message. Store each generation's assistant message and rebuild a named session's history from turns and steps (:146-214). A client's tool message stays refused; a history over the served context answers context_length_exceeded.",
+          "depends_on": [
+            "tool-turns/failure-to-model"
+          ]
+        },
+        {
+          "id": "outlives-request",
+          "title": "Let an agent chat turn finish after its request's connection closes, under the stored-turn registry.",
+          "verify": "go test -count=1 ./internal/server -run '^TestAgentTurnOutlivesItsRequest$'",
+          "files": [
+            "internal/server",
+            "internal/agentloop"
+          ],
+          "rationale": "Stored Responses turns already run apart from their first connection, are cancelled by /interactions/cancel and replayed by /interactions/follow, also after a restart (workspace_conversations.go:328, :469, :500). An agent chat turn runs on its request's context (agent_control.go:134): a closed tab ends it between tool steps. Run it under the same registry. One turn per session stays (turn.go:49); an undecided write still returns to the operator (turn.go:123). No event log, no new route.",
+          "depends_on": [
+            "agent-session/history"
+          ]
+        }
+      ]
+    },
     {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
@@ -130,34 +214,6 @@
           "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes. Q8_0 missed at 1 and 1/16 (b0467d713). Require a new candidate, intact dev retention and fresh held prompts.",
           "depends_on": [
             "edit-evidence/layer-scan"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "bookstudio-writer",
-      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
-      "steps": [
-        {
-          "id": "source",
-          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Start from a committed, validated v14 handoff. Keep reasoning out of scripts. Run The Monkey’s Paw and a second public-domain chapter from plain text. Require independent checks of both uncorrected scripts against every line, order, speaker, exclusion, presence, continuity, action and staging. Preserve regressions. Draft a54dcc73 fails lighting despite 1283 matched words and speakers. Tom Sawyer e9eecfcf has ledger ceff2942 with 78 turns and six exclusions. Neither is approval."
-        },
-        {
-          "id": "chapter",
-          "title": "Prove a short chapter from plain text through export in the BookStudio workspace of Media Studio.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
-          "depends_on": [
-            "bookstudio-writer/source"
           ]
         }
       ]
@@ -438,6 +494,187 @@
             "internal/mediacapability"
           ],
           "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export."
+        }
+      ]
+    },
+    {
+      "id": "wan-spatial-mask",
+      "title": "Measure how well Wan preserves the protected part of a clip before starting stereo work.",
+      "steps": [
+        {
+          "id": "inp-spatial-mask",
+          "title": "Measure whether Wan2.1-Fun-InP follows a spatial mask built from a tracked selection.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWanInPSpatialMaskRecord$'",
+          "card_work": true,
+          "files": [
+            "internal/latentvideo",
+            "cmd/evaluate",
+            "internal/bookstudio"
+          ],
+          "rationale": "In cmd/evaluate, map the saved tracked selection to Wan2.1-Fun-InP cells using VAEStride. Generate where any pixel is selected. Use the first frame as the start picture. Compare the intact source and a source with selected pixels at 0.5 grey against a whole-frame control. Record mean absolute change inside and outside the mask, input identities, sample counts, SignPower, wall time and peak memory. Keep the existing frame mask path bit-identical."
+        }
+      ]
+    },
+    {
+      "id": "still-edit-tools",
+      "title": "Region edits on stills gain a window, change counts, candidates, cropping, a repaint strength and more mask sources.",
+      "steps": [
+        {
+          "id": "window",
+          "title": "Give a still edit the editor's canvas on a window around the selection and composite back through the saved mask.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStillEditWindowFollowsTheSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^detail$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/media",
+            "internal/server"
+          ],
+          "rationale": "editPicture resizes the whole picture to the editor's pixel area and back (object_edit.go:155,185,219), so a small selection gets few editor pixels. As guideView does for clips (:300), less its 2-pixel chroma inset (:318): the window is the picture's sides divided by a whole-number Detail, rounded down, centred on the box of mask alpha above 0 and kept inside the picture. Detail runs from 1, today's behaviour, to the largest value whose window holds the box. Only the window is edited and composited."
+        },
+        {
+          "id": "change-counts",
+          "title": "Report on the card what a still alternate changed inside its selection, with one function the drift record also reads.",
+          "verify": "go test -count=1 ./internal/media -run '^TestRegionChangeInsideAndOutsideTheMask$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^counts$'",
+          "files": [
+            "internal/media",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "No stored number says what a region edit changed; the card compares artifact identities (alternate_takes.js:180). Add media.RegionChange(source, picture, mask): where mask alpha is above 0, the count of pixels that differ at the stored depth and their bounding box; where it is 0, per channel the mean and deviation of picture minus source. The composite leaves alpha-0 pixels unchanged (region.go:90), so the card prints the first two; the drift record applies it to an editor's picture before compositing."
+        },
+        {
+          "id": "candidates",
+          "title": "Preview several seeds of one region edit as tiles and accept one.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^candidates$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "The card holds one comparison and one abort (alternate_takes.js:128,137). A Candidates count runs that many requests in turn on the same film revision, selection, editor and text; seeds count up from the user's seed. Each tile shows seed, seconds and the change counts and opens the existing comparison; abort stops the rest. Tiles live in the page only: a preview leaves the film record unchanged (webui_browser_studio_region_test.go:103). Page-only: its check is a case of the item's one new browser test.",
+          "depends_on": [
+            "still-edit-tools/change-counts"
+          ]
+        },
+        {
+          "id": "frame",
+          "title": "Crop and extend the project image by signed edge margins, with the rectangle drawn on the picture.",
+          "verify": "go test -count=1 ./internal/media -run '^TestCanvasFrameCropsAndExtendsWithoutResampling$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestStillFrameVersionCarriesItsSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^frame$'",
+          "files": [
+            "internal/media",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "CanvasExtension refuses negative margins (region.go:42), so the project image cannot be cropped. Admit them: a negative margin removes pixels, copied without resampling; margins all at most 0 call no editor; mixed margins crop, then extend as now. The result is a still version with undo. A saved selection wholly inside the new picture is copied to it; otherwise the card says it stays with the original. The page reuses the portrait rectangle control (studio_canvas.js:3) and the ratios of forms.js:495."
+        },
+        {
+          "id": "repaint",
+          "title": "Offer MOSS image to image on the window as a repaint editor with a strength.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStillRepaintRequestCarriesStrength$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^strength$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Region edits have no strength. MOSS takes image and denoise and starts from sigma0 x noise + (1 - sigma0) x picture latent (runtime_cuda.go:70-85). editPicture admits a recipe that declares both. The window's sides are rounded down to the canvas's multiple around the mask's box, so MOSS neither scales nor crops it; a box no such window holds is refused. Repaint it, composite through the mask. Strength starts at 0.72 on Turbo (profiles.json:78); elsewhere the user enters one. Sharpening: alpha 0.",
+          "depends_on": [
+            "still-edit-tools/window"
+          ]
+        },
+        {
+          "id": "raster-mask",
+          "title": "Let a still selection hold a raster layer, made from what a whole-picture edit changed or from an imported mask.",
+          "verify": "go test -count=1 ./internal/media -run '^TestDifferenceMaskAboveResizeControl$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestSelectionRasterLayer$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^raster$'",
+          "files": [
+            "internal/media",
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "A still selection is made from strokes only (selection.go:132-170). Add a mask artifact, one byte per pixel at the source's size (bound :118), in the film's artifact list (film.go:664); strokes and Invert apply over it. First source: edit the whole picture, take per pixel the largest channel difference from the source after removing each channel's median difference, keep pixels above a threshold the user sets, starting at the largest difference of a resize-only round trip. Second: a grey PNG upload.",
+          "depends_on": [
+            "still-edit-tools/change-counts"
+          ]
+        },
+        {
+          "id": "mask-shapes",
+          "title": "Add polygon and ellipse mask strokes and exact grow and shrink of the still mask.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSelectionPolygonEllipseGrowAndShrink$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^shapes$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Still mask tools are box and brush (selection.go:153-163). Add polygon and ellipse strokes in adding and removing forms on stills, stored as points in fractions; a lasso is a polygon of the pointer's points. Go fills by the even-odd rule at pixel centres (media.RasterSampleCenter); the page fills the same path with the canvas even-odd rule. Grow and shrink take source pixels as a sliding maximum and minimum over a square; featherMask rounds each pass (selection.go:206) and loses thin parts."
+        },
+        {
+          "id": "raw-depth",
+          "title": "Give one read of raw inverse depth for a frame or a clip, on host and card, that every depth user calls.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/vitencoder -run '^TestClipDepthKeepsRawValuesAcrossFrames$'",
+          "files": [
+            "internal/vitencoder"
+          ],
+          "rationale": "DepthMap stretches each frame to its own 0..255 (depth.go:308-315), so frames cannot share a range, and the card's raw read is unexported (depth_card.go:48); the host's is Depth (depth.go:197). Export one read of raw float32 inverse depth at the picture's size, for one frame or many, on host and card. DepthMap calls it, so Wan's control frames, the MOSS preview and cmd/depth are unchanged and their maps stay bit-identical. Every test of this package runs under modeltest. No smoothing.",
+          "card_work": true
+        },
+        {
+          "id": "depth-select",
+          "title": "Select by depth: the range of depth under a drag, limited to the connected area.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestDepthBandSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^depth$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Overgo serves no segmentation model. Read the still's raw depth on the host, as cmd/depth does, from the checkpoint in the MOSS Ultra root (source_latent_gpu.go:84); MOSS's preview crops to its canvas (:89-94) and is not used. The user drags across the object: the band is the range of depth under the drag, and the mask is the 4-connected area in that band that holds the drag, each source pixel taking the depth sample its centre falls in. Saved as the raster layer. Two sliders adjust the band.",
+          "depends_on": [
+            "still-edit-tools/raster-mask",
+            "still-edit-tools/raw-depth"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "still-edit-measures",
+      "title": "One card record of what the still editors and the MOSS repaint change on protected pixels.",
+      "steps": [
+        {
+          "id": "drift-record",
+          "title": "Measure once what each still editor and the MOSS repaint change on protected pixels, for the whole picture and for a window.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestStillEditDriftRecord$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/bookstudio",
+            "internal/media"
+          ],
+          "rationale": "Unmeasured: whether an editor on a window matches worse at the mask edge, whether editors shift tone on kept pixels, how the repaint depends on strength. cmd/evaluate edits the frozen Studio stills, each with its saved selection and instruction, with each listed editor, whole and window, and repaints at 0.72 (profiles.json:78) and 1. It records media.RegionChange's per-channel mean and deviation on protected pixels before compositing, a resize-only control, seconds and SignPower's bound.",
+          "depends_on": [
+            "still-edit-tools/change-counts",
+            "still-edit-tools/window",
+            "still-edit-tools/repaint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bookstudio-writer",
+      "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
+      "steps": [
+        {
+          "id": "source",
+          "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Wait for a validated handoff after df94f1cfe0. Check sh01–08 for invented gestures, duplicate actors or fireplaces and room or camera drift. Keep reasoning out. Run The Monkey’s Paw and a second public-domain chapter from plain text. Independently check both raw scripts for every line, order, speaker, exclusion, presence, continuity, action and staging. Keep a54dcc73 lighting and Tom Sawyer e9eecfcf ledger ceff2942 (78 turns, six exclusions) as regressions. Neither is approval."
+        },
+        {
+          "id": "chapter",
+          "title": "Prove a short chapter from plain text through export in the BookStudio workspace of Media Studio.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserBookStudioChapterFromText$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server"
+          ],
+          "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
+          "depends_on": [
+            "bookstudio-writer/source"
+          ]
         }
       ]
     },
@@ -988,6 +1225,90 @@
       ]
     },
     {
+      "id": "stereo-views",
+      "title": "Convert a saved clip to a stereo pair by depth and pixel shift, through the existing finishing operation.",
+      "steps": [
+        {
+          "id": "shift-and-pack",
+          "title": "Shift whole cells by depth, find and fill the holes, and pack two views as side-by-side, half-width or red-cyan.",
+          "verify": "go test -count=1 ./internal/media -run '^TestStereoShiftHolesAndPacking$'",
+          "files": [
+            "internal/media"
+          ],
+          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right.",
+          "depends_on": [
+            "wan-spatial-mask/inp-spatial-mask"
+          ]
+        },
+        {
+          "id": "finish-stereo",
+          "title": "Add a stereo layout to the existing clip finishing: depth per frame, pixel shift, packed export with the source's sound.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipStereoFramesAndSize$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserFinishSavedClip$/^stereo$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/bookstudio",
+            "internal/server",
+            "internal/media"
+          ],
+          "rationale": "Expose stereo through finish-clip wherever available, including Video, Gallery, BookStudio and the agent tool. Use a single depth range per clip, pixel shifts, a convergence control and default maximum disparity of 32 px. Preview a frame range with the export scale. Check dimensions per layout, preserve sound, link the derived MP4 to its source and leave ordinary finishing unchanged.",
+          "depends_on": [
+            "stereo-views/shift-and-pack",
+            "still-edit-tools/raw-depth"
+          ]
+        },
+        {
+          "id": "depth-scale-record",
+          "title": "Record how per-frame depth changes the cell shift between consecutive frames on held clips.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestClipDepthScaleRecord$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Depth Anything V2 Small reads each frame alone, with its own scale and offset. One cmd/evaluate option commits, for each pinned v14 clip, each frame's lowest, median and highest raw value, and the share of VAEStride cells whose shift at the publisher's 32 px changes between consecutive frames. Control: windows sliding by whole cells over one still; after the known slide is undone no cell's shift should change, so its share is the reading's own instability. Any result commits.",
+          "depends_on": [
+            "stereo-views/shift-and-pack",
+            "still-edit-tools/raw-depth"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stereo-right-view",
+      "title": "Measure once whether Wan can generate the right view by StereoGraft's inversion, branch and refresh walk.",
+      "steps": [
+        {
+          "id": "right-view-walk",
+          "title": "Write Wan's inversion, branch and refresh walk on the host and check it against a scripted backend.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestWanStereoWalkOnScriptedBackend$'",
+          "files": [
+            "internal/latentvideo",
+            "internal/sampling"
+          ],
+          "rationale": "Wan's loop holds its sample on the host and calls the card once per pass (denoiser.go:941), so inversion, branch and refresh are host arithmetic: no kernel. Move the guided velocity out of DenoiseWithBackend's closure unchanged, admit flow Euler on the UniPC table, then write J fixed-point iterations per reverse step, the branch after r0 and refreshes after r1..rm, a new sampler per segment. A scripted backend with a closed-form velocity gives the expected states. Publisher values sit in one preset.",
+          "depends_on": [
+            "stereo-views/finish-stereo",
+            "stereo-views/depth-scale-record"
+          ]
+        },
+        {
+          "id": "right-view-record",
+          "title": "Record one video-to-stereo conversion per held clip at StereoGraft's published Wan settings.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWanStereoRightViewRecord$'",
+          "card_work": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/latentvideo"
+          ],
+          "rationale": "One cmd/evaluate option converts the eligible pinned v14 clips once at StereoGraft's published Wan settings (512 x 512, 81 frames, 100 Euler steps, 70 reverse steps x 2 iterations, warps after 30..80 by 10, guidance 5, empty prompt, 32 px, padding 1): 278 passes a clip against 100 for text-to-video. Commit wall time, peak device memory, holes and padding per refresh, and outside holes the difference between the decoded right view and the pixel shift of the left. Any result commits.",
+          "depends_on": [
+            "stereo-right-view/right-view-walk",
+            "stereo-views/depth-scale-record"
+          ]
+        }
+      ]
+    },
+    {
       "id": "after-wins",
       "title": "Build only on what a measurement supported.",
       "steps": [
@@ -1313,6 +1634,34 @@
         "training-last"
       ],
       "asked": "2026-12-27",
+      "owners_act": "budget"
+    },
+    {
+      "id": "stereo-output-scope",
+      "question": "After the Wan spatial mask measurement, should Media Studio offer stereo export by pixel shift?",
+      "options": [
+        "Offer pixel conversion first. Keep the Wan right-view experiment subject to a separate budget decision.",
+        "Defer both stereo items and remove them when recording the decision."
+      ],
+      "recommendation": "Offer pixel conversion first. Keep the Wan right-view experiment subject to a separate budget decision.",
+      "blocks": [
+        "stereo-views"
+      ],
+      "asked": "2026-12-28",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "wan-right-view-run",
+      "question": "After viewing the pixel conversion and reviewing depth stability and Wan mask preservation, is a 278-pass Wan comparison per eligible clip worth the card time?",
+      "options": [
+        "Run once on eligible pinned clips only if visible holes remain, depth is stable and a cheaper mask fill looks insufficient.",
+        "Skip the Wan trial and remove the right-view item when recording the decision."
+      ],
+      "recommendation": "Run once on eligible pinned clips only if visible holes remain, depth is stable and a cheaper mask fill looks insufficient.",
+      "blocks": [
+        "stereo-right-view"
+      ],
+      "asked": "2026-12-28",
       "owners_act": "budget"
     }
   ]

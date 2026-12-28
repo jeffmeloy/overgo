@@ -36,6 +36,7 @@ import (
 
 func TestStudioFinishesShareAdmission(t *testing.T) {
 	t.Parallel()
+	// Finishing evicts idle sessions process-wide. Keep other directors outside this synctest bubble.
 	synctest.Test(t, func(t *testing.T) {
 		h := &Handler{}
 		h.sessions = testcheck.Must(capabilityruntime.NewResidentModelSessionDirector("inference", "compiled", 2, servedModel{}))(t)

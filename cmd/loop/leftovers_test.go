@@ -149,6 +149,9 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 	git(repo, "branch", "merged-free", "master")
 	testcheck.Must(processlock.StateIgnore.Place(repo))(t)
 	write("repo/"+processlock.StateDirectory+"/retired.json", "{}\n")
+	// A concurrent lane or first use has written its record but has not renamed it yet.
+	write("repo/"+processlock.StateDirectory+"/.atomic-write-626008886", "pending results")
+	write("repo/"+processlock.StateDirectory+"/.gitignore-2718", "*\n")
 	copyAt := func(slash string, arguments ...string) string {
 		t.Helper()
 		git(repo, append(append([]string{"worktree", "add", "-q"}, arguments...), at(slash), "master")...)

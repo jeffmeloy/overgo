@@ -20,11 +20,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// awaitingPin are the gates of the tests that compare overgo with a llama.cpp build of the owner's pinning, the
-// build and where it is kept not yet chosen (opt-in-tests/run-or-remove, 2026-11-13). Each gates its test until then,
-// and the list only shrinks: an entry that gates nothing fails.
-var awaitingPin = []string{"OVERGO_GGML_BASE_ORACLE", "OVERGO_GGUF_HASH_ORACLE", "OVERGO_GGUF_SPLIT_ORACLE", "OVERGO_LLAMA_CPP"}
-
 // skipCalls name the calls that hold a test out: testing's skips and testskip's.
 var skipCalls = []string{"Skip", "Skipf", "SkipNow", "NotApplicable"}
 
@@ -218,13 +213,8 @@ func TestEveryTestRunsSomewhere(t *testing.T) {
 	}
 	var nowhere []string
 	for name, files := range gates {
-		if !set[name] && !slices.Contains(awaitingPin, name) {
+		if !set[name] {
 			nowhere = append(nowhere, name+": "+strings.Join(files, ", "))
-		}
-	}
-	for _, name := range awaitingPin {
-		if len(gates[name]) == 0 {
-			nowhere = append(nowhere, name+" gates no test, so it leaves awaitingPin")
 		}
 	}
 	slices.Sort(nowhere)

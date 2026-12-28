@@ -7,10 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/gguf"
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 func TestExecuteHashesAndChecksManifest(t *testing.T) {
@@ -56,10 +55,7 @@ func TestExecuteHashesAndChecksManifest(t *testing.T) {
 }
 
 func TestExecuteMatchesPinnedLlamaCPPGGUFHash(t *testing.T) {
-	oracle := os.Getenv("OVERGO_GGUF_HASH_ORACLE")
-	if oracle == "" {
-		testskip.NotApplicable(t, "set OVERGO_GGUF_HASH_ORACLE to pinned llama-gguf-hash")
-	}
+	t.Parallel()
 	path := writeHashFixture(t)
 	var got bytes.Buffer
 	code, err := execute(parameters{
@@ -72,13 +68,14 @@ func TestExecuteMatchesPinnedLlamaCPPGGUFHash(t *testing.T) {
 	if err != nil || code != exitSuccess {
 		t.Fatalf("Go code/error = %d/%v", code, err)
 	}
-	want, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: oracle, Args: []string{"--all", "--uuid", path}, Dir: filepath.Dir(oracle)})
-	if err != nil {
-		t.Fatalf("pinned oracle: %v\n%s", err, want)
+	// llama-gguf-hash --all --uuid hash.gguf (Dory pin c7a2009584dce855eb7dece379010e89f1ceb521).
+	want := testcheck.Must(os.ReadFile("testdata/hash.gguf.txt"))(t)
+	if digest := artifact.SHA256Hex(want); digest != "266693e6808c8fde38614d41b7a09a7dbbf2b465ad34f62d86296ec76d9edc38" {
+		t.Fatalf("llama-gguf-hash output changed: %s", digest)
 	}
-	normalizedWant := strings.ReplaceAll(string(want), "\r\n", "\n")
+	normalizedWant := strings.ReplaceAll(string(want), "hash.gguf", path)
 	if got.String() != normalizedWant {
-		t.Fatalf("Go output:\n%s\npinned output:\n%s", got.String(), want)
+		t.Fatalf("Go output:\n%s\npinned output:\n%s", got.String(), normalizedWant)
 	}
 }
 

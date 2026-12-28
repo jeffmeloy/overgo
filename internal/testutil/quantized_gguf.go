@@ -112,6 +112,7 @@ func quantizedDenseGGUF(t *testing.T, layers int, architecture string, storedEmb
 		GGUFScalar(architecture+".rope.freq_base", gguf.ValueTypeFloat32, float32(quantizedRopeBase)),
 		GGUFScalar(architecture+".attention.layer_norm_rms_epsilon", gguf.ValueTypeFloat32, float32(quantizedRMSEpsilon)),
 		GGUFScalar("tokenizer.ggml.model", gguf.ValueTypeString, "llama"),
+		GGUFScalar("tokenizer.ggml.add_space_prefix", gguf.ValueTypeBool, false),
 		GGUFArray("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"<unk>", "<s>", "</s>", "▁", "a", "b", "c", "d"}),
 		GGUFArray("tokenizer.ggml.scores", gguf.ValueTypeFloat32, make([]float32, quantizedVocab)),
 		GGUFArray("tokenizer.ggml.token_type", gguf.ValueTypeInt32, quantizedTokenTypes),

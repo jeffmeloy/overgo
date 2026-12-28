@@ -1,0 +1,7 @@
+xxh64     871213ad2c38e4f9  hash.gguf:weight
+sha1      248d5be6f01f5d200345a9f0a1fd4d1545440736  hash.gguf:weight
+sha256    61025ba2740f5112da0a37637bbbd64a4e2bfe67e7a091ea930fda2b6580eeda  hash.gguf:weight
+xxh64     871213ad2c38e4f9  hash.gguf
+sha1      248d5be6f01f5d200345a9f0a1fd4d1545440736  hash.gguf
+sha256    61025ba2740f5112da0a37637bbbd64a4e2bfe67e7a091ea930fda2b6580eeda  hash.gguf
+uuid      78b8b80a-6d46-50ff-9eb7-c9031b2b4a1a  hash.gguf

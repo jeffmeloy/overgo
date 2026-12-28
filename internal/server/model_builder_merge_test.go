@@ -102,8 +102,9 @@ func TestModelBuilderMergeRun(t *testing.T) {
 		}
 		return runrecord.RequireRun(ctx, store, completion.Run)
 	}
+	tunedModel := testcheck.Must(workspace.fineTuned(ctx, "tuned.gguf"))(t).Model
 	run, err := execute(merge, `{"fine_tuned":"tuned.gguf","scale":0.5,"output":"merged"}`)
-	if err != nil || len(run.Inputs) != 2 || run.Inputs[0] != merge.Model || len(run.Outputs) != 1 {
+	if err != nil || len(run.Inputs) != 2 || !slices.Contains(run.Inputs, merge.Model) || !slices.Contains(run.Inputs, tunedModel) || len(run.Outputs) != 1 {
 		t.Fatalf("merge run = %+v, %v", run, err)
 	}
 	merged := filepath.Join(root, "merged", "hermetic.merged.gguf")
@@ -163,10 +164,11 @@ func TestModelBuilderTellsModelsOfOneFileNameApart(t *testing.T) {
 			t.Fatalf("merge by %s: %v", choice, err)
 		}
 		run, err := runrecord.RequireRun(ctx, store, completion.Run)
-		if err != nil || len(run.Inputs) != 2 {
+		selected := testcheck.Must(workspace.fineTuned(ctx, choice))(t).Model
+		if err != nil || len(run.Inputs) != 2 || !slices.Contains(run.Inputs, merge.Model) || !slices.Contains(run.Inputs, selected) {
 			t.Fatalf("run = %+v, %v", run, err)
 		}
-		inputs = append(inputs, run.Inputs[1])
+		inputs = append(inputs, selected)
 	}
 	if inputs[0] == inputs[1] {
 		t.Fatalf("both choices merged the same model %s", inputs[0])

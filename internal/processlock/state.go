@@ -49,7 +49,7 @@ func ensureStateDirectory(root string) error {
 // placeIgnoreRule stages the rule and renames it into place, so git never
 // reads a rule file that is half written.
 func placeIgnoreRule(directory, ignore string) error {
-	staged, err := os.CreateTemp(directory, StateIgnore.Name("-*"))
+	staged, err := os.CreateTemp(directory, pendingIgnore.Name("*"))
 	if err != nil {
 		return err
 	}

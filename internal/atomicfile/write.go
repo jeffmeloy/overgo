@@ -11,6 +11,9 @@ import (
 	"overgo/internal/fsatomic"
 )
 
+// TemporaryPrefix names a replacement between creation and rename. The writer owns its cleanup.
+const TemporaryPrefix = ".atomic-write-"
+
 // Write replaces path with data through one same-volume namespace move. The
 // temporary file and replacement move are durable before success. Unix gives
 // atomic rename visibility; Windows gives MoveFileEx replacement semantics,
@@ -27,7 +30,7 @@ func write(path string, data []byte, mode fs.FileMode, replace func(string, stri
 		return nil
 	}
 	directory := filepath.Dir(path)
-	temporaryPath, err := prepare(directory, ".atomic-write-*", data, mode)
+	temporaryPath, err := prepare(directory, TemporaryPrefix+"*", data, mode)
 	if err != nil {
 		return err
 	}

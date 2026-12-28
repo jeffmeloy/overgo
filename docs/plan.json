@@ -397,21 +397,6 @@
       "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
       "steps": [
         {
-          "id": "reference-oracles",
-          "title": "Exercise dormant GGML, GGUF and tokenizer comparisons from the first compatible pinned reference build.",
-          "verify": "go test -count=1 -tags=wholetree ./internal/landing -run '^TestEveryTestRunsSomewhere$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPinnedOracleComparisonsExecute$' \u0026\u0026 go test -count=1 -tags=wholetree ./internal/landing -run '^TestPinnedOracleComparisonsAcrossPackages$'",
-          "card_work": true,
-          "files": [
-            "internal/landing",
-            "internal/quant",
-            "internal/gguf",
-            "internal/tokenizer",
-            "cmd/gguf",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the Dory pin or the compatible Muse capture. Resolve the four awaitingPin switches from verified artifacts and execute every affected comparison, including split and hash. Record exercised cases and planted mismatches. A skip gives no credit. Retire a redundant check only with equivalent coverage and an explicit count. Keep third-party binaries offline, never on a serving path."
-        },
-        {
           "id": "loop-block",
           "title": "Express the looped recurrent block as profile fields.",
           "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",

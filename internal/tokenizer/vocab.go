@@ -330,11 +330,13 @@ func Load(file *gguf.File) (*Vocab, error) {
 	); err != nil {
 		return nil, err
 	}
+	// llama.cpp defaults to a leading space for SentencePiece. Older
+	// GGUFs omit the key when they use that default.
 	if vocab.AddPrefix, err = optionalScalar[bool](
 		values,
 		"tokenizer.ggml.add_space_prefix",
 		gguf.ValueTypeBool,
-		false,
+		model == "llama",
 	); err != nil {
 		return nil, err
 	}
@@ -347,11 +349,13 @@ func Load(file *gguf.File) (*Vocab, error) {
 	if vocab.AddSEP && vocab.SEP == NullToken {
 		return nil, errors.New("tokenizer: add_sep_token is true but separator token is unavailable")
 	}
+	// WordPiece defaults to lowercasing. Its accent stripping follows
+	// the resolved lowercase setting unless explicitly declared.
 	if vocab.Lowercase, err = optionalScalar[bool](
 		values,
 		"tokenizer.ggml.normalizer.lowercase",
 		gguf.ValueTypeBool,
-		false,
+		model == "bert",
 	); err != nil {
 		return nil, err
 	}
@@ -359,7 +363,7 @@ func Load(file *gguf.File) (*Vocab, error) {
 		values,
 		"tokenizer.ggml.normalizer.strip_accents",
 		gguf.ValueTypeBool,
-		false,
+		model == "bert" && vocab.Lowercase,
 	); err != nil {
 		return nil, err
 	}

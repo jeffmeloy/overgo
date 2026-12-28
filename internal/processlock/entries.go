@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"overgo/internal/atomicfile"
 )
 
 // StateEntry is one name a process keeps in a checkout's state directory (StateDirectory): a record, a lock, a log or
@@ -72,6 +74,10 @@ func (entry StateEntry) names(name string) bool {
 var (
 	// StateIgnore is the rule by which the directory ignores itself (ensureStateDirectory).
 	StateIgnore = StateEntry{name: ".gitignore"}
+	// Cleanup can run between a lane writing its results and renaming them.
+	// The same interval exists when the directory first gets its ignore rule.
+	pendingWrite  = StateEntry{name: atomicfile.TemporaryPrefix, prefix: true}
+	pendingIgnore = StateEntry{name: ".gitignore-", prefix: true}
 
 	// GateLock is the lock of the repository's plan and gate mutations (internal/authoritylock).
 	GateLock = StateEntry{name: "gate.lock"}
@@ -149,6 +155,7 @@ var (
 // owed). Every entry the package declares is among them or keptTrunkEntries (TestEveryStateEntryIsKept).
 var keptEntries = []StateEntry{
 	StateIgnore,
+	pendingWrite, pendingIgnore,
 	GateLock,
 	StopRecord,
 	StopLock,

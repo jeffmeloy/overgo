@@ -2,10 +2,33 @@ package tokenizer
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
+	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 )
+
+func TestWPMNormalizationOverrides(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		key  string
+		want TokenID
+	}{
+		{"tokenizer.ggml.normalizer.lowercase", 1},
+		{"tokenizer.ggml.normalizer.strip_accents", 2},
+	} {
+		vocab := testcheck.Must(Load(&gguf.File{Metadata: []gguf.Metadata{
+			gguf.StringMetadata("tokenizer.ggml.model", "bert"),
+			array("tokenizer.ggml.tokens", gguf.ValueTypeString, []string{"[UNK]", "▁Ä", "▁ä", "▁a"}),
+			scalar("tokenizer.ggml.unknown_token_id", gguf.ValueTypeUint32, uint32(0)),
+			scalar(test.key, gguf.ValueTypeBool, false),
+		}}))(t)
+		if got := testcheck.Must(vocab.Encode("Ä", EncodeOptions{}))(t); !slices.Equal(got, []TokenID{test.want}) {
+			t.Errorf("%s=false encoded Ä as %v, want [%d]", test.key, got, test.want)
+		}
+	}
+}
 
 func TestWPMNormalizationGreedySegmentationAndSpecials(t *testing.T) {
 	texts := []string{"[UNK]", "[CLS]", "[SEP]", "▁ap", "fe", "l", "▁中", "▁!"}

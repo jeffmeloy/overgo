@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/testcheck"
 )
@@ -105,15 +106,33 @@ func TestTheWorkersScopeNamesFilesBeyondItsPackages(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(tree, name), []byte(text), 0o600))
 	}
 	listed := []string{"internal/lane/lane.go", "internal/lane/longer_name.go"}
-	reach := testcheck.Must(namedReach(tree, listed, []string{"TestALaneYieldsToANewerCommit"}))(t)
+	index := curation.NewLexicalIndex(repairWords)
+	reach := testcheck.Must(namedReach(index, tree, listed, []string{"TestALaneYieldsToANewerCommit"}))(t)
 	if want := append(slices.Clone(listed), "internal/scheduler/yield.go"); !slices.Equal(reach, want) {
 		t.Fatalf("the named scope lists %v; want %v, the one named file that fits", reach, want)
 	}
-	if other := testcheck.Must(namedReach(tree, listed, []string{"TestABalanceIsKept"}))(t); !slices.Equal(other, append(slices.Clone(listed), "internal/ledger/b.go")) {
+	if other := testcheck.Must(namedReach(index, tree, listed, []string{"TestABalanceIsKept"}))(t); !slices.Equal(other, append(slices.Clone(listed), "internal/ledger/b.go")) {
 		t.Fatalf("another failing test names %v", other)
 	}
-	if _, err := namedReach(tree, listed, []string{"TestNoSuchTest"}); err == nil {
+	if _, err := namedReach(index, tree, listed, []string{"TestNoSuchTest"}); err == nil {
 		t.Fatal("a tree without the failing test was given a scope")
+	}
+
+	// With room for one file, tied scores pick the earlier path. Once both
+	// files disappear no posting from the old tree may widen the scope.
+	for _, name := range []string{"z", "a"} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(tree, "cmd/tool", name+".go"), []byte("package tool\nfunc Nebula() {}\n"), 0600))
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(tree, "cmd/tool/x_test.go"), []byte("package tool\nfunc TestNebula() {}\n"), 0600))
+	one := listed[:1]
+	if got := testcheck.Must(namedReach(index, tree, one, []string{"TestNebula"}))(t); !slices.Equal(got, []string{"cmd/tool/a.go", one[0]}) {
+		t.Fatalf("tied paths: %v", got)
+	}
+	for _, name := range []string{"z", "a"} {
+		testcheck.NoError(t, os.Remove(filepath.Join(tree, "cmd/tool", name+".go")))
+	}
+	if got := testcheck.Must(namedReach(index, tree, one, []string{"TestNebula"}))(t); !slices.Equal(got, one) {
+		t.Fatalf("a miss widened the scope: %v", got)
 	}
 
 	type reading struct {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 )
@@ -50,6 +51,7 @@ type lexicalDocument struct {
 // count is the number of documents, so neither can drift from the postings they count; totalLength is the sum of the
 // documents' lengths. writes counts the posting rows inserted or deleted, by conversation.
 type lexicalIndex struct {
+	analyze     func(string) []string
 	documents   map[string]lexicalDocument
 	postings    map[string]map[string]int
 	totalLength int
@@ -57,7 +59,7 @@ type lexicalIndex struct {
 }
 
 func newLexicalIndex() *lexicalIndex {
-	return &lexicalIndex{documents: map[string]lexicalDocument{}, postings: map[string]map[string]int{}, writes: map[string]int{}}
+	return &lexicalIndex{analyze: proseTokens, documents: map[string]lexicalDocument{}, postings: map[string]map[string]int{}, writes: map[string]int{}}
 }
 
 // lexicalPass is what one pass did: the conversations whose postings it retracted and those it applied, each sorted.
@@ -72,7 +74,7 @@ type lexicalPass struct {
 // conversation deleted, edited into another or demoted to a duplicate or prefix); an interrupted pass leaves them.
 func (index *lexicalIndex) pass(units []lexicalUnit, complete bool) lexicalPass {
 	var done lexicalPass
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(units))
 	for _, unit := range units {
 		seen[unit.id] = true
 		held, indexed := index.documents[unit.id]
@@ -87,7 +89,7 @@ func (index *lexicalIndex) pass(units []lexicalUnit, complete bool) lexicalPass 
 		done.applied = append(done.applied, unit.id)
 	}
 	if complete {
-		for _, id := range slices.Sorted(maps.Keys(index.documents)) {
+		for id := range index.documents {
 			if !seen[id] {
 				index.retract(id)
 				done.retracted = append(done.retracted, id)
@@ -103,17 +105,18 @@ func (index *lexicalIndex) pass(units []lexicalUnit, complete bool) lexicalPass 
 func (index *lexicalIndex) apply(unit lexicalUnit) {
 	var tokens []string
 	for _, text := range unit.texts {
-		tokens = append(tokens, proseTokens(text)...)
+		if tokens == nil {
+			tokens = index.analyze(text)
+		} else {
+			tokens = append(tokens, index.analyze(text)...)
+		}
 	}
 	index.hold(unit.id, unit.cleanHash, tokens)
 }
 
 // hold indexes a document given as its tokens.
 func (index *lexicalIndex) hold(id, cleanHash string, tokens []string) {
-	counts := map[string]int{}
-	for _, token := range tokens {
-		counts[token]++
-	}
+	counts := termCounts(tokens)
 	document := lexicalDocument{cleanHash: cleanHash, length: len(tokens)}
 	for _, term := range slices.Sorted(maps.Keys(counts)) {
 		document.terms = append(document.terms, lexicalTerm{term, counts[term]})
@@ -127,33 +130,55 @@ func (index *lexicalIndex) hold(id, cleanHash string, tokens []string) {
 	index.writes[id] += len(document.terms)
 }
 
-// LexicalHit is a document a query ranked, with its score.
-type LexicalHit struct {
-	Name  string
-	Score float64
+func termCounts(tokens []string) map[string]int {
+	counts := map[string]int{}
+	for _, token := range tokens {
+		counts[token]++
+	}
+	return counts
 }
 
-// LexicalRanking ranks documents given as their terms by name against a query's terms: every document that holds a
-// query term, by BM25 at the reference's k1 and b, best first and ties by name. The corpus statistics are those
-// documents' alone, so a document left out moves no score: a caller with its own tokens ranks an admitted set here
-// and keeps no second index.
-func LexicalRanking(documents map[string][]string, query []string) []LexicalHit {
-	index := newLexicalIndex()
-	for name, terms := range documents {
-		index.hold(name, "", terms)
+// LexicalHit is a document a query ranked, with its score.
+type LexicalHit struct {
+	Name  string  `json:"name"`
+	Score float64 `json:"score"`
+}
+
+// LexicalIndex holds one corpus. A complete fit retracts excluded documents
+// before scoring, so even their lengths and document frequencies disappear.
+// Rank can run concurrently with other queries between fits.
+type LexicalIndex struct {
+	words *lexicalIndex
+}
+
+func NewLexicalIndex(analyze func(string) []string) *LexicalIndex {
+	words := newLexicalIndex()
+	words.analyze = analyze
+	return &LexicalIndex{words: words}
+}
+
+// Fit reuses postings only for unchanged text under the same analyzer.
+func (index *LexicalIndex) Fit(documents map[string]string) {
+	units := make([]lexicalUnit, 0, len(documents))
+	for name, text := range documents {
+		units = append(units, lexicalUnit{id: name, cleanHash: artifact.SHA256Hex([]byte(text)), texts: []string{text}})
 	}
-	scores := index.scores(query, referenceCandidates.lexical)
-	names := slices.Sorted(maps.Keys(scores))
-	ranked := make([]embedding.Neighbour, len(names))
-	for position, name := range names {
-		ranked[position] = embedding.Neighbour{Position: position, Score: scores[name]}
+	index.words.pass(units, true)
+}
+
+// Rank returns every match, best score first and ties by name.
+func (index *LexicalIndex) Rank(query []string) []LexicalHit {
+	scores := index.words.scores(query, referenceCandidates.lexical)
+	hits := make([]LexicalHit, 0, len(scores))
+	for name, score := range scores {
+		hits = append(hits, LexicalHit{name, score})
 	}
-	slices.SortFunc(ranked, embedding.RankNeighbours)
-	hits := make([]LexicalHit, len(ranked))
-	for at, neighbour := range ranked {
-		hits[at] = LexicalHit{names[neighbour.Position], neighbour.Score}
-	}
+	slices.SortFunc(hits, rankLexical)
 	return hits
+}
+
+func rankLexical(a, b LexicalHit) int {
+	return embedding.RankScores(a.Score, b.Score, a.Name, b.Name)
 }
 
 // retract removes a document's postings (store.py remove_lexical_document); a term no other document holds goes.
@@ -188,8 +213,9 @@ func (index *lexicalIndex) scores(terms []string, settings lexicalSettings) map[
 			continue
 		}
 		idf := math.Log(1 + (float64(documents-len(holders))+0.5)/(float64(len(holders))+0.5))
-		for _, id := range slices.Sorted(maps.Keys(holders)) {
-			tf := float64(holders[id])
+		// Documents accumulate independently. Only term order affects rounding.
+		for id, count := range holders {
+			tf := float64(count)
 			norm := float64(float64(1-b) + float64(b*float64(index.documents[id].length))/averageLength)
 			found[id] = float64(found[id] + float64(float64(idf*tf)*float64(k1+1))/float64(tf+float64(k1*norm)))
 		}
@@ -224,23 +250,17 @@ func (index *lexicalIndex) lexicalPairs(searched []string, settings lexicalSetti
 		if own <= 0 {
 			continue
 		}
-		type ranked struct {
-			other string
-			ratio float64
-		}
-		var others []ranked
+		var others []LexicalHit
 		for other, score := range scores {
 			if other != id {
-				others = append(others, ranked{other, score / own})
+				others = append(others, LexicalHit{other, score / own})
 			}
 		}
-		slices.SortFunc(others, func(left, right ranked) int {
-			return cmp.Or(cmp.Compare(right.ratio, left.ratio), strings.Compare(left.other, right.other))
-		})
+		slices.SortFunc(others, rankLexical)
 		for _, neighbour := range others[:min(settings.neighbours, len(others))] {
-			if neighbour.ratio >= settings.floor {
-				key := [2]string{min(id, neighbour.other), max(id, neighbour.other)}
-				found[key] = max(found[key], neighbour.ratio)
+			if neighbour.Score >= settings.floor {
+				key := [2]string{min(id, neighbour.Name), max(id, neighbour.Name)}
+				found[key] = max(found[key], neighbour.Score)
 			}
 		}
 	}

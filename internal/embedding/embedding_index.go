@@ -222,7 +222,12 @@ func (x *EmbeddingIndex) keptLists(inputs []string) [][]Neighbour {
 
 // RankNeighbours orders the nearer first, and of equal scores the earlier position.
 func RankNeighbours(a, b Neighbour) int {
-	return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.Position, b.Position))
+	return RankScores(a.Score, b.Score, a.Position, b.Position)
+}
+
+// RankScores orders higher scores first, breaking ties by the source key.
+func RankScores[K cmp.Ordered](a, b float64, left, right K) int {
+	return cmp.Or(cmp.Compare(b, a), cmp.Compare(left, right))
 }
 
 // cosine is the cosine similarity of two stored inputs: their float64 dot product in the vectors' order over the

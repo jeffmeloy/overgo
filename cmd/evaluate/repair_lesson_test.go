@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -64,9 +65,10 @@ func TestRSIDistillAndRetrievalIsolation(t *testing.T) {
 		}
 		return declared, nil
 	}
+	index := curation.NewLexicalIndex(repairWords)
 	lookup := func(d lessonDocument, task lessonTask, stands func([]string) (map[string]bool, error)) []citation {
 		t.Helper()
-		return cite(testcheck.Must(d.admitted(task, stands))(t), task, lessonCitations)
+		return cite(index, testcheck.Must(d.admitted(task, stands))(t), task, lessonCitations)
 	}
 	cited := lookup(d, task, stand)
 	if len(cited) != 4 || cited[0] != (citation{"base3", true, cited[0].Score}) || cited[1].Base != "base0" || cited[1].Score <= cited[2].Score {
@@ -77,8 +79,15 @@ func TestRSIDistillAndRetrievalIsolation(t *testing.T) {
 	}
 	// Two lessons of the same words: the one whose repair touched the file the task's output names comes first.
 	alike := []repairLesson{{Base: "elsewhere", Symptom: "the count is wrong", Paths: []string{"internal/store/alias.go"}}, {Base: "touched", Symptom: "the count is wrong", Paths: []string{"internal/landing/yield.go"}}}
-	if got := cite(alike, lessonTask{Output: "yield_test.go:7: the count is wrong"}, lessonCitations); len(got) != 2 || got[0].Base != "touched" {
+	if got := cite(index, alike, lessonTask{Output: "yield_test.go:7: the count is wrong"}, lessonCitations); len(got) != 2 || got[0].Base != "touched" {
 		t.Fatalf("a task whose output names a repaired file is cited %+v; want that repair's lesson first", got)
+	}
+	ties := []repairLesson{{Base: "z", Symptom: "yield"}, {Base: "a", Symptom: "yield"}}
+	if got := cite(index, ties, lessonTask{Output: "yield"}, lessonCitations); len(got) != 2 || got[0].Base != "a" || got[1].Base != "z" || got[0].Score != got[1].Score {
+		t.Fatalf("lessons tied on score must be ordered by base: %+v", got)
+	}
+	if got := cite(index, ties, lessonTask{Output: "absent"}, lessonCitations); got != nil {
+		t.Fatalf("a miss cited %+v", got)
 	}
 	sealed := lessonDocument{Lessons: append(slices.Clone(d.Lessons), repairLesson{Base: "sealed", Symptom: strings.Repeat(task.Output+" ", 3), Invariant: names[3], Wave: 2})}
 	if got := lookup(sealed, task, stand); !reflect.DeepEqual(got, cited) {

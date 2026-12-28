@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
@@ -29,7 +30,7 @@ const (
 // A lesson holding no word of the task ranks below those the lookup scores, the earliest last. A task that admits
 // too few lessons for the arms to show different ones, or whose last lessons fall short of the length, is shown
 // nothing by either arm.
-func lessonTexts(admitted []repairLesson, task lessonTask, assigned []string, room int, diff func(repairLesson) ([]byte, error)) (cited, placebo string, err error) {
+func lessonTexts(index *curation.LexicalIndex, admitted []repairLesson, task lessonTask, assigned []string, room int, diff func(repairLesson) ([]byte, error)) (cited, placebo string, err error) {
 	if len(admitted) < 2*lessonCitations || room < lessonCitations {
 		return "", "", nil
 	}
@@ -38,7 +39,7 @@ func lessonTexts(admitted []repairLesson, task lessonTask, assigned []string, ro
 		unranked[l.Base] = l
 	}
 	var order []repairLesson
-	for _, c := range cite(admitted, task, len(admitted)) {
+	for _, c := range cite(index, admitted, task, len(admitted)) {
 		order = append(order, unranked[c.Base])
 		delete(unranked, c.Base)
 	}
@@ -165,6 +166,7 @@ func lessonWindows(ctx context.Context, root string, protocol presenceProtocol, 
 		return patch, nil
 	}
 	plan := searchPlan{lessons: &d, scoped: &base}
+	index := curation.NewLexicalIndex(repairWords)
 	var windows [][2]string
 	for i, c := range base.Cases {
 		at := slices.IndexFunc(d.Lessons, func(l repairLesson) bool { return l.Base == c.Base })
@@ -182,7 +184,7 @@ func lessonWindows(ctx context.Context, root string, protocol presenceProtocol, 
 		if err != nil {
 			return searchPlan{}, err
 		}
-		cited, other, err := lessonTexts(early, task, c.Paths, protocol.inputLimit()/4, diff)
+		cited, other, err := lessonTexts(index, early, task, c.Paths, protocol.inputLimit()/4, diff)
 		if err != nil {
 			return searchPlan{}, err
 		}

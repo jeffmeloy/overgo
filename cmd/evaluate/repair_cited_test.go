@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelapi"
@@ -218,12 +219,13 @@ func TestWaveOneWindowsRespectHistory(t *testing.T) {
 		}
 		return []byte(strings.Repeat("λ", 300)), nil
 	}
-	a, b, err := lessonTexts(early, task, []string{"assigned.go"}, 1024, diff)
+	index := curation.NewLexicalIndex(repairWords)
+	a, b, err := lessonTexts(index, early, task, []string{"assigned.go"}, 1024, diff)
 	testcheck.NoError(t, err)
 	if len(a) == 0 || len(a) > 1024 || len(a) != len(b) || !utf8.ValidString(a+b) || strings.Count(a, "TestTarget") != 4 || strings.Contains(b, "TestTarget") {
 		t.Fatalf("unmatched windows %q and %q", a, b)
 	}
-	a, b, err = lessonTexts(early[:7], task, nil, 1024, diff)
+	a, b, err = lessonTexts(index, early[:7], task, nil, 1024, diff)
 	testcheck.NoError(t, err)
 	if a != "" || b != "" {
 		t.Fatal("a task without enough earlier lessons was not reused")

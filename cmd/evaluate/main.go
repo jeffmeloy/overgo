@@ -147,6 +147,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	searchDocuments  string
 	editForecast     string
 	editVerdict      string
 	editForecasts    string
@@ -282,6 +283,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	flags.Func("from", "with -render-klein, prepare one to four ordered PNGs at Fantasi dimensions", addReference)
 	flags.StringVar(&tools.klein, "render-klein", "", "draw this prompt with the native Klein candidate at -model-path into -media-out, or check a saved -reference-render without drawing")
 	flags.StringVar(&tools.tifaQuestions, "render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
+	flags.StringVar(&tools.searchDocuments, "search-documents", "", "rank queries from a JSON request with local documents or a saved corpus and index pair")
 	flags.StringVar(&tools.editForecast, "edit-forecast", "", "freeze a proposer's JSON {trial, proposer, group, probability} before the edit trial and print its evidence ID")
 	flags.StringVar(&tools.editVerdict, "edit-verdict", "", "record the trial judge's JSON {trial, forecast, success} with the evidence ID returned by -edit-forecast")
 	flags.StringVar(&tools.editForecasts, "edit-forecasts", "", "report this proposer's edit probabilities against its prior success rate, grouped by independent unit")
@@ -349,6 +351,28 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("search-documents") {
+		if len(given) != 1 || flag.NArg() != 0 || o.searchDocuments == "" {
+			return errors.New("usage: evaluate -search-documents request.json")
+		}
+		var request curation.SearchRequest
+		if err := jsonfile.DecodeStrict(o.searchDocuments, &request); err != nil {
+			return err
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		db, err := overgodb.OpenContext(ctx, roots.Store)
+		if err != nil {
+			return err
+		}
+		report, err := curation.SearchDocuments(ctx, db, request)
+		if err = errors.Join(err, db.Close()); err != nil {
+			return err
+		}
+		return clioptions.WriteJSON(os.Stdout, report)
+	}
 	if given.Has("edit-forecast") || given.Has("edit-verdict") || given.Has("edit-forecasts") {
 		if len(given) != 1 || flag.NArg() != 0 || cmp.Or(o.editForecast, o.editVerdict, o.editForecasts) == "" {
 			return errors.New("usage: evaluate -edit-forecast proposal.json | -edit-verdict verdict.json | -edit-forecasts proposer")

@@ -181,13 +181,14 @@ type citation struct {
 // over wave 1 the paths took the lookups that cite no lesson sharing a file with the task from 11 to 5 of the 50
 // that admit one. The scores are fitted on the admitted lessons alone, so a lesson that is not admitted, a sealed
 // wave's or a withdrawn or expired one, cannot move a ranking by standing in the document.
-func cite(admitted []repairLesson, task lessonTask, limit int) []citation {
-	documents, tests := map[string][]string{}, map[string][]string{}
+func cite(index *curation.LexicalIndex, admitted []repairLesson, task lessonTask, limit int) []citation {
+	documents, tests := map[string]string{}, map[string][]string{}
 	for _, l := range admitted {
-		documents[l.Base], tests[l.Base] = repairWords(l.Symptom+" "+l.Invariant+" "+strings.Join(l.Paths, " ")), strings.Fields(l.Invariant)
+		documents[l.Base], tests[l.Base] = l.Symptom+" "+l.Invariant+" "+strings.Join(l.Paths, " "), strings.Fields(l.Invariant)
 	}
+	index.Fit(documents)
 	var exact, cited []citation
-	for _, hit := range curation.LexicalRanking(documents, repairWords(task.Output+" "+strings.Join(task.Tests, " "))) {
+	for _, hit := range index.Rank(repairWords(task.Output + " " + strings.Join(task.Tests, " "))) {
 		if slices.ContainsFunc(tests[hit.Name], func(name string) bool { return slices.Contains(task.Tests, name) }) {
 			exact = append(exact, citation{hit.Name, true, hit.Score})
 		} else {
@@ -263,6 +264,7 @@ func distillLessons(ctx context.Context) (err error) {
 		}
 	}
 	held = lessonReceipt{Panel: held.Panel, Rule: held.Rule, Withdrawn: held.Withdrawn, Document: record.Descriptor.ID, Lessons: len(d.Lessons)}
+	index := curation.NewLexicalIndex(repairWords)
 	for _, l := range d.Lessons {
 		if l.Local.Valid() {
 			held.Local++
@@ -282,7 +284,7 @@ func distillLessons(ctx context.Context) (err error) {
 		at := func(c citation) bool {
 			return shares(early[slices.IndexFunc(early, func(e repairLesson) bool { return e.Base == c.Base })])
 		}
-		cited := cite(early, task, lessonCitations)
+		cited := cite(index, early, task, lessonCitations)
 		if len(cited) > 0 && at(cited[0]) {
 			held.First++
 		}

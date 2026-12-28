@@ -149,6 +149,7 @@ func planScoped(ctx context.Context, store artifact.Reader, roots dataroot.Roots
 	if err != nil {
 		return searchPlan{}, err
 	}
+	index := curation.NewLexicalIndex(repairWords)
 	for _, row := range table.Repairs {
 		at := slices.IndexFunc(row.Scopes, func(r scopeReading) bool { return r.Reach == run.reach })
 		if at < 0 || row.Rank >= len(panel.Repairs) || panel.Repairs[row.Rank].Case == nil {
@@ -169,7 +170,7 @@ func planScoped(ctx context.Context, store artifact.Reader, roots dataroot.Roots
 		}
 		reaches, err := importReaches(ctx, judge.tree, modules, c.Checks)
 		if err == nil && run.reach == reachNamed {
-			reaches[reachNamed], err = namedReach(judge.tree, reaches[reachChecks], r.Undo)
+			reaches[reachNamed], err = namedReach(index, judge.tree, reaches[reachChecks], r.Undo)
 		}
 		if err := errors.Join(err, os.RemoveAll(judge.tree)); err != nil {
 			return searchPlan{}, err
@@ -212,8 +213,8 @@ var reachHeld []byte
 // tests name: every production file of cmd and internal is a document of its words, as the worker's source splits
 // them, the query is the words of the failing test functions, and the files are taken in rank order, ties by path,
 // while they fit in as many listing bytes as the listing already takes.
-func namedReach(tree string, listed, failing []string) ([]string, error) {
-	documents := map[string][]string{}
+func namedReach(index *curation.LexicalIndex, tree string, listed, failing []string) ([]string, error) {
+	documents := map[string]string{}
 	var query []string
 	for _, top := range []string{"cmd", "internal"} {
 		err := filepath.WalkDir(filepath.Join(tree, top), func(path string, entry fs.DirEntry, err error) error {
@@ -234,7 +235,7 @@ func namedReach(tree string, listed, failing []string) ([]string, error) {
 				return err
 			}
 			if !test {
-				documents[name] = repairWords(string(data))
+				documents[name] = string(data)
 				return nil
 			}
 			for _, test := range failing {
@@ -257,7 +258,8 @@ func namedReach(tree string, listed, failing []string) ([]string, error) {
 		room += len(path) + 1
 	}
 	reach := slices.Clone(listed)
-	for _, hit := range curation.LexicalRanking(documents, query) {
+	index.Fit(documents)
+	for _, hit := range index.Rank(query) {
 		if slices.Contains(listed, hit.Name) {
 			continue
 		}
@@ -315,6 +317,7 @@ func readReach(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	index := curation.NewLexicalIndex(repairWords)
 	for _, r := range panel.Repairs {
 		if r.Case == nil {
 			continue
@@ -329,7 +332,7 @@ func readReach(ctx context.Context) (err error) {
 		}
 		reaches, err := importReaches(ctx, judge.tree, modules, c.Checks)
 		if err == nil {
-			reaches[reachNamed], err = namedReach(judge.tree, reaches[reachChecks], r.Undo)
+			reaches[reachNamed], err = namedReach(index, judge.tree, reaches[reachChecks], r.Undo)
 		}
 		if err := errors.Join(err, os.RemoveAll(judge.tree)); err != nil {
 			return fmt.Errorf("rank %d: %w", r.Rank, err)

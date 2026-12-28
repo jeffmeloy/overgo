@@ -56,7 +56,7 @@ type CatalogProfileDerivation struct {
 }
 
 func NewCatalogProfileDerivation(profile model.ArchitectureProfile) (CatalogProfileDerivation, error) {
-	return catalogProfileDerivation(profile, architectureProfileFactSpecs())
+	return catalogProfileDerivation(profile, documentProfileFacts(profile, nil))
 }
 
 // catalogProfileDerivation is the catalog derivation of a profile under a fact schema: the current one, or the one a
@@ -110,7 +110,7 @@ func ProfilePublicationFacts(document ProfileDocument) (
 		return nil, nil, err
 	}
 	contents := []artifact.Content{profileContent}
-	catalog, err := NewCatalogProfileDerivation(document.Policy)
+	catalog, err := catalogProfileDerivation(document.Policy, documentProfileFacts(document.Policy, document.Provenance))
 	if err != nil {
 		return nil, nil, err
 	}

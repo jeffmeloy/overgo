@@ -8,39 +8,53 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestProfileDocumentsBeforeALaterFact holds a profile document written before a later fact of its schema
-// (laterProfileFacts) to the provenance it was written with: without the fact, its policy holding it at zero, it
-// stands; holding the fact otherwise without its provenance, it is refused; and a document derived now covers it.
+// Reproduce the Qwen profile that the repair worker and XMemTransfer
+// published before the catalog gained Glimmer's optional fields.
 func TestProfileDocumentsBeforeALaterFact(t *testing.T) {
-	profile, found := model.LookupArchitecture("baichuan")
+	t.Parallel()
+	profile, found := model.LookupArchitecture("qwen35")
 	if !found {
-		t.Fatal("baichuan profile absent")
+		t.Fatal("qwen35 profile absent")
 	}
-	current := testcheck.Must(CatalogProfileProvenance(profile))(t)
-	if !slices.ContainsFunc(current, func(item ProfileFactProvenance) bool { return slices.Contains(laterProfileFacts, item.Fact) }) {
-		t.Fatal("a profile derived now records no provenance for the later facts")
+	current := testcheck.Must(NewProfileDocument(profile))(t)
+	// Catalog at b7fe0437abbd, including Runtime.PromptTensorCores.
+	if current.ID.DigestHex() != "3ffc7b99231b936e126c88241d382eff79d6388c579cb21daaf6e156362c4cda" {
+		t.Errorf("unchanged Qwen profile moved to %s", current.ID)
 	}
-	if _, err := NewProfileDocument(profile); err != nil {
-		t.Fatalf("a profile derived now is refused: %v", err)
+	glimmer, found := model.LookupArchitecture("muse-glimmer")
+	if !found {
+		t.Fatal("Glimmer profile absent")
 	}
-	// The provenance a document written before the later facts carries: theirs absent, its catalog derivation made under
-	// the schema without them.
-	earlier := slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs()), func(spec ProfileFactSpec) bool {
-		return slices.Contains(laterProfileFacts, spec.Fact)
-	})
-	derivation := testcheck.Must(catalogProfileDerivation(profile, earlier))(t)
-	var written []ProfileFactProvenance
-	for _, spec := range earlier {
-		written = append(written, ProfileFactProvenance{
-			Fact: spec.Fact, Origin: ProfileFactConfig, SourceField: "architecture_catalog." + string(spec.Fact), DerivationID: derivation.ID,
+	active := testcheck.Must(CatalogProfileProvenance(glimmer))(t)
+	i := slices.IndexFunc(active, func(item ProfileFactProvenance) bool { return item.Fact == "Runtime.EmbeddingRMS" })
+	if i < 0 {
+		t.Fatal("missing embedding normalization provenance")
+	}
+	if _, err := NewProfileDocumentWithProvenance(glimmer, slices.Delete(active, i, i+1)); err == nil {
+		t.Fatal("accepted active embedding normalization without provenance")
+	}
+	// Both the earliest v3 documents and the intervening catalog which
+	// recorded every zero must still publish their own derivation.
+	for _, all := range []bool{false, true} {
+		facts := slices.DeleteFunc(slices.Clone(architectureProfileFactSpecs()), func(spec ProfileFactSpec) bool {
+			return !all && slices.Contains(laterProfileFacts, spec.Fact)
 		})
-	}
-	if _, err := NewProfileDocumentWithProvenance(profile, written); err != nil {
-		t.Fatalf("a document written before the later facts is refused: %v", err)
-	}
-	claimed := profile
-	claimed.Runtime.PromptTensorCores = true
-	if _, err := NewProfileDocumentWithProvenance(claimed, written); err == nil {
-		t.Fatal("a document holding a later fact without its provenance is accepted")
+		derivation := testcheck.Must(catalogProfileDerivation(profile, facts))(t)
+		var written []ProfileFactProvenance
+		for _, spec := range facts {
+			written = append(written, ProfileFactProvenance{
+				Fact: spec.Fact, Origin: ProfileFactConfig, SourceField: "architecture_catalog." + string(spec.Fact), DerivationID: derivation.ID,
+			})
+		}
+		document := testcheck.Must(NewProfileDocumentWithProvenance(profile, written))(t)
+		_, _, err := ProfilePublicationFacts(document)
+		testcheck.NoError(t, err)
+		if !all {
+			claimed := profile
+			claimed.Runtime.PromptTensorCores = true
+			if _, err := NewProfileDocumentWithProvenance(claimed, written); err == nil {
+				t.Fatal("a document holding a later fact without its provenance is accepted")
+			}
+		}
 	}
 }

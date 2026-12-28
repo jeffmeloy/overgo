@@ -16,7 +16,7 @@ import (
 )
 
 // Catalog identity pins registered policies and their typed provenance.
-const profileCatalogSemanticDigest = "24bd938b4c0f0aca22644f31b94af6c7c0a31ed94193dbc2e7f2473f36721842"
+const profileCatalogSemanticDigest = "2cc7fbdad4aaa31b6417eae8956d9ae604821fabc1a13c608bb5a8753cc093ac"
 const architectureProfileFactDigest = "2ed79108faac8f8dd9df9d515a7502ba3867435cb2e049513474d54821b1a1d8"
 const architectureProfileFactSchemaDigest = "6040bfc8f31b665bb5453d774762f6a1e95c9cbba70fe05766e6b69ac9df5dc9"
 
@@ -65,13 +65,15 @@ func TestRegisteredProfileDocumentsRoundTrip(t *testing.T) {
 func TestProfileProvenanceHasExactTypedCoverage(t *testing.T) {
 	profile, _ := model.LookupArchitecture("llama")
 	base := testcheck.Must(CatalogProfileProvenance(profile))(t)
-	facts := slices.Clone(architectureProfileFacts())
-	if len(base) != len(facts) {
-		t.Fatalf("profile facts = %d", len(base))
+	derivation := testcheck.Must(NewCatalogProfileDerivation(profile))(t)
+	for _, item := range base {
+		if item.DerivationID != derivation.ID {
+			t.Fatalf("wrong catalog derivation for %s", item.Fact)
+		}
 	}
 	digest := sha256.New()
-	for _, fact := range facts {
-		fmt.Fprintln(digest, fact)
+	for _, spec := range architectureProfileFactSpecs() {
+		fmt.Fprintln(digest, spec.Fact)
 	}
 	if got := fmt.Sprintf("%x", digest.Sum(nil)); got != architectureProfileFactDigest {
 		t.Fatalf("profile fact digest = %s", got)

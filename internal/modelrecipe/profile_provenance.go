@@ -35,30 +35,19 @@ type ProfileFactProvenance struct {
 	DerivationID artifact.ID       `json:"derivation_id"`
 }
 
-// architectureProfileFactSpecs are the architecture profile's facts, discovered at their first use, and
-// architectureProfileFacts their identities.
-var (
-	architectureProfileFactSpecs = sync.OnceValue(discoverProfileFacts)
-	architectureProfileFacts     = sync.OnceValue(func() []ProfileFactID {
-		specs := architectureProfileFactSpecs()
-		facts := make([]ProfileFactID, len(specs))
-		for index, spec := range specs {
-			facts[index] = spec.Fact
-		}
-		return facts
-	})
-)
+var architectureProfileFactSpecs = sync.OnceValue(discoverProfileFacts)
 
 func CatalogProfileProvenance(profile model.ArchitectureProfile) ([]ProfileFactProvenance, error) {
 	derivation, err := NewCatalogProfileDerivation(profile)
 	if err != nil {
 		return nil, err
 	}
-	provenance := make([]ProfileFactProvenance, len(architectureProfileFacts()))
-	for index, fact := range architectureProfileFacts() {
+	facts := documentProfileFacts(profile, nil)
+	provenance := make([]ProfileFactProvenance, len(facts))
+	for index, spec := range facts {
 		provenance[index] = ProfileFactProvenance{
-			Fact: fact, Origin: ProfileFactConfig,
-			SourceField: "architecture_catalog." + string(fact), DerivationID: derivation.ID,
+			Fact: spec.Fact, Origin: ProfileFactConfig,
+			SourceField: "architecture_catalog." + string(spec.Fact), DerivationID: derivation.ID,
 		}
 	}
 	return provenance, nil
@@ -69,10 +58,14 @@ func CatalogProfileProvenance(profile model.ArchitectureProfile) ([]ProfileFactP
 // it; a document holding any other value records its provenance as it does every fact's.
 var laterProfileFacts = []ProfileFactID{"Runtime.PromptTensorCores", "Runtime.EmbeddingRMS", "Runtime.PostNormEpsilon", "ModelCatalog.PaddedAxes"}
 
-// documentProfileFacts are the facts a stored document's provenance covers, and the fact schema its catalog derivation
-// was made under: every fact, but a later one its policy holds at zero and its provenance does not record.
+// A new catalog document (nil provenance) keeps the published v3 baseline,
+// including PromptTensorCores even at zero. A stored document keeps exactly
+// the optional zeros it recorded. Nonzero facts always require provenance.
 func documentProfileFacts(policy model.ArchitectureProfile, provenance []ProfileFactProvenance) []ProfileFactSpec {
 	recorded := make(map[ProfileFactID]bool, len(provenance))
+	if provenance == nil {
+		recorded["Runtime.PromptTensorCores"] = true
+	}
 	for _, item := range provenance {
 		recorded[item.Fact] = true
 	}

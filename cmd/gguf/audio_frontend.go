@@ -88,7 +88,7 @@ func inspectFeatures(ctx context.Context, repository artifact.Repository, encode
 			observation.SourceMaximumError = &maximum
 		}
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-frontend-observation/v1"), observation)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-frontend-observation/v1"}, observation)
 	if err != nil {
 		return err
 	}

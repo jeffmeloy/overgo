@@ -66,7 +66,7 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 		Lineage: append([]artifact.Lineage{membership.Lineage()}, version.Lineage()...),
 	}
 	l.commit(t, batch, nil)
-	inspection, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), l.policy)
+	inspection, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-text-processor/v1"}, l.policy)
 	l.content(t, inspection, err)
 	profile, found := l.base.PrimaryDependency(recipe.DependencyProcessorProfile)
 	if !found {

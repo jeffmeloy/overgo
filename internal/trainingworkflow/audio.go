@@ -94,7 +94,7 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 	if err != nil {
 		return result, err
 	}
-	processorContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), spec.Inspection)
+	processorContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-text-processor/v1"}, spec.Inspection)
 	if err != nil {
 		return result, err
 	}
@@ -128,7 +128,7 @@ func executeAudioTraining(ctx context.Context, request Request) (result Result, 
 	if data.Records() == 0 {
 		return result, errors.New("audio training: empty selected dataset")
 	}
-	orderContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-training-order/v1"), struct {
+	orderContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-training-order/v1"}, struct {
 		Seed    uint64 `json:"seed"`
 		Shuffle bool   `json:"shuffle"`
 		Augment bool   `json:"augment"`

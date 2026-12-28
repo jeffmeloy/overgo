@@ -304,7 +304,7 @@ func executeSpeechTraining(ctx context.Context, request Request) (result Result,
 }
 
 func speechTrainingFacts(model *speechsynth.Model) ([]artifact.Content, error) {
-	transform, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/speech-latent-transform/v1"), struct {
+	transform, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-latent-transform/v1"}, struct {
 		Operation string    `json:"operation"`
 		Mean      []float32 `json:"mean"`
 		Std       []float32 `json:"std"`
@@ -312,7 +312,7 @@ func speechTrainingFacts(model *speechsynth.Model) ([]artifact.Content, error) {
 	if err != nil {
 		return nil, err
 	}
-	noise, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/speech-training-noise/v1"), struct {
+	noise, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-training-noise/v1"}, struct {
 		Generator    string `json:"generator"`
 		Conditioning string `json:"conditioning"`
 	}{"float32(math/rand.New(math/rand.NewSource(record.seed)).NormFloat64()) in frame/channel order", "text embeddings; BOS; prior normalized targets"})

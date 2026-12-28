@@ -220,7 +220,7 @@ func TestBookStudioPreRenderGatesAnd2FPSAuditContract(t *testing.T) {
 		t.Fatal("republished an archived replay")
 	}
 	report.ManifestSHA256 = artifact.SHA256Hex([]byte("different release"))
-	other := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), report))(t)
+	other := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "bookstudio.replay.v1"}, report))(t)
 	parents := testcheck.Must(reader.Parents(t.Context(), recorded.Replay))(t)
 	store := overgodbtest.Open(t, roots.Store)
 	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "test-mismatch", Contents: []artifact.Content{other}, Lineage: artifact.DependencyLineage(other.Descriptor.ID, parents[0].Parent)}))(t)

@@ -1415,7 +1415,7 @@ func TestFilmBundleRestoresHistoryAndAnalysis(t *testing.T) {
 		Turns: []recipecontract.SpeechTurn{{Speaker: "A", Span: recipecontract.SampleSpan{End: 8}, Confidence: 1}}}
 	child := testcheck.Must(artifact.JSONContent(speechactivity.SpeechTurnsContract(), turns))(t)
 	activity := recipecontract.ActivitySegments{Source: turns.Source, Segments: []recipecontract.ActivitySegment{{Span: recipecontract.SampleSpan{Start: 1, End: 6}, Confidence: .75}}}
-	detection := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-activity/v1"), activity))(t)
+	detection := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-activity/v1"}, activity))(t)
 	testcheck.Must(artifact.Publish(ctx, source.Store, artifact.Batch{Key: "turns", Contents: []artifact.Content{child, detection},
 		Lineage: append(artifact.DependencyLineage(child.Descriptor.ID, voice), artifact.DependencyLineage(detection.Descriptor.ID, voice)...)}))(t)
 

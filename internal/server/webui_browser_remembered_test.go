@@ -24,7 +24,7 @@ func TestWebUIBrowserRememberedSettings(t *testing.T) {
 	store := overgodbtest.Open(t, t.TempDir())
 	activatedImageModel(t, store)
 	// The executor records the request it decoded, as the runtime does: the record a past output reopens.
-	requestContract := artifact.JSONContract(artifact.KindFile, "overgo.test-image-gen-input.v1")
+	requestContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-image-gen-input.v1"}
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskImageGen: {
 		Execute: func(_ context.Context, _ artifact.Repository, _ string, _ modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 			request, err := requestContract.ContentBytes([]byte(raw))

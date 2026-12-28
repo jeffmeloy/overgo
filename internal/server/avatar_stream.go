@@ -196,7 +196,7 @@ func (t *avatarTurn) serve(ctx context.Context, w http.ResponseWriter, id artifa
 		return failWorkflow(ctx, store, c.Recipe, t.sources, "avatar_stream_failed", err)
 	}
 	// Keep only the delivery receipt. Recording a take is a client decision.
-	receipt, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo.avatar-stream.v1"), clock)
+	receipt, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.avatar-stream.v1"}, clock)
 	if err != nil {
 		return operation.Completion{}, err
 	}

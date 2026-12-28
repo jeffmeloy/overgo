@@ -59,7 +59,7 @@ func TestTrialOutcomesSurviveRetryAndReordering(t *testing.T) {
 		Results map[string]string `json:"results"`
 	}
 	id := testcheck.Must(artifact.ParseID(evidence(ordinary)))(t)
-	proof := testcheck.Must(artifact.RequireJSON[record](ctx, db, artifact.JSONContract(artifact.KindEvidence, "overgo.trial-outcome.v1"), id))(t)
+	proof := testcheck.Must(artifact.RequireJSON[record](ctx, db, artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.trial-outcome.v1"}, id))(t)
 	if proof.Results["ordinary/measure"] != "negative" || proof.Tree != f.git("rev-parse", ordinary+"~1^{tree}") {
 		t.Fatalf("stored experiment = %+v", proof)
 	}

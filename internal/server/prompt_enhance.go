@@ -94,7 +94,7 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		Version: artifact.InitialDocumentVersion, Instruction: promptEnhanceInstruction, Original: original, Enhanced: enhanced, Model: h.config.ModelID, Control: body.Control,
 	}}
 	if h.repository != nil {
-		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, promptEnhancementSchema), answer.promptEnhancement)
+		content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: promptEnhancementSchema}, answer.promptEnhancement)
 		if err != nil {
 			writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
 			return

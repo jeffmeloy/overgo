@@ -96,9 +96,9 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	pair := dataset.SpeechRecord{Audio: audio, Origin: l.origin, Target: l.fixture.record.Text}
 	encoded, err := json.Marshal(pair)
 	testcheck.NoError(t, err)
-	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, "overgo/asr-selected-training-row/v1"), pair)
+	content, err = artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDataset, MediaType: artifact.JSONMediaType, Schema: "overgo/asr-selected-training-row/v1"}, pair)
 	datasetID := l.content(t, content, err)
-	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/asr-selected-training-split/v1"), pair)
+	content, err = artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDatasetShard, MediaType: artifact.JSONMediaType, Schema: "overgo/asr-selected-training-split/v1"}, pair)
 	splitID := l.content(t, content, err)
 	livePath := librispeechPath(t, "clean", l.fixture.record.Split, l.fixture.record.Shard)
 	path := stageFileInRoot(t, filepath.Join(l.roots.Datasets, "librispeech_asr-clean-xet", "clean", l.fixture.record.Split, l.fixture.record.Shard), livePath)
@@ -122,7 +122,7 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 	// No augmentation and no shuffle: the stream cursor is the only changing
 	// sampling state in this real single-record proof. Multi-record sampler
 	// permutation coverage belongs to the trainingdata unit suite.
-	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/asr-deterministic-stream/v1"), struct{ Shuffle, Augment bool }{})
+	content, err = artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/asr-deterministic-stream/v1"}, struct{ Shuffle, Augment bool }{})
 	l.rngProfile = l.content(t, content, err)
 	var workspace speechrecognition.Workspace
 	l.adapter = testcheck.Must(l.fixture.encoder.NewOutputAdapter(t.Context(), &workspace, l.fixture.frames, len(l.fixture.targets), l.fixture.blank, trainingprogram.BuiltinOptimizerPolicy()))(t)
@@ -137,7 +137,7 @@ func newAdapterLifecycle(t *testing.T) *adapterLifecycle {
 func (l *adapterLifecycle) trainingSpec(t *testing.T, datasetID, splitID artifact.ID, processors []artifact.ID, signature recipecontract.ModalitySignature) trainingprogram.RunSpec {
 	t.Helper()
 	profile := func(role, value string) artifact.ID {
-		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/asr-adapter-acceptance-policy/v1"), struct{ Role, Value string }{role, value})
+		content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/asr-adapter-acceptance-policy/v1"}, struct{ Role, Value string }{role, value})
 		return l.content(t, content, err)
 	}
 	policies := trainingprogram.PolicySpec{Precision: profile("precision", "host-f32-weights-f64-muon"), Placement: profile("placement", "before-final-output"),

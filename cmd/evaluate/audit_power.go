@@ -96,7 +96,7 @@ func (o *evaluationTools) audit(ctx context.Context, given clioptions.Overrides)
 	// Publish only complete inventories. A repeat of the same publication
 	// and family exposures resolves to the same evidence.
 	if r.Unknown == "" {
-		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo.audit-power.v1"), r)
+		content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.audit-power.v1"}, r)
 		if err != nil {
 			return err
 		}

@@ -106,7 +106,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			reference := clip.manualTurns(predicted.Source)
 			score, err := evaluation.ScoreSpeechTurns(t.Context(), reference, predicted, recipecontract.SampleSpan{End: clip.End - clip.Start}, adapterAcceptanceMemory)
 			testcheck.NoError(t, err)
-			referenceContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1"), reference)
+			referenceContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-turns/v1"}, reference)
 			testcheck.NoError(t, err)
 			archiveID := alignmentFileID(t, "b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d")
 			publication.commit(t, artifact.Batch{Key: "speaker/reference/" + name, Contents: []artifact.Content{referenceContent}, Lineage: artifact.DependencyLineage(referenceContent.Descriptor.ID, archiveID, reference.Source.Audio, reference.Source.Profile)}, nil)
@@ -119,7 +119,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			testcheck.NoError(t, err)
 			alignment := recipecontract.TimestampedAlignment{Source: predicted.Source, Transcription: transcriptContent.Descriptor.ID, Items: items}
 			testcheck.NoError(t, alignment.Validate())
-			alignmentContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), alignment)
+			alignmentContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}, alignment)
 			testcheck.NoError(t, err)
 			lineage := append(artifact.DependencyLineage(transcriptContent.Descriptor.ID, archiveID, predicted.Source.Audio, predicted.Source.Profile), artifact.DependencyLineage(alignmentContent.Descriptor.ID, transcriptContent.Descriptor.ID, archiveID)...)
 			publication.commit(t, artifact.Batch{Key: "speaker/annotation-conditioned-words/" + name, Contents: []artifact.Content{transcriptContent, alignmentContent}, Lineage: lineage}, nil)

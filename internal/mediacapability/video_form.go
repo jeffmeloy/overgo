@@ -49,7 +49,7 @@ func resolveEditForm(
 		if err != nil {
 			return nil, err
 		}
-		kept, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.video-gen-input.v1"), request)
+		kept, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.video-gen-input.v1"}, request)
 		if err != nil {
 			return nil, err
 		}

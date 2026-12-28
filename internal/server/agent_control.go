@@ -396,7 +396,7 @@ func (h *Handler) publishAgentDecision(
 	state runrecord.AgentState,
 	prior artifact.ID,
 ) (artifact.ID, error) {
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo.agent-workspace-decision/v1"), struct {
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.agent-workspace-decision/v1"}, struct {
 		Name       string               `json:"name"`
 		Definition artifact.ID          `json:"definition"`
 		State      runrecord.AgentState `json:"state"`

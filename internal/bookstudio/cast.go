@@ -17,7 +17,7 @@ const (
 )
 
 func castRecord() artifact.DocumentContract {
-	return artifact.JSONContract(artifact.KindCheckpoint, "overgo/bookstudio-cast/v1")
+	return artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "overgo/bookstudio-cast/v1"}
 }
 
 // The film keeps the reviewed version and scope outside the editable script

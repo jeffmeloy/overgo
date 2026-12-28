@@ -77,7 +77,7 @@ func TestBrowseDatasetsShowsCompositionRunsWithoutPreview(t *testing.T) {
 	ctx := t.Context()
 	_, store := overgodbtest.DataRoot(t)
 	handler := newTestHandlerForRepository(t, store, &fakeGenerator{})
-	asset := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/fixture/v1"), "private case"))(t)
+	asset := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDatasetShard, MediaType: artifact.JSONMediaType, Schema: "overgo/fixture/v1"}, "private case"))(t)
 	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "composition", Artifact: asset.Descriptor.ID, Records: 1}}))(t)
 	run := func(name string) artifact.ID {
 		return testcheck.Must(artifact.IdentifyBytes(artifact.KindRun, []byte(name)))(t)

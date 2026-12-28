@@ -58,10 +58,10 @@ func TestWebUIBrowserMOSSResumedRunReadsItsRequestBesideItsEnhancement(t *testin
 	raw := testcheck.Must(json.Marshal(map[string]any{"preset": "ultra-depth-control", "prompt": "a lighthouse", "width": 1024, "height": 576,
 		"control": map[string]any{"picture": picture.Descriptor.ID.String(), "strength": 1}}))(t)
 	// The enhancement is made to sort before the run's request, as the stand-in session keeps it (newMOSSGenerationFixture).
-	request := testcheck.Must(artifact.JSONContract(artifact.KindFile, "overgo.test-moss-request.v1").ContentBytes(raw))(t).Descriptor.ID
+	request := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-moss-request.v1"}.ContentBytes(raw))(t).Descriptor.ID
 	var enhancement artifact.Content
 	for nonce := 0; ; nonce++ {
-		enhancement = testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, promptEnhancementSchema), promptEnhancement{
+		enhancement = testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: promptEnhancementSchema}, promptEnhancement{
 			Version: artifact.InitialDocumentVersion, Instruction: promptEnhanceInstruction, Original: "a lighthouse",
 			Enhanced: fmt.Sprintf("a lighthouse on a rocky point at dusk, draft %d", nonce), Model: "stand-in"}))(t)
 		if enhancement.Descriptor.ID.String() < request.String() {

@@ -23,14 +23,13 @@ func TestWebhookDeliveryLedgerIdempotency(t *testing.T) {
 	}).ContentBytes(bytes.Repeat([]byte("webhook-payload"), 512)))(t)
 	records := make([]artifact.Content, 2)
 	for index := range records {
-		records[index], err = artifact.JSONContent(
-			artifact.JSONContract(artifact.KindEvidence, "overgo/webhook-cas-fixture/v1"),
+		records[index] = testcheck.Must(artifact.JSONContent(
+			artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/webhook-cas-fixture/v1"},
 			struct {
 				Contender int         `json:"contender"`
 				Payload   artifact.ID `json:"payload"`
 			}{Contender: index, Payload: payload.Descriptor.ID},
-		)
-		testcheck.NoError(t, err)
+		))(t)
 	}
 	const alias = "automation/webhook-delivery/cas-fixture"
 	start := make(chan struct{})

@@ -80,7 +80,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 	testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, generator))
 	for index, tc := range cases {
 		t.Run(fmt.Sprintf("case-%d", index+1), func(t *testing.T) {
-			input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.image-gen-input.v1"), tc.request)
+			input, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.image-gen-input.v1"}, tc.request)
 			testcheck.NoError(t, err)
 			if input.Descriptor.ID.String() != "file:sha256:"+tc.input {
 				t.Fatal("frozen request changed")

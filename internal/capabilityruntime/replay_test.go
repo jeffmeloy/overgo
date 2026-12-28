@@ -37,7 +37,7 @@ func TestReplayDoesNotCrossACodeChange(t *testing.T) {
 			}
 			bind := func(runtime *workflowruntime.Runtime, bound artifact.ID, _ int) error {
 				return workflowruntime.RegisterJSONStage[scalarRequest, int](
-					runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.code-output.v1"),
+					runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.code-output.v1"},
 					func(request scalarRequest) (int, error) {
 						runs.Add(1)
 						return request.Value + bias, nil

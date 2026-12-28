@@ -145,7 +145,7 @@ func (h *bundleHistory) analysis(c artifact.Content, parent artifact.ID) error {
 		}
 		source = result.Source.Audio
 	case activitySchema:
-		result, err := artifact.DecodeCanonicalJSON[recipecontract.ActivitySegments](artifact.JSONContract(artifact.KindOutput, d.Schema), c)
+		result, err := artifact.DecodeCanonicalJSON[recipecontract.ActivitySegments](artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: d.Schema}, c)
 		if err != nil {
 			return err
 		}

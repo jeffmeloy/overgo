@@ -78,7 +78,7 @@ func newMOSSGenerationFixture(t *testing.T, onRequest func(context.Context, arti
 	testcheck.NoError(t, os.Rename(extracted, root))
 	fixture := &mossGenerationFixture{store: store, root: root}
 	image := tinyPNG(t)
-	inputContract := artifact.JSONContract(artifact.KindFile, "overgo.test-moss-request.v1")
+	inputContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-moss-request.v1"}
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskImageGen: {
 		Execute: func(ctx context.Context, repository artifact.Repository, path string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 			var executed latentimage.Request

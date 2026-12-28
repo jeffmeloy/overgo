@@ -891,7 +891,7 @@ func ValidateReferenceEditRequest(request ReferenceEditRequest) error {
 // resident runtime (referenceEditRuntime.Run), so an edit with another
 // instruction or another seed loads nothing.
 func (request ReferenceEditRequest) SessionKey() (string, error) {
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.liveedit-session-policy.v2"), struct {
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.liveedit-session-policy.v2"}, struct {
 		Shape    [4]int    `json:"shape"`
 		Chunk    [2]int    `json:"chunk"`
 		Steps    []int64   `json:"steps"`

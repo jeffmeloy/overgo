@@ -178,7 +178,7 @@ func TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt(t *testing.T) 
 	if recorded.Producer != overgoMade || recorded.TensorsSHA256 != tensorID.DigestHex() || recorded.TensorCount != count || count != 1 {
 		t.Errorf("the record names %+v, tensors %s of %d; want overgo at its commit and the file %s of 1", recorded.Producer, recorded.TensorsSHA256, recorded.TensorCount, tensorID.DigestHex())
 	}
-	golden := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-encoder-golden/v1"), recorded))(t)
+	golden := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-encoder-golden/v1"}, recorded))(t)
 	if golden.Descriptor.ID != id {
 		t.Errorf("the record written reads as %s, and the store published %s", golden.Descriptor.ID, id)
 	}

@@ -25,7 +25,7 @@ func TestRequireActivitySegmentsForComposition(t *testing.T) {
 	if _, err := RequireSegments(t.Context(), store, testutil.ArtifactID(t, artifact.KindOutput, "missing")); err == nil {
 		t.Fatal("missing segments accepted")
 	}
-	wrong := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/wrong-output/v1"), result))(t)
+	wrong := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/wrong-output/v1"}, result))(t)
 	// Different bytes keep the deliberately wrong schema from colliding with
 	// the already-bound content identity.
 	wrong.Data = append(wrong.Data, ' ')

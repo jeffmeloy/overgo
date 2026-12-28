@@ -62,7 +62,7 @@ func transcriptionCorpus(
 	if len(utterances) == 0 {
 		return evaluation.TranscriptionSuite{}, nil, errors.New("evaluate: a transcription corpus holds at least one recording")
 	}
-	source, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, recordingsSchema), recordings{Container: container, Column: libriSpeechAudioColumn})
+	source, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDataset, MediaType: artifact.JSONMediaType, Schema: recordingsSchema}, recordings{Container: container, Column: libriSpeechAudioColumn})
 	if err != nil {
 		return evaluation.TranscriptionSuite{}, nil, err
 	}

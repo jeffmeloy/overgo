@@ -329,9 +329,10 @@ func (s *Speaker) Sound(ctx context.Context, take Take) (speechsynth.Audio, erro
 
 // RegisterRuntime binds the speaker to its recipe's stages: the codes are kept as drawn, and the sound as a WAV.
 func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, speaker *Speaker) error {
+	codesContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.speech-codes.v1"}
 	if err := workflowruntime.RegisterContextStage(runtime, modelrecipe.ModuleCodecSpeechSpeak, modelID, speaker.Speak,
 		func(take Take) (artifact.Content, error) {
-			return artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-codes.v1"), take)
+			return artifact.JSONContent(codesContract, take)
 		}); err != nil {
 		return err
 	}

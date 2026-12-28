@@ -59,9 +59,9 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 	location, err := artifact.CanonicalLocalLocation(shard, artifact.LocationFile, path)
 	testcheck.NoError(t, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/heldout-source", Artifacts: []artifact.Descriptor{{ID: shard, Size: selection.Bytes}}, Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}}, nil)
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, selection.Schema), selection)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDataset, MediaType: artifact.JSONMediaType, Schema: selection.Schema}, selection)
 	datasetID := l.content(t, content, err)
-	content, err = artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, selection.Schema), selection)
+	content, err = artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDatasetShard, MediaType: artifact.JSONMediaType, Schema: selection.Schema}, selection)
 	splitID := l.content(t, content, err)
 	l.commit(t, artifact.Batch{Key: "lifecycle/heldout-lineage", Lineage: append(artifact.DependencyLineage(datasetID, shard), artifact.DependencyLineage(splitID, datasetID, shard)...)}, nil)
 	rows, err := dataset.OpenParquetRows(t.Context(), path, []string{"id", "text", "audio.bytes"}, adapterAcceptanceMemory)
@@ -174,7 +174,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	if before.Dataset != after.Dataset || before.Split != after.Split || before.Model != after.Model {
 		t.Fatal("comparison authorities differ")
 	}
-	comparison, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-cpu-lifecycle-comparison/v1"), struct {
+	comparison, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-cpu-lifecycle-comparison/v1"}, struct {
 		Baseline, Candidate, Checkpoint artifact.ID
 		Promoted                        bool
 	}{before.ID, after.ID, checkpoint.ID(), false})

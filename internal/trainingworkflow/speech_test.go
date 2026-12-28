@@ -47,7 +47,7 @@ func speechDatasetFixture(t *testing.T) (*overgodb.Store, Request, string) {
 	}
 	model := testcheck.Must(speechsynth.Load(directory))(t)
 	facts := testcheck.Must(speechTrainingFacts(model))(t)
-	conditioning := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "fixture/text-bos"), "text-bos"))(t)
+	conditioning := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "fixture/text-bos"}, "text-bos"))(t)
 	profile := trainingdata.SpeechLatentProfile{Model: base.Model, Transform: facts[0].Descriptor.ID, Noise: facts[1].Descriptor.ID,
 		Conditioning: conditioning.Descriptor.ID, Width: 2, MaximumFrames: 3, MaximumTextBytes: 64, MaximumEncodedBytes: 2048}
 	for _, component := range inventory.Manifest.Components {

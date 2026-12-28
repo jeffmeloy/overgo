@@ -684,7 +684,7 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 	if held := driver.ProcessCurrentBytes(); held != 0 {
 		failure = errors.Join(failure, fmt.Errorf("recipe: the process holds %d device bytes after close", held))
 	}
-	observation, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, protocolObservation), cases)
+	observation, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: protocolObservation}, cases)
 	failure = errors.Join(failure, err)
 	result := map[string]any{"recipe_id": definition.ID.String(), "observation_id": observation.Descriptor.ID.String(), "cases": cases}
 	var verification modelrecipe.Verification

@@ -37,15 +37,15 @@ func (failingDocumentReader) OpenContent(context.Context, ID) (Descriptor, io.Re
 // value that fails its own check or whose canonical JSON is not the stored document is refused by RequireCanonicalJSON
 // alone. A refusal returns the zero value.
 func TestAContractedDocumentIsReadOnce(t *testing.T) {
-	contract := JSONContract(KindOutput, "test/contracted-names/v1")
+	contract := DocumentContract{Kind: KindOutput, MediaType: JSONMediaType, Schema: "test/contracted-names/v1"}
 	stored := func(contract DocumentContract, data string) Content {
 		return testcheck.Must(contract.ContentBytes([]byte(data)))(t)
 	}
 	canonical := stored(contract, `{"names":["a"]}`)
 	empty := stored(contract, `{"names":[]}`)
 	spaced := stored(contract, `{"names": ["a"]}`)
-	foreignSchema := stored(JSONContract(KindOutput, "test/other-names/v1"), `{"names":["a"]}`)
-	foreignKind := stored(JSONContract(KindEvidence, contract.Schema), `{"names":["a"]}`)
+	foreignSchema := stored(DocumentContract{Kind: KindOutput, MediaType: JSONMediaType, Schema: "test/other-names/v1"}, `{"names":["a"]}`)
+	foreignKind := stored(DocumentContract{Kind: KindEvidence, MediaType: JSONMediaType, Schema: contract.Schema}, `{"names":["a"]}`)
 	unknown := stored(contract, `{"names":["a"],"extra":1}`)
 	duplicate := stored(contract, `{"names":["a"],"names":["b"]}`)
 	named := contractedNames{Names: []string{"a"}}

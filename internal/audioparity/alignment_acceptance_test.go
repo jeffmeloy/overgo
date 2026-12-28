@@ -112,7 +112,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			if score.Words == 0 || score.Boundaries != 2*score.Words {
 				t.Fatal("incomplete scoring denominator")
 			}
-			referenceContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), reference)
+			referenceContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}, reference)
 			testcheck.NoError(t, err)
 			publication.commit(t, artifact.Batch{Key: "alignment/reference/" + test.ID, Contents: []artifact.Content{referenceContent}, Lineage: artifact.DependencyLineage(referenceContent.Descriptor.ID, condition.Descriptor.ID, annotations, shard)}, nil)
 			commandInputs = append(commandInputs, map[string]any{

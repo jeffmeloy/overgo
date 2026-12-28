@@ -81,7 +81,7 @@ func BookStudioRecords(project, manifest []byte, replay artifact.Content) (artif
 		if failure != nil {
 			return artifact.ID{}
 		}
-		contract := artifact.JSONContract(kind, schema)
+		contract := artifact.DocumentContract{Kind: kind, MediaType: artifact.JSONMediaType, Schema: schema}
 		var content artifact.Content
 		if data, ok := value.([]byte); ok {
 			content, failure = contract.ContentBytes(data)

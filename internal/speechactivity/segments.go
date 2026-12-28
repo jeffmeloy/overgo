@@ -18,7 +18,7 @@ func RequireSegments(ctx context.Context, reader artifact.Reader, id artifact.ID
 // SpeechTurnsContract is shared by the diarizer and consumers of saved
 // analysis. Reading source-bound turns requires no recognition runtime.
 func SpeechTurnsContract() artifact.DocumentContract {
-	return artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1")
+	return artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-turns/v1"}
 }
 
 func RequireSpeechTurns(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.SpeechTurns, error) {

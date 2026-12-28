@@ -54,7 +54,7 @@ func ReadVerification(ctx context.Context, root, name string) (Verification, err
 	if err != nil {
 		return Verification{}, err
 	}
-	v, err := artifact.RequireJSON[Verification](ctx, db, artifact.JSONContract(artifact.KindEvidence, verificationSchema), id)
+	v, err := artifact.RequireJSON[Verification](ctx, db, artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: verificationSchema}, id)
 	return v, errors.Join(err, db.Close())
 }
 
@@ -115,7 +115,7 @@ func FinishQueue(ctx context.Context, root, head string, d Plan) (Plan, string, 
 		return d, "", err
 	}
 	record := Verification{d.ClosingBaseline, d.Replacements, d.Obligations, d.PairedEvidence}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, verificationSchema), record)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: verificationSchema}, record)
 	if err != nil {
 		return d, "", err
 	}
@@ -134,7 +134,7 @@ func PublishTrial(ctx context.Context, root, tree string, results map[string]str
 		Tree    string            `json:"tree"`
 		Results map[string]string `json:"results"`
 	}{tree, results}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo.trial-outcome.v1"), record)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.trial-outcome.v1"}, record)
 	if err != nil {
 		return "", err
 	}

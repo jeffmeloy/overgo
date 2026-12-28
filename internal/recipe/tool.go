@@ -52,7 +52,7 @@ func (call ToolCall) ArtifactContent() (artifact.Content, error) {
 	if err := call.Validate(); err != nil {
 		return artifact.Content{}, err
 	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, toolCallSchema), call)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: toolCallSchema}, call)
 }
 
 // ToolResult binds one typed result to its originating call.
@@ -67,7 +67,7 @@ func (result ToolResult) ArtifactContent() (artifact.Content, error) {
 	if result.CallID == "" || !validName(string(result.Module)) || !json.Valid(result.Output) {
 		return artifact.Content{}, errors.New("recipe: invalid tool result")
 	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, toolResultSchema), result)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: toolResultSchema}, result)
 }
 
 // ToolModule returns the scalar module contract used by tool recipes.

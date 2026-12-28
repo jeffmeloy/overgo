@@ -48,13 +48,13 @@ func savedWords(t *testing.T, store artifact.Repository) (artifact.ID, artifact.
 		{Speaker: "private-a", Span: recipecontract.SampleSpan{Start: 0, End: 40}}, {Speaker: "private-b", Span: recipecontract.SampleSpan{Start: 40, End: 90}},
 	}}
 	track := testcheck.Must(artifact.JSONContent(SpeechTurnsContract(), turns))(t)
-	aligned := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), alignment))(t)
-	report := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/timed-words/v1"), TimedWords{
+	aligned := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}, alignment))(t)
+	report := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/timed-words/v1"}, TimedWords{
 		Source: source, Alignment: aligned.Descriptor.ID, TextSource: "heard", Speakers: track.Descriptor.ID, Words: testcheck.Must(AttributeWords(ctx, alignment, turns, nil))(t),
 	}))(t)
 	recipe := testutil.ArtifactID(t, artifact.KindRecipe, "recognizer")
 	testutil.PublishArtifact(t, store, recipe)
-	request := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-alignment-request/v1"), AlignmentRequest{
+	request := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment-request/v1"}, AlignmentRequest{
 		Span: recipecontract.SampleSpan{End: 100}, Timing: WordTiming{WindowSamples: 40, Diarization: testutil.ArtifactID(t, artifact.KindRecipe, "diarization")},
 	}))(t)
 	run := testcheck.Must(runrecord.NewRun(recipe, runrecord.OutcomeSucceeded, []artifact.ID{request.Descriptor.ID, inspection.SignalID, track.Descriptor.ID, audio.Descriptor.ID, source.Profile}, []artifact.ID{aligned.Descriptor.ID, report.Descriptor.ID}, ""))(t)

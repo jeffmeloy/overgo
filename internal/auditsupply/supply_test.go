@@ -74,7 +74,7 @@ func TestAuditPanelsUseOnlyUnspentFamilies(t *testing.T) {
 		}
 	}
 	document := func(kind artifact.Kind, schema string, value any) artifact.Content {
-		return testcheck.Must(artifact.JSONContent(artifact.JSONContract(kind, schema), value))(t)
+		return testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: kind, MediaType: artifact.JSONMediaType, Schema: schema}, value))(t)
 	}
 	drawn := func(name string) []map[string]string { return []map[string]string{{"family": name}} }
 	testcheck.Must(store.Commit(t.Context(), artifact.Batch{Key: "exposure", Contents: []artifact.Content{

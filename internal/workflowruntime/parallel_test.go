@@ -218,12 +218,10 @@ func registerParallelAdapters(
 			continue
 		}
 		registered[stage.Module] = true
-		if err := RegisterContextStage(fixture.runtime, stage.Module, fixture.program.Definition().Model,
-			branch, textArtifact); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, RegisterContextStage(fixture.runtime, stage.Module, fixture.program.Definition().Model,
+			branch, textArtifact))
 	}
-	if err := fixture.runtime.Register(parallelJoinModule, AdapterFunc(
+	testcheck.NoError(t, fixture.runtime.Register(parallelJoinModule, AdapterFunc(
 		func(_ context.Context, request StepRequest) (map[recipe.PortName]Value, error) {
 			items := request.Inputs["inputs"].Items
 			values := make([]string, len(items))
@@ -239,9 +237,7 @@ func registerParallelAdapters(
 				parallelOutputPort: ArtifactValue(recipe.DataText, joined, content),
 			}, nil
 		},
-	)); err != nil {
-		t.Fatal(err)
-	}
+	)))
 }
 
 func (fixture parallelFixture) execute(ctx context.Context) (Result, error) {
@@ -253,7 +249,7 @@ func (fixture parallelFixture) execute(ctx context.Context) (Result, error) {
 }
 
 func textArtifact(value string) (artifact.Content, error) {
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo.parallel-text.v1"), value)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.parallel-text.v1"}, value)
 }
 
 // TestAdapterEntrySerialized pins the admission contract: two stages

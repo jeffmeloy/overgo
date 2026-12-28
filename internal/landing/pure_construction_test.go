@@ -41,7 +41,7 @@ func TestAValueMadeAtItsFirstUseActsOnNothingAsItsPackageInitializes(t *testing.
 		"var x = func() int { return load() }":                 false,
 		"var x = table{run: func() { load() }}":                false,
 		"var x = func() int { return 1 }()":                    true,
-		"var x = artifact.JSONContract(kind, schema)":          true,
+		"var x = artifact.JSONContent(contract, value)":        true,
 		"var x = strings.Split(load(), \",\")":                 true,
 		"var x = local.Split(\"a,b\", \",\")":                  true,
 		"var x = op.at(\"key\")":                               true,

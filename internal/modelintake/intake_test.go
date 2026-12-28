@@ -78,7 +78,7 @@ func TestMeasuredVerificationRequestBinding(t *testing.T) {
 	var inputs []artifact.Content
 	var records []modelrecipe.Verification
 	for _, text := range []string{"first request", "second request"} {
-		input := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.verification-request-fixture.v1"), text))(t)
+		input := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.verification-request-fixture.v1"}, text))(t)
 		measured := capabilityruntime.Measured{Input: input}
 		verified := testcheck.Must(PublishMeasuredVerification(ctx, store, definition, revision, time.Millisecond, environment, "fixture execution", measured))(t)
 		bound, err := runrecord.VerifyGateRun(ctx, store, definition.ID, verified.Gate, verified.Run)

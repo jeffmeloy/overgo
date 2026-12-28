@@ -79,7 +79,7 @@ func publishEncoderCapture(ctx context.Context, repository artifact.Repository, 
 	if err := capture.validate(election); err != nil {
 		return artifact.ID{}, err
 	}
-	golden, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-encoder-golden/v1"), capture)
+	golden, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-encoder-golden/v1"}, capture)
 	if err != nil {
 		return artifact.ID{}, err
 	}
@@ -292,7 +292,7 @@ func publishTensorCapture(ctx context.Context, repository artifact.Repository, g
 	if count != tensorCount {
 		return artifact.ID{}, errors.New("audio capture: tensor count differs")
 	}
-	script, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-oracle-capture-source/v1"), struct{ SHA256, Source string }{sourceSHA, string(source)})
+	script, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-oracle-capture-source/v1"}, struct{ SHA256, Source string }{sourceSHA, string(source)})
 	if err != nil {
 		return artifact.ID{}, err
 	}

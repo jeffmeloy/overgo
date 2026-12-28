@@ -159,7 +159,7 @@ func (f *audioMeasurementFixture) measure(t *testing.T) audioMeasuredProcess {
 	}
 	// The outer measurement includes process startup, source I/O, cold load,
 	// warmup, timed inference, scoring and publication. It is not inference RSS.
-	receipt := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-process-measurement/v1"), struct {
+	receipt := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-process-measurement/v1"}, struct {
 		Report        artifact.ID `json:"report"`
 		WallNS        uint64      `json:"wall_ns"`
 		PeakHostBytes uint64      `json:"peak_host_bytes"`

@@ -275,7 +275,7 @@ func tokenizerComponent(t *testing.T, manifest artifact.Manifest) artifact.ID {
 
 func transcriptionEvidence(t *testing.T, name string) artifact.Content {
 	t.Helper()
-	content := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/test-transcription-environment/v1"), map[string]string{"name": name}))(t)
+	content := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/test-transcription-environment/v1"}, map[string]string{"name": name}))(t)
 	return content
 }
 

@@ -135,7 +135,7 @@ func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, r
 	envContent := testcheck.Must(env.Content())(t)
 
 	request := func(prompt string) artifact.Content {
-		return testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.video-input.v1"), map[string]string{"prompt": prompt}))(t)
+		return testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.video-input.v1"}, map[string]string{"prompt": prompt}))(t)
 	}
 	first, second := request("clip one"), request("clip two")
 	runA := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, []artifact.ID{first.Descriptor.ID}, []artifact.ID{clipAID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_000_000_000, nil))(t)

@@ -86,7 +86,7 @@ func TestWorkbenchEvidenceProcess(t *testing.T) {
 		}
 		task := testutil.ArtifactID(t, artifact.KindRecipe, "workbench gate invocation")
 		source := testutil.ArtifactID(t, artifact.KindEvidence, message.Key)
-		content := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "test/workbench-evidence/v1"), map[string]any{"task": task.String(), "source": source.String(), "scope": "complete:workbench"}))(t)
+		content := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "test/workbench-evidence/v1"}, map[string]any{"task": task.String(), "source": source.String(), "scope": "complete:workbench"}))(t)
 		obligationID := content.Descriptor.ID
 		head := testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "gate/obligation/" + obligationID.String(), Artifacts: []artifact.Descriptor{{ID: task}, {ID: source}}, Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(obligationID, task, source)}))(t)
 		_, sequence := store.Head()

@@ -11,11 +11,6 @@ import (
 
 const JSONMediaType = "application/json"
 
-// JSONContract returns one typed JSON artifact schema.
-func JSONContract(kind Kind, schema string) DocumentContract {
-	return DocumentContract{Kind: kind, MediaType: JSONMediaType, Schema: schema}
-}
-
 // JSONContent encodes a bounded content-addressed JSON document.
 func JSONContent(contract DocumentContract, value any) (Content, error) {
 	payload, err := json.Marshal(value)

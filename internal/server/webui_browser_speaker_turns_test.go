@@ -79,7 +79,7 @@ func TestWebUIBrowserStudioSpeakerTurns(t *testing.T) {
 	settle(`!!findTurn("Hold · 0.000 s – 0.250 s")`)
 	source := recipecontract.AudioReference{Audio: mix, Profile: testutil.ArtifactID(t, artifact.KindProfile, "format")}
 	publish := func(schema string, result any) {
-		c := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, schema), result))(t)
+		c := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: schema}, result))(t)
 		batch := testcheck.Must(artifact.NewDocumentBatch("podcast/"+c.Descriptor.ID.String(), []artifact.Content{c}, artifact.DependencyLineage(c.Descriptor.ID, mix), nil))(t)
 		testcheck.Must(artifact.Publish(ctx, h.config.Repository, batch))(t)
 	}

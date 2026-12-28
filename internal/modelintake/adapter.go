@@ -314,7 +314,7 @@ func (profile adapterProfile) prepare(ctx context.Context, directory string, tar
 	if err != nil {
 		return adapterCandidate{}, err
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/state-adapter/v1"), profile)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/state-adapter/v1"}, profile)
 	if err != nil {
 		return adapterCandidate{}, err
 	}

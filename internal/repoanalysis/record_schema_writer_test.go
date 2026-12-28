@@ -637,9 +637,7 @@ type DocumentCodec[T any] struct {
 	ContractFor func(T) DocumentContract
 }
 
-func JSONContract(kind int, schema string) DocumentContract {
-	return DocumentContract{Kind: kind, MediaType: "application/json", Schema: schema}
-}
+const JSONMediaType = "application/json"
 
 func JSONDocumentCodec[T any](name string, kind int, schema string) DocumentCodec[T] {
 	return DocumentCodec[T]{Contract: DocumentContract{Kind: kind, Schema: schema}}
@@ -674,16 +672,16 @@ func TestEveryProcessRecordSchemaHasAProductionWriter(t *testing.T) {
 		}, []string{"internal/lib/lib.go overgo/held/v1"}},
 		{"a writer called on a contract, or on the contract of a codec, writes its schema, and a reader writes nothing", map[string]string{
 			"internal/lib/lib.go": lib + "var paged = artifact.DocumentContract{Kind: 1, Schema: \"overgo/paged/v1\"}\n\n" +
-				"var kept = artifact.DocumentCodec[int]{Contract: artifact.JSONContract(1, \"overgo/kept/v1\")}\n\nvar read = artifact.JSONContract(1, \"overgo/read/v1\")\n\n" +
+				"var kept = artifact.DocumentCodec[int]{Contract: artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/kept/v1\"}}\n\nvar read = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/read/v1\"}\n\n" +
 				"func Use() {\n\tpaged.ContentJSON(1, 2)\n\tkept.Contract.OwnedContentBytes(nil)\n\tread.ValidateContent(nil, 1)\n\tread.Identify(nil)\n}\n",
 		}, []string{"internal/lib/lib.go overgo/read/v1"}},
 		{"a schema passes by name from a constant of another package into a contract written in place", map[string]string{
 			"cmd/tool/main.go": "package main\n\nimport (\n\t\"overgo/internal/artifact\"\n\t\"overgo/internal/lib\"\n)\n\n" +
-				"func main() { artifact.JSONContent(artifact.JSONContract(1, lib.SentSchema), lib.Use()) }\n",
-			"internal/lib/lib.go": lib + "const SentSchema, HeldSchema = \"overgo/sent/v1\", \"overgo/held/v1\"\n\nfunc Use() artifact.DocumentContract { return artifact.JSONContract(1, HeldSchema) }\n",
+				"func main() { artifact.JSONContent(artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: lib.SentSchema}, lib.Use()) }\n",
+			"internal/lib/lib.go": lib + "const SentSchema, HeldSchema = \"overgo/sent/v1\", \"overgo/held/v1\"\n\nfunc Use() artifact.DocumentContract { return artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: HeldSchema} }\n",
 		}, []string{"internal/lib/lib.go overgo/held/v1"}},
 		{"an argument is followed into the function it is passed to, one call at a time", map[string]string{
-			"internal/lib/lib.go": lib + "var sent = artifact.JSONContract(1, \"overgo/sent/v1\")\n\nvar checked = artifact.JSONContract(1, \"overgo/checked/v1\")\n\n" +
+			"internal/lib/lib.go": lib + "var sent = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/sent/v1\"}\n\nvar checked = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/checked/v1\"}\n\n" +
 				"func publish(contract artifact.DocumentContract, value any) { artifact.JSONContent(contract, value) }\n\n" +
 				"func check(contract artifact.DocumentContract) { contract.ValidateContent(nil, 1) }\n\n" +
 				"func Use() {\n\tpublish(sent, 1)\n\tcheck(checked)\n}\n\nfunc Spare() { publish(checked, 1) }\n",
@@ -695,12 +693,12 @@ func TestEveryProcessRecordSchemaHasAProductionWriter(t *testing.T) {
 				"func Use() {\n\tcodec, err := codecFor(2)\n\t_ = err\n\tcodec.New(1)\n\trestCodec.Require(1)\n}\n",
 		}, []string{"internal/lib/lib.go overgo/rest/v1"}},
 		{"a method called carries what the methods of its name return", map[string]string{
-			"internal/lib/lib.go": lib + "var pageContract = artifact.JSONContract(1, \"overgo/page/v1\")\n\nvar leafContract = artifact.JSONContract(1, \"overgo/leaf/v1\")\n\n" +
+			"internal/lib/lib.go": lib + "var pageContract = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/page/v1\"}\n\nvar leafContract = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/leaf/v1\"}\n\n" +
 				"type page struct{}\n\nfunc (page) contract() artifact.DocumentContract { return pageContract }\n\nfunc (page) other() artifact.DocumentContract { return leafContract }\n\n" +
 				"func Use(p page) { p.contract().ContentBytes(nil) }\n",
 		}, []string{"internal/lib/lib.go overgo/leaf/v1"}},
 		{"a schema that reaches no contract and no descriptor is no record's", map[string]string{
-			"internal/lib/lib.go": lib + "type reply struct{ Schema string }\n\nvar lost = artifact.JSONContract(1, \"overgo/lost/v1\")\n\n" +
+			"internal/lib/lib.go": lib + "type reply struct{ Schema string }\n\nvar lost = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/lost/v1\"}\n\n" +
 				"func Use(schema string) (reply, []byte, bool) {\n\treturn reply{Schema: \"overgo/reply/v1\"}, []byte(\"overgo/seed/v1\"), schema == \"overgo/seen/v1\" && lost.Schema != schema\n}\n",
 		}, []string{"internal/lib/lib.go overgo/lost/v1"}},
 		{"a descriptor written with a schema binds it and writes it", map[string]string{
@@ -713,15 +711,15 @@ func TestEveryProcessRecordSchemaHasAProductionWriter(t *testing.T) {
 				"func Use() {\n\tcodec := nowCodec\n\tcodec.New(1)\n\tearlier := earlierCodec\n\tearlier.Require(1)\n}\n",
 		}, []string{"internal/lib/lib.go overgo/now/v1"}},
 		{"a contract that goes where the reading cannot follow counts as written, and its schema's string that goes there does not", map[string]string{
-			"internal/lib/lib.go": lib + "type job struct{ contract artifact.DocumentContract }\n\nvar queued = artifact.JSONContract(1, \"overgo/queued/v1\")\n\n" +
-				"var handed = artifact.JSONContract(1, \"overgo/handed/v1\")\n\nvar parked = artifact.JSONContract(1, \"overgo/parked/v1\")\n\nvar named = artifact.JSONContract(1, \"overgo/named/v1\")\n\n" +
+			"internal/lib/lib.go": lib + "type job struct{ contract artifact.DocumentContract }\n\nvar queued = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/queued/v1\"}\n\n" +
+				"var handed = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/handed/v1\"}\n\nvar parked = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/parked/v1\"}\n\nvar named = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/named/v1\"}\n\n" +
 				"func Use(run func(artifact.DocumentContract), report func(string)) job {\n\trun(handed)\n\treport(named.Schema)\n\treturn job{contract: queued}\n}\n\n" +
 				"func Spare() job { return job{contract: parked} }\n",
 		}, []string{"internal/lib/lib.go overgo/named/v1", "internal/lib/lib.go overgo/parked/v1"}},
 		{"a writer in a test-support package is no production writer, and a schema only test support names is not production's", map[string]string{
-			"internal/lib/lib.go": lib + "var Probe = artifact.JSONContract(1, \"overgo/probe/v1\")\n\nfunc Use() {}\n",
+			"internal/lib/lib.go": lib + "var Probe = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/probe/v1\"}\n\nfunc Use() {}\n",
 			"internal/libtest/libtest.go": "package libtest\n\nimport (\n\t\"overgo/internal/artifact\"\n\t\"overgo/internal/lib\"\n)\n\n" +
-				"var fake = artifact.JSONContract(1, \"overgo/fake/v1\")\n\nfunc Fixture() {\n\tlib.Probe.ContentBytes(nil)\n\tfake.ContentBytes(nil)\n}\n",
+				"var fake = artifact.DocumentContract{Kind: 1, MediaType: artifact.JSONMediaType, Schema: \"overgo/fake/v1\"}\n\nfunc Fixture() {\n\tlib.Probe.ContentBytes(nil)\n\tfake.ContentBytes(nil)\n}\n",
 			"internal/other/other_test.go": "package other\n\nimport \"overgo/internal/libtest\"\n\nfunc TestOther(t *testing.T) { libtest.Fixture() }\n",
 		}, []string{"internal/lib/lib.go overgo/probe/v1"}},
 		{"a value made at its first use carries what its function returns, and handing the function to sync writes nothing", map[string]string{

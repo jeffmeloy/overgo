@@ -67,7 +67,7 @@ func TestImageVideoReportContract(t *testing.T) {
 	testcheck.NoError(t, png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 3))))
 	outputID := testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, buffer.Bytes()))(t)
 	output := testcheck.Must((artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: "image/png", Schema: "overgo.report-fixture-image.v1"}).Content(outputID, buffer.Bytes()))(t)
-	input := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.report-fixture-input.v1"), map[string]any{"seed": 1}))(t)
+	input := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.report-fixture-input.v1"}, map[string]any{"seed": 1}))(t)
 	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{Key: "report/media", Contents: []artifact.Content{input, output}}); err != nil {
 		t.Fatal(err)
 	}

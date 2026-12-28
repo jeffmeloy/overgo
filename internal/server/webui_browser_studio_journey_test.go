@@ -77,7 +77,7 @@ func TestWebUIBrowserStudioCrossMediaProject(t *testing.T) {
 			}
 			return made, true
 		}
-		req := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.image-input.v1"), input))(t)
+		req := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.image-input.v1"}, input))(t)
 		run := testcheck.Must(runrecord.NewRunWithRequest(c.Recipe, runrecord.OutcomeSucceeded, []artifact.ID{source, req.Descriptor.ID}, req.Descriptor.ID, []artifact.ID{variation}, ""))(t)
 		batch := testcheck.Must(run.Batch("journey/image"))(t)
 		batch.Contents = append(batch.Contents, req)

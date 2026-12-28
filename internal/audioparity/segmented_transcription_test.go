@@ -229,9 +229,9 @@ func (f *segmentedFixture) evaluate(t *testing.T, expected recipecontract.Transc
 		Origin dataset.AudioPayloadOrigin `json:"origin"`
 		Audio  artifact.ID                `json:"audio"`
 	}{f.origin, expected.Source.Audio}
-	data, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDataset, "overgo/audio-selected-corpus/v1"), selection)
+	data, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDataset, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-selected-corpus/v1"}, selection)
 	testcheck.NoError(t, err)
-	split, err := artifact.JSONContent(artifact.JSONContract(artifact.KindDatasetShard, "overgo/audio-selected-split/v1"), selection)
+	split, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindDatasetShard, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-selected-split/v1"}, selection)
 	testcheck.NoError(t, err)
 	f.commit(t, artifact.Batch{Key: "segmented/evaluation-data", Contents: []artifact.Content{data, split}, Lineage: append(artifact.DependencyLineage(data.Descriptor.ID, f.origin.Container), artifact.DependencyLineage(split.Descriptor.ID, data.Descriptor.ID)...)}, nil)
 	compiled, err := evaluation.CompileTranscription(evaluation.TranscriptionSuite{

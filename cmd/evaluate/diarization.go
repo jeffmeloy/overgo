@@ -131,7 +131,7 @@ func evaluateDiarizationManifest(ctx context.Context, repository, path string) e
 				if err != nil {
 					return result, parents, err
 				}
-				content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/speaker-attributed-words/v1"), struct {
+				content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/speaker-attributed-words/v1"}, struct {
 					Alignment artifact.ID                     `json:"alignment"`
 					Turns     artifact.ID                     `json:"turns"`
 					Activity  artifact.ID                     `json:"activity,omitzero"`

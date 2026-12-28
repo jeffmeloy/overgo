@@ -206,7 +206,7 @@ func TestAdapterCandidateBindsItsBase(t *testing.T) {
 			t.Fatal(err)
 		}
 		profileID, _ := def.PrimaryDependency(recipe.DependencyProfile)
-		profile := testcheck.Must(artifact.RequireJSON[adapterProfile](ctx, store, artifact.JSONContract(artifact.KindProfile, "overgo/state-adapter/v1"), profileID))(t)
+		profile := testcheck.Must(artifact.RequireJSON[adapterProfile](ctx, store, artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/state-adapter/v1"}, profileID))(t)
 		found = append(found, profile.Release)
 		want := fixture.Releases[profile.Release]
 		manifest, present, err := store.Manifest(ctx, adapter)

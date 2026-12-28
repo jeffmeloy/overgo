@@ -90,7 +90,7 @@ func inspectAudio(ctx context.Context, flags *flag.FlagSet, args []string, outpu
 		if err != nil {
 			return err
 		}
-		frontendContent, err = artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-frontend-config/v1"), config)
+		frontendContent, err = artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-frontend-config/v1"}, config)
 		if err != nil {
 			return err
 		}

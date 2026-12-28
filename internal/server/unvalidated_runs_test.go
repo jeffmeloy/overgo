@@ -29,7 +29,7 @@ func TestAnUnvalidatedModelRunsWithItsStateShown(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(location, []byte("oscillator-weights"), 0o600))
 	model, candidate := candidateModelAt(t, store, location, oscillatorImageDefinition)
 	var executed modelrecipe.CapabilityEvidenceSelection
-	requestContract := artifact.JSONContract(artifact.KindFile, "overgo.test-unvalidated-input.v1")
+	requestContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-unvalidated-input.v1"}
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskImageGen: {
 		Execute: func(_ context.Context, _ artifact.Repository, _ string, execution modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 			executed = execution

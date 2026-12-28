@@ -52,7 +52,7 @@ func (p SpeechLatentProfile) Content() (artifact.Content, error) {
 		p.Width <= 0 || p.MaximumFrames <= 0 || p.MaximumTextBytes <= 0 || p.MaximumEncodedBytes <= 0 {
 		return artifact.Content{}, errors.New("speech latent data: exact producer, normalization, conditioning, noise and positive bounds required")
 	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/speech-normalized-latents/v1"), p)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/speech-normalized-latents/v1"}, p)
 }
 
 // SpeechLatentProcessor validates source provenance and emits one text/normalized-latent pair.

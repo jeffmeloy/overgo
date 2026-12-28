@@ -34,7 +34,7 @@ func TestSpeechRecovery(t *testing.T) {
 	seen := map[artifact.ID]bool{}
 	execute := func(request SynthesisRequest, stop bool) (Audio, artifact.ID) {
 		t.Helper()
-		content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-input.v1"), request)
+		content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.speech-input.v1"}, request)
 		testcheck.NoError(t, err)
 		key := capabilityruntime.RunKeyOf[*Synthesizer](definition, content)
 		operation, err := workflowruntime.ExecutionID(definition.ID, key)
@@ -146,7 +146,7 @@ func testSpeechRecoveryAfterGenerationCancellation(t *testing.T) {
 	program, err := modelrecipe.CompileCapability(definition)
 	testcheck.NoError(t, err)
 	request := SynthesisRequest{Text: "Green always green.", Voice: "alba", MaxFrames: 2, Seed: 7}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-input.v1"), request)
+	content, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.speech-input.v1"}, request)
 	testcheck.NoError(t, err)
 	key := capabilityruntime.RunKeyOf[*Synthesizer](definition, content)
 	operation, err := workflowruntime.ExecutionID(definition.ID, key)

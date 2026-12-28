@@ -95,7 +95,7 @@ func (p Ref2VAProfile) Content() (artifact.Content, error) {
 	if err := p.checkClip([2]image.Point{{X: p.Width, Y: p.Height}, {X: p.RefineWidth, Y: p.RefineHeight}}, p.Frames, false); err != nil {
 		return artifact.Content{}, err
 	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo.ref2va-profile.v1"), p)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo.ref2va-profile.v1"}, p)
 }
 
 // Ref2VAFiles names what a shot reads under its fileset's root beside the two decoders (FL2VAVideoPath,

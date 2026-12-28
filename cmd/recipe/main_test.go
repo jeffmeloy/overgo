@@ -231,7 +231,7 @@ func TestModelFactsFollowTheModel(t *testing.T) {
 		file := testcheck.Must(gguf.Open(step.path))(t)
 		inventory, err := modelartifact.FromGGUFContext(t.Context(), file, artifact.KindModel)
 		testcheck.NoError(t, errors.Join(err, file.Close()))
-		fact := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/fixture-derived-fact/v1"), struct{ Derived string }{step.derived}))(t)
+		fact := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/fixture-derived-fact/v1"}, struct{ Derived string }{step.derived}))(t)
 		group := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 			Role: artifact.ComponentWeights, Name: "group/weights", Artifact: inventory.Components[0].ID,
 		}}))(t)
@@ -554,7 +554,7 @@ func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 			},
 			func(runtime *workflowruntime.Runtime, modelID artifact.ID, _ int) error {
 				return workflowruntime.RegisterJSONStage[[]float32, []float32](
-					runtime, modelrecipe.ModuleForecastSeries, modelID, artifact.JSONContract(artifact.KindOutput, "overgo.fixture-forecast.v1"),
+					runtime, modelrecipe.ModuleForecastSeries, modelID, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.fixture-forecast.v1"},
 					func(series []float32) ([]float32, error) {
 						runs.Add(1)
 						return series, terminal
@@ -584,7 +584,7 @@ func TestCapabilityMeasurementRunsTheModel(t *testing.T) {
 	}
 	store := overgodbtest.Create(t, directory)
 	input := measuredContent(t, "overgo.forecast-input.v1", request)
-	output := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo.fixture-forecast.v1"), []float32{1, 2, 3}))(t)
+	output := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.fixture-forecast.v1"}, []float32{1, 2, 3}))(t)
 	for _, attempt := range attempts {
 		run, err := runrecord.RequireExactRun(t.Context(), store, attempt.Run)
 		if err != nil || run.Recipe != attempt.Recipe || run.Outcome != runrecord.OutcomeSucceeded || !slices.Contains(run.Inputs, input.Descriptor.ID) || !slices.Equal(run.Outputs, []artifact.ID{output.Descriptor.ID}) {
@@ -661,7 +661,7 @@ func TestCapabilityMeasurementRecordsDecodeAndOutputTokens(t *testing.T) {
 		},
 		func(runtime *workflowruntime.Runtime, modelID artifact.ID, model *decodingModel) error {
 			return workflowruntime.RegisterJSONPipeline(
-				runtime, modelID, artifact.JSONContract(artifact.KindFile, "overgo.fixture-seq2seq-text.v1"),
+				runtime, modelID, artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.fixture-seq2seq-text.v1"},
 				modelrecipe.ModuleSeq2SeqEncode, func(request textgeneration.Request) (int, error) {
 					timed()
 					return request.MaxTokens, nil
@@ -712,7 +712,7 @@ func TestCapabilityMeasurementRecordsDecodeAndOutputTokens(t *testing.T) {
 // request when the schema is a request's.
 func measuredContent(t *testing.T, schema, body string) artifact.Content {
 	t.Helper()
-	content := testcheck.Must(artifact.JSONContract(artifact.KindFile, schema).ContentBytes([]byte(body)))(t)
+	content := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: schema}.ContentBytes([]byte(body)))(t)
 	return content
 }
 

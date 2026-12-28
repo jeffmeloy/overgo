@@ -26,14 +26,14 @@ func TestWebUIBrowserGalleryUsesRecordedRequest(t *testing.T) {
 			store := handler.config.Repository
 			picture := testcheck.Must(mediacapability.OutputContent(tinyPNG(t)))(t)
 			request := func(prompt string) artifact.Content {
-				return testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.image-input.v1"), map[string]string{"prompt": prompt}))(t)
+				return testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.image-input.v1"}, map[string]string{"prompt": prompt}))(t)
 			}
 			first, actual := request("forest"), request("harbour")
 			if first.Descriptor.ID.String() > actual.Descriptor.ID.String() {
 				first, actual = actual, first
 			}
 			if name == "digest" {
-				actual = testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.image-input-digest.v1"), map[string]any{
+				actual = testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.image-input-digest.v1"}, map[string]any{
 					"request_sha256": actual.Descriptor.ID, "request_bytes": 2000000, "abbreviated": "excerpt",
 				}))(t)
 			}

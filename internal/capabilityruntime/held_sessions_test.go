@@ -80,7 +80,7 @@ func TestASessionAboutToLoadReleasesTheIdleOnes(t *testing.T) {
 		func(context.Context, countedModel, scalarRequest) error { return nil },
 		func(runtime *workflowruntime.Runtime, bound artifact.ID, _ countedModel) error {
 			return workflowruntime.RegisterJSONStage[scalarRequest, int](
-				runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.concurrent-scalar-output.v1"),
+				runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.concurrent-scalar-output.v1"},
 				func(request scalarRequest) (int, error) { return request.Value, nil },
 			)
 		},

@@ -252,7 +252,7 @@ func TestGenerationWorkspaceListsAndRunsStoreActivations(t *testing.T) {
 	var executedPath, executedInput string
 	// The executor records the request it decoded, as the runtime does, and
 	// the envelope carries it out for the run to cite.
-	requestContract := artifact.JSONContract(artifact.KindFile, "overgo.test-image-gen-input.v1")
+	requestContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-image-gen-input.v1"}
 	catalog := map[recipe.Task]mediacapability.Capability{recipe.TaskImageGen: {
 		Execute: func(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
 			executedPath, executedInput = path, raw
@@ -306,7 +306,7 @@ func TestGenerationWorkspaceListsAndRunsStoreActivations(t *testing.T) {
 	}
 	// A submission's sources (a prompt enhancement the page accepted) are
 	// the run's inputs beside the request, so the original stays its source.
-	enhancement := testcheck.Must(artifact.JSONContract(artifact.KindFile, promptEnhancementSchema).ContentBytes([]byte(`{"original":"a square","enhanced":"a red square"}`)))(t)
+	enhancement := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: promptEnhancementSchema}.ContentBytes([]byte(`{"original":"a square","enhanced":"a red square"}`)))(t)
 	if _, err := artifact.CommitBatch(ctx, store, artifact.Batch{Key: "fixture/generation/enhancement", Contents: []artifact.Content{enhancement}}); err != nil {
 		t.Fatal(err)
 	}

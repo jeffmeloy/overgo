@@ -34,7 +34,7 @@ func (f *audioMeasurementFixture) compareRepeats(t *testing.T, baseline audioMea
 		if !strings.Contains(err.Error(), "regresses metric") {
 			t.Fatal(err)
 		}
-		content, contentErr := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-resource-refusal/v1"), struct {
+		content, contentErr := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-resource-refusal/v1"}, struct {
 			Baseline, Repeat, Candidate artifact.ID
 			Reason                      string
 		}{baseline.Report.ID, repeat.Report.ID, candidate.Report.ID, err.Error()})

@@ -62,7 +62,7 @@ func TestModelSessionDirectorConcurrentKeys(t *testing.T) {
 		func(runtime *workflowruntime.Runtime, bound artifact.ID, model *concurrentScalarModel) error {
 			return workflowruntime.RegisterJSONStage[scalarRequest, int](
 				runtime, scalarModule, bound,
-				artifact.JSONContract(artifact.KindOutput, "test.concurrent-scalar-output.v1"),
+				artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.concurrent-scalar-output.v1"},
 				func(request scalarRequest) (int, error) {
 					model.entered <- struct{}{}
 					<-model.release
@@ -158,7 +158,7 @@ func TestJSONScalarExecutesIdentityBoundProgram(t *testing.T) {
 		func(runtime *workflowruntime.Runtime, bound artifact.ID, model int) error {
 			return workflowruntime.RegisterJSONStage[scalarRequest, int](
 				runtime, scalarModule, bound,
-				artifact.JSONContract(artifact.KindOutput, "test.scalar-output.v1"),
+				artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.scalar-output.v1"},
 				func(request scalarRequest) (int, error) { return request.Value + model, nil },
 			)
 		},
@@ -214,7 +214,7 @@ func TestTerminalMeasurementRetainsPublishedRun(t *testing.T) {
 				defer cancel()
 				bind := func(runtime *workflowruntime.Runtime, bound artifact.ID, _ *terminalScalarModel) error {
 					return workflowruntime.RegisterJSONStage[scalarRequest, int](runtime, scalarModule, bound,
-						artifact.JSONContract(artifact.KindOutput, "test.terminal-output.v1"),
+						artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.terminal-output.v1"},
 						func(input scalarRequest) (int, error) {
 							if errors.Is(test.executeErr, context.Canceled) {
 								cancel()
@@ -274,7 +274,7 @@ func TestMeasurementCarriesTheLoadWall(t *testing.T) {
 	}
 	bind := func(runtime *workflowruntime.Runtime, bound artifact.ID, model int) error {
 		return workflowruntime.RegisterJSONStage[scalarRequest, int](
-			runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.loaded-output.v1"),
+			runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.loaded-output.v1"},
 			func(request scalarRequest) (int, error) { return request.Value + model, nil },
 		)
 	}
@@ -318,7 +318,7 @@ func TestFreshRunExecutesWhatAnIdenticalRequestStored(t *testing.T) {
 			var runs atomic.Int32
 			bind := func(runtime *workflowruntime.Runtime, bound artifact.ID, model int) error {
 				return workflowruntime.RegisterJSONStage[scalarRequest, int](
-					runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.fresh-output.v1"),
+					runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.fresh-output.v1"},
 					func(request scalarRequest) (int, error) {
 						runs.Add(1)
 						return request.Value + model, nil
@@ -335,7 +335,7 @@ func TestFreshRunExecutesWhatAnIdenticalRequestStored(t *testing.T) {
 			}
 			store, _, program := capabilityFixture(t, "fresh-"+name)
 			execution := modelrecipetest.CandidateExecution(t, store, program)
-			output := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "test.fresh-output.v1"), 5))(t)
+			output := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.fresh-output.v1"}, 5))(t)
 			var own artifact.ID
 			var fresh context.Context
 			for index, step := range []struct {
@@ -396,7 +396,7 @@ func TestMeasurementCarriesTheDecodeOfATokenRuntime(t *testing.T) {
 	validate := func(scalarRequest) error { return nil }
 	stage := func(runtime *workflowruntime.Runtime, bound artifact.ID, decoded *uint64) error {
 		return workflowruntime.RegisterJSONStage[scalarRequest, int](
-			runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.decoded-output.v1"),
+			runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.decoded-output.v1"},
 			func(request scalarRequest) (int, error) {
 				// The node takes a span the clock can time.
 				started, err := processmeasure.Counter()
@@ -520,7 +520,7 @@ func TestComponentSessionDirectorFollowsCompiledLifetimes(t *testing.T) {
 		func(runtime *workflowruntime.Runtime, bound artifact.ID, model *cachedScalarModel) error {
 			return workflowruntime.RegisterJSONStage[scalarRequest, int](
 				runtime, scalarModule, bound,
-				artifact.JSONContract(artifact.KindOutput, "test.cached-scalar-output.v1"),
+				artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.cached-scalar-output.v1"},
 				func(request scalarRequest) (int, error) { return request.Value + model.bias, nil },
 			)
 		},
@@ -646,15 +646,15 @@ func TestVideoProductionActivation(t *testing.T) {
 					model.runs++
 					return condition + source, err
 				}, func(value int) (artifact.Content, error) {
-					return artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "test.video-output.v1"), value)
+					return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.video-output.v1"}, value)
 				})
 		},
 		func(request mappedVideoRequest) (map[recipe.PortName]MappedInput, error) {
-			condition, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "test.video-condition.v1"), request.Condition)
+			condition, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "test.video-condition.v1"}, request.Condition)
 			if err != nil {
 				return nil, err
 			}
-			source, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "test.video-source.v1"), request.Source)
+			source, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "test.video-source.v1"}, request.Source)
 			return map[recipe.PortName]MappedInput{
 				"condition": {Value: request.Condition, Content: condition},
 				"source":    {Value: request.Source, Content: source},

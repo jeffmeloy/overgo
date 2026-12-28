@@ -18,7 +18,6 @@ import (
 const artifactImportPath = "overgo/internal/artifact"
 
 var documentContractFields = [...]string{"Kind", "MediaType", "Schema"}
-var jsonContractFields = [...]string{"Kind", "Schema"}
 
 // DocumentDeclaration binds one static contract to source authority.
 type DocumentDeclaration struct {
@@ -209,13 +208,6 @@ func staticContract(expression ast.Expr, source contractSource, constants map[st
 			}
 			contract, err := contractValues(value.Args[1], value.Args[2], value.Args[3], source, constants)
 			return contract, label, true, err
-		case owner == artifactImportPath && name == "JSONContract":
-			if len(value.Args) != len(jsonContractFields) {
-				return artifact.DocumentContract{}, "", true, errors.New("invalid JSON contract")
-			}
-			contract, err := contractValues(value.Args[0], nil, value.Args[1], source, constants)
-			contract.MediaType = artifact.JSONMediaType
-			return contract, "", true, err
 		}
 	case *ast.CompositeLit:
 		owner, name := selectedType(value.Type, source.aliases)

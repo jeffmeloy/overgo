@@ -20,9 +20,9 @@ func TestRunRequestSkipsPromptEnhancementInSamples(t *testing.T) {
 	ctx := t.Context()
 	store := overgodbtest.Open(t, t.TempDir())
 	recipeID := testutil.ArtifactID(t, artifact.KindRecipe, "sample-request-recipe")
-	outputContent := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo.test-out.v1"), map[string]string{"ok": "1"}))(t)
-	enhancementContent := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, runrecord.PromptEnhancementSchema), map[string]string{"enhanced_only": "ignore me"}))(t)
-	requestContent := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.test-req.v1"), map[string]string{"prompt": "draw a lantern"}))(t)
+	outputContent := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.test-out.v1"}, map[string]string{"ok": "1"}))(t)
+	enhancementContent := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: runrecord.PromptEnhancementSchema}, map[string]string{"enhanced_only": "ignore me"}))(t)
+	requestContent := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.test-req.v1"}, map[string]string{"prompt": "draw a lantern"}))(t)
 	batch := testcheck.Must(artifact.NewDocumentBatch("sample-request-seed", []artifact.Content{outputContent, enhancementContent, requestContent}, nil, nil))(t)
 	testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
 

@@ -335,9 +335,10 @@ func RegisterRuntime(runtime *workflowruntime.Runtime, modelID artifact.ID, synt
 	}
 	// Persist the expensive stage through the existing receipt owner so recovery
 	// can decode or replay a completed segment without generating it again.
+	latentsContract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.speech-latents.v1"}
 	if err := workflowruntime.RegisterContextStage(runtime, modelrecipe.ModuleSpeechGenerate, modelID,
 		synthesizer.generate, func(latents LatentBatch) (artifact.Content, error) {
-			return artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.speech-latents.v1"), latents)
+			return artifact.JSONContent(latentsContract, latents)
 		}); err != nil {
 		return err
 	}

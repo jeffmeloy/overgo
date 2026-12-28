@@ -51,7 +51,7 @@ func previewTrainingData(ctx context.Context, repository artifact.Repository, pa
 	if err != nil {
 		return err
 	}
-	profile, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), request.Policy)
+	profile, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-text-processor/v1"}, request.Policy)
 	if err != nil {
 		return err
 	}

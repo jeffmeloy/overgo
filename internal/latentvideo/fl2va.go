@@ -41,5 +41,5 @@ func (p FL2VAProfile) Content() (artifact.Content, error) {
 	if err := p.CheckClip(p.Width, p.Height, p.Frames, p.FPS); err != nil {
 		return artifact.Content{}, err
 	}
-	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo.fl2va-profile.v1"), p)
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo.fl2va-profile.v1"}, p)
 }

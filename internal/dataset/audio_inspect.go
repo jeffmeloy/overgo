@@ -141,7 +141,7 @@ func InspectAudio(ctx context.Context, repository artifact.Repository, data []by
 	if status == recipecontract.AudioDecodeComplete {
 		profile.DecodedSHA256 = media.SamplesSHA256(audio.Samples)
 	}
-	formatContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, audioDecodeProfileSchema), profile)
+	formatContent, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: audioDecodeProfileSchema}, profile)
 	if err != nil {
 		return AudioInspection{}, err
 	}

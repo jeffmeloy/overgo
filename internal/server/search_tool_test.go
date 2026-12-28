@@ -155,7 +155,7 @@ func TestSearchToolReturnsAuthorizedLocators(t *testing.T) {
 		t.Fatal("replacement reused the old index")
 	}
 	activateAgentFromAPI(t, f.handler, publishAgentFromAPI(t, f, p.Corpus))
-	source := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "test/catalog/v1"), "standard"))(t)
+	source := testcheck.Must(artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "test/catalog/v1"}, "standard"))(t)
 	standard := testcheck.Must(agenttool.StandardManuals())(t)
 	staged := testcheck.Must(agenttool.StageManualCandidates(ctx, writer, source, standard))(t)
 	verification, _, err := agenttool.PublishCandidateVerification(ctx, writer, staged.CandidateID, agenttool.NewExecutor())

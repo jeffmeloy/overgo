@@ -244,8 +244,8 @@ func (s Sample) Inventory(ctx context.Context, store *overgodb.Store) (Inventory
 		spent[s.families.byItem[id]] = true
 	}
 	// An interrupted render may have stored the request but no questions.
-	input := artifact.JSONContract(artifact.KindFile, "overgo.image-gen-input.v1")
-	contracts := []artifact.DocumentContract{input, artifact.JSONContract(artifact.KindProfile, weightPanelSchema), artifact.JSONContract(artifact.KindEvidence, weightAuditSchema)}
+	input := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo.image-gen-input.v1"}
+	contracts := []artifact.DocumentContract{input, artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: weightPanelSchema}, artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: weightAuditSchema}}
 	_, err = store.VisitDocuments(ctx, overgodb.DocumentQuery{Contracts: contracts, Order: overgodb.DocumentOldestFirst}, func(v overgodb.DocumentView) error {
 		var document struct {
 			Prompt    string                    `json:"prompt"`

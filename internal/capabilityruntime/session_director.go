@@ -1207,7 +1207,7 @@ func InputContent(schema string, value any) (artifact.Content, error) {
 	if len(payload) > inlineRequestBytes {
 		return digestContent(schema, payload)
 	}
-	return artifact.JSONContract(artifact.KindFile, schema).ContentBytes(payload)
+	return artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: schema}.ContentBytes(payload)
 }
 
 // inlineRequestBytes bounds the request document stored verbatim; a
@@ -1253,7 +1253,7 @@ func digestContent(schema string, full []byte) (artifact.Content, error) {
 		Abbreviated:   jsonabbrev.Value(document),
 	}
 	return artifact.JSONContent(
-		artifact.JSONContract(artifact.KindFile, strings.TrimSuffix(schema, schemaVersion)+digestMark+schemaVersion), body,
+		artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: strings.TrimSuffix(schema, schemaVersion) + digestMark + schemaVersion}, body,
 	)
 }
 

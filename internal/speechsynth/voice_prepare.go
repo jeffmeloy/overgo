@@ -121,7 +121,7 @@ func (s *Synthesizer) BindVoice(ctx context.Context, store artifact.Repository, 
 	alias := ""
 	id := request.PreparedVoice
 	if !id.Valid() {
-		key, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/voice-preparation-input/v1"), input)
+		key, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/voice-preparation-input/v1"}, input)
 		if err != nil {
 			return artifact.ID{}, err
 		}

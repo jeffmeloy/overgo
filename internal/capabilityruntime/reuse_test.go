@@ -65,7 +65,7 @@ func TestStoredResultIsReusedOnlyUnderItsOwnIdentity(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(preprocessor, []byte("vocabulary"), 0o644))
 	unreadable := false
 	executed, scored, gain := 0, 0, 2
-	contract := artifact.JSONContract(artifact.KindOutput, "test.reuse-output.v1")
+	contract := artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.reuse-output.v1"}
 	model := Reading(JSONScalar[scalarRequest, reusedModel, int](
 		"scalar", func(scalarRequest) error { return nil },
 		func(context.Context, artifact.Repository, string, recipe.Program, scalarRequest) (reusedModel, error) {

@@ -85,7 +85,7 @@ func TestFrozenUn0Modalities(t *testing.T) {
 		testcheck.NoError(t, RegisterRuntime(executor, inventory.Manifest.ID, model))
 		for index, tc := range group.cases {
 			t.Run(fmt.Sprintf("%s/%d", group.name, index+1), func(t *testing.T) {
-				input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo."+group.name+"-gen-input.v1"), tc.request)
+				input, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: artifact.JSONMediaType, Schema: "overgo." + group.name + "-gen-input.v1"}, tc.request)
 				testcheck.NoError(t, err)
 				if input.Descriptor.ID.String() != "file:sha256:"+tc.input {
 					t.Fatal("frozen input changed")

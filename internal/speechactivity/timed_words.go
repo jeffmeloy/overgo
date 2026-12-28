@@ -13,11 +13,11 @@ import (
 )
 
 func AlignmentContract() artifact.DocumentContract {
-	return artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1")
+	return artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}
 }
 
 func AlignmentRequestContract() artifact.DocumentContract {
-	return artifact.JSONContract(artifact.KindEvidence, "overgo/audio-alignment-request/v1")
+	return artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment-request/v1"}
 }
 
 // AlignmentRequest selects a half-open interval on the recording clock.
@@ -40,7 +40,7 @@ type WordTiming struct {
 }
 
 func TimedWordsContract() artifact.DocumentContract {
-	return artifact.JSONContract(artifact.KindOutput, "overgo/timed-words/v1")
+	return artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/timed-words/v1"}
 }
 
 type TimedWords struct {

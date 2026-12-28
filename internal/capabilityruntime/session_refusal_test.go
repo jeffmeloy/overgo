@@ -48,7 +48,7 @@ func TestTheDirectorRetiresOnlyARefusingSession(t *testing.T) {
 		},
 		func(runtime *workflowruntime.Runtime, bound artifact.ID, model *cachedScalarModel) error {
 			return workflowruntime.RegisterJSONStage[scalarRequest, int](
-				runtime, scalarModule, bound, artifact.JSONContract(artifact.KindOutput, "test.refusing-session-output.v1"),
+				runtime, scalarModule, bound, artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "test.refusing-session-output.v1"},
 				func(request scalarRequest) (int, error) { return request.Value + model.bias, nil },
 			)
 		},

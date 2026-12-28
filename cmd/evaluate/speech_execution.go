@@ -82,7 +82,7 @@ type speechObservation[S any] struct {
 // executeSpeechInputs records every attempted input, including failures before
 // a model run exists. Neither failed cases nor zero inputs can become a pass.
 func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind string, manifest any, definition artifact.ID, count int, attempt func(*speechrecognition.SpeechLease, int, recipecontract.SpeechRunBinding) (speechObservation[S], []artifact.ID, error)) error {
-	declaration, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/"+kind+"-evaluation-manifest/v1"), manifest)
+	declaration, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/" + kind + "-evaluation-manifest/v1"}, manifest)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind s
 			return err
 		}
 	}
-	report, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/"+kind+"-evaluation-report/v1"), results)
+	report, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/" + kind + "-evaluation-report/v1"}, results)
 	if err != nil {
 		return err
 	}

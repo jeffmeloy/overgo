@@ -255,7 +255,7 @@ func storedBookStudio(ctx context.Context, ref string) (report *bookReplay, err 
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	replay, err := artifact.RequireJSON[bookReplay](ctx, db, artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), id)
+	replay, err := artifact.RequireJSON[bookReplay](ctx, db, artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "bookstudio.replay.v1"}, id)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +270,7 @@ func storedBookStudio(ctx context.Context, ref string) (report *bookReplay, err 
 		id = edges[0].Parent
 		return artifact.RequireJSON[json.RawMessage](ctx, db, contract, id)
 	}
-	raw, err := parent(artifact.JSONContract(artifact.KindOutput, "bookstudio.golden_release.v1"), replay.ManifestSHA256)
+	raw, err := parent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "bookstudio.golden_release.v1"}, replay.ManifestSHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func storedBookStudio(ctx context.Context, ref string) (report *bookReplay, err 
 	}
 	for _, f := range manifest.Fixtures {
 		if f.ID == "screenplay:project" {
-			replay.project, err = parent(artifact.JSONContract(artifact.KindCheckpoint, "bookstudio.project_snapshot.v1"), f.SHA256)
+			replay.project, err = parent(artifact.DocumentContract{Kind: artifact.KindCheckpoint, MediaType: artifact.JSONMediaType, Schema: "bookstudio.project_snapshot.v1"}, f.SHA256)
 			if err != nil {
 				return nil, err
 			}
@@ -445,7 +445,7 @@ func (r *bookReplay) records() (artifact.Batch, error) {
 			return artifact.Batch{}, fmt.Errorf("%s: incomplete half-second audit", c.Fixture)
 		}
 	}
-	replay, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "bookstudio.replay.v1"), r)
+	replay, err := artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "bookstudio.replay.v1"}, r)
 	if err != nil {
 		return artifact.Batch{}, err
 	}

@@ -151,8 +151,8 @@ func TestForecastScoredAgainstPriorRate(t *testing.T) {
 
 	// Even a correctly addressed verdict cannot vouch for a forecast
 	// inserted alongside it by a writer bypassing the command.
-	f := testcheck.Must(artifact.JSONContract(artifact.KindEvidence, "overgo.edit-forecast.v1").ContentBytes([]byte(proposal("backfill", "f", "1"))))(t)
-	v := testcheck.Must(artifact.JSONContract(artifact.KindEvidence, "overgo.edit-verdict.v1").ContentBytes([]byte(verdict("backfill", f.Descriptor.ID, true))))(t)
+	f := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.edit-forecast.v1"}.ContentBytes([]byte(proposal("backfill", "f", "1"))))(t)
+	v := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo.edit-verdict.v1"}.ContentBytes([]byte(verdict("backfill", f.Descriptor.ID, true))))(t)
 	testcheck.Must(artifact.Publish(t.Context(), store, artifact.Batch{Key: "backfill", Contents: []artifact.Content{f, v}}))(t)
 	run(false, "-edit-forecasts", "solver")
 }

@@ -133,7 +133,7 @@ func (b *Builder) projection(left, right *Tensor, compute MulMatCompute, half bo
 		b.setError(fmt.Errorf("BF16 tensor-core mul_mat requires BF16 x F32, got %s x %s", left.Type, right.Type))
 		return nil
 	}
-	if compute == MulMatComputeMMQ && (left.Type != dtype.Q8_0 || right.Type != dtype.F32) {
+	if compute == MulMatComputeMMQ && ((left.Type != dtype.Q8_0 && left.Type != dtype.Q6K) || right.Type != dtype.F32) {
 		compute = MulMatComputeExact
 	}
 	if compute == MulMatComputeNativeTensorCore && !nativeTensorCoreApplies(left.Type, right.Type) {

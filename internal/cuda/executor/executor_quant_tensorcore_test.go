@@ -97,8 +97,15 @@ func kQuantBlockScales(dataType dtype.Type) (int, []int) {
 
 // TestMMQPrompt checks partial product tiles and prompt tails without model weights.
 func TestMMQPrompt(t *testing.T) {
-	for _, dims := range [][3]uint64{{32, 3, 1}, {544, 129, 65}, {768, 63, 131}} {
-		k, m, n := dims[0], dims[1], dims[2]
+	for _, tc := range []struct {
+		kind    dtype.Type
+		k, m, n uint64
+	}{
+		{dtype.Q8_0, 32, 3, 1}, {dtype.Q8_0, 544, 129, 65}, {dtype.Q8_0, 768, 63, 131},
+		// One full tile, then a partial row block with a three-column span tail.
+		{dtype.Q6K, 512, 16, 16}, {dtype.Q6K, 768, 20, 35},
+	} {
+		k, m, n := tc.k, tc.m, tc.n
 		// Signed integer rows with peaks of 0, 127 or 254 quantize exactly. Use a
 		// different peak per block and include zero blocks and negative lanes.
 		x := patternedValue(tensor.MustShape(k, n), 5, 1, 0)
@@ -110,15 +117,30 @@ func TestMMQPrompt(t *testing.T) {
 			}
 		}
 		shape := tensor.MustShape(k, m)
-		raw := make([]byte, k*m/32*34)
-		for j := 0; j < len(raw); j += 34 {
-			raw[j+1] = 0x3c // FP16 scale 1
-			for i := range 32 {
-				raw[j+2+i] = byte((i+j)%17 - 8)
+		var raw []byte
+		switch tc.kind {
+		case dtype.Q8_0:
+			raw = make([]byte, k*m/32*34)
+			for j := 0; j < len(raw); j += 34 {
+				raw[j+1] = 0x3c // FP16 scale 1
+				for i := range 32 {
+					raw[j+2+i] = byte((i+j)%17 - 8)
+				}
+			}
+		case dtype.Q6K:
+			raw = make([]byte, k*m/256*210)
+			for j := 0; j < len(raw); j += 210 {
+				for i := range 192 {
+					raw[j+i] = byte(i*73 + j)
+				}
+				for i := range 16 {
+					raw[j+192+i] = byte((i+j)%9 - 4)
+				}
+				raw[j+209] = 0x3c // FP16 scale 1
 			}
 		}
-		w := testcheck.Must(quant.Dequantize(dtype.Q8_0, raw, k*m))(t)
-		checkResidentBinaryGraphWithPolicy(t, dtype.Q8_0, shape, raw, w, x,
+		w := testcheck.Must(quant.Dequantize(tc.kind, raw, k*m))(t)
+		checkResidentBinaryGraphWithPolicy(t, tc.kind, shape, raw, w, x,
 			func(b *tensor.Builder, l, r *tensor.Tensor) *tensor.Tensor { return b.MulMat(l, r) },
 			0, func(b *tensor.Builder) { b.SetMulMatCompute(tensor.MulMatComputeMMQ) })
 	}

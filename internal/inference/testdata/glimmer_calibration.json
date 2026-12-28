@@ -1,0 +1,178 @@
+{
+  "plain": [
+    {
+      "Host": "5bffe26ca50e99108ec4e35ee96180816bad6b4f49ed3a8c6fb667ab1fee4168",
+      "Card": "6e6efbe3133b793cd342d96f918027bf6b220bf5a10b2f62940a4076662cfbec",
+      "Repeat": "6e6efbe3133b793cd342d96f918027bf6b220bf5a10b2f62940a4076662cfbec",
+      "Distances": [
+        0.16396188735961914,
+        2.60986328125,
+        2.18505859375,
+        4.786376953125,
+        18.69073486328125
+      ]
+    },
+    {
+      "Host": "1a017d6ab5d46dd2a3eb7a61414581873755422e278f2d6a651052ad503376f1",
+      "Card": "2fa9476e00fc010c7789ba054c42d9f914e4cbb3f263b571d8eb9e24b47383d8",
+      "Repeat": "2fa9476e00fc010c7789ba054c42d9f914e4cbb3f263b571d8eb9e24b47383d8",
+      "Distances": [
+        0.8056735992431641
+      ]
+    }
+  ],
+  "reasoning": [
+    {
+      "Host": "b122f414d8c4a05f672c66d17e491631ac5f6779ef55d75b7d5df84d9db58a66",
+      "Card": "fd8b66fcac3c0a743304199f4d31170ccb7d20914b57efad046c2186b8d498a5",
+      "Repeat": "fd8b66fcac3c0a743304199f4d31170ccb7d20914b57efad046c2186b8d498a5",
+      "Distances": [
+        0.16501903533935547,
+        2.60986328125,
+        3.88177490234375,
+        9.787689208984375,
+        23.39952850341797
+      ]
+    },
+    {
+      "Host": "443a312336aa4e45d091360f3a9bfc5eff527dd0fc1923eaf5458a18437de9eb",
+      "Card": "f5ea36c1583ee803c1036a86f4a27d33fac24d808b449f557b76d844a92848aa",
+      "Repeat": "f5ea36c1583ee803c1036a86f4a27d33fac24d808b449f557b76d844a92848aa",
+      "Distances": [
+        4.08137321472168
+      ]
+    }
+  ],
+  "tool": [
+    {
+      "Host": "058c48b54bad16a2a9d3e5c995eced6689b0a4021ebc0b36eb6c04b117e18b4f",
+      "Card": "690c3d33274d0a3a623f9443755135a59168030cc3891ab9338a50f44b45ad7a",
+      "Repeat": "690c3d33274d0a3a623f9443755135a59168030cc3891ab9338a50f44b45ad7a",
+      "Distances": [
+        0.23639696836471558,
+        2.60986328125,
+        8.157203674316406,
+        35.09952926635742,
+        45.517845153808594
+      ]
+    },
+    {
+      "Host": "0c02d22c6582c9c73cff74f8f9dac1edc2aac7c86b49e56493a33700b3a131e9",
+      "Card": "b04e9b1b8fa3fe326c82daa65edce09317ec9e130a893880b577c2f53555a869",
+      "Repeat": "b04e9b1b8fa3fe326c82daa65edce09317ec9e130a893880b577c2f53555a869",
+      "Distances": [
+        5.099664688110352
+      ]
+    }
+  ],
+  "tool-result": [
+    {
+      "Host": "5a481b912a2e74f46b59864339e2dab482120f4d00ad70a9308566dc7d93e5c4",
+      "Card": "7782aa4b1bcaca6b7e4d1ed9a2a44ce758d884a9f0d3c963c6d2ceb3a02a967d",
+      "Repeat": "7782aa4b1bcaca6b7e4d1ed9a2a44ce758d884a9f0d3c963c6d2ceb3a02a967d",
+      "Distances": [
+        0.23639696836471558,
+        2.60986328125,
+        8.157203674316406,
+        35.09952926635742,
+        48.11254692077637
+      ]
+    },
+    {
+      "Host": "6a5d2a68ebea8eb9caa06e10685e51d0f2625376a16e9c83e2ff3215c3b739d1",
+      "Card": "7baaa6da0cd77fea6f9f2ac07b25242339497c80ba9822858ac3694a7d2e43db",
+      "Repeat": "7baaa6da0cd77fea6f9f2ac07b25242339497c80ba9822858ac3694a7d2e43db",
+      "Distances": [
+        1.5118741989135742
+      ]
+    }
+  ],
+  "draft-prose": [
+    {
+      "Host": "9d5569449f6a8aa6cd6b29e98fd4f222ce5e1b857eb3a0db4ce470c83d62ba95",
+      "Card": "dabfc250766b733a6060a5803b8b3e240b9527ce8f1a2c2f0f59e9413b1de2e6",
+      "Repeat": "dabfc250766b733a6060a5803b8b3e240b9527ce8f1a2c2f0f59e9413b1de2e6",
+      "Distances": [
+        0.15623855590820312,
+        2.60986328125,
+        2.4074859619140625,
+        6.395195007324219,
+        24.309425354003906
+      ]
+    },
+    {
+      "Host": "1b6677e2ee1a8b65e6748f8473d3ff5f6eae108003a587be8dc129d7f76f979e",
+      "Card": "2bd060cc482e7af589b847f9622cf42eb65b656dc3fb767e0120e2b8f8f45114",
+      "Repeat": "2bd060cc482e7af589b847f9622cf42eb65b656dc3fb767e0120e2b8f8f45114",
+      "Distances": [
+        3.346859931945801
+      ]
+    }
+  ],
+  "draft-code": [
+    {
+      "Host": "ed669b5a9797cec701f2043a43c3f3cffd7b45bb2990f3630d82be1db707288d",
+      "Card": "1601b4ef708052950476b24833af5a652ed51511a1aa94883a6c180bdf56733b",
+      "Repeat": "1601b4ef708052950476b24833af5a652ed51511a1aa94883a6c180bdf56733b",
+      "Distances": [
+        0.17481482028961182,
+        2.60986328125,
+        3.8159446716308594,
+        39.346923828125,
+        23.259422302246094
+      ]
+    },
+    {
+      "Host": "985a1dd3d90f7d437a5d0ab22cd64af2597e173b496835108713ee3a7be2628d",
+      "Card": "d01de76d42a066651078c045836cbed012e1a07f588cee8a6077833bd56c8fa0",
+      "Repeat": "d01de76d42a066651078c045836cbed012e1a07f588cee8a6077833bd56c8fa0",
+      "Distances": [
+        5.864383697509766
+      ]
+    }
+  ],
+  "long": [
+    {
+      "Host": "ed8772bbc6cca86cfc5720c5a143af493d280847a422f6822810aaac0f336f1c",
+      "Card": "ba5ab1b9b42697ad98d08cc29d249fb14254fb450fc8f9afce4dad39ea109ddf",
+      "Repeat": "ba5ab1b9b42697ad98d08cc29d249fb14254fb450fc8f9afce4dad39ea109ddf",
+      "Distances": [
+        0.2411273717880249,
+        2.60986328125,
+        210.61744689941406,
+        717.6527605056763,
+        691.366626739502
+      ]
+    },
+    {
+      "Host": "8301af9ec92febea6aa0b7524f8ea495a11031c3526f8bfc7dedd029c4357b18",
+      "Card": "d6c8d677c0238e8a05ccde08f41f0b0c39ec5fe59c28e7d15c7b756465d31d93",
+      "Repeat": "d6c8d677c0238e8a05ccde08f41f0b0c39ec5fe59c28e7d15c7b756465d31d93",
+      "Distances": [
+        3.939627170562744
+      ]
+    }
+  ],
+  "default": [
+    {
+      "Host": "f16d1db230659d9fe620e006f1fd488c011c44262a7e7516080feca922c05f24",
+      "Card": "e13453b5552b6293c2ed5f4fdb721daf4037319e0b8e2d2cd3e0e9bf7da3a59d",
+      "Repeat": "e13453b5552b6293c2ed5f4fdb721daf4037319e0b8e2d2cd3e0e9bf7da3a59d",
+      "Distances": [
+        0.184647798538208,
+        2.60986328125,
+        2.18505859375,
+        24.12310791015625,
+        18.74322509765625
+      ]
+    },
+    {
+      "Host": "591ae08fa0813232a11cc01ae66185dd090bc987f415dfa81a8e924519507219",
+      "Card": "32e219876d058944935ee274937870bbc2c1fa31f4f1e1c169ac1e918e21ea8e",
+      "Repeat": "32e219876d058944935ee274937870bbc2c1fa31f4f1e1c169ac1e918e21ea8e",
+      "Distances": [
+        1.4344573020935059
+      ]
+    }
+  ]
+}

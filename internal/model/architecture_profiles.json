@@ -2003,6 +2003,7 @@
   "Runtime": {
    "EmbeddingRMS": true,
    "LogitScale": 1,
+   "MMQ": true,
    "PostNormEpsilon": 1e-8
   },
   "Validation": {

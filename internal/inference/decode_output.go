@@ -33,12 +33,13 @@ const (
 // deviceOutputPlan: graph reduction and publication contract.
 //   - streams keeps every row's draft streams on the card too, as a span does: a prompt read whose request drafts over it
 type deviceOutputPlan struct {
-	// loopRows reads a prompt chunk's recorder taps beside its logits.
-	loopRows *[][]float32
-	encoder  *deviceEncoder
-	mode     deviceOutputMode
-	topK     uint32
-	streams  bool
+	// tapRows reads a prompt chunk's recorder taps beside its logits.
+	tapRows   *[][]float32
+	tapLayers *layerInputCapture
+	encoder   *deviceEncoder
+	mode      deviceOutputMode
+	topK      uint32
+	streams   bool
 	// promptExperts marks a prompt read's routed nodes (tensor.Builder.SetPromptExperts): the second part of a
 	// two-part read, whose few tokens follow the part before it.
 	promptExperts bool
@@ -124,7 +125,7 @@ func (p deviceOutputPlan) graphOutputs(graph deviceBatchGraph) []*tensor.Tensor 
 	if p.rows && p.is(deviceOutputGreedy) {
 		return []*tensor.Tensor{graph.selection, graph.logits}
 	}
-	return append([]*tensor.Tensor{p.graphOutput(graph)}, graph.loopTaps...)
+	return append([]*tensor.Tensor{p.graphOutput(graph)}, graph.taps...)
 }
 
 // collectRows reads each sequence's logits row back into its cache.
@@ -164,16 +165,16 @@ func (p deviceOutputPlan) readBack(compiled *executor.CompiledGraph, graphs ...d
 }
 
 func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *executor.RetainedOutputs, graph deviceBatchGraph, caches []*deviceKVCache) error {
-	if p.loopRows != nil {
-		rows := make([][]float32, len(graph.loopTaps))
-		for i, node := range graph.loopTaps {
+	if p.tapRows != nil {
+		rows := make([][]float32, len(graph.taps))
+		for i, node := range graph.taps {
 			v, err := retained.CopyToHost(ctx, node)
 			if err != nil {
 				return err
 			}
 			rows[i] = v.Data
 		}
-		*p.loopRows = rows
+		*p.tapRows = rows
 	}
 	count := len(caches)
 	vocabulary := int(r.spec.VocabularySize)
@@ -267,7 +268,7 @@ func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *e
 }
 
 func (p deviceOutputPlan) loopTaps(loop *model.LoopContext) []*tensor.Tensor {
-	if p.loopRows == nil || loop == nil {
+	if p.tapRows == nil || loop == nil {
 		return nil
 	}
 	nodes := []*tensor.Tensor{loop.DeltaInput, loop.DeltaOutput, loop.Input}

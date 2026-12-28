@@ -185,8 +185,8 @@ func checkGlimmerHeaders(t *testing.T) {
 	files := readHeaders(t, path)
 	root := layOutRecipe(t, t.TempDir(), "base", pin, files, nil)
 	bound := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
-	if !bound.HeaderOnly() || len(bound.Paths()) != 3 || len(bound.Layers()) != 0 || len(pin.receipts()) != 2 {
-		t.Fatal("expected the model and two separately published companions at intake only")
+	if bound.HeaderOnly() || !bound.Spec().Profile().Runtime.MMQ || len(bound.Paths()) != 3 || len(bound.Layers()) != 52 || len(pin.receipts()) != 2 {
+		t.Fatal("expected the 52-layer target and two separately published companions")
 	}
 	for _, file := range bound.Paths() {
 		absent := file + ".absent"

@@ -43,8 +43,10 @@ const (
 // runtimePolicy: scalar and normalization runtime decisions.
 type runtimePolicy struct {
 	// llama.cpp b13584, src/models/muse-glimmer.cpp lines 64 and 70.
-	EmbeddingRMS            bool    `json:",omitempty"`
-	PostNormEpsilon         float32 `json:",omitempty"`
+	EmbeddingRMS    bool    `json:",omitempty"`
+	PostNormEpsilon float32 `json:",omitempty"`
+	// MMQ pairs quantized prompt products with their normalization, rotary and attention arithmetic.
+	MMQ                     bool `json:",omitempty"`
 	EmbeddingScale          EmbeddingScalePolicy
 	LogitScale              LogitScalePolicy
 	NormalizationPlacement  NormalizationPlacementPolicy

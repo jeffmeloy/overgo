@@ -180,7 +180,6 @@
         "source": "https://huggingface.co/bartowski/Muse-Glimmer-1.5-30B-GGUF.git",
         "revision": "3c3ccdaf7ac7a143554f67852ad2979e7ceb3733",
         "architecture": "muse-glimmer",
-        "header_only": true,
         "file_type": 18,
         "shards": [
           {

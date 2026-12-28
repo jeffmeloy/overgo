@@ -22,17 +22,35 @@ var deviceResidencies = []recipe.RealizedResidency{
 	recipe.RealizedDeviceF32, recipe.RealizedDeviceNative, recipe.RealizedDeviceNativeBF16, recipe.RealizedExpertOffloaded,
 }
 
+// A file can pad a matrix or vector to four axes. The loader verifies
+// and retains that exact directory entry. Give only the new graph input
+// its catalog rank. Removing trailing unit axes preserves every stride.
+func catalogInput(builder *tensor.Builder, info gguf.TensorInfo, bind func(*tensor.Builder, string) (*tensor.Tensor, driver.DevicePtr, error)) (*tensor.Tensor, driver.DevicePtr, error) {
+	node, ptr, err := bind(builder, info.Name)
+	if err == nil && info.Dimensions != 0 && uint32(node.Shape.Rank) > info.Dimensions {
+		shape, err := tensor.NewShapePrefix(info.Shape[:], info.Dimensions)
+		if err != nil {
+			return nil, 0, fmt.Errorf("inference: tensor %q catalog shape: %w", info.Name, err)
+		}
+		if shape.Dims != node.Shape.Dims {
+			return nil, 0, fmt.Errorf("inference: tensor %q catalog and resident dimensions differ", info.Name)
+		}
+		node.Shape = shape
+	}
+	return node, ptr, err
+}
+
 func (r heldRunner) deviceInput(
 	builder *tensor.Builder,
 	info gguf.TensorInfo,
 ) (*tensor.Tensor, driver.DevicePtr, error) {
 	if r.rawWeights != nil {
 		if _, ok := r.rawWeights.Lookup(info.Name); ok || r.rawWeights.IsExpertBank(info.Name) {
-			return r.rawWeights.Input(builder, info.Name)
+			return catalogInput(builder, info, r.rawWeights.Input)
 		}
 	}
 	if r.deviceWeights != nil {
-		return r.deviceWeights.Input(builder, info.Name)
+		return catalogInput(builder, info, r.deviceWeights.Input)
 	}
 	return nil, 0, fmt.Errorf("inference: device tensor %q is not preloaded", info.Name)
 }
@@ -43,7 +61,7 @@ func (r heldRunner) decodeDeviceInput(
 ) (*tensor.Tensor, driver.DevicePtr, error) {
 	if r.decodeWeights != nil {
 		if _, ok := r.decodeWeights.Lookup(info.Name); ok {
-			return r.decodeWeights.Input(builder, info.Name)
+			return catalogInput(builder, info, r.decodeWeights.Input)
 		}
 	}
 	return r.deviceInput(builder, info)

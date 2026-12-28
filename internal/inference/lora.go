@@ -155,6 +155,9 @@ func (r *Runner) newGraphBuilder() *tensor.Builder {
 	// weights take tensor cores in their own dtype.
 	if r == nil || r.card.projections.Products != ExactProducts {
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
+		if r != nil && r.spec.Profile().Runtime.MMQ {
+			builder.SetMulMatCompute(tensor.MulMatComputeMMQ)
+		}
 	}
 	if r != nil {
 		builder.SetFreshPromptCells(r.card.projections.Cache == FreshCellCache)

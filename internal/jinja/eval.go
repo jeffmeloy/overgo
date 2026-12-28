@@ -973,7 +973,7 @@ func (r *renderer) evalFilter(n filterNode, sc *scope) (any, error) {
 		kwargs[kw.name] = v
 	}
 	f, ok := r.env.filters[n.name]
-	if !ok {
+	if !ok && planned[n.name] == nil {
 		return nil, fmt.Errorf("jinja: unknown filter %q", n.name)
 	}
 	// A filter reads through what it is given, to turn it into text or to
@@ -998,7 +998,7 @@ const mapFilter = "map"
 // planned are the filters that say how many bytes they will build before
 // they build them, because it can be far more than they are given: each
 // returns the count and what builds the value.
-var planned = map[string]func(in any, args []any, kwargs map[string]any) (int, func() any, error){"tojson": planJSON}
+var planned = map[string]func(in any, args []any, kwargs map[string]any) (int, func() any, error){"tojson": planJSON, "join": planJoin, "replace": planReplace}
 
 // build runs a filter, and for one that plans what it builds (planned) holds
 // the bytes first: a result the render cannot pay for is refused before any
@@ -1028,7 +1028,7 @@ func (r *renderer) mapNamed(in any, args []any, kwargs map[string]any) (any, err
 		return nil, fmt.Errorf("jinja: map filter name must be a string")
 	}
 	f, ok := r.env.filters[name]
-	if !ok {
+	if !ok && planned[name] == nil {
 		return nil, fmt.Errorf("jinja: unknown filter %q in map", name)
 	}
 	entries := iterate(in)

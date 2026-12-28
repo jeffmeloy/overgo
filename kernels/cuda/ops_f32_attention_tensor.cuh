@@ -1151,6 +1151,7 @@ __device__ __forceinline__ void attention_flash(
         unsigned int causal,
         unsigned int window,
         float softcap,
+        unsigned int workers = 1u,
         const float * route = nullptr,
         float tau = 0.0f,
         unsigned int sink_keys = 0u,
@@ -1160,7 +1161,7 @@ __device__ __forceinline__ void attention_flash(
     constexpr unsigned int VALUE_STRIDE = WIDTH + ATTENTION_FLASH_VALUE_PAD;
     extern __shared__ float attention_flash_shared[];
     float * key_tile = attention_flash_shared;
-    float * value_tile = key_tile + KEYS * KEY_STRIDE;
+    float * value_tile = MMQ ? key_tile : key_tile + KEYS * KEY_STRIDE;
     // A routed block's key block scores, then its pooled terms' summed values.
     float * routed = value_tile + KEYS * VALUE_STRIDE;
     const unsigned int key_blocks = (key_value_tokens + ROUTED_ATTENTION_BLOCK - 1u) / ROUTED_ATTENTION_BLOCK;
@@ -1286,7 +1287,24 @@ __device__ __forceinline__ void attention_flash(
         return base;
     };
 
-    unsigned int base = reads_from(key_begin);
+    // b13584 splits the padded KV walk of each 8-token by 8-head group
+    // across resident blocks. Preserve those FP16 accumulation boundaries
+    // locally and combine the partial softmax results in FP32.
+    const size_t groups = ((size_t) query_tokens + 7u) / 8u;
+    const size_t tiles = groups * (((size_t) query_heads + 7u) / 8u);
+    const size_t depth = (((size_t) key_value_tokens + 255u) / 256u) * (256u / KEYS);
+    const size_t work = tiles * depth;
+    if (MMQ) {
+        workers = work < workers ? (unsigned int) work : workers;
+        const unsigned int remainder = workers % tiles;
+        if (100u * remainder / workers <= 5u) {
+            workers -= remainder;
+        }
+    }
+    float combined[WIDTH / 8u][4] = {};
+    float combined_sum[2] = {};
+    float combined_max[2] = {-INFINITY, -INFINITY};
+    unsigned int base = reads_from(MMQ ? key_begin / KEYS * KEYS : key_begin);
     if (base < key_end) {
         attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, base, key_end, token_stride);
         __pipeline_commit();
@@ -1296,8 +1314,10 @@ __device__ __forceinline__ void attention_flash(
         // The key tile is in, and every warp finished the last value product, so the value tile is free.
         __pipeline_wait_prior(0);
         __syncthreads();
-        attention_flash_stage<WIDTH, KEYS, VALUE_STRIDE>(value_cache, value_tile, base, key_end, token_stride);
-        __pipeline_commit();
+        if (!MMQ) {
+            attention_flash_stage<WIDTH, KEYS, VALUE_STRIDE>(value_cache, value_tile, base, key_end, token_stride);
+            __pipeline_commit();
+        }
 
         float scores[KEYS / 8u][4];
 #pragma unroll
@@ -1318,6 +1338,11 @@ __device__ __forceinline__ void attention_flash(
             }
         }
 
+        if (MMQ) {
+            __syncthreads();
+            attention_flash_stage<WIDTH, KEYS, VALUE_STRIDE>(value_cache, value_tile, base, key_end, token_stride);
+            __pipeline_commit();
+        }
         // Scale, cap, bias and mask the scores, then the running maximum of each of the lane's rows over its quad.
         float tile_maximum[2] = {-INFINITY, -INFINITY};
 #pragma unroll
@@ -1371,7 +1396,7 @@ __device__ __forceinline__ void attention_flash(
         // The value tile is in, and every warp finished its scores, so the next key tile may load during the product.
         __pipeline_wait_prior(0);
         __syncthreads();
-        if (following < key_end) {
+        if (!MMQ && following < key_end) {
             attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, following, key_end, token_stride);
             __pipeline_commit();
         }
@@ -1413,11 +1438,45 @@ __device__ __forceinline__ void attention_flash(
                 }
             }
         }
+        if (MMQ) {
+#pragma unroll
+            for (unsigned int h = 0; h < 2u; ++h) {
+                const size_t tile = (row_head[h] / 8u) * groups + row_token[h] / 8u;
+                const size_t index = tile * depth + base / KEYS;
+                // Worker w starts at floor(w * work / workers).
+                if (following < key_end && ((index + 1u) * workers - 1u) / work == ((index + 2u) * workers - 1u) / work) {
+                    continue;
+                }
+                const float top = fmaxf(combined_max[h], maximum[h]);
+                const float kept = combined_max[h] == -INFINITY ? 0.0f : expf(combined_max[h] - top);
+                const float added = maximum[h] == -INFINITY ? 0.0f : expf(maximum[h] - top);
+                combined_sum[h] = kept * combined_sum[h] + added * sum[h];
+                combined_max[h] = top;
+                sum[h] = 0.0f;
+                maximum[h] = -INFINITY;
+#pragma unroll
+                for (unsigned int column = 0; column < WIDTH / 8u; ++column) {
+#pragma unroll
+                    for (unsigned int j = 2u * h; j < 2u * h + 2u; ++j) {
+                        combined[column][j] = kept * combined[column][j] + added * weighted[column][j];
+                        weighted[column][j] = 0.0f;
+                    }
+                }
+            }
+            if (following < key_end) {
+                __syncthreads();
+                attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, following, key_end, token_stride);
+                __pipeline_commit();
+            }
+        }
         base = following;
     }
 
 #pragma unroll
     for (unsigned int half = 0; half < 2u; ++half) {
+        if (MMQ) {
+            sum[half] = combined_sum[half];
+        }
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 2 : 1);
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 1 : 2);
     }
@@ -1448,8 +1507,9 @@ __device__ __forceinline__ void attention_flash(
         float * out = output + (((size_t) sequence * query_tokens + row_token[half]) * query_heads + row_head[half]) * WIDTH + 2u * t;
 #pragma unroll
         for (unsigned int tile = 0; tile < WIDTH / 8u; ++tile) {
+            const auto & result = MMQ ? combined[tile] : weighted[tile];
             *reinterpret_cast<float2 *>(out + tile * 8u) =
-                make_float2(weighted[tile][2u * half] * inverse, weighted[tile][2u * half + 1u] * inverse);
+                make_float2(result[2u * half] * inverse, result[2u * half + 1u] * inverse);
         }
     }
 }
@@ -1475,8 +1535,9 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_
     attention_flash<128u, 32u>(ATTENTION_FLASH_FORWARD);
 }
 
-extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attention_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
-    attention_flash<128u, 32u, true>(ATTENTION_FLASH_FORWARD);
+extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attention_f32(
+        ATTENTION_FLASH_ARGUMENTS(float), unsigned int workers) {
+    attention_flash<128u, 64u, true>(ATTENTION_FLASH_FORWARD, workers);
 }
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_256_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
@@ -1491,7 +1552,7 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) routed_att
         unsigned int heads, unsigned int tokens, float scale, float tau,
         unsigned int sink_keys, unsigned int sink_query_first, unsigned int sink_query_end) {
     attention_flash<128u, 32u, false, true>(query, key, value, nullptr, output, heads, heads, tokens, tokens, tokens, scale,
-        0u, 0u, 0u, 0.0f, route, tau, sink_keys, sink_query_first, sink_query_end);
+        0u, 0u, 0u, 0.0f, 1u, route, tau, sink_keys, sink_query_first, sink_query_end);
 }
 
 // routed_attention_blocks_f32 writes a head's key blocks into route for routed_attention_f32, a block a key block of

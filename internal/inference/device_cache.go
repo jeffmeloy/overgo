@@ -678,7 +678,7 @@ func (c *deviceKVCache) storedCapacity() uint32 {
 }
 
 type deviceBatchGraph struct {
-	loopTaps   []*tensor.Tensor
+	taps       []*tensor.Tensor
 	loadInputs func() error
 	logits     *tensor.Tensor
 	selection  *tensor.Tensor
@@ -1952,12 +1952,16 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if err != nil {
 		return fail(err)
 	}
+	var taps []*tensor.Tensor
 	encoder := plan.encoder
 	if encoder != nil {
 		encoder.tap(builder, r.spec, 0, current)
 		layers = encoder.limit
 	}
 	for layerIndex := range layers {
+		if plan.tapLayers.wants(layerIndex) {
+			taps = append(taps, current)
+		}
 		program, planErr := r.executionPlan().LayerProgram(uint32(layerIndex))
 		if planErr != nil {
 			return fail(planErr)
@@ -2188,7 +2192,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		r.qsaWindowLayouts[tokensPerSequence] = windowRows
 	}
 	return deviceBatchGraph{
-		loadInputs: loadInputs, loopTaps: plan.loopTaps(loop),
+		loadInputs: loadInputs, taps: append(taps, plan.loopTaps(loop)...),
 		logits: logits, selection: selection, candidates: candidates, feedback: feedbackInput,
 		hidden: spanHidden, tokenInput: tokenRowInput, ownRow: placedRows, perLayerRows: perLayerRows, positionRows: positionRows,
 		positionFeeds: positionFeeds, ngramEmbedding: ngramEmbedding, ngramHistory: ngramHistory,

@@ -319,18 +319,6 @@
       "title": "Serve Muse Glimmer 1.5 30B from the largest standard GGUF under 24 GB. Use the published Glimmer Forge RTX 3090 speeds as thresholds for Q6_K. Record matched workloads, device and weight differences, failures and each five-run median in the scorecard. Require separate output parity.",
       "steps": [
         {
-          "id": "parity",
-          "title": "Match the reference record stage by stage on the served graph.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "compatibility.json"
-          ],
-          "rationale": "Create the model's one served test, each stage a subtest; later steps add subtests, so it loads once. Run the record's stages through parity.Campaign: equal token ids and rendering, taps and teacher-forced logits within each stage's recorded bound. Require the reference's token wherever its lead exceeds twice the logit bound and count the positions below that. Report cold and warm load, peak device bytes, time to first token and decode speed. Record its real-model validation in compatibility.json only then."
-        },
-        {
           "id": "cells",
           "title": "Hold keys and values in int8 cells with a ring for the sliding layers.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^muse-glimmer$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^cells$'",
@@ -345,10 +333,7 @@
             "internal/evaluation",
             "internal/dataset"
           ],
-          "rationale": "Add 2 KV heads of 128 under 32 queries in builder_cell and block_cells. Check hermetic parity, int8 admission and wrap on 39 sliding layers with 13 global. Replay F32 on frozen passages. Report layer/kind errors, changed tokens and leads, cache bytes/token and window/full speed. Forge P1 offline 52-layer ceilings in ms for M=1/4/8/16/32/64/128/512/1024 are 18.40/18.29/18.66/20.88/23.58/30.15/48.09/160.53/314.61 (93e73f6 update).",
-          "depends_on": [
-            "muse-glimmer/parity"
-          ]
+          "rationale": "Add 2 KV heads of 128 under 32 queries in builder_cell and block_cells. Check hermetic parity, int8 admission and wrap on 39 sliding layers with 13 global. Replay F32 on frozen passages. Report layer/kind errors, changed tokens and leads, cache bytes/token and window/full speed. Forge P1 offline 52-layer ceilings in ms for M=1/4/8/16/32/64/128/512/1024 are 18.40/18.29/18.66/20.88/23.58/30.15/48.09/160.53/314.61 (93e73f6 update)."
         },
         {
           "id": "serve",
@@ -852,10 +837,7 @@
             "internal/model",
             "internal/inference"
           ],
-          "rationale": "Add the vision tower and projector as the pinned release's optional part, from existing projector parts. Read window and merge factors from the file, as the reference does. The record holds each image's embeddings from the reference's card and host; capture-command's rule bounds each row. Compare the answer teacher-forced under the parity step's logit rule. One image per projector path: a grid inside one window, a grid over several with a partial one, a non-square grid. Report the device bytes it adds.",
-          "depends_on": [
-            "muse-glimmer/parity"
-          ]
+          "rationale": "Add the vision tower and projector as the pinned release's optional part, from existing projector parts. Read window and merge factors from the file, as the reference does. The record holds each image's embeddings from the reference's card and host; capture-command's rule bounds each row. Compare the answer teacher-forced under the parity step's logit rule. One image per projector path: a grid inside one window, a grid over several with a partial one, a non-square grid. Report the device bytes it adds."
         },
         {
           "id": "lptune-expose",

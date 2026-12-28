@@ -3,6 +3,7 @@ package jinja
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -20,6 +21,9 @@ func registerBuiltinFilters(e *Env) {
 	e.filters["string"] = filterString
 	e.filters["dictsort"] = filterDictsort
 	e.filters["sort"] = filterSort
+	e.filters["unique"] = func(in any, args []any, kwargs map[string]any) (any, error) {
+		return stringKeys(in, args, kwargs, true)
+	}
 	e.filters["items"] = filterItems
 	e.filters["min"] = filterMin
 	e.filters["max"] = filterMax
@@ -103,6 +107,9 @@ func filterString(in any, _ []any, _ map[string]any) (any, error) {
 // filterSort implements stable ordering by an integer attribute, used to
 // restore tool results to call order before rendering a conversation.
 func filterSort(in any, args []any, kwargs map[string]any) (any, error) {
+	if _, byAttribute := kwargs["attribute"]; !byAttribute {
+		return stringKeys(in, args, kwargs, false)
+	}
 	attr, ok := kwargs["attribute"].(string)
 	values, list := in.([]any)
 	if !ok || !list || len(args) != 0 || len(kwargs) != 1 {
@@ -224,4 +231,84 @@ func filterMap(in any, _ []any, kwargs map[string]any) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// Names in a recipient list retain their first spelling. With case_sensitive
+// set, Go's UTF-8 lexical order is the template's Unicode code point order.
+func stringKeys(in any, args []any, kwargs map[string]any, unique bool) (any, error) {
+	values, ok := in.([]any)
+	sensitive, explicit := kwargs["case_sensitive"].(bool)
+	if !ok || len(args) != 0 || len(kwargs) != 0 && (!explicit || len(kwargs) != 1) {
+		return nil, fmt.Errorf("jinja: expected a string list and optional case_sensitive flag")
+	}
+	keys := make([]string, len(values))
+	for i, v := range values {
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("jinja: item %d is not a string", i)
+		}
+		if !sensitive {
+			s = strings.ToLower(s)
+		}
+		keys[i] = s
+	}
+	order := make([]int, 0, len(values))
+	seen := map[string]bool{}
+	for i, key := range keys {
+		if unique && seen[key] {
+			continue
+		}
+		if unique {
+			seen[key] = true
+		}
+		order = append(order, i)
+	}
+	if !unique {
+		slices.SortStableFunc(order, func(i, j int) int { return strings.Compare(keys[i], keys[j]) })
+	}
+	out := make([]any, len(order))
+	for i, j := range order {
+		out[i] = values[j]
+	}
+	return out, nil
+}
+
+func planJoin(in any, args []any, kwargs map[string]any) (int, func() any, error) {
+	values, ok := in.([]any)
+	if !ok || len(args) > 1 || len(kwargs) != 0 {
+		return 0, nil, fmt.Errorf("jinja: join expects a list and optional separator")
+	}
+	sep := ""
+	if len(args) == 1 {
+		sep = stringify(args[0])
+	}
+	parts := make([]string, len(values))
+	n := scaled(max(0, len(values)-1), len(sep))
+	for i, v := range values {
+		parts[i] = stringify(v)
+		if len(parts[i]) > math.MaxInt-n {
+			return 0, nil, errLimit
+		}
+		n += len(parts[i])
+	}
+	return n, func() any { return strings.Join(parts, sep) }, nil
+}
+
+func planReplace(in any, args []any, kwargs map[string]any) (int, func() any, error) {
+	if len(args) < replaceOperands || len(args) > replaceOperands+1 || len(kwargs) != 0 {
+		return 0, nil, fmt.Errorf("jinja: replace expects old, new and optional count")
+	}
+	s, old, replacement := stringify(in), stringify(args[0]), stringify(args[1])
+	count := strings.Count(s, old)
+	if len(args) > replaceOperands {
+		if limit := toInt(args[replaceOperands]); limit >= 0 {
+			count = min(count, limit)
+		}
+	}
+	kept := len(s) - count*len(old)
+	added := scaled(count, len(replacement))
+	if added > math.MaxInt-kept {
+		return 0, nil, errLimit
+	}
+	return kept + added, func() any { return strings.Replace(s, old, replacement, count) }, nil
 }

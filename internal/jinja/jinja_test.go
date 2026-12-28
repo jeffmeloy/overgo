@@ -131,3 +131,19 @@ func TestDecodeJSONRefusesWhatIsNotOneValue(t *testing.T) {
 	}
 
 }
+
+func TestRecipientFilters(t *testing.T) {
+	env := New()
+	for src, want := range map[string]string{
+		"{{ ['b','B','a','b'] | unique(case_sensitive=true) | sort(case_sensitive=true) | join(', ') }}": "B, a, b",
+		"{{ ['b','B','a','b'] | unique | join }}":                                                        "ba",
+		"{{ ['z','A','a'] | sort | join }}":                                                              "Aaz",
+		"{{ ['<|','<>'] | map('replace','<','&lt;') | join(' ') }}":                                      "&lt;| &lt;>",
+		"{{ 'aaa' | replace('a','b',2) }}":                                                               "bba",
+		"{{ 'λ' | replace('',':') }}":                                                                    ":λ:",
+	} {
+		if got := testcheck.Must(env.Render(src, nil))(t); got != want {
+			t.Errorf("%s = %q want %q", src, got, want)
+		}
+	}
+}

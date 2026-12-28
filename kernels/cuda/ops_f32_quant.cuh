@@ -1853,6 +1853,64 @@ extern "C" __global__ void mul_mat_q5_K_input_f32(
     }
 }
 
+// One warp covers four weight rows by sixteen full prompt columns. Each
+// lane still accumulates its four-byte runs in the span kernel's order.
+// The activation is shared by four rows and each weight by sixteen columns.
+extern "C" __global__ void mmq_q6_prompt_f32(
+        const unsigned char * left, const unsigned char * right, float * output,
+        unsigned inner, unsigned rows, unsigned columns) {
+    const unsigned row = (blockIdx.x * blockDim.x + threadIdx.x) / CUDA_WARP_WIDTH * 4;
+    const unsigned col = blockIdx.y * 16;
+    if (row + 4 > rows || col + 16 > columns) return;
+    const unsigned lane = threadIdx.x % CUDA_WARP_WIDTH;
+    const unsigned quarter = lane / 8, offset = lane % 8 * 4;
+    const unsigned blocks = inner / 256;
+    float sums[4][16] = {};
+    for (unsigned block = 0; block < blocks; ++block) {
+#pragma unroll
+        for (unsigned halfIndex = 0; halfIndex < 2; ++halfIndex) {
+            int words[4], scales[4];
+            float d[4];
+#pragma unroll
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned char * p = left + ((size_t)(row + i) * blocks + block) * 210;
+                const unsigned low = load_i32_unaligned(p + halfIndex * 64 + (quarter & 1) * 32 + offset);
+                const unsigned high = load_i32_unaligned(p + 128 + halfIndex * 32 + offset);
+                const unsigned raw = ((low >> ((quarter >> 1) * 4)) & 0x0f0f0f0fu) |
+                    (((high >> (quarter * 2)) & 0x03030303u) << 4);
+                // Each byte is 0..63. Adding 96 cannot carry, and flipping
+                // its high bit gives signed q-32 for one signed dp4a.
+                words[i] = (int)((raw + 0x60606060u) ^ 0x80808080u);
+                scales[i] = (signed char)p[192 + halfIndex * 8 + quarter * 2 + offset / 16];
+                d[i] = __half2float(*reinterpret_cast<const __half *>(p + 208));
+            }
+#pragma unroll
+            for (unsigned j = 0; j < 16; ++j) {
+                const unsigned char * x = right + (((size_t)(col + j) * blocks + block) * 8 +
+                    halfIndex * 4 + quarter) * Q8_INPUT_BLOCK_BYTES;
+                const int input = *reinterpret_cast<const int *>(x + sizeof(float) + offset);
+                const float scale = *reinterpret_cast<const float *>(x);
+#pragma unroll
+                for (unsigned i = 0; i < 4; ++i) {
+                    const int dot = __dp4a(words[i], input, 0);
+                    sums[i][j] += d[i] * scale * (float)(scales[i] * dot);
+                }
+            }
+        }
+    }
+#pragma unroll
+    for (unsigned i = 0; i < 4; ++i) {
+#pragma unroll
+        for (unsigned j = 0; j < 16; ++j) {
+            float sum = sums[i][j];
+            for (unsigned step = CUDA_WARP_WIDTH / 2; step; step >>= 1) {
+                sum += __shfl_down_sync(0xffffffffu, sum, step);
+            }
+            if (lane == 0) output[(col + j) * rows + row + i] = sum;
+        }
+    }
+}
+
 // q6_K_input_span_row stores a Q6_K weight row's dot with each of COLUMNS q8 input columns, each summed as the
 // one-column path sums it, the weights read once for every column.
 //   - a count the launch fixes unrolls the column loop: one bound read each run held two columns at 60 percent of the

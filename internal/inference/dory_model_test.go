@@ -171,7 +171,7 @@ func (x loopReference) checkPrompt(t *testing.T, h heldRunner, p parity.LoopProm
 	taps := make([][]float32, 3+2*run.Loops)
 	for chunk := range slices.Chunk(ids, x.Chunk) {
 		var rows [][]float32
-		plan := deviceOutputPlan{mode: deviceOutputLogits, loopRows: &rows}
+		plan := deviceOutputPlan{mode: deviceOutputLogits, tapRows: &rows}
 		next := testcheck.Must(h.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: chunk, Past: base, Reserve: uint32(len(ids) + x.Tokens)}}, plan))(t)
 		if base != nil {
 			testcheck.NoError(t, base.Release())

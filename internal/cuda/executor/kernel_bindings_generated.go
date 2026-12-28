@@ -156,6 +156,7 @@ const (
 	kernelMmqNormF32
 	kernelMidQ8ProductF32
 	kernelMmqProductF32
+	kernelMmqQ6PromptF32
 	kernelMmqQuantizeF32
 	kernelMmqRotaryF32
 	kernelMoeActivateF16
@@ -695,6 +696,7 @@ var kernelFunctionNames = [...]string{
 	"mmq_norm_f32",
 	"mid_q8_product_f32",
 	"mmq_product_f32",
+	"mmq_q6_prompt_f32",
 	"mmq_quantize_f32",
 	"mmq_rotary_f32",
 	"moe_activate_f16",
@@ -1229,10 +1231,11 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	10,
 	7,
 	5,
-	15,
+	16,
 	6,
 	6,
 	7,
+	6,
 	3,
 	7,
 	7,
@@ -1768,10 +1771,11 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
-	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4},
 	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4, 4},
+	{8, 8, 8, 4, 4, 4},
 	{8, 8, 4},
 	{8, 8, 8, 4, 4, 4, 4},
 	{8, 8, 4, 4, 4, 4, 4},
@@ -2165,6 +2169,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

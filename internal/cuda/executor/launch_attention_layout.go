@@ -500,6 +500,7 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 		binding.flash, binding.flashKeys, _ = flashAttentionKernel(q.Dims[0])
 		if a.MMQ && binding.flash == kernelAttentionFlash128F32 && node.Inputs[1].Type == dtype.F32 {
 			binding.flash = kernelMmqAttentionF32
+			binding.flashKeys = 64
 		}
 	case !a.NaiveF32 && node.Inputs[1].Type != dtype.BF16:
 		// The initial logical length may grow up to the cache capacity. Bound the tile for that
@@ -945,11 +946,24 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 			return errors.New("flash attention launch size exceeds uint32")
 		}
 		sharedBytes := uint64(keys) * uint64(keyWidth+attentionFlashKeyPad+valueWidth+attentionFlashValuePad) * f32Bytes
+		grid := driver.Dim3{X: uint32(blocks), Y: keyValueHeads, Z: sequences}
+		block := driver.Dim3{X: attentionFlashThreads, Y: 1, Z: 1}
+		if function == kernelMmqAttentionF32 {
+			sm, _, err := state.Driver.DeviceProfile(state.Device)
+			if err != nil {
+				return err
+			}
+			// Match the two resident blocks per SM of the reference's 128-wide
+			// prompt kernel. K and V reuse the same staging area in this variant.
+			workers := uint32(2 * sm)
+			sharedBytes = uint64(keys) * uint64(keyWidth+attentionFlashKeyPad) * f32Bytes
+			return launchGridSharedABI(state, functions[function], grid, block, uint32(sharedBytes),
+				&query, &key, &value, &keyBias, &output, &queryHeads, &keyValueHeads, &queryTokens,
+				&keyValueTokens, &keyCapacityTokens, &scale, &queryStart, &causal, &window, &softcap, &workers)
+		}
 
 		return launchGridSharedABI(
-			state, functions[function],
-			driver.Dim3{X: uint32(blocks), Y: keyValueHeads, Z: sequences},
-			driver.Dim3{X: attentionFlashThreads, Y: 1, Z: 1}, uint32(sharedBytes),
+			state, functions[function], grid, block, uint32(sharedBytes),
 			&query, &key, &value, &keyBias, &output, &queryHeads, &keyValueHeads, &queryTokens,
 			&keyValueTokens, &keyCapacityTokens, &scale, &queryStart, &causal, &window, &softcap,
 		)

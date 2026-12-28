@@ -329,7 +329,7 @@ func launchLinearLayout(
 				)
 			}
 			if inputKernel, fast := q8InputKernel(node); fast {
-				if ggml, routed := kQuantNativeProduct(leftNode.Type, uint64(inner), uint64(rightRows)); routed && q8Input != nil && q8Input.q81 != 0 {
+				if ggml, routed := nativeActivationProduct(node); routed && q8Input != nil && q8Input.q81 != 0 {
 					return launchKQuantProduct(state, functions, q8Input, ggml, rightNode, left, right, output, inner, leftRows, rightRows)
 				}
 				if q8Input == nil || q8Input.staging == 0 {
@@ -338,7 +338,14 @@ func launchLinearLayout(
 				if inputKernel == kernelMmqProductF32 {
 					return launchMMQ(state, functions, q8Input, left, right, output, inner, leftRows, rightRows)
 				}
-				if q8Input.stagedNode != rightNode && q8Input.stagedNode != q8Source(rightNode) {
+				if node.Attrs.(tensor.MulMatAttributes).Compute == tensor.MulMatComputeMMQ {
+					if err := quantizeMMQ(state, functions, q8Input, right, uint64(inner/32)*uint64(rightRows)); err != nil {
+						return err
+					}
+					if leftNode.Type == dtype.Q6K {
+						return launchMMQPromptQ6(state, functions, left, q8Input.staging, output, inner, leftRows, rightRows)
+					}
+				} else if q8Input.stagedNode != rightNode && q8Input.stagedNode != q8Source(rightNode) {
 					blocks := uint64(inner) * uint64(rightRows) / q8InputTraits().BlockSize
 					if blocks > math.MaxUint32 {
 						return fmt.Errorf("%s mul_mat input block count exceeds uint32", leftNode.Type)
@@ -1815,8 +1822,17 @@ var q8InputMulMatKernels = map[dtype.Type]kernelFunctionID{
 // take Strata's native MMVQ by its GGML type: it reads a weight once for every column, where the q8-input span
 // kernels repeat their activation loads and dots column by column (on Qwen3.8-27B's Q6_K shapes out of cache, 77 to
 // 82 us at one column and 84 to 90 at four against 107 to 133 and 145 to 169). One kernel for a column and for eight
-// keeps each column of a window bitwise its token's. Q8_0 keeps its own kernel, as fast as Strata's at every count.
+// keeps each column of a window bitwise its token's.
 var kQuantProducts = map[dtype.Type]int{dtype.Q4K: strataGGMLQ4K, dtype.Q5K: strataGGMLQ5K, dtype.Q6K: strataGGMLQ6K}
+
+// The MMQ reference uses native Q8_1 activation quantization for single-token Q8_0 decode.
+func nativeActivationProduct(node *tensor.Tensor) (int, bool) {
+	inner, columns := node.Inputs[1].Shape.Dims[0], node.Inputs[1].Shape.Dims[1]
+	if node.Inputs[0].Type == dtype.Q8_0 && columns == 1 && node.Attrs.(tensor.MulMatAttributes).Compute == tensor.MulMatComputeMMQ {
+		return strataGGMLQ8_0, strataNativeExtentFits(inner, columns)
+	}
+	return kQuantNativeProduct(node.Inputs[0].Type, inner, columns)
+}
 
 // kQuantNativeProduct reports the native MMVQ's storage code for a product it takes: a K-quant product of at most
 // q8InputSpanColumns columns whose flattened extent its kernels can count. A larger one keeps the span kernels.
@@ -1857,8 +1873,13 @@ func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
 		return 0, false
 	}
 	attrs, ok := node.Attrs.(tensor.MulMatAttributes)
-	if ok && attrs.Compute == tensor.MulMatComputeMMQ && node.Inputs[0].Type == dtype.Q8_0 {
-		return kernelMmqProductF32, true
+	if ok && attrs.Compute == tensor.MulMatComputeMMQ {
+		switch node.Inputs[0].Type {
+		case dtype.Q8_0:
+			return kernelMmqProductF32, true
+		case dtype.Q6K:
+			return kernelMulMatQ6KInputF32, true
+		}
 	}
 	if !ok || attrs.StageQ8 || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
 		return 0, false
@@ -1911,13 +1932,9 @@ func launchMMQ(state *device.State, functions functionSet, workspace *q8InputSta
 	if 100*tiles < 90*waves*sm {
 		partitions = uint32(min(sm, tiles*uint64((inner-1)/256+1)))
 	}
-	// A span product sharing the input uses a different quantizer.
-	workspace.stagedNode = nil
 	warp := uint32(kernel.WarpThreads())
 	wide := uint32(kernel.DefaultThreads()) / warp
-	staged := uint32(blocks)
-	if err := launchGridABI(state, functions[kernelMmqQuantizeF32], kernel.Grid1D(int((staged-1)/wide+1)), kernel.Grid1D(int(wide*warp)),
-		&right, &workspace.staging, &staged); err != nil {
+	if err := quantizeMMQ(state, functions, workspace, right, blocks); err != nil {
 		return err
 	}
 	grid := driver.Dim3{X: (m-1)/64 + 1, Y: (n-1)/64 + 1, Z: 1}
@@ -1927,6 +1944,39 @@ func launchMMQ(state *device.State, functions functionSet, workspace *q8InputSta
 	}
 	return launchGridABI(state, functions[kernelMmqProductF32], grid, kernel.Grid1D(int(pieces*warp)),
 		&left, &workspace.staging, &output, &inner, &m, &n, &partitions)
+}
+
+// Four warps per block read sixteen rows by sixteen columns. The
+// untiled suffix reuses the same quantized prompt and reduction order.
+func launchMMQPromptQ6(state *device.State, functions functionSet, left, staged, output driver.DevicePtr, inner, rows, columns uint32) error {
+	const tile = 16
+	if rows%4 == 0 && columns >= tile && columns/tile <= math.MaxUint16 {
+		grid := driver.Dim3{X: (rows-1)/tile + 1, Y: columns / tile, Z: 1}
+		if err := launchGridABI(state, functions[kernelMmqQ6PromptF32], grid, kernel.Grid1D(4*kernel.WarpThreads()),
+			&left, &staged, &output, &inner, &rows, &columns); err != nil {
+			return err
+		}
+		full := columns / tile * tile
+		if full == columns {
+			return nil
+		}
+		staged += driver.DevicePtr(uint64(full) * uint64(inner) / q8InputTraits().BlockSize * q8InputTraits().TypeSize)
+		output += driver.DevicePtr(uint64(full) * uint64(rows) * f32ScalarBytes())
+		columns -= full
+	}
+	return launchQ8InputSpans(state, functions[kernelMulMatQ6KInputF32], dtype.Q6K, left, staged, output, inner, rows, columns)
+}
+
+func quantizeMMQ(state *device.State, functions functionSet, workspace *q8InputState, right driver.DevicePtr, blocks uint64) error {
+	if blocks == 0 || blocks > math.MaxUint32 {
+		return errors.New("MMQ activation block count outside CUDA limits")
+	}
+	staged := uint32(blocks)
+	// A span product sharing the input uses a different quantizer.
+	workspace.stagedNode = nil
+	wide := uint32(kernel.DefaultThreads() / kernel.WarpThreads())
+	return launchGridABI(state, functions[kernelMmqQuantizeF32], kernel.Grid1D(int((staged-1)/wide+1)), kernel.DefaultBlock1D(),
+		&right, &workspace.staging, &staged)
 }
 
 // launchQuantMulMatSpans splits columns without changing individual dot products.

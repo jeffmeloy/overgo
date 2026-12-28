@@ -92,7 +92,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "24ca07ff471c9c214de116ca22cbdfb295fd53cb633f58d4c5c4987e539f324f"
+          "sha256": "48790890c693311cc040dd10c4b74b32996d617d4d32c9d2fa4a8a95ddba28d5"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -128,7 +128,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
-          "sha256": "6f2c5e888a099cbced1f05454eafd1438fdcdcbc6fbbe39d3aa83177b4bd7f05"
+          "sha256": "7f8a5a1a4c0ddafe8730236f0186c8c1d02b9dfd05d24617f77f15c229835ac9"
         },
         {
           "path": "kernels/cuda/ops_f32_recurrent.cuh",
@@ -176,9 +176,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "cbca90bd26d829d471a378161ae41e990d8724892ebb800c616a470455507b12",
+      "assetSha256": "abbd97cc8491f833bf031c2866367f65cbe54f3b4fc90a60a068a7cbdb193f87",
       "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
-      "sm80AssetSha256": "3a95745fee3f777ba2c7a93d343b1cf39ef33e461d6cc213f1b17c3c6985235a",
+      "sm80AssetSha256": "b8606dc55d1618b7cc3bdb12c70add8977a4bdd357f5d7f10804da66c66b6823",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -329,6 +329,7 @@
         "mmq_norm_f32",
         "mid_q8_product_f32",
         "mmq_product_f32",
+        "mmq_q6_prompt_f32",
         "mmq_quantize_f32",
         "mmq_rotary_f32",
         "moe_activate_f16",
@@ -811,8 +812,7 @@
             "attention_flash_256_bf16_cache_f32",
             "attention_flash_256_f32",
             "attention_flash_64_bf16_cache_f32",
-            "attention_flash_64_f32",
-            "mmq_attention_f32"
+            "attention_flash_64_f32"
           ]
         },
         {
@@ -1736,6 +1736,29 @@
             ".u64",
             ".u64",
             ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32",
+            ".u32"
+          ],
+          "functions": [
+            "mmq_attention_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
             ".u32",
             ".f32"
           ],
@@ -1754,6 +1777,7 @@
           ],
           "functions": [
             "mid_q8_product_f32",
+            "mmq_q6_prompt_f32",
             "moe_gather_rows_f16",
             "mul_mat_bf16_f32",
             "mul_mat_bf16_pair_f32",

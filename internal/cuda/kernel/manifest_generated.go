@@ -11,7 +11,7 @@ const (
 	BundleVAEConvTile    = 96
 	VectorAddSHA256      = "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca"
 	TorchCUDARandnSHA256 = "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd"
-	OpsF32SHA256         = "cbca90bd26d829d471a378161ae41e990d8724892ebb800c616a470455507b12"
+	OpsF32SHA256         = "abbd97cc8491f833bf031c2866367f65cbe54f3b4fc90a60a068a7cbdb193f87"
 	OpsNativeSHA256      = "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7"
 	StrataQsaSHA256      = "9996276de8d52817610fd99ee180a921f5c8bbf22c35e0495cedb1ec2794f448"
 	StrataNativeSHA256   = "8be4ead3f79249d3cd6df2e7d88ec42db3419a2806b0c2b441be17420dedcd66"
@@ -38,7 +38,7 @@ var sm80StrataNativePTX []byte
 var bundleAssets = [...]bundleAsset{
 	{name: "vector_add.ptx", data: VectorAddPTX, sha256: VectorAddSHA256, sm80: sm80VectorAddPTX, sm80SHA256: "dd8e4d19f339ea040b04ab972cbb4f898185b76a8c258a18e8aa4497e3f7ec3f"},
 	{name: "torch_cuda_randn.ptx", data: TorchCUDARandnPTX, sha256: TorchCUDARandnSHA256, sm80: sm80TorchCUDARandnPTX, sm80SHA256: "391dcc43593df77a4b4672d4ad600ee480147b06b78e1c28298249023ce4a767"},
-	{name: "ops_f32.ptx", data: OpsF32PTX, sha256: OpsF32SHA256, sm80: sm80OpsF32PTX, sm80SHA256: "3a95745fee3f777ba2c7a93d343b1cf39ef33e461d6cc213f1b17c3c6985235a"},
+	{name: "ops_f32.ptx", data: OpsF32PTX, sha256: OpsF32SHA256, sm80: sm80OpsF32PTX, sm80SHA256: "b8606dc55d1618b7cc3bdb12c70add8977a4bdd357f5d7f10804da66c66b6823"},
 	{name: "ops_native.ptx", data: OpsNativePTX, sha256: OpsNativeSHA256, sm80: sm80OpsNativePTX, sm80SHA256: "b5ca8b72d331d16b4616de0f089049915e5077ed5aa354db37af28f72898e55f"},
 	{name: "strata_qsa.ptx", data: StrataQsaPTX, sha256: StrataQsaSHA256, sm80: sm80StrataQsaPTX, sm80SHA256: "5f5670f3394f65877d3d7772467fc5ebc98baf968475c49c023098abcb600d05"},
 	{name: "strata_native.ptx", data: StrataNativePTX, sha256: StrataNativeSHA256, sm80: sm80StrataNativePTX, sm80SHA256: "1a211580c8cb98bbf2bcd763d580c1ec29e7b679d87b1fb8c3481b584414d503"},

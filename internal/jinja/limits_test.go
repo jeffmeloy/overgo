@@ -128,6 +128,8 @@ func TestTemplatePastItsLimitsIsRefused(t *testing.T) {
 		"a string repeated past a number": "{{ 'template' * 9223372036854775807 }}",
 		"text written in a loop":          "{% for i in range(100000) %}" + strings.Repeat("x", 1000) + "{% endfor %}",
 		"a value built in a loop":         "{% set ns = namespace(text='x') %}{% for i in range(64) %}{% set ns.text = ns.text ~ ns.text %}{% endfor %}",
+		"a growing replacement filter":    "{% set long = 'a' * 100000 %}{{ long|replace('a', long)|length }}",
+		"a growing join filter":           "{% set long = 'x' * 100000 %}{{ range(10000)|list|join(long)|length }}",
 		"a replacement that grows":        "{% set long = 'a' * 100000 %}{{ long.replace('a', long)|length }}",
 		"a search repeated":               "{% set long = 'a' * 100000 %}{% for i in range(100000) %}{{ 'b' in long }}{% endfor %}",
 		"a power":                         "{{ 3 ** 10000000 }}",

@@ -330,6 +330,13 @@ func (run codecRun) judged(ctx context.Context, alias string, recipeID artifact.
 	result, err := trainingworkflow.RunHeldout(ctx, run.store, trainingworkflow.HeldoutRun{
 		// The representation autoencoder runs on the host.
 		Alias: alias, ModelPath: run.resolved.Bridge, Recipe: recipeID, Data: data, Host: true, Load: time.Since(loadStart), Proof: proof,
+		Protocol: func(ordered []trainingworkflow.HeldoutExample) (artifact.ID, error) {
+			encoded := make([][]float32, len(ordered))
+			for i, example := range ordered {
+				encoded[i] = tokens[example.Record]
+			}
+			return artifact.JSONID(artifact.KindProfile, encoded)
+		},
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []trainingworkflow.HeldoutExample) (trainingprogram.Checkpoint, error) {
 			if len(shown) < run.batch {
 				return trainingprogram.Checkpoint{}, fmt.Errorf("%s: the training membership holds %d pictures, fewer than one batch of %d", run.name, len(shown), run.batch)

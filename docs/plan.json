@@ -1139,18 +1139,6 @@
       "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
       "steps": [
         {
-          "id": "reuse-base-heldout",
-          "title": "Time each held-out pass and reuse the existing base report only for an identical comparison.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainingReusesMatchingBaseHeldoutReport$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestHeldoutApprovalReconstructsTheTrainedResult$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "internal/runrecord",
-            "cmd/train"
-          ],
-          "rationale": "Record base and candidate host phases first. Resolve from existing verdicts by model, objective, plan, ordered held inputs, scoring code, protocol and relevant seeds. Verify report identity, partial records, a changed key and bit-identical fresh versus reused answers. Preserve access and budget charges. Never reuse the candidate verdict. Measure actual host time saved."
-        },
-        {
           "id": "powered-split-assigner",
           "title": "Use one grouped split assigner and refuse a held-out design that cannot support its declared verdict.",
           "verify": "go test -count=1 ./internal/trainingdata -run '^TestSplitAssignerChecksGroupPower$'",
@@ -1161,10 +1149,7 @@
             "internal/evaluation",
             "cmd/train"
           ],
-          "rationale": "Keep openings together. Count independent groups and records. Derive the record cap from measured scoring cost and budget, including oversize groups. Use the actual verdict tail and tie convention in the power calculation, extending SignPower. Show required wins and detectable rate. Test the current 0.02275 five versus six boundary, ties, an oversized opening and impossible budgets. Never split a group or silently raise the budget.",
-          "depends_on": [
-            "training-prep/reuse-base-heldout"
-          ]
+          "rationale": "Keep openings together. Count independent groups and records. Derive the record cap from measured scoring cost and budget, including oversize groups. Use the actual verdict tail and tie convention in the power calculation, extending SignPower. Show required wins and detectable rate. Test the current 0.02275 five versus six boundary, ties, an oversized opening and impossible budgets. Never split a group or silently raise the budget."
         },
         {
           "id": "suite-target",

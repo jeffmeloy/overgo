@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"overgo/internal/artifact"
@@ -69,6 +70,9 @@ func runObjective(ctx context.Context, storeRoot, alias, modelDir, out string, s
 		// Record whether the optimizer stepper ran on the host CPU or on the
 		// CUDA device from the stepper's own state, never from runtime.GOOS.
 		Alias: alias, ModelPath: weights, Data: data, Host: stepperRanOnHost(trainer.Snapshot()), Load: time.Since(loadStarted),
+		Protocol: func([]trainingworkflow.HeldoutExample) (artifact.ID, error) {
+			return artifact.IdentifyFile(artifact.KindProfile, filepath.Join(modelDir, "config.json"))
+		},
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []trainingworkflow.HeldoutExample) (trainingprogram.Checkpoint, error) {
 			if err := trainForecast(ctx, trainer, shown, plan.Updates()); err != nil {
 				return trainingprogram.Checkpoint{}, err

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
@@ -63,7 +64,10 @@ func JudgePreferenceHeldout(ctx context.Context, store artifact.Repository, requ
 	if err != nil {
 		return HeldoutResult{}, false, err
 	}
+	judgment := evaluation.HeldoutTraining{Observation: result.Observation, Model: base, Trained: result.Checkpoint, Inputs: records.inputs}
+	start := time.Now()
 	referenceScores, err := scoreHeldout(request.ReferenceDirectory, records.sequences)
+	judgment.Passes.ReferenceNS = uint64(time.Since(start))
 	if err != nil {
 		return HeldoutResult{}, false, err
 	}
@@ -71,25 +75,40 @@ func JudgePreferenceHeldout(ctx context.Context, store artifact.Repository, requ
 	if err != nil {
 		return HeldoutResult{}, false, err
 	}
-	var reports []evaluation.HeldoutReport
-	for _, policy := range []string{request.ModelDirectory, request.OutputDirectory} {
+	score := func(policy string) (evaluation.HeldoutReport, error) {
 		scores, err := scoreHeldout(policy, records.sequences)
 		if err != nil {
-			return HeldoutResult{}, false, err
+			return evaluation.HeldoutReport{}, err
 		}
 		observations := make([]evaluation.HeldoutObservation, len(scores))
 		for index := range scores {
 			observations[index] = records.observe(index, scores[index], referenceScores[index])
 		}
-		report, err := records.plan.Score(observations)
-		if err != nil {
-			return HeldoutResult{}, false, err
-		}
-		reports = append(reports, report)
+		return records.plan.Score(observations)
 	}
-	verdict, err := publishHeldout(ctx, store, objective, view, records.plan, reports[0], reports[1], evaluation.HeldoutTraining{
-		Observation: result.Observation, Model: base, Trained: result.Checkpoint, Inputs: records.inputs,
-	})
+	protocol := func() (artifact.ID, error) {
+		files, err := scoringFiles(request.ModelDirectory, false)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		return artifact.JSONID(artifact.KindProfile, struct {
+			Files     []artifact.ID
+			Sequences [][]trainingdata.PreferenceSequence
+			Reference [][]sequencescore.Score
+		}{files, records.sequences, referenceScores})
+	}
+	baseline, err := scoreHeldoutBase(ctx, store, objective, records.plan, request.Recipe, &judgment, protocol,
+		func() (evaluation.HeldoutReport, error) { return score(request.ModelDirectory) })
+	if err != nil {
+		return HeldoutResult{}, false, err
+	}
+	start = time.Now()
+	candidate, err := score(request.OutputDirectory)
+	judgment.Passes.CandidateNS = uint64(time.Since(start))
+	if err != nil {
+		return HeldoutResult{}, false, err
+	}
+	verdict, err := publishHeldout(ctx, store, objective, view, records.plan, baseline, candidate, judgment)
 	verdict.Reads = reads
 	return verdict, err == nil, err
 }

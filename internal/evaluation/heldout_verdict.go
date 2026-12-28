@@ -190,6 +190,17 @@ func heldoutMetricName(metric trainingprogram.EvaluationMetric) (string, bool) {
 	return "", false
 }
 
+// HeldoutPasses records host elapsed time outside the training session.
+// BaseNS includes lookup and validation on a hit. A preference reference
+// is scored once for both policies, separately from either pass.
+type HeldoutPasses struct {
+	Comparison  artifact.ID `json:"comparison,omitzero"`
+	BaseNS      uint64      `json:"base_ns"`
+	CandidateNS uint64      `json:"candidate_ns"`
+	ReferenceNS uint64      `json:"reference_ns,omitzero"`
+	BaseSource  artifact.ID `json:"base_source,omitzero"`
+}
+
 // HeldoutTraining is what a held-out verdict binds of the training it
 // judges: the observed training session, the model that session trained,
 // the checkpoint the trained model published, and the held-out membership
@@ -198,6 +209,7 @@ type HeldoutTraining struct {
 	Observation, Model artifact.ID
 	Trained            trainingprogram.Checkpoint
 	Inputs             artifact.ID
+	Passes             HeldoutPasses
 }
 
 // heldoutVerdict judges a trained model against its base model on one
@@ -224,6 +236,7 @@ type heldoutVerdict struct {
 	BaselineValue  float64                          `json:"baseline_value"`
 	CandidateValue float64                          `json:"candidate_value"`
 	Passed         bool                             `json:"passed"`
+	Passes         HeldoutPasses                    `json:"passes,omitzero"`
 }
 
 // JudgeHeldout compares the base model's and the trained model's reports on
@@ -268,7 +281,7 @@ func JudgeHeldout(
 	}
 	return heldoutVerdictCodec().New(heldoutVerdict{
 		Version: artifact.SecondDocumentVersion, Objective: objective.ID, View: view.ID, Plan: plan.id,
-		Observation: training.Observation, Trained: trained.ID(), Inputs: training.Inputs,
+		Observation: training.Observation, Trained: trained.ID(), Inputs: training.Inputs, Passes: training.Passes,
 		Baseline: baseline.id, Candidate: candidate.id, Metric: objective.Metric,
 		Direction: baseMetric.Direction, BaselineValue: baseMetric.Value, CandidateValue: candidateMetric.Value,
 	})
@@ -341,12 +354,73 @@ func groupSigns[T float64 | int64](groups map[string]T) tensorstats.PairedBinary
 // training observation, trained checkpoint, evaluation inputs and both
 // reports it judged; the inputs' identity is declared beside it.
 func (verdict heldoutVerdict) Batch(key string) (artifact.Batch, error) {
+	declared := []artifact.Descriptor{{ID: verdict.Inputs}}
+	if verdict.Passes.Comparison.Valid() && !verdict.Passes.BaseSource.Valid() {
+		declared = append(declared, artifact.Descriptor{ID: verdict.Passes.Comparison})
+	}
 	return declaring(func(key string) (artifact.Batch, error) {
-		return heldoutVerdictCodec().DependentBatch(key, verdict,
-			verdict.Objective, verdict.View, verdict.Plan, verdict.Observation, verdict.Trained, verdict.Inputs,
-			verdict.Baseline, verdict.Candidate,
-		)
-	}, key, []artifact.Descriptor{{ID: verdict.Inputs}})
+		return heldoutVerdictCodec().Batch(key, verdict, verdict.lineage(), nil)
+	}, key, declared)
+}
+
+func (verdict heldoutVerdict) lineage() []artifact.Lineage {
+	parents := []artifact.ID{verdict.Objective, verdict.View, verdict.Plan, verdict.Observation,
+		verdict.Trained, verdict.Inputs, verdict.Baseline, verdict.Candidate}
+	// Only original measurements are indexed by comparison. A hit links
+	// directly to its source so later lookups never walk a chain of hits.
+	if verdict.Passes.BaseSource.Valid() {
+		parents = append(parents, verdict.Passes.BaseSource)
+	} else if verdict.Passes.Comparison.Valid() {
+		parents = append(parents, verdict.Passes.Comparison)
+	}
+	return artifact.DependencyLineage(verdict.ID, parents...)
+}
+
+// ReuseHeldoutBase follows the exact comparison to an original measurement.
+// A repeated verdict cannot vouch for its own source. Reconstruct even a
+// losing run through the same evidence checks used for approval, returning
+// only the base report, with its per-record answers rescored and ID checked.
+func ReuseHeldoutBase(ctx context.Context, reader artifact.Reader, objective trainingprogram.ObjectiveDocument, plan HeldoutPlan, training HeldoutTraining) (HeldoutReport, artifact.ID, error) {
+	key := training.Passes.Comparison
+	if key.Kind() != artifact.KindProfile {
+		return HeldoutReport{}, artifact.ID{}, nil
+	}
+	edges, err := reader.Children(ctx, key)
+	if err != nil {
+		return HeldoutReport{}, artifact.ID{}, err
+	}
+	var source heldoutVerdict
+	for _, edge := range edges {
+		if edge.Relation != artifact.RelationDependsOn || edge.Child.Kind() != artifact.KindEvaluation {
+			continue
+		}
+		v, err := heldoutVerdictCodec().RequireExactLineage(ctx, reader, edge.Child, heldoutVerdict.lineage)
+		if err != nil {
+			return HeldoutReport{}, artifact.ID{}, err
+		}
+		if v.Passes.BaseSource.Valid() || v.Passes.Comparison != key || v.Objective != objective.ID || v.View != plan.view || v.Plan != plan.id || v.Inputs != training.Inputs {
+			return HeldoutReport{}, artifact.ID{}, fmt.Errorf("evaluation: verdict %s disagrees with its held-out comparison", v.ID)
+		}
+		if source.ID.Valid() && source.Baseline != v.Baseline {
+			return HeldoutReport{}, artifact.ID{}, fmt.Errorf("evaluation: conflicting base reports for held-out comparison %s", key)
+		}
+		source = v
+	}
+	if !source.ID.Valid() {
+		return HeldoutReport{}, artifact.ID{}, nil
+	}
+	observation, err := runrecord.RequireServingObservation(ctx, reader, source.Observation)
+	if err != nil {
+		return HeldoutReport{}, artifact.ID{}, err
+	}
+	if observation.Model != training.Model {
+		return HeldoutReport{}, artifact.ID{}, fmt.Errorf("evaluation: verdict %s observed another base model", source.ID)
+	}
+	reports, err := reconstructHeldoutVerdict(ctx, reader, source, objective)
+	if err != nil {
+		return HeldoutReport{}, artifact.ID{}, err
+	}
+	return reports[0], source.ID, nil
 }
 
 // HeldoutBatch stages the view, plan, both reports and the verdict judged
@@ -494,6 +568,7 @@ func meanError(records []RecordScore) float64 {
 // session published, and the declared metric's value for the base model and
 // for the trained one, over all records and record by record.
 type HeldoutVerdictFacts struct {
+	Passes                                        HeldoutPasses
 	Retention                                     Retention
 	Objective, Plan, Inputs, Observation, Trained artifact.ID
 	Metric                                        trainingprogram.EvaluationMetric
@@ -519,6 +594,7 @@ func ReadHeldoutVerdict(ctx context.Context, reader artifact.Reader, id artifact
 		return HeldoutVerdictFacts{}, err
 	}
 	return HeldoutVerdictFacts{
+		Passes:    verdict.Passes,
 		Retention: verdict.retention(objective.Name, reports[0], reports[1]),
 		Objective: verdict.Objective, Plan: verdict.Plan, Inputs: verdict.Inputs, Observation: verdict.Observation, Trained: verdict.Trained,
 		Metric: verdict.Metric, Direction: verdict.Direction, BaselineValue: verdict.BaselineValue, CandidateValue: verdict.CandidateValue,
@@ -654,7 +730,7 @@ func requireTraining(ctx context.Context, reader artifact.Reader, verdict heldou
 	if err != nil || trained.ID() != verdict.Trained {
 		return HeldoutTraining{}, errors.Join(fmt.Errorf("evaluation: verdict %s trained output %s is not a checkpoint", verdict.ID, verdict.Trained), err)
 	}
-	return HeldoutTraining{Observation: verdict.Observation, Model: observation.Model, Trained: trained, Inputs: verdict.Inputs}, nil
+	return HeldoutTraining{Observation: verdict.Observation, Model: observation.Model, Trained: trained, Inputs: verdict.Inputs, Passes: verdict.Passes}, nil
 }
 
 func viewMemberships(ctx context.Context, reader artifact.Reader, view SFTEvaluationView) (dataset.Membership, dataset.Membership, error) {
@@ -688,6 +764,11 @@ func canonicalizeHeldoutVerdict(verdict *heldoutVerdict) error {
 		verdict.Baseline.Kind() != artifact.KindEvaluation || verdict.Candidate.Kind() != artifact.KindEvaluation ||
 		verdict.Baseline == verdict.Candidate || verdict.Metric == "" || !validMetricDirection(verdict.Direction) {
 		return errors.New("evaluation: invalid held-out verdict")
+	}
+	if p := verdict.Passes; p != (HeldoutPasses{}) && (p.BaseNS == 0 || p.CandidateNS == 0 ||
+		(p.Comparison.Valid() || p.BaseSource.Valid()) && p.Comparison.Kind() != artifact.KindProfile ||
+		p.BaseSource.Valid() && p.BaseSource.Kind() != artifact.KindEvaluation) {
+		return errors.New("evaluation: incomplete held-out pass evidence")
 	}
 	switch verdict.Direction {
 	case runrecord.DirectionMinimize:

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -279,6 +281,35 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 	}
 	result, err := runHeldout(ctx, store, HeldoutRun{
 		Data: data, Load: time.Since(loadStarted), Host: request.Host, Proof: request.Proof,
+		Protocol: func(ordered []HeldoutExample) (artifact.ID, error) {
+			files, err := scoringFiles(request.ModelDirectory, generation)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			var frozen []string
+			for name := range model.Shapes {
+				if model.Frozen(name) {
+					frozen = append(frozen, name)
+				}
+			}
+			slices.Sort(frozen)
+			type selection struct {
+				Mask   []bool
+				Prompt []int
+				Length int
+			}
+			selected := make([]selection, len(ordered))
+			for i, example := range ordered {
+				r := records[example.Record]
+				selected[i] = selection{r.trained, r.prompt.tokens, r.prompt.length}
+			}
+			return artifact.JSONID(artifact.KindProfile, struct {
+				Files               []artifact.ID
+				Frozen              []string
+				Chat, Conversations bool
+				Selected            []selection
+			}{files, frozen, request.Chat, request.Conversations, selected})
+		},
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []HeldoutExample) (trainingprogram.Checkpoint, error) {
 			documents := make([][]int, len(shown))
 			var flags [][]bool
@@ -463,6 +494,33 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 		result.Samples, err = sampling.publish(ctx, store, result.Trained)
 	}
 	return result, err
+}
+
+// scoringFiles binds what the weights identity alone leaves out. A GGUF
+// already includes its config and vocabulary. Only generation decodes ids
+// back to text. Every pass binds its exact encoded inputs separately.
+func scoringFiles(directory string, generation bool) ([]artifact.ID, error) {
+	input, err := trainedInput(directory)
+	if err != nil || isGGUFModelInput(input) {
+		return nil, err
+	}
+	names := []string{"config.json"}
+	if generation {
+		names = append(names, "tokenizer.json")
+	}
+	var files []artifact.ID
+	for _, name := range names {
+		id, err := artifact.IdentifyFile(artifact.KindProfile, filepath.Join(input, name))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, id)
+	}
+	resume, err := artifact.IdentifyFile(artifact.KindModel, filepath.Join(input, resumeDirectory, resumeWeightsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return files, nil
+	}
+	return append(files, resume), err
 }
 
 // packWindows joins the documents, in order, each followed by the token

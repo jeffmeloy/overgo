@@ -444,3 +444,56 @@ func TestCommittedVerdictRescoresItsReports(t *testing.T) {
 		}
 	}
 }
+
+// A report can exist without a complete verdict, and a canonical report can
+// still omit a record. Neither is a measurement the next run can use.
+func TestHeldoutBaseRequiresCompleteEvidence(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, store := overgodbtest.DataRoot(t)
+	f := newHeldoutFixture(t, trainingprogram.MetricForecastMAE)
+	commit := heldoutCommitter(t, store)
+	f.publishObjective(commit)
+	session := heldoutTraining(t, store, f.objective.Dataset, f.view.TrainingMembership)
+	base, candidate := f.score(t, 1, "falling"), f.score(t, 2, "falling")
+	commit("view", f.view.Batch, f.objective.Processors...)
+	commit("plan", f.plan.Batch)
+	commit("base", base.Batch)
+	commit("candidate", candidate.Batch)
+	publish := func(name string, baseline HeldoutReport) artifact.ID {
+		t.Helper()
+		v := testcheck.Must(JudgeHeldout(f.objective, f.view, f.plan, baseline, candidate, session))(t)
+		commit(name, v.Batch)
+		return v.ID
+	}
+	publish("legacy", base)
+	session.Passes = HeldoutPasses{Comparison: testutil.ArtifactID(t, artifact.KindProfile, "comparison"), BaseNS: 1, CandidateNS: 2}
+	if got, source, err := ReuseHeldoutBase(ctx, store, f.objective, f.plan, session); err != nil || source.Valid() || got.ID().Valid() {
+		t.Fatalf("a verdict without scoring provenance supplied %s from %s: %v", got.ID(), source, err)
+	}
+	id := publish("loss", base)
+	if got, source, err := ReuseHeldoutBase(ctx, store, f.objective, f.plan, session); err != nil || source != id || got.ID() != base.ID() || !slices.Equal(got.RecordScores(), base.RecordScores()) {
+		t.Fatalf("valid base on a losing run: %s from %s, %v", got.ID(), source, err)
+	}
+	refuse := func(reader artifact.Reader, request HeldoutTraining, why string) {
+		t.Helper()
+		got, source, err := ReuseHeldoutBase(ctx, reader, f.objective, f.plan, request)
+		if err == nil || !strings.Contains(err.Error(), why) || got.ID().Valid() || source.Valid() {
+			t.Errorf("want refusal for %q, got %s from %s, %v", why, got.ID(), source, err)
+		}
+	}
+	refuse(changedRunEdges{Reader: store, run: id}, session, "lineage")
+	other := session
+	other.Model = testutil.ArtifactID(t, artifact.KindModel, "other")
+	refuse(store, other, "another base model")
+	other = session
+	other.Inputs = testutil.ArtifactID(t, artifact.KindProfile, "other inputs")
+	refuse(store, other, "disagrees")
+	partial := testcheck.Must(numericTargetReportCodec().Require(ctx, store, base.ID()))(t)
+	partial.Records = partial.Records[1:]
+	omitted := testcheck.Must(numericTargetReportCodec().New(partial))(t).heldout()
+	commit("partial", omitted.Batch)
+	session.Passes.Comparison = testutil.ArtifactID(t, artifact.KindProfile, "partial")
+	publish("incomplete", omitted)
+	refuse(store, session, "does not rescore")
+}

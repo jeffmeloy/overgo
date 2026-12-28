@@ -42,7 +42,8 @@ type HeldoutPrediction struct {
 // memberships as ObjectiveExamples read them; Train sees only the training
 // records, and the recipe the session trains them under, and returns the
 // checkpoint the trained model published; Predict answers the held-out
-// records, once before training and once after.
+// records before training unless the exact base answers are retained,
+// and always after training.
 type HeldoutRun struct {
 	Alias     string
 	ModelPath string
@@ -51,6 +52,10 @@ type HeldoutRun struct {
 	Data    ObjectiveData
 	Train   func(ctx context.Context, recipe artifact.ID, shown []HeldoutExample) (trainingprogram.Checkpoint, error)
 	Predict func(HeldoutExample) (HeldoutPrediction, error)
+	// Protocol identifies the deterministic predictor's settings, seeds
+	// and any inputs beyond the ordered examples. Without it an opaque
+	// callback always runs both passes.
+	Protocol func([]HeldoutExample) (artifact.ID, error)
 	// Load is how long the caller took to load what the run trains. It
 	// loads before the run, whose untrained model answers the held-out
 	// records first, so the session records the wall as its load phase
@@ -76,6 +81,7 @@ type HeldoutResult struct {
 	// Passed is a strict gain its cases support, which Gain reads either way.
 	Passed bool
 	Gain   evaluation.HeldoutGain
+	Passes evaluation.HeldoutPasses
 	// Reads is how many trained candidates the held-out membership has answered, this one among them.
 	Reads uint64
 	// Skipped is the conversations a conversation run left out because the model's
@@ -168,13 +174,16 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	var cases []evaluation.HeldoutCase
-	for _, record := range view.Records {
+	cases := make([]evaluation.HeldoutCase, len(view.Records))
+	ordered := make([]HeldoutExample, len(view.Records))
+	for i, record := range view.Records {
 		example, found := run.Data.Examples[record.ID]
 		if !found {
 			return HeldoutResult{}, fmt.Errorf("training workflow: held-out record %q has no example", record.ID)
 		}
-		cases = append(cases, evaluation.HeldoutCase{Record: record.ID, Values: example.Target, Label: example.Label, Answers: example.Answers})
+		example.Record = record.ID
+		ordered[i] = example
+		cases[i] = evaluation.HeldoutCase{Record: record.ID, Values: example.Target, Label: example.Label, Answers: example.Answers}
 	}
 	shared, err := run.Data.checkInputs(session, trainingExamples, heldout)
 	if err != nil {
@@ -185,8 +194,23 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 		return HeldoutResult{}, err
 	}
 	var baseline evaluation.HeldoutReport
+	judgment := evaluation.HeldoutTraining{Model: modelID, Inputs: run.Data.Heldout}
+	predict := func() (evaluation.HeldoutReport, error) { return predictHeldout(plan, ordered, run) }
 	if !run.Proof {
-		if baseline, err = predictHeldout(plan, cases, run); err != nil {
+		baseline, err = scoreHeldoutBase(ctx, store, objective, plan, recipeID, &judgment, func() (artifact.ID, error) {
+			if run.Protocol == nil {
+				return artifact.ID{}, nil
+			}
+			protocol, err := run.Protocol(ordered)
+			if err != nil || protocol.Kind() != artifact.KindProfile {
+				return artifact.ID{}, err
+			}
+			return artifact.JSONID(artifact.KindProfile, struct {
+				Protocol artifact.ID
+				Examples []HeldoutExample
+			}{protocol, ordered})
+		}, predict)
+		if err != nil {
 			return HeldoutResult{}, err
 		}
 	}
@@ -214,18 +238,59 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	candidate, err := predictHeldout(plan, cases, run)
+	start := time.Now()
+	candidate, err := predict()
+	judgment.Passes.CandidateNS = uint64(time.Since(start))
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	result, err := publishHeldout(ctx, store, objective, view, plan, baseline, candidate, evaluation.HeldoutTraining{
-		Observation: observation, Model: modelID, Trained: trained, Inputs: run.Data.Heldout,
-	})
+	judgment.Observation, judgment.Trained = observation, trained
+	result, err := publishHeldout(ctx, store, objective, view, plan, baseline, candidate, judgment)
 	if err != nil {
 		return HeldoutResult{}, err
 	}
 	result.Reads, result.Shared = reads, shared
 	return result, observer.Verify(ctx, recipeID, observation, trained.ID(), result.Verdict)
+}
+
+// scoreHeldoutBase binds the scorer independently of training order, updates
+// and checkpoint. An unnamed revision or protocol earns no reuse credit.
+func scoreHeldoutBase(ctx context.Context, store artifact.Reader, objective trainingprogram.ObjectiveDocument, plan evaluation.HeldoutPlan,
+	recipeID artifact.ID, training *evaluation.HeldoutTraining, protocol func() (artifact.ID, error), score func() (evaluation.HeldoutReport, error),
+) (evaluation.HeldoutReport, error) {
+	start := time.Now()
+	defer func() { training.Passes.BaseNS = uint64(time.Since(start)) }()
+	inputs, err := protocol()
+	if err != nil {
+		return evaluation.HeldoutReport{}, err
+	}
+	if !inputs.Valid() {
+		return score()
+	}
+	commit, err := executableCodeCommit(ctx)
+	if err != nil {
+		return score()
+	}
+	code, err := runrecord.NewCodeRevision(commit)
+	if err != nil {
+		return score()
+	}
+	host, err := runrecord.CurrentEnvironment("cpu", "host")
+	if err != nil {
+		return evaluation.HeldoutReport{}, err
+	}
+	training.Passes.Comparison, err = artifact.JSONID(artifact.KindProfile, struct {
+		Model, Recipe, Objective, Plan, Stream, Protocol, Code, Host artifact.ID
+	}{training.Model, recipeID, objective.ID, plan.ID(), training.Inputs, inputs, code.ID, host.ID})
+	if err != nil {
+		return evaluation.HeldoutReport{}, err
+	}
+	base, source, err := evaluation.ReuseHeldoutBase(ctx, store, objective, plan, *training)
+	if err != nil || source.Valid() {
+		training.Passes.BaseSource = source
+		return base, err
+	}
+	return score()
 }
 
 // publishHeldout judges the base and trained models' reports on the
@@ -258,7 +323,7 @@ func publishHeldout(
 	}
 	gain := verdict.ReadGain(baseline, candidate)
 	return HeldoutResult{
-		Observation: training.Observation, Trained: training.Trained.ID(), View: view.ID, Plan: plan.ID(),
+		Observation: training.Observation, Trained: training.Trained.ID(), View: view.ID, Plan: plan.ID(), Passes: training.Passes,
 		Baseline: baseline.ID(), Candidate: candidate.ID(), Verdict: verdict.ID, Passed: verdict.Passed && gain.Supported, Gain: gain,
 	}, nil
 }
@@ -384,17 +449,15 @@ func membershipExamples(membership dataset.Membership, data ObjectiveData) ([]He
 	return selected, nil
 }
 
-func predictHeldout(plan evaluation.HeldoutPlan, cases []evaluation.HeldoutCase, run HeldoutRun) (evaluation.HeldoutReport, error) {
-	observations := make([]evaluation.HeldoutObservation, 0, len(cases))
-	for _, target := range cases {
-		example := run.Data.Examples[target.Record]
-		example.Record = target.Record
+func predictHeldout(plan evaluation.HeldoutPlan, ordered []HeldoutExample, run HeldoutRun) (evaluation.HeldoutReport, error) {
+	observations := make([]evaluation.HeldoutObservation, 0, len(ordered))
+	for _, example := range ordered {
 		prediction, err := run.Predict(example)
 		if err != nil {
-			return evaluation.HeldoutReport{}, fmt.Errorf("training workflow: held-out record %q: %w", target.Record, err)
+			return evaluation.HeldoutReport{}, fmt.Errorf("training workflow: held-out record %q: %w", example.Record, err)
 		}
 		observations = append(observations, evaluation.HeldoutObservation{
-			Record: target.Record, Values: prediction.Values, Label: prediction.Label, Text: prediction.Text,
+			Record: example.Record, Values: prediction.Values, Label: prediction.Label, Text: prediction.Text,
 		})
 	}
 	return plan.Score(observations)

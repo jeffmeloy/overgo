@@ -141,6 +141,13 @@ func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, mode
 		// CUDA device from the stepper's own state, never from runtime.GOOS.
 		Alias: alias, ModelPath: weights, Recipe: recipeID, Data: data, Host: stepperRanOnHost(trainer.Snapshot()),
 		Load: time.Since(loadStarted), Proof: proof,
+		Protocol: func(ordered []trainingworkflow.HeldoutExample) (artifact.ID, error) {
+			tables := make([]tabularicl.Request, len(ordered))
+			for i, example := range ordered {
+				tables[i] = requests[example.Record]
+			}
+			return artifact.JSONID(artifact.KindProfile, tables)
+		},
 		Train: func(ctx context.Context, recipeID artifact.ID, shown []trainingworkflow.HeldoutExample) (trainingprogram.Checkpoint, error) {
 			if err := trainTable(ctx, trainer, requests, shown, plan.Updates()); err != nil {
 				return trainingprogram.Checkpoint{}, err

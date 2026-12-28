@@ -172,5 +172,50 @@
         ]
       }
     ]
+  },
+  {
+    "releases": [
+      {
+        "name": "muse-glimmer",
+        "source": "https://huggingface.co/bartowski/Muse-Glimmer-1.5-30B-GGUF.git",
+        "revision": "3c3ccdaf7ac7a143554f67852ad2979e7ceb3733",
+        "architecture": "muse-glimmer",
+        "header_only": true,
+        "file_type": 18,
+        "shards": [
+          {
+            "path": "Muse-Glimmer-1.5-30B-Q6_K.gguf",
+            "sha256": "4eb99608d4949fe44d907f7b3654e948e1ddab56662c880b8bafd505181f88a3",
+            "bytes": 23414442880,
+            "tensors": 731,
+            "table": "56487a81b634a10c6576a1f4af8b77680e1ee3a27074f7efbbdd844c722569bf"
+          }
+        ],
+        "projector": {
+          "publication": {
+            "directory": "ggml-org",
+            "source": "https://huggingface.co/ggml-org/Muse-Glimmer-1.5-30B-GGUF.git",
+            "revision": "4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa"
+          },
+          "path": "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+          "sha256": "c4710bf65bd1434e801932207a8912944b0b00153c748949fd76b266f7e5eb48",
+          "bytes": 2055298080,
+          "tensors": 810,
+          "table": "2af48dd69634cd22d8e6829d7492588cd60c4d7cf267d52ee2c621e04fa56510"
+        },
+        "drafter": {
+          "publication": {
+            "directory": "ggml-org",
+            "source": "https://huggingface.co/ggml-org/Muse-Glimmer-1.5-30B-GGUF.git",
+            "revision": "4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa"
+          },
+          "path": "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+          "sha256": "b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235",
+          "bytes": 2959526912,
+          "tensors": 81,
+          "table": "0e5286f69f7e1ebfddfc519d3a17f14321ba791a633f748c4ab80f7c41a07221"
+        }
+      }
+    ]
   }
 ]

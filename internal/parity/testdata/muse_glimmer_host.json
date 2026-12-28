@@ -1,0 +1,121 @@
+{
+  "revision": "30b3543c9438d7a05f3e085a2e232e2b071ad974",
+  "model": "4eb99608d4949fe44d907f7b3654e948e1ddab56662c880b8bafd505181f88a3",
+  "projector": "c4710bf65bd1434e801932207a8912944b0b00153c748949fd76b266f7e5eb48",
+  "drafter": "b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235",
+  "build": {
+    "libllama.so": "a5555fb096b3631737d02956802fd9e5d22a500dab2ead084c63eafc501ba27e",
+    "libllama-common.so": "c6b6fc28b7e93229723926b2851606a17edfeff82d02aa3498088dc545a3db6a",
+    "libmtmd.so": "6072b0d42eff8d242667af6c7d3b549c2eb7a0d83c318879e79e84f20113b11b",
+    "libggml.so": "e51071cd877c7389e28ed7710af556ceb1d816c1a11e45c59a15ac350b579d7a",
+    "libggml-base.so": "a3da351f81f93a86a2c011fee34ce27b9a8427938d2cdd28893462c7b211c84b",
+    "libggml-cpu.so": "df26c58d1fb4b220cf7006541214786e636cf3becf6731c2f803a1c01a7bc460"
+  },
+  "recorder": {
+    "render.cpp": "889b53d9ee2a439cf5e4c9101d6e41856463a7edf576398e552034f7a12429f6",
+    "vision.cpp": "b10f804de540b83c70d85da03cdcd1997da96102a04654c94af371be7ded1e3b",
+    "vocab.cpp": "e741d4c98447a087d8fc022e420f8b0920408b9f94a0ac914a224c05f10b7c9b"
+  },
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "threads": 4,
+  "date": "2026-12-28",
+  "prompts": [
+    {
+      "name": "plain",
+      "strength": 8,
+      "rendered": "a7ce192715ad86bef0ee0e856fb9a2bfce3e5981126f385582b3848261f32b69",
+      "ids": "d065c7db2c7b031bd7bf1500ec3b9172d98585655fa2fa99b52ed58f547057f4",
+      "tokens": 165
+    },
+    {
+      "name": "reasoning",
+      "strength": 32,
+      "rendered": "f4ecfb7858ce04baa15966c192bb8bfff1039413a0860af48570bfa649cb09c4",
+      "ids": "8910bb1c6d751e74a33ddf1f80bb9a7ca53639ae29efa8a2afca587651159bd4",
+      "tokens": 176
+    },
+    {
+      "name": "tool",
+      "strength": 256,
+      "rendered": "47a243940dc151da2440e3503040fe8887a0c55a8d3c543a28629c2038ebeebd",
+      "ids": "cb54c805ce815224f96beb80f3eec5cee671e60ad97e78eb905eefa0099b9c85",
+      "tokens": 669
+    },
+    {
+      "name": "tool-result",
+      "strength": 256,
+      "rendered": "bdec46a4902811f5a2c55123e2b757156db7b9baffcbc340ac6f656483049e17",
+      "ids": "cf8597fb44544bb5ea662929c42198660575bcef8ff8460e508917cb55656c82",
+      "tokens": 740
+    },
+    {
+      "name": "draft-prose",
+      "strength": 8,
+      "rendered": "e67bfc5aa2b93584d57549fabc7fda39ec2b430766e341b6da5d5694bd90218f",
+      "ids": "2566bcf653e38fa1960505b5c56bb05348e8134fcfd86fc2bdd9991b84e0dc95",
+      "tokens": 164
+    },
+    {
+      "name": "draft-code",
+      "strength": 8,
+      "rendered": "3dd7aba7a85f19f3037d99b88f8e4c9d4cfab9ee79ed3aa7a9c0d7547e3ebb48",
+      "ids": "d2e335303cb8a9c9fca092121d908514172f3e7049dcd401087f9e63cb1ab0ac",
+      "tokens": 166
+    },
+    {
+      "name": "long",
+      "strength": 8,
+      "rendered": "36cc458b9ec3b82f69c6211ebcb12a5f39f16abea810a3da2b7844e6d055e173",
+      "ids": "0a12bddb7b635d7d65916c2d8cc0cc5204d73105491d487a31598ec31977041d",
+      "tokens": 12365
+    },
+    {
+      "name": "default",
+      "strength": 512,
+      "rendered": "97b92f410002b95df897988b658b4237cd953577ae5aaa365d7a2375c5ba1a4c",
+      "ids": "426dd1d1a1a9f2f11f4f6b4161481f7dac583aa1159a1218d3bee63831d86a7e",
+      "tokens": 158
+    }
+  ],
+  "images": [
+    {
+      "name": "single",
+      "width": 224,
+      "height": 224,
+      "rgb": "eea609760fbf22dbc40bbf9a13d4fe8910e718fa82d812bd291b6378efe9d6e9",
+      "embedding": {
+        "shape": [
+          64,
+          6656
+        ],
+        "sha256": "3384fef7ab706b78f9979f950907d652c8291e39295f36712c40bd941d30d025"
+      }
+    },
+    {
+      "name": "partial",
+      "width": 476,
+      "height": 476,
+      "rgb": "345f8da5cd08f578365d6d997fe9c68a1358a40e45b68effc32cfa4a177da25a",
+      "embedding": {
+        "shape": [
+          289,
+          6656
+        ],
+        "sha256": "05a1fb1193496a8fa06decc6a7f160c409445ff636266b35148798979a6269a1"
+      }
+    },
+    {
+      "name": "wide",
+      "width": 504,
+      "height": 280,
+      "rgb": "395f9e1eaa72013bafaaf2d3d20ce66e09121d8e365ea7003afe906020a3c386",
+      "embedding": {
+        "shape": [
+          180,
+          6656
+        ],
+        "sha256": "5ee34d09f891ff650059c4d47b91ba6d287c825f93f9ad20bbe465a458983954"
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ const qwen4Headers = "testdata/qwen4_headers.json"
 
 // recordedHeaders is each pinned file's header as recorded: its metadata in file order and its tensor table, a line
 // per tensor of its name, storage type and extents. The vocabulary arrays and the chat template stand in by their
-// length (recordedMetadata), the control tokens kept at their ids.
+// length (recordedMetadata), the named control tokens kept at their ids. Reserved placeholders share the filler budget.
 type recordedHeaders struct {
 	Files []recordedFile `json:"files"`
 }
@@ -137,11 +138,12 @@ func checkWrongShapes(t *testing.T, file *gguf.File, spec Spec, names ...string)
 func TestPinnedReleasesBindTheirHeaders(t *testing.T) {
 	// Run this check even when a change removes the release from the catalog.
 	t.Run("dory2", checkLoopHeaders)
+	t.Run("muse-glimmer", checkGlimmerHeaders)
 	var families []struct{ Releases []struct{ Name string } }
 	testcheck.NoError(t, json.Unmarshal(pinnedRecipeCatalog, &families))
 	for _, family := range families {
 		for _, release := range family.Releases {
-			if release.Name == "dory2" {
+			if release.Name == "dory2" || release.Name == "muse-glimmer" {
 				continue
 			}
 			t.Run(release.Name, func(t *testing.T) {
@@ -166,6 +168,40 @@ func TestPinnedReleasesBindTheirHeaders(t *testing.T) {
 		}
 	}
 	t.Run("optional parts", checkOptionalParts)
+}
+
+func checkGlimmerHeaders(t *testing.T) {
+	pin := testcheck.Must(lookupPinnedRecipe("muse-glimmer"))(t)
+	const path = "testdata/muse-glimmer_headers.json"
+	if folder := os.Getenv("OVERGO_RECORD_MUSE_GLIMMER_HEADERS"); folder != "" {
+		bound := testcheck.Must(OpenPinnedRecipe(pin.Name, folder))(t)
+		testcheck.NoError(t, bound.VerifyDigests(t.Context()))
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			recordHeaders(t, pin, folder, path)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := readHeaders(t, path)
+	root := layOutRecipe(t, t.TempDir(), "base", pin, files, nil)
+	bound := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
+	if !bound.HeaderOnly() || len(bound.Paths()) != 3 || len(bound.Layers()) != 0 || len(pin.receipts()) != 2 {
+		t.Fatal("expected the model and two separately published companions at intake only")
+	}
+	for _, file := range bound.Paths() {
+		absent := file + ".absent"
+		testcheck.NoError(t, os.Rename(file, absent))
+		if _, err := OpenPinnedRecipe(pin.Name, root); err == nil {
+			t.Fatalf("accepted missing %s", file)
+		}
+		testcheck.NoError(t, os.Rename(absent, file))
+	}
+	mutated := *pin.Drafter
+	mutated.Table = pin.Projector.Table
+	pin.Drafter = &mutated
+	if _, err := pin.open(root); err == nil || !strings.Contains(err.Error(), "drafter") {
+		t.Fatalf("mismatched drafter inventory: %v", err)
+	}
 }
 
 func checkLoopHeaders(t *testing.T) {
@@ -613,7 +649,7 @@ func layOutRecipe(t *testing.T, root, name string, pin pinnedRecipe, files []hea
 		path := filepath.Join(directory, pinned[index].folder(), filepath.FromSlash(file.path))
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		if edited != nil && !edited[index] {
-			testcheck.NoError(t, os.Link(filepath.Join(root, "base", filepath.FromSlash(file.path)), path))
+			testcheck.NoError(t, os.Link(filepath.Join(root, "base", pinned[index].folder(), filepath.FromSlash(file.path)), path))
 			continue
 		}
 		testcheck.NoError(t, os.WriteFile(path, headerBytes(t, file), 0o600))
@@ -748,7 +784,7 @@ func recordHeaders(t *testing.T, pin pinnedRecipe, folder, path string) {
 	t.Helper()
 	var headers recordedHeaders
 	for _, pinned := range pin.files() {
-		handle := testcheck.Must(os.Open(filepath.Join(folder, filepath.FromSlash(pinned.Path))))(t)
+		handle := testcheck.Must(os.Open(filepath.Join(folder, pinned.folder(), filepath.FromSlash(pinned.Path))))(t)
 		info := testcheck.Must(handle.Stat())(t)
 		file := testcheck.Must(gguf.Parse(handle, uint64(info.Size()), gguf.DefaultOptions()))(t)
 		count, table := pinnedTensorTable(file, 0)
@@ -790,7 +826,7 @@ func recordMetadata(t *testing.T, file *gguf.File, item gguf.Metadata) recordedM
 		kinds, _ := types.Data.([]int32)
 		for index, text := range value {
 			recorded.Bytes += len(text)
-			if item.Key == "tokenizer.ggml.tokens" && kinds[index] == controlTokenType {
+			if item.Key == "tokenizer.ggml.tokens" && kinds[index] == controlTokenType && !strings.HasPrefix(text, "<|reserved_special_token_") {
 				if recorded.Entries == nil {
 					recorded.Entries = map[string]string{}
 				}

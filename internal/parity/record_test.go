@@ -76,6 +76,7 @@ func TestFirstDifferingStageIsNamed(t *testing.T) {
 func TestReferenceRecordsCompareByStage(t *testing.T) {
 	t.Parallel()
 	t.Run("dory2", func(t *testing.T) { readDoryCapture(t) })
+	t.Run("muse-glimmer", func(t *testing.T) { readGlimmerCapture(t) })
 	model := artifact.SHA256Hex([]byte("weights"))
 	distance := 0.25
 	exact := Bound{Bits: true}

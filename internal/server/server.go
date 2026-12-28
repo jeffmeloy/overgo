@@ -1169,9 +1169,10 @@ func parseBiasValue(raw json.RawMessage) (float32, error) {
 }
 
 type completionChoice struct {
-	Text         string `json:"text"`
-	Index        int    `json:"index"`
-	FinishReason string `json:"finish_reason"`
+	Logprobs     *completionLogprobs `json:"logprobs,omitempty"`
+	Text         string              `json:"text"`
+	Index        int                 `json:"index"`
+	FinishReason string              `json:"finish_reason"`
 }
 
 type completionUsage struct {
@@ -1196,7 +1197,7 @@ type completionResponse struct {
 func runCompletionChoices(
 	turns []*protocolGenerationPlan,
 	n int,
-	emit func(int, string) error,
+	emit func(int, string, *completionLogprobs) error,
 	accept func(*protocolGenerationPlan, int, int, protocolGenerationResult) error,
 ) error {
 	var index int
@@ -1205,7 +1206,13 @@ func runCompletionChoices(
 			var emitChoice func(string) error
 			if emit != nil {
 				current := index
-				emitChoice = func(piece string) error { return emit(current, piece) }
+				emitChoice = func(piece string) error {
+					probs, err := turn.logprobs.completion(piece)
+					if err != nil {
+						return err
+					}
+					return emit(current, piece, probs)
+				}
 			}
 			result, err := turn.runChoice(index, emitChoice)
 			if err != nil {
@@ -1238,7 +1245,12 @@ func (h *Handler) complete(
 		}
 		finishReason := chatFinish(result.end(turn.maxTokens, modelapi.ChatMessage{}))
 		totalCompletionTokens += result.completionTokens()
+		probs, err := turn.logprobs.completion(result.pump.text())
+		if err != nil {
+			return err
+		}
 		choices = append(choices, completionChoice{
+			Logprobs:     probs,
 			Text:         result.pump.text(),
 			Index:        choiceIndex,
 			FinishReason: finishReason,
@@ -1265,9 +1277,10 @@ func (h *Handler) complete(
 }
 
 type streamChoice struct {
-	Text         string  `json:"text"`
-	Index        int     `json:"index"`
-	FinishReason *string `json:"finish_reason"`
+	Logprobs     *completionLogprobs `json:"logprobs,omitempty"`
+	Text         string              `json:"text"`
+	Index        int                 `json:"index"`
+	FinishReason *string             `json:"finish_reason"`
 }
 
 type streamResponse struct {
@@ -1294,7 +1307,7 @@ func (h *Handler) streamCompletion(
 	err := runCompletionChoices(
 		turns,
 		n,
-		func(choiceIndex int, piece string) error {
+		func(choiceIndex int, piece string, probs *completionLogprobs) error {
 			if piece == "" {
 				return request.Context().Err()
 			}
@@ -1304,8 +1317,9 @@ func (h *Handler) streamCompletion(
 				Created: created,
 				Model:   h.config.ModelID,
 				Choices: []streamChoice{{
-					Text:  piece,
-					Index: choiceIndex,
+					Text:     piece,
+					Index:    choiceIndex,
+					Logprobs: probs,
 				}},
 			}
 			stream.write(chunk)

@@ -42,6 +42,8 @@ type chatCompletionRequest struct {
 	samplingParameters
 	Stream        bool               `json:"stream"`
 	StreamOptions *chatStreamOptions `json:"stream_options"`
+	Logprobs      bool               `json:"logprobs"`
+	TopLogprobs   *int               `json:"top_logprobs"`
 }
 
 type chatStreamOptions struct {
@@ -411,6 +413,10 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 // Agent calls are executed only through the coordinator. They must
 // neither consume pending client tools nor grant a client replay rights.
 func (h *Handler) generateChat(response http.ResponseWriter, request *http.Request, body chatCompletionRequest, clientTools bool) {
+	logprobs, ok := h.resolveLogprobs(response, body.Logprobs, body.TopLogprobs, maxTopLogprobs)
+	if !ok {
+		return
+	}
 	if body.N == 0 {
 		body.N = 1
 	}
@@ -506,6 +512,7 @@ func (h *Handler) generateChat(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	defer plan.release()
+	plan.logprobs = logprobs
 	plan.constrainedContent = !thinkingSchema && len(toolSelection.active) == 0 &&
 		(len(body.GrammarChoices) != 0 || body.Grammar != "" && !body.GrammarLazy)
 	id := "chatcmpl-" + strconv.FormatUint(h.nextID.Add(1), identifierRadix)
@@ -651,6 +658,7 @@ func selectChatTools(
 }
 
 type chatChoice struct {
+	Logprobs     *chatLogprobs        `json:"logprobs,omitempty"`
 	Index        int                  `json:"index"`
 	Message      modelapi.ChatMessage `json:"message"`
 	FinishReason string               `json:"finish_reason"`
@@ -718,12 +726,20 @@ func (h *Handler) completeChat(
 				writeGenerationError(response, err)
 				return
 			}
+		}
+		probs, err := plan.logprobs.chat(message.Content)
+		if err != nil {
+			writeGenerationError(response, err)
+			return
+		}
+		if len(message.ToolCalls) != 0 {
 			nameToolCalls(message.ToolCalls, chatCallIdentity(id, choiceIndex))
 			if clientTools {
 				h.issuedCalls.record(message.ToolCalls...)
 			}
 		}
 		choices = append(choices, chatChoice{
+			Logprobs:     probs,
 			Index:        choiceIndex,
 			Message:      message,
 			FinishReason: chatFinish(result.end(plan.maxTokens, message)),
@@ -741,6 +757,7 @@ func (h *Handler) completeChat(
 }
 
 type chatStreamChoice struct {
+	Logprobs     *chatLogprobs   `json:"logprobs,omitempty"`
 	Index        int             `json:"index"`
 	Delta        chatStreamDelta `json:"delta"`
 	FinishReason *string         `json:"finish_reason"`
@@ -795,7 +812,7 @@ func (h *Handler) streamChatCompletion(
 	var total completionUsage
 	var usage *completionUsage
 	var timings *slotStatusTimings
-	writeChunk := func(index int, delta chatStreamDelta, reason *string) {
+	writeChunk := func(index int, delta chatStreamDelta, reason *string, probs *chatLogprobs) {
 		chunk := chatStreamResponse{
 			ID:      id,
 			Object:  "chat.completion.chunk",
@@ -806,6 +823,7 @@ func (h *Handler) streamChatCompletion(
 			Choices: []chatStreamChoice{{
 				Index:        index,
 				Delta:        delta,
+				Logprobs:     probs,
 				FinishReason: reason,
 			}},
 		}
@@ -824,7 +842,7 @@ func (h *Handler) streamChatCompletion(
 	for choiceIndex := 0; choiceIndex < n && stream.open(); choiceIndex++ {
 		usage = nil
 		timings = nil
-		writeChunk(choiceIndex, chatStreamDelta{Role: modelapi.ChatRoleAssistant}, nil)
+		writeChunk(choiceIndex, chatStreamDelta{Role: modelapi.ChatRoleAssistant}, nil, nil)
 		toolStream, err := newPromptChatDeltaStream(plan, tools)
 		if err == nil && toolStream == nil {
 			toolStream, err = newToolDeltaStream(h.host, tools)
@@ -833,16 +851,21 @@ func (h *Handler) streamChatCompletion(
 			emitGenerationError(stream.write, err)
 			break
 		}
+		emitContent := func(text string) error {
+			probs, err := plan.logprobs.chat(text)
+			if err != nil {
+				return err
+			}
+			writeChunk(choiceIndex, chatStreamDelta{Content: text}, nil, probs)
+			return stream.stopped()
+		}
 		emitToolPiece := func(piece string) error {
 			return toolStream.route(piece, toolDeltaSink{
 				Reasoning: func(text string) error {
-					writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: text}, nil)
+					writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: text}, nil, nil)
 					return stream.stopped()
 				},
-				Content: func(text string) error {
-					writeChunk(choiceIndex, chatStreamDelta{Content: text}, nil)
-					return stream.stopped()
-				},
+				Content: emitContent,
 				Tool: func(delta modelapi.ChatToolCallDelta) error {
 					call := chatStreamToolCall{
 						Index: delta.Index,
@@ -857,7 +880,7 @@ func (h *Handler) streamChatCompletion(
 					}
 					writeChunk(choiceIndex, chatStreamDelta{
 						ToolCalls: []chatStreamToolCall{call},
-					}, nil)
+					}, nil, nil)
 					return stream.stopped()
 				},
 			})
@@ -874,7 +897,7 @@ func (h *Handler) streamChatCompletion(
 							return streamErr
 						}
 					} else {
-						writeChunk(choiceIndex, chatStreamDelta{Content: piece}, nil)
+						return emitContent(piece)
 					}
 				}
 				return cmp.Or(request.Context().Err(), stream.stopped())
@@ -898,10 +921,13 @@ func (h *Handler) streamChatCompletion(
 				break
 			}
 			if message.ReasoningContent != "" {
-				writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: message.ReasoningContent}, nil)
+				writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: message.ReasoningContent}, nil, nil)
 			}
 			if message.Content != "" {
-				writeChunk(choiceIndex, chatStreamDelta{Content: message.Content}, nil)
+				if err := emitContent(message.Content); err != nil {
+					emitGenerationError(stream.write, err)
+					break
+				}
 			}
 			for callIndex, call := range message.ToolCalls {
 				if toolStream.started {
@@ -921,7 +947,7 @@ func (h *Handler) streamChatCompletion(
 							Arguments: call.Function.Arguments,
 						},
 					}},
-				}, nil)
+				}, nil, nil)
 			}
 			// Issue every parsed call under the same identity rule the
 			// stream used, whether it went out incrementally or here.
@@ -938,7 +964,7 @@ func (h *Handler) streamChatCompletion(
 		}
 		terminalTimings := h.slotStats[plan.session.ID].metrics(true).Timings
 		timings = &terminalTimings
-		writeChunk(choiceIndex, chatStreamDelta{}, &reason)
+		writeChunk(choiceIndex, chatStreamDelta{}, &reason, nil)
 		if include && choiceIndex == n-1 && stream.open() {
 			stream.write(chatStreamResponse{
 				ID: id, Object: "chat.completion.chunk", Created: created, Model: h.config.ModelID,

@@ -168,6 +168,7 @@ type requestOptions struct {
 }
 
 type completionRequest struct {
+	Logprobs   *int            `json:"logprobs"`
 	Model      string          `json:"model"`
 	Prompt     json.RawMessage `json:"prompt"`
 	MaxTokens  *int            `json:"max_tokens"`
@@ -183,6 +184,10 @@ func (body *completionRequest) promptJSON() json.RawMessage { return body.Prompt
 func (h *Handler) completions(response http.ResponseWriter, request *http.Request) {
 	var body completionRequest
 	if !h.decodeMultimodalJSON(response, request, &body) {
+		return
+	}
+	logprobs, ok := h.resolveLogprobs(response, body.Logprobs != nil, body.Logprobs, maxCompletionLogprobs)
+	if !ok {
 		return
 	}
 	prompts, err := h.parseNativePrompts(request.Context(), body.Prompt)
@@ -227,6 +232,7 @@ func (h *Handler) completions(response http.ResponseWriter, request *http.Reques
 		return
 	}
 	defer plan.release()
+	plan.logprobs = logprobs
 	turns := []*protocolGenerationPlan{plan}
 	for _, prompt := range prompts[1:] {
 		turn, err := plan.turn(prompt)

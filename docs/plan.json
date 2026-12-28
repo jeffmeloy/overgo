@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "response-evidence",
-      "title": "Make request budgets and token probabilities accurate on each supported route.",
-      "steps": [
-        {
-          "id": "logprobs",
-          "title": "Serve sampled token probabilities and alternatives on OpenAI routes.",
-          "verify": "go test -count=1 ./internal/server -run '^TestOpenAITokenProbabilitiesAcrossRoutes$'",
-          "files": [
-            "internal/server",
-            "internal/modelapi",
-            "internal/inference"
-          ],
-          "rationale": "Share native completion probability computation and request resolution. Test chat, completions and responses with their own wire contracts, streaming deltas, split UTF-8 bytes, token order, selected alternatives and invalid counts. Preserve the fast path when unused and refuse unavailable evidence."
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
@@ -1296,10 +1279,7 @@
             "internal/bookstudio",
             "internal/server"
           ],
-          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration.",
-          "depends_on": [
-            "response-evidence/logprobs"
-          ]
+          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration."
         }
       ]
     },

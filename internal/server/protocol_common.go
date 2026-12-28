@@ -60,8 +60,9 @@ type protocolGenerationPlan struct {
 	tokenEventDecoder  modelapi.TokenEventDecoder
 	// held: text a stopped turn decoded but its stop filter held back; a
 	// continuation primes its filter with it.
-	held    string
-	options resolvedRequestOptions
+	held     string
+	options  resolvedRequestOptions
+	logprobs *sampledLogprobs
 }
 
 type resolvedRequestOptions struct {
@@ -230,8 +231,9 @@ func (h *Handler) prepareProtocolGenerationPlan(
 // completion admits every prompt before any generates.
 func (plan *protocolGenerationPlan) turn(prompt nativePrompt) (*protocolGenerationPlan, error) {
 	next := &protocolGenerationPlan{
-		options: plan.options,
-		handler: plan.handler, request: plan.request, session: plan.session,
+		options:  plan.options,
+		logprobs: plan.logprobs,
+		handler:  plan.handler, request: plan.request, session: plan.session,
 		sampler: plan.sampler, maxTokens: plan.maxTokens, stops: plan.stops,
 	}
 	return next, next.admit(prompt)
@@ -336,7 +338,15 @@ func (plan *protocolGenerationPlan) runWithSampler(
 	}
 	pump := newGenerationPump(plan.stops, emit)
 	pump.filter.prime(plan.held)
+	if plan.logprobs != nil {
+		plan.logprobs.capture(plan.handler, &options, pump)
+	}
 	ids, err := plan.handler.pumpGeneration(plan.context(), plan.session, plan.prompt.Text, options, pump)
+	if p := plan.logprobs; err == nil && p != nil && emit != nil && p.sent < len(pump.text()) {
+		remaining := pump.text()[p.sent:]
+		p.sent = len(pump.text())
+		err = emit(remaining)
+	}
 	return protocolGenerationResult{ids: ids, pump: pump, ended: plan.handler.endedTurn(ids)}, err
 }
 
@@ -620,7 +630,8 @@ func boundedProtocolTokens(
 }
 
 // protocolGenerationOptions are a protocol request's generation options.
-//   - a raw-greedy request selects its tokens on the device: the protocols return no logits, and a decode step that
+// Unless the request needs sampled probabilities:
+//   - a raw-greedy request selects its tokens on the device: a decode step that
 //     copied its vocabulary's logits back and sampled them on the host spent about 0.4 ms of Flash-Next's 14.6
 //   - a sampled one draws from the card's top K of each row where its sampler cuts to the top K first: a whole row
 //     brought back and sorted on the host took about 20 ms of a Flash-Next token, its sampled decode a quarter of

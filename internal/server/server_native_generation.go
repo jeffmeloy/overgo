@@ -59,7 +59,10 @@ func (h *Handler) runNativeCompletion(
 	maxTokens := plan.maxTokens
 	started := time.Now()
 	generated := make([]tokenizer.TokenID, 0, maxTokens)
-	probabilities := make([]nativeTokenProbability, 0, maxTokens)
+	var probabilities []nativeTokenProbability
+	if body.NProbs > 0 {
+		probabilities = make([]nativeTokenProbability, 0, maxTokens)
+	}
 	promptTokensEstimate := 0
 	if prompt.TokenIDs != nil {
 		promptTokensEstimate = len(prompt.TokenIDs)
@@ -126,8 +129,6 @@ func (h *Handler) runNativeCompletion(
 	options := modelapi.GenerateOptions{
 		MaxNewTokens:    maxTokens,
 		Sampler:         sampler,
-		DeviceGreedy:    body.NProbs == 0,
-		DeviceTopK:      body.NProbs == 0,
 		ContextShift:    h.config.ContextShift,
 		KeepTokens:      body.NKeep,
 		DiscardTokens:   body.NDiscard,
@@ -135,12 +136,6 @@ func (h *Handler) runNativeCompletion(
 		CachePrompt:     body.CachePrompt != nil && *body.CachePrompt,
 		MinCacheReuse:   body.NCacheReuse,
 		ProjectedInputs: plan.projectedInputs,
-		PostSamplingProbabilities: func() int {
-			if body.PostSamplingProbs {
-				return body.NProbs
-			}
-			return 0
-		}(),
 		OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
 			if onPromptProgress != nil {
 				promptProgressErr = onPromptProgress(nativePromptProgress{
@@ -161,8 +156,7 @@ func (h *Handler) runNativeCompletion(
 				var item nativeTokenProbability
 				var probabilityErr error
 				if body.PostSamplingProbs {
-					item, probabilityErr =
-						h.nativePostSamplingProbability(event)
+					item, probabilityErr = h.sampledProbability(event, "")
 				} else {
 					item, probabilityErr = h.nativeTokenProbability(
 						event.ID,
@@ -197,6 +191,7 @@ func (h *Handler) runNativeCompletion(
 		},
 	}
 	plan.options.apply(&options)
+	requestProbabilities(&options, body.NProbs, body.PostSamplingProbs)
 	ids, err := h.pumpGeneration(ctx, plan.session, prompt.Text, options, pump)
 	if err != nil {
 		return nativeCompletionResponse{}, err
@@ -290,6 +285,23 @@ func enforceNativeIndentation(content string, minimum int) (string, bool) {
 	}
 }
 
+// Only requests that read probabilities need whole sampling rows. An
+// uninstrumented request may still select on the device.
+func requestProbabilities(options *modelapi.GenerateOptions, count int, postSampling bool) {
+	options.DeviceGreedy, options.DeviceTopK = count == 0, count == 0
+	if postSampling {
+		options.PostSamplingProbabilities = count
+	}
+}
+
+func tokenBytes(piece string) []int {
+	values := make([]int, len(piece))
+	for i := range len(piece) {
+		values[i] = int(piece[i])
+	}
+	return values
+}
+
 func (h *Handler) nativeTokenProbability(
 	selected tokenizer.TokenID,
 	logits []float32,
@@ -356,15 +368,10 @@ func (h *Handler) nativeTokenProbability(
 		if err != nil {
 			return nativeTokenLogProbability{}, err
 		}
-		bytes := []byte(piece)
-		byteValues := make([]int, len(bytes))
-		for index, value := range bytes {
-			byteValues[index] = int(value)
-		}
 		return nativeTokenLogProbability{
 			ID:      id,
 			Token:   piece,
-			Bytes:   byteValues,
+			Bytes:   tokenBytes(piece),
 			LogProb: float64(logits[int(id)]) - logNormalization,
 		}, nil
 	}
@@ -391,8 +398,12 @@ func (h *Handler) nativeTokenProbability(
 	return result, nil
 }
 
-func (h *Handler) nativePostSamplingProbability(
+// sampledProbability renders the sampler's draw and ranked candidates. The
+// native route uses vocabulary spellings, including controls. OpenAI uses
+// the emitted piece for the draw, including when it is also a candidate.
+func (h *Handler) sampledProbability(
 	event modelapi.TokenEvent,
+	selectedPiece string,
 ) (nativeTokenProbability, error) {
 	pieces := h.host.tokenPiece
 	if pieces == nil {
@@ -400,34 +411,36 @@ func (h *Handler) nativePostSamplingProbability(
 			"token probability text is unavailable",
 		)
 	}
-	itemFor := func(id tokenizer.TokenID) (string, []int, error) {
-		piece, err := pieces(id)
-		if err != nil {
-			return "", nil, err
-		}
-		raw := []byte(piece)
-		bytes := make([]int, len(raw))
-		for index, value := range raw {
-			bytes[index] = int(value)
-		}
-		return piece, bytes, nil
+	if !(event.SelectedProbability > 0 && event.SelectedProbability <= 1) {
+		return nativeTokenProbability{}, errors.New("sampled token logprobs are unavailable")
 	}
-	piece, bytes, err := itemFor(event.ID)
-	if err != nil {
-		return nativeTokenProbability{}, err
+	if selectedPiece == "" {
+		var err error
+		selectedPiece, err = pieces(event.ID)
+		if err != nil {
+			return nativeTokenProbability{}, err
+		}
 	}
 	selectedProbability := event.SelectedProbability
 	result := nativeTokenProbability{
 		ID:       event.ID,
-		Token:    piece,
-		Bytes:    bytes,
+		Token:    selectedPiece,
+		Bytes:    tokenBytes(selectedPiece),
 		Prob:     &selectedProbability,
 		TopProbs: make([]nativeTokenProbabilityValue, 0, len(event.TopProbabilities)),
 	}
 	for _, item := range event.TopProbabilities {
-		itemPiece, itemBytes, itemErr := itemFor(tokenizer.TokenID(item.ID))
-		if itemErr != nil {
-			return nativeTokenProbability{}, itemErr
+		if !(item.Probability > 0 && item.Probability <= 1) {
+			return nativeTokenProbability{}, errors.New("invalid sampled alternative probability")
+		}
+		itemPiece, itemBytes := result.Token, result.Bytes
+		if tokenizer.TokenID(item.ID) != event.ID {
+			var err error
+			itemPiece, err = pieces(tokenizer.TokenID(item.ID))
+			if err != nil {
+				return nativeTokenProbability{}, err
+			}
+			itemBytes = tokenBytes(itemPiece)
 		}
 		result.TopProbs = append(result.TopProbs, nativeTokenProbabilityValue{
 			ID:    tokenizer.TokenID(item.ID),

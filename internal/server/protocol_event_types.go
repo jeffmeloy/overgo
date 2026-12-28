@@ -7,17 +7,18 @@ import (
 const firstEventIndex = 0
 
 type responsesStreamEvent struct {
-	Arguments    *string `json:"arguments,omitempty"`
-	Delta        any     `json:"delta,omitempty"`
-	Item         any     `json:"item,omitempty"`
-	ItemID       string  `json:"item_id,omitzero"`
-	OutputIndex  *int    `json:"output_index,omitempty"`
-	Part         any     `json:"part,omitempty"`
-	Response     any     `json:"response,omitempty"`
-	ResponseID   string  `json:"response_id,omitzero"`
-	SummaryIndex *int    `json:"summary_index,omitempty"`
-	Text         *string `json:"text,omitempty"`
-	Type         string  `json:"type"`
+	Logprobs     []outputLogprob `json:"logprobs,omitempty"`
+	Arguments    *string         `json:"arguments,omitempty"`
+	Delta        any             `json:"delta,omitempty"`
+	Item         any             `json:"item,omitempty"`
+	ItemID       string          `json:"item_id,omitzero"`
+	OutputIndex  *int            `json:"output_index,omitempty"`
+	Part         any             `json:"part,omitempty"`
+	Response     any             `json:"response,omitempty"`
+	ResponseID   string          `json:"response_id,omitzero"`
+	SummaryIndex *int            `json:"summary_index,omitempty"`
+	Text         *string         `json:"text,omitempty"`
+	Type         string          `json:"type"`
 }
 
 type responsesProgress struct {

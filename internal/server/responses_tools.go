@@ -596,6 +596,7 @@ func responseItems(
 	messageID, idSuffix string,
 	includeReasoning bool,
 	status string,
+	logprobs []outputLogprob,
 ) []responseOutputItem {
 	items := make([]responseOutputItem, 0, 2+len(message.ToolCalls))
 	if includeReasoning && message.ReasoningContent != "" {
@@ -613,7 +614,7 @@ func responseItems(
 			Content: []responseOutputText{{
 				Type:        "output_text",
 				Annotations: []any{},
-				Logprobs:    []any{},
+				Logprobs:    logprobs,
 				Text:        message.Content,
 			}},
 			ID:     messageID,

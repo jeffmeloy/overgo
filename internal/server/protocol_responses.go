@@ -24,6 +24,8 @@ import (
 )
 
 type responsesRequest struct {
+	TopLogprobs        *int                      `json:"top_logprobs"`
+	Include            []string                  `json:"include"`
 	Model              string                    `json:"model"`
 	Instructions       string                    `json:"instructions"`
 	Input              json.RawMessage           `json:"input"`
@@ -53,10 +55,10 @@ type responseReasoningSummary struct {
 }
 
 type responseOutputText struct {
-	Type        string `json:"type"`
-	Annotations []any  `json:"annotations"`
-	Logprobs    []any  `json:"logprobs"`
-	Text        string `json:"text"`
+	Type        string          `json:"type"`
+	Annotations []any           `json:"annotations"`
+	Logprobs    []outputLogprob `json:"logprobs"`
+	Text        string          `json:"text"`
 }
 
 type responseOutputItem struct {
@@ -139,8 +141,18 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 	if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
 		return
 	}
+	for _, field := range body.Include {
+		if field != "message.output_text.logprobs" {
+			writeInvalidRequestMessage(response, fmt.Sprintf("unsupported include field %q", field))
+			return
+		}
+	}
+	logprobs, ok := h.resolveLogprobs(response, body.TopLogprobs != nil || len(body.Include) != 0, body.TopLogprobs, maxTopLogprobs)
+	if !ok {
+		return
+	}
 	if body.Continue {
-		h.continueResponses(response, request, body)
+		h.continueResponses(response, request, body, logprobs)
 		return
 	}
 	built, ok := h.responsesChatTurn(response, request, body)
@@ -207,6 +219,7 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	defer plan.release()
+	plan.logprobs = logprobs
 	// A plain-text turn keeps its token context when it can be continued.
 	session := turnSession{
 		parameters: continuationParameters{Sampling: samplingParams, Stop: stops},
@@ -217,9 +230,13 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 
 // continueResponses resumes a stopped turn from its token context with the
 // sampling and stops it ran with; the output is the continued text alone.
-func (h *Handler) continueResponses(response http.ResponseWriter, request *http.Request, body responsesRequest) {
+func (h *Handler) continueResponses(response http.ResponseWriter, request *http.Request, body responsesRequest, logprobs *sampledLogprobs) {
 	continued, ok := h.continuedResponse(response, request, body)
 	if !ok {
+		return
+	}
+	if logprobs != nil && continued.session.held != "" {
+		writeInvalidRequestMessage(response, "logprobs are unavailable for text held from a previous response")
 		return
 	}
 	maxTokens, err := boundedProtocolTokens(
@@ -241,6 +258,7 @@ func (h *Handler) continueResponses(response http.ResponseWriter, request *http.
 		return
 	}
 	plan.held = continued.session.held
+	plan.logprobs = logprobs
 	h.runResponseTurn(response, request, body, plan, nil, continued.turn, continued.parent, false, nil, continued.session)
 }
 
@@ -308,10 +326,15 @@ func (h *Handler) runResponseTurn(
 			return
 		}
 	}
+	probs, err := plan.logprobs.take(message.Content)
+	if err != nil {
+		writeGenerationError(response, err)
+		return
+	}
 	idSuffix := strings.TrimPrefix(responseID, "resp_")
 	h.issueToolCalls(message.ToolCalls, responseCallIdentity(idSuffix))
 	status, reason := responseCompletion(result.end(plan.maxTokens, message))
-	outputItems := responseItems(message, messageID, idSuffix, reasoningSummary, status)
+	outputItems := responseItems(message, messageID, idSuffix, reasoningSummary, status, probs)
 	promptTokens := result.promptTokens()
 	if body.Store == nil || *body.Store {
 		stored := message
@@ -478,9 +501,19 @@ func (h *Handler) streamResponses(
 		fail(streamErr)
 		return
 	}
-	emitText := func(piece string) {
+	allProbs := []outputLogprob{}
+	emitText := func(piece string) error {
 		if piece == "" {
-			return
+			return stopped()
+		}
+		var probs []outputLogprob
+		if plan.logprobs != nil {
+			var err error
+			probs, err = plan.logprobs.take(piece)
+			if err != nil {
+				return err
+			}
+			allProbs = append(allProbs, probs...)
 		}
 		if !textStarted {
 			writeEvent("response.output_item.added", responsesStreamEvent{
@@ -500,16 +533,14 @@ func (h *Handler) streamResponses(
 			turnBuffer.append(piece)
 		}
 		writeEvent("response.output_text.delta", responsesStreamEvent{
-			Type: "response.output_text.delta", ItemID: messageID, Delta: piece,
+			Type: "response.output_text.delta", ItemID: messageID, Delta: piece, Logprobs: probs,
 		})
+		return stopped()
 	}
 	emitToolPiece := func(piece string) error {
 		idSuffix := strings.TrimPrefix(responseID, "resp_")
 		return toolStream.route(piece, toolDeltaSink{
-			Content: func(text string) error {
-				emitText(text)
-				return stopped()
-			},
+			Content: emitText,
 			Tool: func(delta modelapi.ChatToolCallDelta) error {
 				outputIndex := delta.Index
 				if textStarted {
@@ -602,8 +633,7 @@ func (h *Handler) streamResponses(
 			if err := plan.context().Err(); err != nil {
 				return err
 			}
-			emitText(piece)
-			return stopped()
+			return emitText(piece)
 		},
 	)
 	generated = result
@@ -628,7 +658,10 @@ func (h *Handler) streamResponses(
 		if reasoningSummary {
 			emitReasoning(remaining.ReasoningContent)
 		}
-		emitText(remaining.Content)
+		if err := emitText(remaining.Content); err != nil {
+			fail(err)
+			return
+		}
 	} else {
 		parsedMessage = modelapi.ChatMessage{
 			Role:    modelapi.ChatRoleAssistant,
@@ -644,7 +677,7 @@ func (h *Handler) streamResponses(
 		part := responseOutputText{
 			Type:        "output_text",
 			Annotations: []any{},
-			Logprobs:    []any{},
+			Logprobs:    allProbs,
 			Text:        text,
 		}
 		item := responseOutputItem{
@@ -655,7 +688,7 @@ func (h *Handler) streamResponses(
 			Type:    "message",
 		}
 		writeEvent("response.output_text.done", responsesStreamEvent{
-			Type: "response.output_text.done", ItemID: messageID, Text: new(text),
+			Type: "response.output_text.done", ItemID: messageID, Text: new(text), Logprobs: allProbs,
 		})
 		writeEvent("response.content_part.done", responsesStreamEvent{
 			Type: "response.content_part.done", ItemID: messageID, Part: part,
@@ -676,6 +709,7 @@ func (h *Handler) streamResponses(
 		idSuffix,
 		false,
 		completionStatus,
+		nil,
 	)
 	for _, item := range callItems {
 		outputIndex := len(outputItems)

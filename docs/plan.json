@@ -561,17 +561,6 @@
           ]
         },
         {
-          "id": "gemma",
-          "title": "Read Gemma-4-E4B image and audio prompts on the card.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestGemmaE4BMediaOnCard$'",
-          "files": [
-            "internal/inference",
-            "internal/projector",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Compare real audio and image inputs against host projection and cold responses on the same model. Verify device placement, changed inputs, cache boundaries, peak memory and time. Keep the measured fallback available."
-        },
-        {
           "id": "conversation",
           "title": "Move spoken turn coordination from Chat to a server session.",
           "verify": "go test -count=1 ./internal/server -run '^TestConversationSessionCancelsOnSpeech$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserChatConversationSession$'",

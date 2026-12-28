@@ -272,8 +272,8 @@ func launchBF16Attention(
 	)
 }
 
-// attentionBlasQueryFloor: below this the SIMT tiled/online kernels win on
-// launch overhead (same floor as the tiled kernel's 32-row tile).
+// A short prompt fits below one 32-row tile. A short suffix can still
+// walk a long cached prefix, where the serial key walk dominates.
 const attentionBlasQueryFloor = uint32(32)
 
 // Tensor-core flash attention geometry (attention_flash_<width>_f32): a block takes 64 rows, each a query token and one
@@ -365,7 +365,7 @@ func blasAttentionGeometry(
 		keyValueTokens == 0 || keyValueTokens > keyCapacityTokens ||
 		(!attributes.Causal && (attributes.Window != 0 || attributes.QueryStart != 0)) ||
 		(attributes.Causal && uint64(attributes.QueryStart)+uint64(queryTokens) > uint64(keyValueTokens)) ||
-		queryTokens < attentionBlasQueryFloor {
+		queryTokens <= q8InputSpanColumns || uint64(attributes.QueryStart)+uint64(queryTokens) < uint64(attentionBlasQueryFloor) {
 		return 0, 0, 0, false
 	}
 	chunk, keyChunk := blasAttentionTiles(keyWidth, queryTokens, keyValueTokens)
@@ -505,7 +505,6 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 	case !a.NaiveF32 && node.Inputs[1].Type != dtype.BF16:
 		// The initial logical length may grow up to the cache capacity. Bound the tile for that
 		// maximum and shorten it at execution, retaining the same per-row window and bias.
-		a.QueryStart = 0
 		binding.chunk, binding.keyChunk, binding.scores, _ = blasAttentionGeometry(
 			g.queryHeads, g.keyValueHeads, g.queryTokens, g.keyValueTokens, g.keyValueTokens,
 			uint32(q.Dims[0]), uint32(v.Dims[0]), a)

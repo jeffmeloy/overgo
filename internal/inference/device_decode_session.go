@@ -164,10 +164,10 @@ func compileDecodeSessionPlan(
 			slot := decodeDynamicSlot{node: node, branch: branch}
 			switch node.Op {
 			case tensor.OpGetRows:
-				// The per-layer embedding gather follows the step's tokens as
-				// the token embedding does; left fixed, a replay would look up
-				// the first step's rows.
-				tokenRows := node == graph.tokenInput || node == graph.perLayerRows
+				// Both embedding gathers follow replayed tokens, except for
+				// a supplied media row. Its per-layer gather always reads
+				// the padding identity, independent of the placeholder.
+				tokenRows := node == graph.tokenInput || node == graph.perLayerRows && !identity.ownRow
 				if !tokenRows && !positionRow(graph, node) {
 					continue
 				}

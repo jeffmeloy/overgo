@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/modelapi"
@@ -171,6 +172,29 @@ func (r heldRunner) readDevicePromptLocked(
 	if !keep || turn <= cached {
 		end, err := read(cached, len(ids), past)
 		return end, nil, err
+	}
+	// The dense E4B cache can expose its media prefix after a single
+	// read. A separate short suffix read can cost more than the whole
+	// prompt. Fixed state and multi-axis positions still need the split.
+	if projected != nil && projected.MultiAxisPositions == nil && r.program.Model.ProjectedInput().PerLayerEmbeddings &&
+		!r.cellsRunner() && !r.hasRecurrentCache() && (r.cacheType == dtype.F32 || r.cacheType == dtype.BF16) {
+		end, err := read(cached, len(ids), past)
+		if err != nil {
+			return nil, nil, err
+		}
+		boundary, err := r.forkDeviceCache(ctx, end)
+		if err != nil {
+			return nil, nil, errors.Join(err, end.Release())
+		}
+		// Trim only the fork's shapes. The complete prompt still owns
+		// the last row's logits and its original page views.
+		boundary.Keys = slices.Clone(end.Keys)
+		boundary.Values = slices.Clone(end.Values)
+		boundary.Pages = nil
+		if err := trimDeviceCacheSuffix(boundary, uint32(turn), r.program.Decode.Session, r.cacheType); err != nil {
+			return nil, nil, errors.Join(err, boundary.Release(), end.Release())
+		}
+		return end, boundary, nil
 	}
 	boundary, err := read(cached, turn, past)
 	if err != nil {

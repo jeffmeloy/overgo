@@ -89,6 +89,8 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 			routed: tensor.RoutedAttention{Tau: 1.3, SinkKeyBlocks: 1, SinkQueryBlocks: [2]uint32{1, 2}}, int8: true},
 		{name: "f32_causal_mha_96", width: 96, queryHeads: 4, keyValHeads: 4, queryTokens: 96, causal: true, f32: true},
 		{name: "f32_causal_gqa_96", width: 96, queryHeads: 4, keyValHeads: 2, queryTokens: 100, causal: true, f32: true},
+		{name: "f32_media_suffix", width: 256, queryHeads: 4, keyValHeads: 1, queryTokens: 11, pastTokens: 285, capacity: 512, window: 128, causal: true, f32: true},
+		{name: "f32_long_media_suffix", width: 512, queryHeads: 4, keyValHeads: 1, queryTokens: 17, pastTokens: 2067, causal: true, f32: true},
 		{name: "f32_causal_past_80", width: 80, queryHeads: 6, keyValHeads: 3, queryTokens: 64, pastTokens: 40, causal: true, f32: true},
 		{name: "f32_causal_window_96", width: 96, queryHeads: 4, keyValHeads: 2, queryTokens: 100, window: 48, causal: true, f32: true},
 		{name: "f32_causal_window_past_80", width: 80, queryHeads: 4, keyValHeads: 1, queryTokens: 40, pastTokens: 70, window: 32, causal: true, f32: true},

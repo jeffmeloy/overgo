@@ -275,6 +275,20 @@ func TestParameterizedDecodeRefreshesPerLayerRows(t *testing.T) {
 	if refreshed != 2 {
 		t.Fatalf("%d token-row slots refresh per step, want the token and per-layer lookups", refreshed)
 	}
+	// A projected step supplies its own main embedding. Its auxiliary
+	// gather must keep the padding ID even when a new token is supplied.
+	media := testcheck.Must(compileDecodeSessionPlan(
+		compiled,
+		[]deviceBatchGraph{{logits: logits, tokenInput: tokenRows, perLayerRows: perLayerRows}},
+		[]deviceCacheTargetPlan{{}},
+		decodeSessionIdentity{capacity: 8, branches: 1, tokenCount: 1, ownRow: true},
+	))(t)
+	testcheck.NoError(t, media.updateBranch(0, []uint32{3}, 5, 5))
+	for _, slot := range media.dynamic {
+		if slot.node == perLayerRows {
+			t.Fatal("a projected replay would overwrite the padding row")
+		}
+	}
 }
 
 func TestParameterizedDecodeAttributesCoverDynamicNodes(t *testing.T) {

@@ -304,8 +304,9 @@ func deepstackInputForLayer(
 
 // deviceProjectable reports whether a device prompt reads these inputs as the host's forward does: rows put in place
 // of their tokens', raw-scaled ones after the token rows are scaled, multi-axis positions, deepstack streams added at
-// their layers, and bidirectional attention blocks where the prompt is read in one chunk. Visual expert blocks,
-// per-layer embeddings, and rows of a visual span or mapped from a base are read on the host alone. On 2026-11-10
+// their layers, and bidirectional attention blocks where the prompt is read in one chunk. Per-layer media rows
+// use the same padding identity as the host. Visual expert blocks and rows of a visual span or mapped from a base
+// are read on the host alone. On 2026-11-10
 // gemma-4-12B-it's picture prompts, read on the host for their blocks and raw-scaled rows, took 500 ms for 295 tokens
 // where its text prompts take 78 ms (judge-speed/cell-blocks). The prefill reads a prompt of tokens tokens in chunks
 // of promptChunkTokens, and a chunk carries the prompt's blocks only where it holds the prompt whole from its start
@@ -316,7 +317,8 @@ func (r *Runner) deviceProjectable(inputs modelapi.ProjectedInputs, tokens int) 
 	program := r.program.Model.ProjectedInput()
 	// A block is read whole by one chunk, so a layer over cells reads it as the masked attention does (cellReach).
 	cut := len(inputs.BidirectionalAttentionBlocks) > 0 && r.promptChunkTokens > 0 && tokens > r.promptChunkTokens
-	return !cut && len(inputs.VisualExpertBlocks) == 0 && !program.PerLayerEmbeddings &&
+	perLayer := !program.PerLayerEmbeddings || program.Overrides == model.EmbeddingOverrideRawScaled && r.vocab.PAD >= 0
+	return !cut && len(inputs.VisualExpertBlocks) == 0 && perLayer &&
 		program.Overrides != model.EmbeddingOverrideVisualSpan && program.Overrides != model.EmbeddingOverrideMappedBase
 }
 

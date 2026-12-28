@@ -25,6 +25,40 @@ import (
 	"overgo/internal/tokenizer"
 )
 
+func openE4BMedia(t *testing.T) (*Runner, string, projector.MediaPreprocessProfile, modelartifact.ModelConfigDocument) {
+	t.Helper()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
+	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
+	// E4B runs from its own file over a store of the test's own, holding the model config its converter records from
+	// the checkpoint's directory: what the live store records of it is no input (store-pins/mixed).
+	_, store := overgodbtest.DataRoot(t)
+	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, modelPath, nil, nil))(t)
+	model, hashed := loaded.Hashed()
+	if !hashed {
+		t.Fatal("E4B's resolution proved no inventory by hashing")
+	}
+	servingtest.RecordModelConfig(t, store, model, filepath.Join(roots.Models, "gemma-4-E4B-it"))
+	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
+	t.Cleanup(func() { testcheck.NoError(t, runner.Close()) })
+	if runner.ModelID().String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" {
+		t.Fatal("model differs from native checkpoint binding")
+	}
+	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil, testcheck.Must(servingtest.ModelMemo())(t).Claim)
+	if err != nil || processor == nil {
+		t.Fatalf("processor: %v", err)
+	}
+	config, found, err := modelrecipe.ResolveModelConfig(t.Context(), store, runner.ModelID())
+	if err != nil || !found {
+		t.Fatalf("model config: %v", err)
+	}
+	bound, err := processor.BindModelConfig(config)
+	if err != nil || bound.ImageAttention != "causal" {
+		t.Fatalf("E4B image attention: %v", err)
+	}
+	return runner, projectorPath, bound, config
+}
+
 // TestE4BImageMaskCausality compares a future-image intervention with the
 // pinned native hidden-state capture, including a deliberately wrong mask.
 // It establishes influence parity, not full hidden-value or task-quality parity.
@@ -48,39 +82,11 @@ func TestE4BImageMaskCausality(t *testing.T) {
 		golden.Results[0].Deltas["0"] != 0 || golden.Results[0].Deltas["5"] != 0 || golden.Results[1].Deltas["0"] <= 0 {
 		t.Fatal("native capture does not distinguish causal and wrong vision masks")
 	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
-	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	// E4B runs from its own file over a store of the test's own, holding the model config its converter records from
-	// the checkpoint's directory: what the live store records of it is no input (store-pins/mixed).
-	_, store := overgodbtest.DataRoot(t)
-	loaded := testcheck.Must(modelrecipe.ResolveClaimedGGUF(t.Context(), store, modelPath, nil, nil))(t)
-	model, hashed := loaded.Hashed()
-	if !hashed {
-		t.Fatal("E4B's resolution proved no inventory by hashing")
-	}
-	servingtest.RecordModelConfig(t, store, model, filepath.Join(roots.Models, "gemma-4-E4B-it"))
-	runner := testcheck.Must(OpenWithProgram(t.Context(), &loaded, OpenOptions{}))(t)
-	defer runner.Close()
-	if runner.ModelID().String() != "model:sha256:fb09299dd00edd7ffdcf8cb48e475d2a9c9e30a22c51f79f6d4d793e983c557b" {
-		t.Fatal("model differs from native checkpoint binding")
-	}
-	_, _, processor, err := projector.InspectProjection(t.Context(), projectorPath, nil, testcheck.Must(servingtest.ModelMemo())(t).Claim)
-	if err != nil || processor == nil {
-		t.Fatalf("processor: %v", err)
-	}
-	config, found, err := modelrecipe.ResolveModelConfig(t.Context(), store, runner.ModelID())
-	if err != nil || !found {
-		t.Fatalf("model config: %v", err)
-	}
+	runner, projectorPath, bound, config := openE4BMedia(t)
 	if !slices.ContainsFunc(config.Sources, func(source modelartifact.ConfigSource) bool {
 		return source.Name == "config.json" && source.SHA256 == golden.ConfigSHA
 	}) {
 		t.Fatal("model config differs from native capture")
-	}
-	bound, err := processor.BindModelConfig(config)
-	if err != nil || bound.ImageAttention != "causal" {
-		t.Fatalf("E4B image attention: %v", err)
 	}
 	projection := testcheck.Must(projector.OpenSession(t.Context(), projectorPath, projector.OpenOptions{CUDA: true, MediaPreprocess: &bound}))(t)
 	defer projection.Close()

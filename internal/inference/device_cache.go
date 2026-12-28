@@ -1783,7 +1783,8 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	current, feedbackInput, tokenRowInput := deviceTokenRows(builder, prefix, embeddingTable, tokenIndices, feedback, sequences, deviceFeeds)
 	// Raw-scaled media rows take the place of token rows already scaled, and are not scaled themselves, as the host's
 	// forward reads them (applyScaledRawEmbeddingOverrides).
-	rawScaled := r.program.Model.ProjectedInput().Overrides == model.EmbeddingOverrideRawScaled && len(projected.EmbeddingOverrides) > 0
+	program := r.program.Model.ProjectedInput()
+	rawScaled := program.Overrides == model.EmbeddingOverrideRawScaled && len(projected.EmbeddingOverrides) > 0
 	if scale := r.spec.InputEmbeddingScale(); rawScaled && scale != 1 {
 		current = builder.Scale(current, scale)
 	}
@@ -1836,7 +1837,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	var perLayerInputs []*tensor.Tensor
 	var perLayerRows *tensor.Tensor
 	var loadInputs func() error
-	if r.program.Model.ProjectedInput().PerLayerEmbeddings {
+	if program.PerLayerEmbeddings {
 		if r.weights.PerLayerTokenEmbedding == nil || r.weights.PerLayerModelProjection == nil ||
 			r.weights.PerLayerProjectionNorm == nil {
 			return fail(errors.New("per-layer input weights are incomplete"))
@@ -1856,7 +1857,12 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 			return fail(inputErr)
 		}
 		deviceFeeds.Add(norm, pointer)
-		perLayerRows = builder.GetRows(perLayerTable, tokenIndices)
+		media := projectedRequestPlan{overridePolicy: program.Overrides, overrides: projected.EmbeddingOverrides}
+		rows, inputErr := media.perLayerEmbeddingRows(tokenIndices, r.vocab.PAD)
+		if inputErr != nil {
+			return fail(inputErr)
+		}
+		perLayerRows = builder.GetRows(perLayerTable, rows)
 		perLayerInputs, inputErr = r.program.Model.BuildPerLayerInputs(
 			builder, current, perLayerRows, projection, norm,
 		)

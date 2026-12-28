@@ -100,6 +100,26 @@ func TestAttentionBindingOwnsReadsAndScratch(t *testing.T) {
 			}
 		}
 	})
+	t.Run("short question after media", func(t *testing.T) {
+		const width, heads, question = 256, 4, 11
+		for _, prefix := range []uint32{0, 4, 20, 21, 30, 285} {
+			b := tensor.NewBuilder()
+			tokens := uint64(prefix) + question
+			q := floatInput(b, "q", width, heads, question)
+			k := floatInput(b, "k", width, 1, tokens)
+			v := floatInput(b, "v", width, 1, tokens)
+			node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{
+				Scale: 0.0625, Causal: true, QueryStart: prefix, Window: 512,
+			})
+			testcheck.NoError(t, b.Err())
+			graph := testcheck.Must(Compile(node))(t)
+			trace := probeAttention(t, graph, node, node.Attrs)
+			batched := trace[kernelFunctionNames[kernelAttentionOnlineSoftmaxF32]] != 0
+			if batched != (prefix >= 21) {
+				t.Errorf("prefix %d launched %v", prefix, trace)
+			}
+		}
+	})
 	t.Run("attention folded into residual", func(t *testing.T) {
 		b := tensor.NewBuilder()
 		round := func(name string, tokens uint64) *tensor.Tensor {

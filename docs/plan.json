@@ -8,6 +8,242 @@
   },
   "items": [
     {
+      "id": "commit-pace",
+      "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
+      "steps": [
+        {
+          "id": "error-text",
+          "title": "Allow product names and other capitalization in error messages.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestValidateGoStyleDelta$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing"
+          ],
+          "rationale": "Remove the capitalization rule and its fixtures. Preserve other Go style checks and the checks for dropped errors."
+        },
+        {
+          "id": "contracts",
+          "title": "Inline JSON document contracts at every call site and remove the constructor.",
+          "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$'",
+          "files": [
+            "internal/artifact",
+            "cmd/evaluate",
+            "cmd/gguf",
+            "cmd/recipe",
+            "cmd/train",
+            "cmd/validate",
+            "internal/audioparity",
+            "internal/auditsupply",
+            "internal/bookstudio",
+            "internal/capabilityruntime",
+            "internal/dataset",
+            "internal/diffusionimage",
+            "internal/drama3",
+            "internal/evaluation",
+            "internal/landing",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/modelintake",
+            "internal/modelswap",
+            "internal/oscillatorimage",
+            "internal/overgodb",
+            "internal/plan",
+            "internal/recipe",
+            "internal/repoanalysis",
+            "internal/runrecord",
+            "internal/server",
+            "internal/speechactivity",
+            "internal/speechrecognition",
+            "internal/speechsynth",
+            "internal/trainingdata",
+            "internal/trainingworkflow",
+            "internal/workflowruntime"
+          ],
+          "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
+        },
+        {
+          "id": "verify",
+          "title": "Show the step verification command including its undo check in the task prompt.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestCompactAgentOutput$'",
+          "files": [
+            "cmd/plan",
+            "internal/landing"
+          ],
+          "rationale": "Show go run ./cmd/plan -verify with the dispatched step. Keep machine-readable checks usable. Describe restored production files accurately in the refusal."
+        },
+        {
+          "id": "reads",
+          "title": "Check suite file ownership during step verification.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",
+          "files": [
+            "internal/landing",
+            "internal/suitetest",
+            "internal/testevidence"
+          ],
+          "rationale": "Supply a per-process test log even with -count=1. Cover multi-package checks, cleanup, allowed reads and a foreign read with an actionable correction."
+        },
+        {
+          "id": "history",
+          "title": "Remove the REFUSED notice and unused recurrence count.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestDispatchJSONMatchesProse$'",
+          "files": [
+            "cmd/plan",
+            "internal/landing",
+            "cmd/loop",
+            "skill.md"
+          ],
+          "rationale": "Keep classification, readable older records and daily refusal reporting. Remove the obsolete claim in skill.md."
+        },
+        {
+          "id": "plan",
+          "title": "Validate owner plan edits through -land plan.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPlanOnlyLandingNeedsNoPlaceholderStep$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/plan",
+            "cmd/loop",
+            "skill.md"
+          ],
+          "rationale": "Run plan validation and new and changed check comparisons on owner plan edits. Preserve ordinary landing scope and refuse unrelated changes. Raise the rationale bound to 1024 bytes and remove stale instructions."
+        },
+        {
+          "id": "repeats",
+          "title": "Check newly repeated bodies and newly introduced forwarders only.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNewProductionRepeats$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Remove the 900, 736 and 717 ceilings. Compare both trees so an edit inside a prior forwarder passes and a new function or body converted into a forwarder is caught."
+        },
+        {
+          "id": "counts",
+          "title": "Allow fewer tolerances and idempotent commit sites.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestIdempotentCommitHasOneOwner)$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing"
+          ],
+          "rationale": "Remove falling-count refusals and stale commentary. Keep growth and ownership checks. Cover shrinking server imports with the server boundary change."
+        },
+        {
+          "id": "cause",
+          "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",
+          "files": [
+            "internal/landing",
+            "internal/testevidence",
+            "internal/repoanalysis",
+            "internal/inferencesurface"
+          ],
+          "rationale": "Skip shape count diagnostics in saidFirst, remove the three trailing logs and preserve cancelled tests as unfinished in evidence. Exercise mixed package failures."
+        },
+        {
+          "id": "analysis",
+          "title": "Release a failed commit turn before reporting additional repository findings.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAnalysisAfterRulesReleasesTurn$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop",
+            "cmd/gate"
+          ],
+          "rationale": "On a rules refusal release the turn first and run only analysisPackage. Keep both findings on the refused attempt. Preserve preflight behavior. Avoid a typed load in rules or later check stages after refusal."
+        },
+        {
+          "id": "conditions",
+          "title": "Identify discarded errors in compound conditions.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNoErrorConditionDropsTheError$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Flatten conjunctions before pairing. Recognize context.Cause like ctx.Err, match field handling in joined errors and print the discarded expression."
+        },
+        {
+          "id": "branches",
+          "title": "Identify the omitted joined error and recognize a direct return in the same scope.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestErrorBranchScope$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Check the tree before enforcement. Permit an immediate return of the same identifier after the if. Ignore declarations in nested scopes. Keep rejecting later reads that lose the error."
+        },
+        {
+          "id": "server",
+          "title": "Enforce the server CUDA import boundary in rules.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestAnImportAcrossABoundaryIsRefusedWithItsChain$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/server"
+          ],
+          "rationale": "Run on the tree first. Preserve transitive detection and the three existing direct import exceptions. Allow fewer exceptions in use. Retire the go list check and leave surface invariants in place."
+        },
+        {
+          "id": "numbers",
+          "title": "Distinguish an unchanged constant from a new deciding number.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestUnchangedNumberUse$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Cover a changed line reusing a constant and a new deciding number. Print one finding per line with the shared correction once at the end."
+        },
+        {
+          "id": "moves",
+          "title": "Carry checks over package moves without losing test names or flags.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestChangedCheckPreservesAcceptedObligations$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Accept the move with Changed-Check, retain old and new checks, and name any missing obligation precisely."
+        },
+        {
+          "id": "derive",
+          "title": "Let derivation refresh contested generator outputs.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestGeneratedConflictsAreDerived$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Take the trunk copy only when every conflict is a known generated output, then derive. Preserve ordinary changes and refuse mixed conflicts."
+        },
+        {
+          "id": "reach",
+          "title": "Identify the missing live draw pairing and the entering package in reach failures.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestReachFailureNamesTheRepair$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Name stillDraws in internal/landing/executed_reach.go and the replay missing its pair. Show the entering package on a reach violation."
+        },
+        {
+          "id": "rerun",
+          "title": "Report tests passing after failure on an identical tree and base.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestSameTreeRecoveryNamesFailedTest$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop"
+          ],
+          "rationale": "Match the same stage, tree and base in the existing history. Name the earlier failure in the attempt and status worklist, without filing findings automatically."
+        },
+        {
+          "id": "browser",
+          "title": "Wait for enabled controls and lead browser assertions with the error.",
+          "verify": "go test -count=1 ./internal/server -run '^TestWebUIBrowserPressWaitsForEnabled$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "Use one Go press helper for delayed controls. Preserve timeout failures. Report the error before multiline predicate source."
+        },
+        {
+          "id": "page",
+          "title": "Show the offending line and correction in every-tab violations.",
+          "verify": "go test -count=1 ./internal/webuilane -run '^TestPageRuleNamesLineAndEdit$'",
+          "files": [
+            "internal/webuilane"
+          ],
+          "rationale": "Report actionable locations for each page failure and retain the current coverage."
+        }
+      ]
+    },
+    {
       "id": "repair-evidence",
       "title": "Host counts and one frozen task list for the repair worker.",
       "steps": [

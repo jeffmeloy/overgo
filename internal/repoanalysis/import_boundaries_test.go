@@ -10,7 +10,7 @@ import (
 )
 
 // TestAnImportAcrossABoundaryIsRefusedWithItsChain holds the boundaries of the module's import graph (freeClosures and
-// the three beside them) to a fixture that breaks each once and comes near each once, and to the tree.
+// the checks beside them) to a fixture that breaks each once and comes near each once, and to the tree.
 //   - a breach is said with every import from the bounded package to the one it must not reach, so the edit is in the refusal
 //   - a closure with tests opens with the package's own tests' imports, under any build, and takes in no other package's tests
 //   - a closure without tests is not broken by a test, nor the study package's importers by one
@@ -26,6 +26,10 @@ func TestAnImportAcrossABoundaryIsRefusedWithItsChain(t *testing.T) {
 		return source
 	}
 	files := map[string]string{
+		"internal/server/http.go":       imports("server", "internal/modelbuilder", "internal/panel", "internal/cuda/direct"),
+		"internal/server/http_test.go":  imports("server", "internal/cuda/testutil"),
+		"internal/modelbuilder/load.go": imports("modelbuilder", "internal/cuda/driver", "internal/cuda/allowed"),
+		"internal/panel/draw.go":        imports("panel", "internal/cuda/driver", "internal/cudainfo"),
 		// A kernel test reaches a run record through a helper, and a tagged device test reaches a model.
 		"internal/cuda/kernel/kernel.go":           imports("kernel"),
 		"internal/cuda/kernel/kernel_test.go":      imports("kernel", "internal/helper"),
@@ -52,6 +56,8 @@ func TestAnImportAcrossABoundaryIsRefusedWithItsChain(t *testing.T) {
 		"internal/cuda/device imports internal/model: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
 		"internal/cuda/kernel imports internal/helper imports internal/runrecord: a change to a run record, a sampler, a model or a command helper would run the kernel packages' cuda lane (SQA-588)",
 		"internal/modelcli no longer imports internal/inference: the model opener lost the runtime the generic commands leave to it",
+		"internal/server imports internal/cuda/direct: pass the device runtime to the server through its launcher",
+		"internal/server imports internal/panel imports internal/cuda/driver: pass the device runtime to the server through its launcher",
 		"internal/testcheck imports internal/helper imports internal/runrecord: every test's checks would import the module",
 		"internal/testcheck imports internal/helper: every test's checks would import the module",
 	}

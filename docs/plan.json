@@ -104,16 +104,6 @@
           "rationale": "Check the tree before enforcement. Permit an immediate return of the same identifier after the if. Ignore declarations in nested scopes. Keep rejecting later reads that lose the error."
         },
         {
-          "id": "server",
-          "title": "Enforce the server CUDA import boundary in rules.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestAnImportAcrossABoundaryIsRefusedWithItsChain$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/server"
-          ],
-          "rationale": "Run on the tree first. Preserve transitive detection and the three existing direct import exceptions. Allow fewer exceptions in use. Retire the go list check and leave surface invariants in place."
-        },
-        {
           "id": "numbers",
           "title": "Distinguish an unchanged constant from a new deciding number.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestUnchangedNumberUse$'",

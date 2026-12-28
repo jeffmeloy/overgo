@@ -105,6 +105,24 @@ func brokenBoundaries(packages map[string]*testedPackage) []string {
 			}
 		}
 	}
+	// Only the three workspaces still wired directly into the server may
+	// bring in CUDA. Remove those edges before walking, so an allowed path
+	// never hides a second path through a different direct import.
+	const server = "overgo/internal/server"
+	if pkg := packages[server]; pkg != nil {
+		remaining := maps.Clone(pkg.production)
+		delete(remaining, "overgo/internal/modelbuilder")
+		delete(remaining, "overgo/internal/speechrecognition")
+		delete(remaining, "overgo/internal/trainingworkflow")
+		graph := maps.Clone(packages)
+		graph[server] = &testedPackage{production: remaining}
+		parents := importClosure(graph, server, false)
+		for reached := range parents {
+			if strings.HasPrefix(reached, "overgo/internal/cuda/") {
+				broken = append(broken, importChain(parents, reached)+": pass the device runtime to the server through its launcher")
+			}
+		}
+	}
 	leaf := importClosure(packages, leafHelper, false)
 	for _, reached := range slices.Sorted(maps.Keys(leaf)) {
 		if reached != leafHelper && reached != modulePrefix+roundoffHome {

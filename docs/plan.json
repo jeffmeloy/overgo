@@ -12,6 +12,60 @@
       "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
       "steps": [
         {
+          "id": "repeats",
+          "title": "Check newly repeated bodies and newly introduced forwarders only.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNewProductionRepeats$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Remove the 900, 736 and 717 ceilings. Compare both trees so an edit inside a prior forwarder passes and a new function or body converted into a forwarder is caught."
+        },
+        {
+          "id": "history",
+          "title": "Remove the REFUSED notice and unused recurrence count.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestDispatchJSONMatchesProse$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
+          "files": [
+            "cmd/plan",
+            "internal/landing",
+            "cmd/loop",
+            "skill.md"
+          ],
+          "rationale": "Keep classification, readable older records and daily refusal reporting. Remove the obsolete claim in skill.md."
+        },
+        {
+          "id": "cause",
+          "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",
+          "files": [
+            "internal/landing",
+            "internal/testevidence",
+            "internal/repoanalysis",
+            "internal/inferencesurface"
+          ],
+          "rationale": "Skip shape count diagnostics in saidFirst, remove the three trailing logs and preserve cancelled tests as unfinished in evidence. Exercise mixed package failures."
+        },
+        {
+          "id": "counts",
+          "title": "Allow fewer tolerances and idempotent commit sites.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestIdempotentCommitHasOneOwner)$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing"
+          ],
+          "rationale": "Remove falling-count refusals and stale commentary. Keep growth and ownership checks. Cover shrinking server imports with the server boundary change."
+        },
+        {
+          "id": "reads",
+          "title": "Check suite file ownership during step verification.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",
+          "files": [
+            "internal/landing",
+            "internal/suitetest",
+            "internal/testevidence"
+          ],
+          "rationale": "Supply a per-process test log even with -count=1. Cover multi-package checks, cleanup, allowed reads and a foreign read with an actionable correction."
+        },
+        {
           "id": "contracts",
           "title": "Inline JSON document contracts at every call site and remove the constructor.",
           "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$' \u0026\u0026 awk '/^func JSONContract[(]/ { exit 1 }' internal/artifact/*.go",
@@ -50,60 +104,6 @@
             "internal/workflowruntime"
           ],
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
-        },
-        {
-          "id": "reads",
-          "title": "Check suite file ownership during step verification.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",
-          "files": [
-            "internal/landing",
-            "internal/suitetest",
-            "internal/testevidence"
-          ],
-          "rationale": "Supply a per-process test log even with -count=1. Cover multi-package checks, cleanup, allowed reads and a foreign read with an actionable correction."
-        },
-        {
-          "id": "history",
-          "title": "Remove the REFUSED notice and unused recurrence count.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestDispatchJSONMatchesProse$'",
-          "files": [
-            "cmd/plan",
-            "internal/landing",
-            "cmd/loop",
-            "skill.md"
-          ],
-          "rationale": "Keep classification, readable older records and daily refusal reporting. Remove the obsolete claim in skill.md."
-        },
-        {
-          "id": "repeats",
-          "title": "Check newly repeated bodies and newly introduced forwarders only.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNewProductionRepeats$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Remove the 900, 736 and 717 ceilings. Compare both trees so an edit inside a prior forwarder passes and a new function or body converted into a forwarder is caught."
-        },
-        {
-          "id": "counts",
-          "title": "Allow fewer tolerances and idempotent commit sites.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestIdempotentCommitHasOneOwner)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing"
-          ],
-          "rationale": "Remove falling-count refusals and stale commentary. Keep growth and ownership checks. Cover shrinking server imports with the server boundary change."
-        },
-        {
-          "id": "cause",
-          "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",
-          "files": [
-            "internal/landing",
-            "internal/testevidence",
-            "internal/repoanalysis",
-            "internal/inferencesurface"
-          ],
-          "rationale": "Skip shape count diagnostics in saidFirst, remove the three trailing logs and preserve cancelled tests as unfinished in evidence. Exercise mixed package failures."
         },
         {
           "id": "analysis",

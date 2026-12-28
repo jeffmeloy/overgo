@@ -268,7 +268,7 @@ func (f *Film) take(shot *Shot, asked string) *Take {
 	}
 	unknown := func(t *Take) int { return len(f.checking(shot, t)) }
 	for _, each := range f.fitting(shot.ID, asked) {
-		if best == nil || cmp.Or(unknown(each)-unknown(best), len(each.Found)-len(best.Found)) <= 0 {
+		if best == nil || cmp.Or(unknown(each)-unknown(best), each.faults()-best.faults()) <= 0 {
 			best = each
 		}
 	}

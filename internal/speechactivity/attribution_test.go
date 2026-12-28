@@ -1,4 +1,4 @@
-package speechrecognition
+package speechactivity
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -33,10 +34,7 @@ func TestSpeakerWordAttributionPreservesAlignment(t *testing.T) {
 		{"empty_activity", &recipecontract.ActivitySegments{Source: source}, [][]string{{}, {}, {}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := AttributeWords(t.Context(), alignment, turns, test.activity)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := testcheck.Must(AttributeWords(t.Context(), alignment, turns, test.activity))(t)
 			if len(got) != len(alignment.Items) {
 				t.Fatal("lost words")
 			}

@@ -16,6 +16,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 	"overgo/internal/testcheck"
 )
 
@@ -38,7 +39,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 	defer session.Close()
 	lease := testcheck.Must(session.Lease(t.Context()))(t)
 	defer lease.Release()
-	request := AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{Start: 16, End: 112}}
+	request := speechactivity.AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{Start: 16, End: 112}}
 	origin := dataset.AudioPayloadOrigin{Container: source.Audio}
 	binding.Key = "fixture/alignment/accepted"
 	result, run, err := lease.Align(t.Context(), wave, origin, policy, request, binding)
@@ -46,11 +47,11 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 	if run.Recipe != definition.ID || run.Outcome != runrecord.OutcomeSucceeded || len(result.Items) != 1 || result.Items[0].Text != "b" || result.Items[0].Span.Start < request.Span.Start || result.Items[0].Span.End > request.Span.End {
 		t.Fatalf("alignment binding: %+v %+v", result, run)
 	}
-	persisted, err := RequireAlignment(t.Context(), store, run.Outputs[0])
+	persisted, err := speechactivity.RequireAlignment(t.Context(), store, run.Outputs[0])
 	if err != nil || !reflect.DeepEqual(persisted, result) {
 		t.Fatalf("output: %+v %v", persisted, err)
 	}
-	assertRequest := func(run runrecord.Run, want AlignmentRequest) {
+	assertRequest := func(run runrecord.Run, want speechactivity.AlignmentRequest) {
 		t.Helper()
 		found := false
 		for _, id := range run.Inputs {
@@ -59,7 +60,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 			if !present || content.Descriptor.Schema != "overgo/audio-alignment-request/v1" {
 				continue
 			}
-			var got AlignmentRequest
+			var got speechactivity.AlignmentRequest
 			if err := json.Unmarshal(content.Data, &got); err != nil || got != want {
 				t.Fatalf("request differs: %+v %v", got, err)
 			}
@@ -72,7 +73,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 	assertRequest(run, request)
 	for _, mode := range []string{"heard", "provided", "stored"} {
 		t.Run(mode, func(t *testing.T) {
-			q := AlignmentRequest{Span: request.Span, Timing: WordTiming{WindowSamples: 48, OverlapSamples: 16}}
+			q := speechactivity.AlignmentRequest{Span: request.Span, Timing: speechactivity.WordTiming{WindowSamples: 48, OverlapSamples: 16}}
 			switch mode {
 			case "provided":
 				q.Timing.Text = "b"
@@ -91,9 +92,9 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 				t.Fatalf("conditioning: %+v", condition)
 			}
 			exact := testcheck.Must(runrecord.RequireExactRun(t.Context(), store, record.ID))(t)
-			report, _, err := ReadTimedWords(t.Context(), store, exact)
+			report, _, err := speechactivity.ReadTimedWords(t.Context(), store, exact)
 			testcheck.NoError(t, err)
-			persisted := testcheck.Must(RequireAlignment(t.Context(), store, report.Alignment))(t)
+			persisted := testcheck.Must(speechactivity.RequireAlignment(t.Context(), store, report.Alignment))(t)
 			if !reflect.DeepEqual(persisted, got) || report.Source != source || len(report.Words) != len(got.Items) || report.TextSource != mode || report.Evidence == "" {
 				t.Fatalf("report: %+v", report)
 			}
@@ -103,8 +104,28 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 				}
 			}
 			assertRequest(record, q)
+			if words := testcheck.Must(speechactivity.SavedWordTimes(t.Context(), store, source.Audio, 128, condition.Text))(t); len(words) != 0 {
+				t.Fatalf("partial %s alignment supplied take times: %v", mode, words)
+			}
 		})
 	}
+	t.Run("take", func(t *testing.T) {
+		q := speechactivity.AlignmentRequest{Span: recipecontract.SampleSpan{End: 128}, Timing: speechactivity.WordTiming{WindowSamples: 128}}
+		key := binding
+		key.Key = "fixture/timed/take"
+		got, record, err := lease.Align(t.Context(), wave, origin, policy, q, key)
+		testcheck.NoError(t, err)
+		condition := testcheck.Must(recipecontract.RequireTranscription(t.Context(), store, got.Transcription))(t)
+		if words := testcheck.Must(speechactivity.SavedWordTimes(t.Context(), store, source.Audio, 128, condition.Text))(t); !reflect.DeepEqual(words, got.Items) || len(words) == 0 {
+			t.Fatalf("whole take timing %v, want %v", words, got.Items)
+		}
+		if words := testcheck.Must(speechactivity.SavedWordTimes(t.Context(), store, source.Audio, 128, "different"))(t); len(words) != 0 {
+			t.Fatalf("stale transcript supplied times: %v", words)
+		}
+		if _, err := speechactivity.RequireHeardWords(t.Context(), store, record.ID, source.Audio, 128); err == nil {
+			t.Fatal("take timing substituted for speaker-attributed recognition")
+		}
+	})
 	bad := request
 	bad.Span.End = 129
 	binding.Key = "fixture/alignment/failed"

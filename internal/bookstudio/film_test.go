@@ -555,7 +555,7 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 	if len(takes) != 2 || len(takes[0].Found) != 1 || takes[0].Found[0].Code != "look_doubled" || !strings.HasPrefix(takes[0].Found[0].Detail, "At 1.5 seconds: two boys") || len(takes[1].Found) != 0 {
 		t.Fatalf("found: %+v", takes)
 	}
-	if now.take(&now.Script.Scenes[0].Shots[0], takes[0].Asked).Clip != takes[1].Clip || takes[1].Seed != takes[0].Seed+1 || !slices.Equal(takes[0].Checked, []string{"frames", "look", "listen"}) {
+	if now.take(&now.Script.Scenes[0].Shots[0], takes[0].Asked).Clip != takes[1].Clip || takes[1].Seed != takes[0].Seed+1 || !slices.Equal(takes[0].Checked, []string{"frames", "look", "listen", "sound"}) {
 		t.Errorf("the film shows %+v", now.take(&now.Script.Scenes[0].Shots[0], takes[0].Asked))
 	}
 	// A person asks for another take while nobody can look at it: it is not taken for a better one.

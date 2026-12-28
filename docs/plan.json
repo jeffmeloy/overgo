@@ -501,17 +501,6 @@
       "title": "Use timed words and event spans in Studio and take checks.",
       "steps": [
         {
-          "id": "take-speech",
-          "title": "Flag unexpected speech and extra words, including narration-only takes.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSpeechFindsUnscriptedWords$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTakeRecognizerInsertionControl$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechrecognition",
-            "cmd/evaluate"
-          ],
-          "rationale": "Measure recognizer insertions and timestamp error on unmodified takes first. Extend the existing checks with a separate sound check comparing speech intervals and heard words to all expected lines. Test silence, missing speech, repeats, overlaps, added words and narration-only shots. Count false alarms and unknown reads separately. Report via the same findings operation."
-        },
-        {
           "id": "take-music",
           "title": "Distinguish requested music and singing from unexpected sound in takes.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSoundHonorsOverlappingMusic$'",
@@ -520,10 +509,7 @@
             "internal/speechactivity",
             "cmd/evaluate"
           ],
-          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection.",
-          "depends_on": [
-            "audio-delivery/take-speech"
-          ]
+          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection."
         },
         {
           "id": "studio",

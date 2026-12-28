@@ -1,4 +1,4 @@
-package speechrecognition
+package speechactivity
 
 import (
 	"overgo/internal/artifact"
@@ -7,7 +7,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechactivity"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"testing"
@@ -48,7 +47,7 @@ func savedWords(t *testing.T, store artifact.Repository) (artifact.ID, artifact.
 	turns := recipecontract.SpeechTurns{Source: source, Turns: []recipecontract.SpeechTurn{
 		{Speaker: "private-a", Span: recipecontract.SampleSpan{Start: 0, End: 40}}, {Speaker: "private-b", Span: recipecontract.SampleSpan{Start: 40, End: 90}},
 	}}
-	track := testcheck.Must(artifact.JSONContent(speechactivity.SpeechTurnsContract(), turns))(t)
+	track := testcheck.Must(artifact.JSONContent(SpeechTurnsContract(), turns))(t)
 	aligned := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-alignment/v1"), alignment))(t)
 	report := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/timed-words/v1"), TimedWords{
 		Source: source, Alignment: aligned.Descriptor.ID, TextSource: "heard", Speakers: track.Descriptor.ID, Words: testcheck.Must(AttributeWords(ctx, alignment, turns, nil))(t),

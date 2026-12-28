@@ -21,7 +21,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
 	"overgo/internal/server"
-	"overgo/internal/speechrecognition"
+	"overgo/internal/speechactivity"
 	"overgo/internal/strictjson"
 )
 
@@ -268,7 +268,7 @@ func researchTools(ctx context.Context, store artifact.Reader, roots dataroot.Ro
 		}
 		window = policy.Inspection.MaximumSamples
 	}
-	return agenttool.NewResearchTools(ctx, store, protocol, window, speechrecognition.RequireHeardWords)
+	return agenttool.NewResearchTools(ctx, store, protocol, window, speechactivity.RequireHeardWords)
 }
 
 // loadManuals returns the standard store-inspection manuals plus any

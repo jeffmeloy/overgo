@@ -21,6 +21,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
@@ -90,7 +91,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			testcheck.NoError(t, err)
 			publication.commit(t, artifact.Batch{Key: "alignment/condition/" + test.ID, Contents: []artifact.Content{condition},
 				Lineage: artifact.DependencyLineage(condition.Descriptor.ID, annotations, shard, inspection.Signal.Source.Audio, inspection.Signal.Source.Profile, transform.ID)}, nil)
-			request := speechrecognition.AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{End: test.Samples}}
+			request := speechactivity.AlignmentRequest{Transcription: condition.Descriptor.ID, Span: recipecontract.SampleSpan{End: test.Samples}}
 			lease, err := session.Lease(t.Context())
 			testcheck.NoError(t, err)
 			defer lease.Release()
@@ -100,7 +101,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			if run.Recipe != definition.ID || run.CodeCommit != commit || run.Environment != environment.ID || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 1 {
 				t.Fatalf("run binding differs: %+v", run)
 			}
-			persisted, err := speechrecognition.RequireAlignment(t.Context(), store, run.Outputs[0])
+			persisted, err := speechactivity.RequireAlignment(t.Context(), store, run.Outputs[0])
 			if err != nil || !reflect.DeepEqual(persisted, predicted) {
 				t.Fatalf("persisted alignment differs: %v", err)
 			}
@@ -186,8 +187,8 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	testcheck.NoError(t, reader.Close())
 	// A caller without annotations can still request timed words. That
 	// output is a separate unscored report and cannot replace a score.
-	timed := commandInputs[0]["request"].(speechrecognition.AlignmentRequest)
-	timed.Timing = speechrecognition.WordTiming{WindowSamples: int(policy.MaximumSamples)}
+	timed := commandInputs[0]["request"].(speechactivity.AlignmentRequest)
+	timed.Timing = speechactivity.WordTiming{WindowSamples: int(policy.MaximumSamples)}
 	inputs := []map[string]any{{"audio": commandInputs[0]["audio"], "request": timed}}
 	manifest = testcheck.Must(json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": inputs, "timing_only": true}))(t)
 	testcheck.NoError(t, os.WriteFile(manifestPath, manifest, 0o600))
@@ -207,7 +208,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 		t.Fatalf("unexpected timing report: %s", doc.Data)
 	}
 	run := testcheck.Must(runrecord.RequireExactRun(t.Context(), check, timings[0].Run))(t)
-	wordsReport, reportID, err := speechrecognition.ReadTimedWords(t.Context(), check, run)
+	wordsReport, reportID, err := speechactivity.ReadTimedWords(t.Context(), check, run)
 	testcheck.NoError(t, err)
 	if timings[0].Attribution != reportID || len(wordsReport.Words) != expectedScores[0].Words || wordsReport.TextSource != "stored" {
 		t.Fatalf("unexpected timed words: %+v", wordsReport)
@@ -215,7 +216,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	testcheck.NoError(t, check.Close())
 	// One invalid interval alongside one valid input must retain both attempts
 	// and exit nonzero, without treating the surviving score as a complete pass.
-	badRequest := commandInputs[0]["request"].(speechrecognition.AlignmentRequest)
+	badRequest := commandInputs[0]["request"].(speechactivity.AlignmentRequest)
 	badRequest.Span.End++
 	commandInputs[0]["request"] = badRequest
 	manifest = testcheck.Must(json.Marshal(map[string]any{"base_recipe": base.ID, "profile": profile, "memory_bytes": adapterAcceptanceMemory, "inspection": policy, "inputs": commandInputs[:2]}))(t)

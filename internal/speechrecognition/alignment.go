@@ -15,25 +15,14 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 )
-
-var alignmentContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment/v1"}
-var alignmentRequestContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/audio-alignment-request/v1"}
-
-// AlignmentRequest selects a half-open interval on the recording clock.
-// Without Timing an exact stored transcript is required. Timing can also
-// align pasted text or recognize the target using the same acoustic pass.
-type AlignmentRequest struct {
-	Transcription artifact.ID               `json:"transcription,omitzero"`
-	Timing        WordTiming                `json:"timing,omitzero"`
-	Span          recipecontract.SampleSpan `json:"span"`
-}
 
 // Align executes forced alignment through this recipe's existing component
 // lease. It records the conditioning transcript, source interval, inspection,
 // execution recipe and code/environment binding. A timed run also records
 // whether text was recognized, supplied or loaded from the store.
-func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding recipecontract.SpeechRunBinding) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
+func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request speechactivity.AlignmentRequest, binding recipecontract.SpeechRunBinding) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
 	if lease == nil || ctx == nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: incomplete lease invocation")
 	}
@@ -51,7 +40,7 @@ func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset
 	return bound.align(ctx, data, origin, policy, request, binding, component)
 }
 
-func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding recipecontract.SpeechRunBinding, component *transcriptionComponent) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
+func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request speechactivity.AlignmentRequest, binding recipecontract.SpeechRunBinding, component *transcriptionComponent) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
 	if binding.Key == "" || binding.Dataset.Valid() != binding.Split.Valid() ||
 		binding.Dataset.Valid() && (binding.Dataset.Kind() != artifact.KindDataset || binding.Split.Kind() != artifact.KindDatasetShard) {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: invalid run binding")
@@ -59,7 +48,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err := request.Span.Validate(); err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
-	timed := request.Timing != (WordTiming{})
+	timed := request.Timing != (speechactivity.WordTiming{})
 	if timed && (request.Timing.WindowSamples <= 0 || request.Timing.OverlapSamples < 0 || request.Timing.OverlapSamples >= request.Timing.WindowSamples) {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: require a positive window larger than its nonnegative overlap")
 	}
@@ -87,7 +76,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 		run, err := transcriber.failedRun(ctx, binding, inputs, code, started, &walls, phases, cause)
 		return recipecontract.TimestampedAlignment{}, run, err
 	}
-	requestContent, err := artifact.JSONContent(alignmentRequestContract, request)
+	requestContent, err := artifact.JSONContent(speechactivity.AlignmentRequestContract(), request)
 	if err != nil {
 		return fail("alignment-request-invalid", err)
 	}
@@ -130,7 +119,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err := result.Validate(); err != nil {
 		return fail("alignment-output-invalid", err)
 	}
-	output, err := artifact.JSONContent(alignmentContract, result)
+	output, err := artifact.JSONContent(speechactivity.AlignmentContract(), result)
 	if err != nil {
 		return fail("alignment-output-invalid", err)
 	}
@@ -141,7 +130,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 		if err != nil {
 			return fail("word-timing-failed", err)
 		}
-		content, err := artifact.JSONContent(timedWordsContract, report)
+		content, err := artifact.JSONContent(speechactivity.TimedWordsContract(), report)
 		if err != nil {
 			return fail("word-timing-invalid", err)
 		}
@@ -225,7 +214,7 @@ func (transcriber *transcriptionModel) alignmentLogits(ctx context.Context, samp
 	return logits, nil
 }
 
-func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples []float32, rate int, transcript *recipecontract.Transcription, request AlignmentRequest, component *transcriptionComponent, walls *processmeasure.Walls, phases []runrecord.PhaseMetric) ([]recipecontract.AlignedText, error) {
+func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples []float32, rate int, transcript *recipecontract.Transcription, request speechactivity.AlignmentRequest, component *transcriptionComponent, walls *processmeasure.Walls, phases []runrecord.PhaseMetric) ([]recipecontract.AlignedText, error) {
 	hop, ok := checked.Mul64(transcriber.profile.Frontend.Geometry.HopSamples, uint64(transcriber.profile.Grouping.StackFrames))
 	for _, block := range transcriber.encoder.blocks {
 		if !ok {
@@ -238,7 +227,7 @@ func (transcriber *transcriptionModel) alignWords(ctx context.Context, samples [
 	}
 	var logits []float32
 	var err error
-	timed := request.Timing != (WordTiming{})
+	timed := request.Timing != (speechactivity.WordTiming{})
 	if timed {
 		step, ok := checked.Int(hop)
 		if !ok {
@@ -345,9 +334,4 @@ func alignedWords(path CTCAlignment, emissions []float32, targets, owners []int,
 		items[index].Confidence = math.Exp(items[index].Confidence / float64(counts[index]))
 	}
 	return items, nil
-}
-
-// RequireAlignment loads a canonical persisted source-bound alignment output.
-func RequireAlignment(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.TimestampedAlignment, error) {
-	return artifact.RequireCanonicalJSON[recipecontract.TimestampedAlignment](ctx, reader, alignmentContract, id)
 }

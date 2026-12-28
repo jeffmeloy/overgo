@@ -17,6 +17,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 )
@@ -49,28 +50,28 @@ func TestListenOnManualAMI(t *testing.T) {
 		data := testcheck.Must(os.ReadFile(filepath.Join(root, name)))(t)
 		policy.MaximumEncodedBytes = uint64(len(data))
 		policy.MaximumSamples = clip.End - clip.Start
-		request := speechrecognition.AlignmentRequest{Span: recipecontract.SampleSpan{End: policy.MaximumSamples},
-			Timing: speechrecognition.WordTiming{WindowSamples: int(policy.MaximumSamples), Diarization: speaker.ID}}
+		request := speechactivity.AlignmentRequest{Span: recipecontract.SampleSpan{End: policy.MaximumSamples},
+			Timing: speechactivity.WordTiming{WindowSamples: int(policy.MaximumSamples), Diarization: speaker.ID}}
 		lease := testcheck.Must(session.Lease(t.Context()))(t)
 		_, run, err := lease.Align(t.Context(), data, dataset.AudioPayloadOrigin{Container: alignmentFileID(t, clip.SHA256)}, policy, request,
 			recipecontract.SpeechRunBinding{Key: "listen/run/" + name, CodeCommit: commit, Environment: environment.ID})
 		testcheck.NoError(t, lease.Release())
 		testcheck.NoError(t, err)
-		report, _, err := speechrecognition.ReadTimedWords(t.Context(), store, run)
+		report, _, err := speechactivity.ReadTimedWords(t.Context(), store, run)
 		testcheck.NoError(t, err)
 		if report.TextSource != "heard" || run.Recipe != alignment.ID || run.CodeCommit != commit || run.Environment != environment.ID {
 			t.Fatal("timing was conditioned or run binding differs")
 		}
-		heard := testcheck.Must(speechrecognition.RequireHeardWords(t.Context(), store, run.ID, alignmentFileID(t, clip.SHA256), policy.MaximumSamples))(t)
+		heard := testcheck.Must(speechactivity.RequireHeardWords(t.Context(), store, run.ID, alignmentFileID(t, clip.SHA256), policy.MaximumSamples))(t)
 		turns := testcheck.Must(speechrecognition.RequireSpeechTurns(t.Context(), store, report.Speakers))(t)
 		score := testcheck.Must(evaluation.ScoreSpeechTurns(t.Context(), clip.manualTurns(report.Source), turns, request.Span, adapterAcceptanceMemory))(t)
-		var reference []speechrecognition.AttributedWord
+		var reference []speechactivity.AttributedWord
 		for _, name := range []string{"A", "B", "C", "D"} {
 			for _, word := range manualSpeakerWords(t, annotations, clip, name) {
-				reference = append(reference, speechrecognition.AttributedWord{Word: word, Speakers: []string{name}})
+				reference = append(reference, speechactivity.AttributedWord{Word: word, Speakers: []string{name}})
 			}
 		}
-		slices.SortStableFunc(reference, func(a, b speechrecognition.AttributedWord) int {
+		slices.SortStableFunc(reference, func(a, b speechactivity.AttributedWord) int {
 			return cmp.Compare(a.Word.Span.Start, b.Word.Span.Start)
 		})
 		if len(reference) == 0 {
@@ -102,8 +103,8 @@ type listenErrors struct {
 
 // Trace a minimum word edit path on these short clips. Prefer diagonals,
 // then deletions on ties. Neither time nor speaker breaks a text tie.
-func (e *listenErrors) compare(manual, heard []speechrecognition.AttributedWord, mapping map[string]string) {
-	normalize := func(words []speechrecognition.AttributedWord) []string {
+func (e *listenErrors) compare(manual, heard []speechactivity.AttributedWord, mapping map[string]string) {
+	normalize := func(words []speechactivity.AttributedWord) []string {
 		text := make([]string, len(words))
 		for i, w := range words {
 			text[i] = strings.Map(func(r rune) rune {

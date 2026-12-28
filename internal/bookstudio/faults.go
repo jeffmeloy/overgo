@@ -32,6 +32,20 @@ type takeGroup struct {
 	Codes     map[string]faultCount `json:"codes"`
 }
 
+// Sound warnings are for review. Until false alarms are calibrated they
+// neither spend a retake nor choose a different take for the film.
+var soundCodes = []string{"unexpected_speech", "extra_words", "missing_speech", "sound_unknown"}
+
+func (t *Take) faults() int {
+	n := 0
+	for _, f := range t.Found {
+		if !slices.Contains(soundCodes, f.Code) {
+			n++
+		}
+	}
+	return n
+}
+
 // TakeReport groups one set of takes independently along each dimension.
 type TakeReport struct {
 	Film     string                           `json:"film"`
@@ -45,6 +59,9 @@ type TakeReport struct {
 func SummarizeTakes(film string, revision int, rows []TakeObservation) TakeReport {
 	report := TakeReport{Film: film, Revision: revision, Takes: rows, Groups: map[string]map[string]*takeGroup{}}
 	checksByCode := map[string]string{"jump": "frames", "still": "frames", "words": "listen", "repeats": "listen"}
+	for _, code := range soundCodes {
+		checksByCode[code] = "sound"
+	}
 	for kind := range faults {
 		checksByCode["look_"+kind] = "look"
 	}
@@ -69,7 +86,8 @@ func SummarizeTakes(film string, revision int, rows []TakeObservation) TakeRepor
 			}
 			for code, check := range checksByCode {
 				c := g.Codes[code]
-				if slices.Contains(row.Checked, check) {
+				unknown := counts["sound_unknown"] > 0 && (check == "sound" || check == "listen") && counts[code] == 0
+				if slices.Contains(row.Checked, check) && !unknown {
 					c.Checked++
 				}
 				g.Codes[code] = c

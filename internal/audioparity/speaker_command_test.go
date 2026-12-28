@@ -17,12 +17,13 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-func verifySpeakerCommand(t *testing.T, directory, commit, storePath string, definition artifact.ID, profile speechrecognition.SpeakerProfile, policy dataset.AudioInspectionPolicy, inputs []map[string]any, scores []evaluation.SpeechTurnScore, words [][]speechrecognition.AttributedWord) {
+func verifySpeakerCommand(t *testing.T, directory, commit, storePath string, definition artifact.ID, profile speechrecognition.SpeakerProfile, policy dataset.AudioInspectionPolicy, inputs []map[string]any, scores []evaluation.SpeechTurnScore, words [][]speechactivity.AttributedWord) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "diarization.json")
 	for _, partial := range []bool{false, true} {
@@ -93,7 +94,7 @@ func verifySpeakerCommand(t *testing.T, directory, commit, storePath string, def
 				}
 				var actual struct {
 					Alignment, Turns, Activity artifact.ID
-					Words                      []speechrecognition.AttributedWord
+					Words                      []speechactivity.AttributedWord
 				}
 				if err := json.Unmarshal(attribution.Data, &actual); err != nil || actual.Alignment != cases[i]["alignment"] || actual.Turns != result.Output || !reflect.DeepEqual(actual.Words, words[i]) {
 					t.Fatalf("stored word attribution differs: %v", err)

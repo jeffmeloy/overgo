@@ -13,6 +13,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 )
@@ -24,9 +25,9 @@ type alignmentManifest struct {
 	MemoryBytes uint64                             `json:"memory_bytes"`
 	Inspection  dataset.AudioInspectionPolicy      `json:"inspection"`
 	Inputs      []struct {
-		Audio     dataset.AudioPayloadReference      `json:"audio"`
-		Request   speechrecognition.AlignmentRequest `json:"request"`
-		Reference artifact.ID                        `json:"reference,omitzero"`
+		Audio     dataset.AudioPayloadReference   `json:"audio"`
+		Request   speechactivity.AlignmentRequest `json:"request"`
+		Reference artifact.ID                     `json:"reference,omitzero"`
 	} `json:"inputs"`
 }
 
@@ -89,7 +90,7 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 			var reference recipecontract.TimestampedAlignment
 			if !manifest.TimingOnly {
 				var err error
-				reference, err = speechrecognition.RequireAlignment(ctx, execution.store, input.Reference)
+				reference, err = speechactivity.RequireAlignment(ctx, execution.store, input.Reference)
 				if err != nil {
 					return result, nil, err
 				}
@@ -106,8 +107,8 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 				return result, parents, err
 			}
 			result.Output = run.Outputs[0]
-			if input.Request.Timing != (speechrecognition.WordTiming{}) {
-				report, id, err := speechrecognition.ReadTimedWords(ctx, execution.store, run)
+			if input.Request.Timing != (speechactivity.WordTiming{}) {
+				report, id, err := speechactivity.ReadTimedWords(ctx, execution.store, run)
 				if err != nil {
 					return result, parents, err
 				}

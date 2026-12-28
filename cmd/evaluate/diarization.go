@@ -113,7 +113,7 @@ func evaluateDiarizationManifest(ctx context.Context, repository, path string) e
 			}
 			result.Score = &score
 			if input.Alignment.Valid() {
-				alignment, err := speechrecognition.RequireAlignment(ctx, execution.store, input.Alignment)
+				alignment, err := speechactivity.RequireAlignment(ctx, execution.store, input.Alignment)
 				if err != nil {
 					return result, parents, err
 				}
@@ -127,15 +127,15 @@ func evaluateDiarizationManifest(ctx context.Context, repository, path string) e
 					activity = &segments
 					parents = append(parents, input.Activity)
 				}
-				words, err := speechrecognition.AttributeWords(ctx, alignment, predicted, activity)
+				words, err := speechactivity.AttributeWords(ctx, alignment, predicted, activity)
 				if err != nil {
 					return result, parents, err
 				}
 				content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/speaker-attributed-words/v1"), struct {
-					Alignment artifact.ID                        `json:"alignment"`
-					Turns     artifact.ID                        `json:"turns"`
-					Activity  artifact.ID                        `json:"activity,omitzero"`
-					Words     []speechrecognition.AttributedWord `json:"words"`
+					Alignment artifact.ID                     `json:"alignment"`
+					Turns     artifact.ID                     `json:"turns"`
+					Activity  artifact.ID                     `json:"activity,omitzero"`
+					Words     []speechactivity.AttributedWord `json:"words"`
 				}{input.Alignment, result.Output, input.Activity, words})
 				if err != nil {
 					return result, parents, err

@@ -355,7 +355,7 @@ func (f *Film) filming(scene *Scene, n int) ([]Step, error) {
 		}
 		steps = append(steps, missing...)
 		tried = tried || take.Seed == seed
-		faulty = faulty && len(missing) == 0 && len(take.Found) > 0
+		faulty = faulty && len(missing) == 0 && take.faults() > 0
 	}
 	switch {
 	case tried && (!faulty || len(fitting) > f.Retakes):
@@ -517,7 +517,7 @@ func (st *Studio) startBranch(ctx context.Context, ask askMake) error {
 // checking lists the checks of a take that were not made.
 func (f *Film) checking(shot *Shot, take *Take) []Step {
 	var steps []Step
-	for _, name := range f.checks(shot) {
+	for _, name := range f.checks(shot, take) {
 		if slices.Contains(take.Checked, name) {
 			continue
 		}
@@ -537,6 +537,9 @@ func (f *Film) checking(shot *Shot, take *Take) []Step {
 					return ErrChanged
 				}
 				take.Checked, take.Found = append(take.Checked, name), append(take.Found, found...)
+				if name == "listen" && !slices.Contains(take.Checked, "sound") {
+					take.Checked = append(take.Checked, "sound")
+				}
 				return nil
 			}, nil
 		}})

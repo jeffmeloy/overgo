@@ -19,6 +19,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/recipecontract"
+	"overgo/internal/speechactivity"
 )
 
 // check looks for one kind of fault in a take of shot n of a scene.
@@ -30,17 +32,23 @@ type check struct {
 var checks = map[string]check{
 	"frames": {"its cuts and stops", checkFrames},
 	"look":   {"what is seen in it", checkLook},
-	"listen": {"what is said in it", checkWords},
+	"listen": {"what is said in it", checkDialogue},
+	"sound":  {"what is heard in it", checkSound},
 }
 
-// checks names the checks that a shot's takes get.
-func (f *Film) checks(shot *Shot) []string {
+// A new dialogue check also checks sound. Older takes may already have
+// the dialogue check and need only the sound check.
+func (f *Film) checks(shot *Shot, take *Take) []string {
 	names := []string{"frames"}
 	if f.Models.Look != "" {
 		names = append(names, "look")
 	}
-	if f.Models.Listen != "" && len(shot.says()) > 0 {
-		names = append(names, "listen")
+	if f.Models.Listen != "" {
+		if len(shot.says()) > 0 && !slices.Contains(take.Checked, "listen") {
+			names = append(names, "listen")
+		} else {
+			names = append(names, "sound")
+		}
 	}
 	return names
 }
@@ -273,47 +281,107 @@ func checkLook(ctx context.Context, st *Studio, film *Film, scene *Scene, n int,
 	return found, err
 }
 
-// checkWords has a speech recogniser write down what is said in a take, and compares it with the shot's lines.
-func checkWords(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
-	now := limitsNow()
-	sound, err := st.sound(ctx, clip, "-ar", strconv.Itoa(now.ListenedRate.count()))
+// Dialogue and sound share one unprompted read. Narration is mixed later,
+// so a narration-only shot expects no speech on the raw take.
+func checkSound(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
+	read, err := st.hearTake(ctx, clip, film.Models.Listen)
 	if err != nil {
 		return nil, err
+	}
+	return read.Compare(scene.Shots[n].says()).Found, nil
+}
+
+func checkDialogue(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
+	read, err := st.hearTake(ctx, clip, film.Models.Listen)
+	if err != nil {
+		return nil, err
+	}
+	lines := scene.Shots[n].says()
+	sound := read.Compare(lines).Found
+	if plainWords(read.Text) != "" || read.Activity != nil && len(read.Activity) == 0 {
+		return append(checkWords(lines, read.Text), sound...), nil
+	}
+	return sound, nil
+}
+
+func (st *Studio) hearTake(ctx context.Context, clip artifact.ID, model string) (TakeSpeech, error) {
+	var read TakeSpeech
+	sound, err := st.sound(ctx, clip, "-ar", strconv.Itoa(limitsNow().ListenedRate.count()))
+	if err != nil {
+		return read, err
+	}
+	audio, _, err := media.DecodeAudio(ctx, sound, uint64(len(sound)))
+	if err != nil {
+		return read, err
+	}
+	read.Samples = uint64(len(audio.Samples))
+	// Exact digital silence needs no inference and is refused by transcription admission.
+	if !slices.ContainsFunc(audio.Samples, func(x float32) bool { return x != 0 }) {
+		read.Activity = []recipecontract.SampleSpan{}
+		return read, nil
 	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	file, err := form.CreateFormFile("file", "take.wav")
 	if err != nil {
-		return nil, err
+		return read, err
 	}
 	if _, err := file.Write(sound); err != nil {
-		return nil, err
+		return read, err
 	}
-	if err := errors.Join(form.WriteField("model", film.Models.Listen), form.Close()); err != nil {
-		return nil, err
+	if err := errors.Join(form.WriteField("model", model), form.Close()); err != nil {
+		return read, err
 	}
 	raw, _, err := st.send(ctx, "/v1/audio/transcriptions", form.FormDataContentType(), &body)
 	if err != nil {
-		return nil, err
+		return read, err
 	}
 	var heard struct {
-		Text string `json:"text"`
+		Text *string `json:"text"`
 	}
 	if err := json.Unmarshal(raw, &heard); err != nil {
-		return nil, fmt.Errorf("the answer of %s: %w", film.Models.Listen, err)
+		return read, fmt.Errorf("the answer of %s: %w", model, err)
 	}
-	lines := scene.Shots[n].says()
+	if heard.Text == nil {
+		return read, fmt.Errorf("the answer of %s has no transcript", model)
+	}
+	read.Text = *heard.Text
+	id, err := artifact.IdentifyBytes(artifact.KindFile, sound)
+	if err != nil {
+		return read, err
+	}
+	if err := st.Store.Refresh(ctx); err != nil {
+		return read, err
+	}
+	reader := st.Store.ReadAtHead()
+	turns, activity, err := speechactivity.SavedAnalysis(ctx, reader, id, len(audio.Samples))
+	if err != nil {
+		return read, err
+	}
+	for _, segment := range activity {
+		read.Activity = append(read.Activity, segment.Span)
+	}
+	for _, track := range turns {
+		for _, turn := range track {
+			read.Activity = append(read.Activity, turn.Span)
+		}
+	}
+	read.Words, err = speechactivity.SavedWordTimes(ctx, reader, id, read.Samples, read.Text)
+	return read, err
+}
+
+func checkWords(lines []string, text string) []Finding {
 	all := strings.Join(lines, " ")
-	if share := wordsHeard(all, heard.Text); share < now.WordsHeard.Value {
-		return []Finding{{Code: "words", Detail: fmt.Sprintf("Of the line %q only %.0f%% is heard: %q", all, share*100, heard.Text), Fix: "Draw it again. When it stays, make the line shorter."}}, nil
+	if share := wordsHeard(all, text); share < limitsNow().WordsHeard.Value {
+		return []Finding{{Code: "words", Detail: fmt.Sprintf("Of the line %q only %.0f%% is heard: %q", all, share*100, text), Fix: "Draw it again. When it stays, make the line shorter."}}
 	}
 	var found []Finding
 	for _, line := range lines {
-		if times := timesHeard(line, heard.Text); times > timesHeard(line, all) {
+		if times := timesHeard(line, text); times > timesHeard(line, all) {
 			found = append(found, Finding{Code: "repeats", Detail: fmt.Sprintf("The line %q is heard %d times", line, times), Fix: "Draw it again. When it stays, make the shot shorter."})
 		}
 	}
-	return found, nil
+	return found
 }
 
 // comparable are the words of a line and of what a recogniser wrote of it, in one form. It writes "tonight" for a book's

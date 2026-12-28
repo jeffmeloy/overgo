@@ -1,4 +1,4 @@
-package speechrecognition
+package speechactivity
 
 import (
 	"context"

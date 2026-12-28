@@ -33,7 +33,7 @@
      "role": "source"
     },
     {
-     "path": "internal/speechrecognition/attribution_test.go",
+     "path": "internal/speechactivity/attribution_test.go",
      "contains": "func TestSpeakerWordAttributionPreservesAlignment(",
      "role": "source"
     }

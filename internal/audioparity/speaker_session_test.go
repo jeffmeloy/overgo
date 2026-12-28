@@ -20,6 +20,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 )
@@ -72,7 +73,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	completed := 0
 	var commandInputs []map[string]any
 	var expectedScores []evaluation.SpeechTurnScore
-	var expectedWords [][]speechrecognition.AttributedWord
+	var expectedWords [][]speechactivity.AttributedWord
 	for i, clip := range corpus.Clips {
 		name := filepath.Base(clip.File)
 		t.Run(name, func(t *testing.T) {
@@ -122,7 +123,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			testcheck.NoError(t, err)
 			lineage := append(artifact.DependencyLineage(transcriptContent.Descriptor.ID, archiveID, predicted.Source.Audio, predicted.Source.Profile), artifact.DependencyLineage(alignmentContent.Descriptor.ID, transcriptContent.Descriptor.ID, archiveID)...)
 			publication.commit(t, artifact.Batch{Key: "speaker/annotation-conditioned-words/" + name, Contents: []artifact.Content{transcriptContent, alignmentContent}, Lineage: lineage}, nil)
-			words, err := speechrecognition.AttributeWords(t.Context(), alignment, predicted, nil)
+			words, err := speechactivity.AttributeWords(t.Context(), alignment, predicted, nil)
 			testcheck.NoError(t, err)
 			for i, word := range words {
 				if word.Word != items[i] {

@@ -12,17 +12,6 @@
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
         {
-          "id": "locators",
-          "title": "Return stable source locations with every retrieved passage.",
-          "verify": "go test -count=1 ./internal/curation -run '^TestPassagesKeepSourceLocators$'",
-          "files": [
-            "internal/curation",
-            "internal/dataset",
-            "internal/agenttool"
-          ],
-          "rationale": "Use document revision plus page or absolute sample interval. Resolve the original passage after a round trip. Refuse stale locators and out-of-range spans, retain identical BM25 ordering."
-        },
-        {
           "id": "tools",
           "title": "Add search, webterminal, view and listen as a builtin tool set.",
           "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
@@ -33,10 +22,7 @@
             "internal/evaluation",
             "internal/agentloop"
           ],
-          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
-          "depends_on": [
-            "research-agent/locators"
-          ]
+          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them."
         },
         {
           "id": "ami",
@@ -637,8 +623,7 @@
           ],
           "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions.",
           "depends_on": [
-            "capability-access/mcp",
-            "research-agent/locators"
+            "capability-access/mcp"
           ]
         }
       ]

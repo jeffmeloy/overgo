@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
@@ -19,6 +20,8 @@ var (
 // identities returned by a previous search. Duplicate queries are distinct
 // observations, including when neither matches anything.
 type SearchRequest struct {
+	// Resolve plus Corpus is a read-only lookup, independent of ranking.
+	Resolve   *dataset.PassageLocator  `json:"resolve,omitempty"`
 	Documents []dataset.SearchDocument `json:"documents,omitempty"`
 	Corpus    artifact.ID              `json:"corpus,omitzero"`
 	Index     artifact.ID              `json:"index,omitzero"`
@@ -31,10 +34,14 @@ type QueryRanks struct {
 }
 
 type SearchReport struct {
-	Corpus  artifact.ID  `json:"corpus"`
-	Index   artifact.ID  `json:"index"`
-	Ranks   []QueryRanks `json:"ranks"`
-	Receipt artifact.ID  `json:"receipt,omitzero"`
+	// Sources is keyed by hit name once across all queries. Within each
+	// document, locations retain source order, including repeated labels.
+	Sources  map[string][]dataset.PassageLocator `json:"sources,omitempty"`
+	Resolved *dataset.Passage                    `json:"resolved,omitempty"`
+	Corpus   artifact.ID                         `json:"corpus"`
+	Index    artifact.ID                         `json:"index,omitzero"`
+	Ranks    []QueryRanks                        `json:"ranks,omitzero"`
+	Receipt  artifact.ID                         `json:"receipt,omitzero"`
 }
 
 type lexicalProfile struct {
@@ -65,12 +72,28 @@ type documentIndex struct {
 // SearchDocuments fits once, or opens an index by digest and checks it
 // against the requested corpus before scoring the first query.
 func SearchDocuments(ctx context.Context, store artifact.Repository, request SearchRequest) (SearchReport, error) {
+	if request.Resolve != nil {
+		if len(request.Queries) != 0 || request.Index.Valid() || len(request.Documents) != 0 || !request.Corpus.Valid() {
+			return SearchReport{}, errors.New("curation: resolve needs only a corpus and a passage locator")
+		}
+		p, err := dataset.ResolvePassage(ctx, store, request.Corpus, *request.Resolve)
+		if err != nil {
+			return SearchReport{}, err
+		}
+		return SearchReport{Corpus: request.Corpus, Resolved: &p}, nil
+	}
 	if len(request.Queries) == 0 {
 		return SearchReport{}, errors.New("curation: missing search queries")
 	}
-	for _, query := range request.Queries {
+	terms := make([][]string, len(request.Queries))
+	wanted := map[string]bool{}
+	for i, query := range request.Queries {
 		if !utf8.ValidString(query) {
 			return SearchReport{}, errors.New("curation: invalid query text")
+		}
+		terms[i] = proseTokens(query)
+		for _, term := range terms[i] {
+			wanted[term] = true
 		}
 	}
 	report := SearchReport{Corpus: request.Corpus, Index: request.Index}
@@ -97,7 +120,7 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 		}
 		index.words.postings = saved.Postings
 	}
-	if err := index.readDocuments(ctx, store, report.Corpus, report.Index.Valid()); err != nil {
+	if err := index.readDocuments(ctx, store, &report, wanted); err != nil {
 		return SearchReport{}, err
 	}
 	if !report.Index.Valid() {
@@ -108,11 +131,11 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 		}
 		report.Index = id
 	}
-	for _, query := range request.Queries {
+	for i, query := range request.Queries {
 		if err := ctx.Err(); err != nil {
 			return SearchReport{}, err
 		}
-		report.Ranks = append(report.Ranks, QueryRanks{query, index.Rank(proseTokens(query))})
+		report.Ranks = append(report.Ranks, QueryRanks{query, index.Rank(terms[i])})
 	}
 	id, err := publishSearch(ctx, store, searchRanksContract, report, report.Index)
 	if err != nil {
@@ -125,7 +148,8 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 // A replay checks every term count against its source and counts all rows
 // to reject extra postings too. Only one document's tokens are live at once.
 // Labels, locators and media never contribute words.
-func (index *LexicalIndex) readDocuments(ctx context.Context, store artifact.Reader, corpus artifact.ID, replay bool) error {
+func (index *LexicalIndex) readDocuments(ctx context.Context, store artifact.Reader, report *SearchReport, wanted map[string]bool) error {
+	replay := report.Index.Valid()
 	words := index.words
 	var remaining int
 	if replay {
@@ -136,10 +160,20 @@ func (index *LexicalIndex) readDocuments(ctx context.Context, store artifact.Rea
 			remaining += len(holders)
 		}
 	}
-	err := dataset.ReadSearchCorpus(ctx, store, corpus, func(doc dataset.SearchDocument) error {
+	err := dataset.ReadSearchCorpus(ctx, store, report.Corpus, func(asset dataset.Asset, doc dataset.SearchDocument) error {
 		tokens := words.analyze(doc.Title)
 		for _, passage := range doc.Passages {
 			tokens = append(tokens, words.analyze(passage.Text)...)
+		}
+		if slices.ContainsFunc(tokens, func(term string) bool { return wanted[term] }) {
+			if report.Sources == nil {
+				report.Sources = make(map[string][]dataset.PassageLocator)
+			}
+			locs := make([]dataset.PassageLocator, len(doc.Passages))
+			for i, p := range doc.Passages {
+				locs[i] = asset.Locate(i+1, p)
+			}
+			report.Sources[doc.Name] = locs
 		}
 		if !replay {
 			words.hold(doc.Name, "", tokens)

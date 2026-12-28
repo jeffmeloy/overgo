@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -39,6 +40,7 @@ func perCallRanking(documents map[string][]string, query []string) []LexicalHit 
 }
 
 func TestHeldLexicalIndexRanksAsThePerCallOne(t *testing.T) {
+	t.Parallel()
 	t.Run("admitted documents", func(t *testing.T) {
 		docs := map[string]string{"z": "lane commit", "a": "lane commit", "b": "commit commit worker", "empty": ""}
 		held := NewLexicalIndex(strings.Fields)
@@ -100,7 +102,7 @@ func testDocumentSearch(t *testing.T) {
 		t.Fatalf("replay changed report or store: %+v / %+v / %+v", first, again, repeated)
 	}
 	var read []dataset.SearchDocument
-	testcheck.NoError(t, dataset.ReadSearchCorpus(ctx, store, first.Corpus, func(d dataset.SearchDocument) error { read = append(read, d); return nil }))
+	testcheck.NoError(t, dataset.ReadSearchCorpus(ctx, store, first.Corpus, func(_ dataset.Asset, d dataset.SearchDocument) error { read = append(read, d); return nil }))
 	if !reflect.DeepEqual(docs, read) {
 		t.Fatalf("changed source locations: %+v", read)
 	}
@@ -201,4 +203,73 @@ func BenchmarkRepeatedLexicalQueries(b *testing.B) {
 			held.Rank(queries[i%len(queries)])
 		}
 	})
+}
+
+func TestPassagesKeepSourceLocators(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "db")
+	db := testcheck.Must(overgodb.Create(path))(t)
+	media := testcheck.Must(artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "audio/L16", Schema: "test/pcm/v1"}.ContentBytes(make([]byte, 20)))(t)
+	testcheck.Must(artifact.CommitBatch(ctx, db, artifact.Batch{Key: "sample", Contents: []artifact.Content{media}}))(t)
+	docs := []dataset.SearchDocument{
+		{Name: "paper", Title: "Plan", Passages: []dataset.Passage{{Label: "note", Text: "first", Page: 2}, {Label: "note", Text: "second", Page: 2}}},
+		{Name: "audio", Title: "Plan", Media: media.Descriptor.ID, Samples: 10, Passages: []dataset.Passage{{Label: "quote", Text: "first", End: 2}, {Label: "quote", Text: "second", Start: 7, End: 10}}},
+		{Name: "other", Title: "Letter", Passages: []dataset.Passage{{Label: "note", Text: "unrelated", Page: 1}}},
+	}
+	req := SearchRequest{Documents: docs, Queries: []string{"first", "second", "absent", "first"}}
+	got := testcheck.Must(SearchDocuments(ctx, db, req))(t)
+	testcheck.NoError(t, db.Close())
+	store := overgodbtest.Open(t, path)
+	saved := testcheck.Must(artifact.RequireJSON[SearchReport](ctx, store, searchRanksContract, got.Receipt))(t)
+	if len(saved.Sources) != 2 || len(saved.Sources["audio"]) != 2 || len(saved.Sources["paper"]) != 2 || !reflect.DeepEqual(got.Sources, saved.Sources) {
+		t.Fatal("lost or unrelated sources", saved.Sources)
+	}
+	paper, audio := saved.Sources["paper"][1], saved.Sources["audio"][1]
+	if paper.Page != 2 || paper.Number != 2 || audio.Start != 7 || audio.End != 10 || audio.Number != 2 || paper.Revision == audio.Revision {
+		t.Fatal(paper, audio)
+	}
+	head, _ := store.Head()
+	for _, doc := range docs[:2] {
+		for i, loc := range saved.Sources[doc.Name] {
+			reply := testcheck.Must(SearchDocuments(ctx, store, SearchRequest{Corpus: saved.Corpus, Resolve: &loc}))(t)
+			var decoded SearchReport
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(reply))(t), &decoded))
+			if decoded.Resolved == nil || *decoded.Resolved != doc.Passages[i] {
+				t.Fatal("wrong passage", reply)
+			}
+		}
+	}
+	reject := func(id artifact.ID, loc dataset.PassageLocator) {
+		t.Helper()
+		if _, err := SearchDocuments(ctx, store, SearchRequest{Corpus: id, Resolve: &loc}); err == nil {
+			t.Fatalf("resolved stale or invalid locator %+v", loc)
+		}
+	}
+	bad := audio
+	bad.End++
+	reject(saved.Corpus, bad)
+	bad = audio
+	bad.Start++
+	reject(saved.Corpus, bad)
+	bad = paper
+	bad.Page++
+	reject(saved.Corpus, bad)
+	bad = paper
+	bad.Revision = audio.Revision
+	reject(saved.Corpus, bad)
+	for _, n := range []int{-1, 0, 3} {
+		bad = paper
+		bad.Number = n
+		reject(saved.Corpus, bad)
+	}
+	if after, _ := store.Head(); after != head {
+		t.Fatal("a lookup mutated the corpus")
+	}
+	docs[0].Passages[1].Label = "revised"
+	moved := testcheck.Must(SearchDocuments(ctx, store, req))(t)
+	reject(moved.Corpus, paper)
+	if !reflect.DeepEqual(moved.Ranks, saved.Ranks) || moved.Sources["paper"][1].Revision == paper.Revision {
+		t.Fatal("a label edit must change identity only")
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -83,24 +84,82 @@ func PublishSearchCorpus(ctx context.Context, store artifact.Repository, docs []
 	return corpus.ID, err
 }
 
-// ReadSearchCorpus visits one verified revision at a time in name order.
-func ReadSearchCorpus(ctx context.Context, store artifact.Reader, id artifact.ID, visit func(SearchDocument) error) error {
+// PassageLocator identifies one occurrence, even when a page contains
+// several identical labels. Number is one-based within this revision.
+type PassageLocator struct {
+	Document string      `json:"document"`
+	Revision artifact.ID `json:"revision"`
+	Number   int         `json:"number"`
+	Page     uint64      `json:"page,omitempty"`
+	Start    uint64      `json:"start_sample,omitempty"`
+	End      uint64      `json:"end_sample,omitempty"`
+}
+
+func (a Asset) Locate(number int, p Passage) PassageLocator {
+	return PassageLocator{a.Name, a.Artifact, number, p.Page, p.Start, p.End}
+}
+
+func searchVersion(ctx context.Context, store artifact.Reader, id artifact.ID) (Document, error) {
 	corpus, err := documentCodec().Require(ctx, store, id)
+	if err != nil {
+		return Document{}, err
+	}
+	if corpus.Type != TypeVersion {
+		return Document{}, errors.New("dataset: search requires a corpus version")
+	}
+	return corpus, nil
+}
+
+func (a Asset) readSearch(ctx context.Context, store artifact.Reader) (SearchDocument, error) {
+	d, err := artifact.RequireCanonicalJSON[SearchDocument](ctx, store, searchDocument, a.Artifact)
+	if err != nil {
+		return SearchDocument{}, err
+	}
+	if d.Name != a.Name || uint64(len(d.Passages)) != a.Records {
+		return SearchDocument{}, fmt.Errorf("dataset: stale search asset %q", a.Name)
+	}
+	return d, nil
+}
+
+// ResolvePassage checks membership before opening the named revision.
+// Coordinates are checked against the stored passage and never used as
+// offsets into media supplied by the caller.
+func ResolvePassage(ctx context.Context, store artifact.Reader, corpusID artifact.ID, loc PassageLocator) (Passage, error) {
+	corpus, err := searchVersion(ctx, store, corpusID)
+	if err != nil {
+		return Passage{}, err
+	}
+	i, ok := slices.BinarySearchFunc(corpus.Assets, loc.Document, func(a Asset, name string) int { return strings.Compare(a.Name, name) })
+	if !ok || corpus.Assets[i].Artifact != loc.Revision {
+		return Passage{}, errors.New("dataset: passage revision is not in this corpus")
+	}
+	asset := corpus.Assets[i]
+	d, err := asset.readSearch(ctx, store)
+	if err != nil {
+		return Passage{}, err
+	}
+	if loc.Number <= 0 || loc.Number > len(d.Passages) {
+		return Passage{}, errors.New("dataset: invalid passage number")
+	}
+	p := d.Passages[loc.Number-1]
+	if asset.Locate(loc.Number, p) != loc {
+		return Passage{}, errors.New("dataset: passage coordinates changed")
+	}
+	return p, nil
+}
+
+// ReadSearchCorpus visits one verified revision at a time in name order.
+func ReadSearchCorpus(ctx context.Context, store artifact.Reader, id artifact.ID, visit func(Asset, SearchDocument) error) error {
+	corpus, err := searchVersion(ctx, store, id)
 	if err != nil {
 		return err
 	}
-	if corpus.Type != TypeVersion {
-		return errors.New("dataset: search requires a corpus version")
-	}
 	for _, asset := range corpus.Assets {
-		d, err := artifact.RequireCanonicalJSON[SearchDocument](ctx, store, searchDocument, asset.Artifact)
+		d, err := asset.readSearch(ctx, store)
 		if err != nil {
 			return err
 		}
-		if d.Name != asset.Name || uint64(len(d.Passages)) != asset.Records {
-			return fmt.Errorf("dataset: stale search asset %q", asset.Name)
-		}
-		if err := visit(d); err != nil {
+		if err := visit(asset, d); err != nil {
 			return err
 		}
 	}

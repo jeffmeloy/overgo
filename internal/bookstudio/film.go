@@ -25,6 +25,7 @@ import (
 
 // Film is a script, what was made for it, and what a person chose.
 type Film struct {
+	CastPacks  []CastSource          `json:"cast_packs,omitzero"`
 	StoryLocks map[string]storyLocks `json:"story_locks,omitzero"`
 	Sequences  map[string][]Segment  `json:"sequences,omitzero"`
 
@@ -48,6 +49,7 @@ type Film struct {
 	Before     artifact.ID       `json:"before,omitzero"`  // when a person's change made this record, the one it changed
 	Changed    artifact.ID       `json:"changed,omitzero"` // otherwise the record that a person's last change made
 	After      artifact.ID       `json:"after,omitzero"`   // the record just before undo, including any remaining redo history
+	limit      *CastSource       // strongest restriction on this revision's files and settings
 	asks       map[string]ask    // while the film is listed: how each shot is drawn, by shot (listing)
 }
 
@@ -390,6 +392,9 @@ func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, erro
 			}
 		}
 	}
+	if err := st.checkCast(ctx, &film, nil); err != nil {
+		return nil, at, err
+	}
 	return &film, at, nil
 }
 
@@ -622,6 +627,10 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 	if err := film.Script.named(); err != nil {
 		return err
 	}
+	files := film.files()
+	if err := st.checkCast(ctx, film, files); err != nil {
+		return err
+	}
 	film.Revision++
 	record, err := artifact.JSONContent(filmRecord, film)
 	if err != nil {
@@ -629,7 +638,7 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 	}
 	id := record.Descriptor.ID
 	batch, err := artifact.NewDocumentBatch(filmAlias+film.ID+"/"+id.DigestHex(), append(contents, record),
-		artifact.UniqueDependencyLineage(id, film.files()...), []artifact.AliasBinding{artifact.AliasMove(filmAlias+film.ID, id, previous)})
+		artifact.UniqueDependencyLineage(id, files...), []artifact.AliasBinding{artifact.AliasMove(filmAlias+film.ID, id, previous)})
 	if err != nil {
 		return err
 	}

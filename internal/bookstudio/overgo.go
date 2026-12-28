@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
@@ -31,6 +32,7 @@ type Studio struct {
 	FinishClip  media.ClipFinisher
 
 	changing sync.Mutex // held while a film's record is read, changed and kept
+	cast     atomic.Pointer[castIndex]
 	running  sync.Mutex // held while a run is read or told of
 	runs     map[string]*run
 	closed   bool

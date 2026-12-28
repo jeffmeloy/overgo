@@ -133,6 +133,7 @@ type Listed struct {
 
 // Listing is every film, with what a person chooses from for one.
 type Listing struct {
+	Cast    []CastSource        `json:"cast,omitzero"`
 	Films   []Listed            `json:"films"`
 	Looks   []Look              `json:"looks"`
 	Choices map[string][]string `json:"choices"` // the values that some fields have, by what they are
@@ -159,6 +160,8 @@ type portraitChoice struct {
 
 // State is a film with what follows from it.
 type State struct {
+	TransferBlocked string `json:"transfer_blocked,omitzero"`
+
 	order         []Segment
 	SequenceError string           `json:"sequence_error,omitzero"`
 	Extension     *extensionGrid   `json:"extension,omitzero"`
@@ -205,6 +208,12 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 		now.applyPictures()
 		if now.Production.Mode == movie && len(now.Shown) != 0 {
 			now.Output = now.outputTimeline()
+		}
+		if err := now.allowTransfer(); err != nil {
+			now.TransferBlocked = err.Error()
+			if now.Output != nil {
+				now.Output.Blocked = now.TransferBlocked
+			}
 		}
 	}()
 	now.Run, _ = st.progress(id, 0)
@@ -321,6 +330,11 @@ var Operations = sync.OnceValue(func() []Operation {
 				return nil, err
 			}
 			listing := Listing{Films: []Listed{}, Looks: looksNow(), Choices: choices()}
+			index, err := st.castIndex(ctx, st.Store.ReadAtHead())
+			if err != nil {
+				return nil, err
+			}
+			listing.Cast = slices.Clone(index.library)
 			for _, id := range ids {
 				film, err := st.Film(ctx, id)
 				if err != nil {

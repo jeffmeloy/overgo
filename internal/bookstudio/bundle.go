@@ -42,6 +42,7 @@ type filmBundle struct {
 // History includes background writes that Before, Changed and After skip.
 // Reconstruct file and undo edges from the actual revisions on both sides.
 type bundleHistory struct {
+	limits     *castIndex
 	revisions  map[artifact.ID]bool
 	files      map[artifact.ID]bool
 	recordings map[artifact.ID]bool
@@ -110,7 +111,14 @@ func (h *bundleHistory) add(id string, content artifact.Content) error {
 			}
 		}
 	}
-	edges := artifact.UniqueDependencyLineage(at, f.files()...)
+	files := f.files()
+	if err := h.limits.check(&f, files); err != nil {
+		return err
+	}
+	if err := f.allowTransfer(); err != nil {
+		return err
+	}
+	edges := artifact.UniqueDependencyLineage(at, files...)
 	for _, edge := range edges {
 		if !h.revisions[edge.Parent] {
 			switch edge.Parent.Kind() {
@@ -308,6 +316,10 @@ func (st *Studio) ExportBundle(ctx context.Context, id string, to io.Writer) err
 		return err
 	}
 	var h bundleHistory
+	h.limits, err = st.castIndex(ctx, reader)
+	if err != nil {
+		return err
+	}
 	// A restored history can be introduced by a single commit in digest
 	// order. Revision numbers, not store insertion order, define its order.
 	revisions := map[int]artifact.ID{}
@@ -342,6 +354,14 @@ func (st *Studio) ExportBundle(ctx context.Context, id string, to io.Writer) err
 			return err
 		}
 		b.History = append(b.History, c.Descriptor)
+	}
+	// No revision may leave until all have passed the transfer check.
+	// Read again at the pinned head instead of buffering a project's history.
+	for _, d := range b.History {
+		c, err := artifact.RequireTypedContent(ctx, reader, d.ID)
+		if err != nil {
+			return err
+		}
 		if err := write(c); err != nil {
 			return err
 		}
@@ -554,6 +574,13 @@ func (st *Studio) ImportBundle(ctx context.Context, archive *zip.Reader) (Saved,
 	}
 	batch := artifact.Batch{Key: "bookstudio/bundle/" + key}
 	var h bundleHistory
+	if err := st.Store.Refresh(ctx); err != nil {
+		return Saved{}, err
+	}
+	h.limits, err = st.castIndex(ctx, st.Store.ReadAtHead())
+	if err != nil {
+		return Saved{}, err
+	}
 	for _, d := range b.History {
 		c, err := read(d)
 		if err != nil {
@@ -654,6 +681,11 @@ func (st *Studio) ImportBundle(ctx context.Context, archive *zip.Reader) (Saved,
 	defer st.changing.Unlock()
 	if err := st.Store.Refresh(ctx); err != nil {
 		return Saved{}, err
+	}
+	if index, _, err := st.Store.ResolveAlias(ctx, castIndexAlias); err != nil {
+		return Saved{}, err
+	} else if index != h.limits.head {
+		return Saved{}, ErrChanged
 	}
 	alias := filmAlias + b.Film
 	current, found, err := st.Store.ResolveAlias(ctx, alias)

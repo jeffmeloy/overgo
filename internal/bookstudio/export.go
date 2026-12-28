@@ -60,6 +60,9 @@ func (st *Studio) Give(ctx context.Context, id, part string, output *OutputReque
 	if err != nil {
 		return err
 	}
+	if err := film.allowTransfer(); err != nil {
+		return err
+	}
 	if part == "export" {
 		return st.stored(ctx, nil, func(folder string) error {
 			archive, err := os.Create(filepath.Join(folder, id+".zip"))
@@ -91,6 +94,9 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer, output *O
 		return err
 	}
 	film := &view.Film
+	if err := film.allowTransfer(); err != nil {
+		return err
+	}
 	if view.SequenceError != "" {
 		return errors.New(view.SequenceError)
 	}

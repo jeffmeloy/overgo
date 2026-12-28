@@ -48,6 +48,9 @@ func (st *Studio) DrawOnPeer(ctx context.Context, peer DrawPeer, name, film stri
 	if err != nil {
 		return PeerDraw{}, err
 	}
+	if err := f.allowTransfer(); err != nil {
+		return PeerDraw{}, err
+	}
 	c := f.Script.character(pic.Of)
 	if (c == nil || len(c.Outfits) == 0) != (pic.Outfit == "") {
 		return PeerDraw{}, errors.New("select an outfit only for a character with outfits")
@@ -96,6 +99,9 @@ func (st *Studio) DrawOnPeer(ctx context.Context, peer DrawPeer, name, film stri
 	defer st.changing.Unlock()
 	now, at, err := st.read(ctx, film)
 	if err != nil {
+		return PeerDraw{}, err
+	}
+	if err := now.allowTransfer(); err != nil {
 		return PeerDraw{}, err
 	}
 	if at != head {

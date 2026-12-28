@@ -59,23 +59,6 @@
       ]
     },
     {
-      "id": "film-portability",
-      "title": "Reuse approved assets across projects and move film work safely between stores.",
-      "steps": [
-        {
-          "id": "cast",
-          "title": "Save consented character and presenter packs in OvergoDB.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server",
-            "internal/artifact"
-          ],
-          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs."
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [

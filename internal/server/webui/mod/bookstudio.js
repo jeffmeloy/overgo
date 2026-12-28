@@ -185,7 +185,8 @@ export const studio = (function () {
       const remaining = overgo.fold("What still has to be made", false, needed.host);
       const showRemaining = () => remaining.open && film ? needed.show(film.needs || []) : needed.clear();
       remaining.addEventListener("toggle", showRemaining);
-      const finished = part((cut) => {
+      const finished = part((cut, id, blocked) => {
+        if (blocked) return overgo.refused(blocked);
         if (!cut) return el("p", { class: "note", text: "The film is put together once every shot has a take." });
         const file = (of) => "/bookstudio/file?film=" + encodeURIComponent(film.id) + "&part=" + of + "&cut=" + cut.asked;
         const link = (of, name, text) => el("a", { href: file(of), download: name, text });
@@ -215,6 +216,55 @@ export const studio = (function () {
           field("Retakes while something is found", ["retakes"], number), field("Open with titles", ["titles"], { type: "check" }))]);
       const cast = part(script => projectCards(overgo, script, listing, { button, card, field, picture, recording, outfitKey, pick, prose,
         selected: () => outline.row(shot), edit }));
+      const library = part((id, revision, people, packs = [], copies = []) => {
+        const scopes = { project: "This project only", local: "Local projects only", transfer: "Local projects, exports and peers" };
+        const input = (label, control) => overgo.controlInput({ label, ...control });
+        const pack = input("Library pack", pick(packs.map(p => [p.id, p.id + " · v" + p.version + " · " + scopes[p.scope]]), "New pack"));
+        const name = input("New pack ID", { type: "string", placeholder: "Small letters, digits and hyphens" });
+        const source = input("Project cast", pick(people.map(([kind, who, title], i) => [String(i), title + " · " + kind])));
+        const scope = input("Consent scope", pick(Object.entries(scopes)));
+        const permission = "Permission to save and reuse this likeness and voice within this scope";
+        const consent = input(permission, { attrs: { type: "checkbox" } });
+        const note = el("p", { class: "note", role: "status" });
+        const change = (action, to) => ask("/bookstudio/edit", { film: id, revision, at: ["cast", action, pack.value || name.value.trim()],
+          was: packs.find(p => p.id === pack.value)?.version || 0, to });
+        const copy = button("Copy into project", () => change("copy", null));
+        const save = button("Save pack", () => {
+          const [kind, who] = people[source.value];
+          return change("save", { [kind]: who, scope: scope.value, consent: consent.checked });
+        });
+        const newID = overgo.field("New pack ID", name);
+        function refresh() {
+          const selected = packs.find(p => p.id === pack.value);
+          newID.hidden = !!selected;
+          const copied = copies.find(p => p.id === pack.value);
+          copy.disabled = !selected || !!copied || selected.scope === "project" && selected.film !== id;
+          save.disabled = !people.length || !consent.checked || !selected && !name.value.trim();
+          save.textContent = selected ? "Save new version" : "Save pack";
+          note.textContent = copied ? "This project already has version " + copied.version + "." :
+            selected ? "From " + selected.film + ". " + (copy.disabled ? "Permission is limited to that project." :
+            "Copies keep this version even if the library changes.") : "Choose a saved pack to copy, or save a member of this project’s cast.";
+        }
+        pack.onchange = () => {
+          scope.value = packs.find(p => p.id === pack.value)?.scope || "project";
+          consent.checked = false;
+          refresh();
+        };
+        scope.onchange = source.onchange = () => { consent.checked = false; refresh(); };
+        consent.onchange = name.oninput = refresh;
+        refresh();
+        return [grid(overgo.field("Library pack", pack), copy), note,
+          people.length ? [grid(newID, overgo.field("Project cast", source), overgo.field("Consent scope", scope)),
+            overgo.field(permission, consent), save] : null,
+          copies.map(p => el("div", { class: "row" }, el("span", { text: p.id + " · v" + p.version + " · " + scopes[p.scope] }),
+            p.look.medium && button("Use saved look", () => edit(["script", "look"], p.look))))];
+      });
+      function showLibrary() {
+        if (film) library.show(film.id, film.revision, [
+          ...(film.script.characters || []).map(c => ["character", c.id, c.name]),
+          ...(film.production.presenters || []).map(p => ["presenter", p.id, p.id])
+        ], listing.cast, film.cast_packs);
+      }
 
       // ---- its shots, one of them open ----
       function extend(project, revision, id, shown, take, index) {
@@ -430,7 +480,7 @@ export const studio = (function () {
       const reader = scriptReader(overgo, { part, grid, pick, card, button, edit, again, ask, direct });
       const shotless = el("p", { class: "note", text: "Its shots are here once the script is written." });
       const view = el("div", { hidden: true }), storyboard = el("div");
-      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, remaining);
+      overgo.sectionsInto(view)(overgo.heading("section", "The film"), head.host, queue, overgo.fold("Project Settings", false, settings.host), overgo.fold("Cast library", false, library.host), presenter.host, reader.host, sources.host, timeline.host, selection.host, output.host, finished.host, remaining);
       overgo.sectionsInto(storyboard)(overgo.heading("section", "Shots"), shotless, chain.status.host, shots, shotView, overgo.heading("section", "Who and what is in it"), cast.host);
       view.append(storyboard);
       const load = overgo.read(trouble, async (signal) => open ? await api.get("/bookstudio/film?film=" + encodeURIComponent(open), { signal }) : null, (now) => {
@@ -463,6 +513,7 @@ export const studio = (function () {
         if (remaining.open) showRemaining();
         projectTitle.show(film.id, script.title);
         settings.show(film.id, film.production);
+        showLibrary();
         const recorded = film.production.mode === "avatar-audio" && film.soundtrack;
         if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait, film.production.cuts?.length ? film.screens : undefined);
         if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
@@ -486,7 +537,7 @@ export const studio = (function () {
         reader.host.hidden = !film.lines?.length;
         if (!reader.host.hidden) reader.show(film.id, film.production, film.lines, film.revision, film.run.running,
           speechControls(film.production).some(c => c.name === "reference_text"));
-        finished.show(finished.host.hidden ? null : film.cut || null, film.id);
+        finished.show(finished.host.hidden ? null : film.cut || null, film.id, film.transfer_blocked);
         follow();
         if (storyboard.hidden) return;
         chain.status.show(film.id, film.revision, film.chain, film.run.running, film.extension);
@@ -527,6 +578,7 @@ export const studio = (function () {
       });
       const list = overgo.read(trouble, (signal) => api.get("/bookstudio/films", { signal }), (now) => {
         listing = now;
+        showLibrary();
         if (!open && !asset) followAddress();
         if (!open && !asset && now.films.length) selectFilm(now.films[0].id);
         chosen.show(now.films, open);

@@ -61,7 +61,7 @@ func TestScratchResidentTrajectoryParity(t *testing.T) {
 		}
 	}
 	t.Logf("resident scratch init=%s cold=%s warm=%s/%s losses=%v validation=%.9f host max delta=%.3e", initWall, walls[0], walls[1], walls[2], losses, validation, worst)
-	if worst > 3e-3 {
+	if !(worst <= 3e-3) {
 		t.Fatalf("resident scratch trajectory delta %.3e", worst)
 	}
 }
@@ -126,7 +126,7 @@ func TestScratchResidentStateParity(t *testing.T) {
 			state.release()
 			t.Fatal(err)
 		}
-		gradientDelta := maxF32StateDelta(residentGradients, hostGradients)
+		gradientDelta := testcheck.RequireF32State(t, "gradients", residentGradients, hostGradients)
 		if err := optimize.Run(&state); err != nil {
 			state.release()
 			t.Fatal(err)
@@ -136,16 +136,13 @@ func TestScratchResidentStateParity(t *testing.T) {
 		residentWeights, residentClearedGradients, residentMomentum, err := trainer.Snapshot()
 		testcheck.NoError(t, err)
 		hostState := hostMuon.Snapshot()
-		momentumDelta := maxF64F32StateDelta(residentMomentum, hostState.Momentum)
-		weightDelta := maxF32StateDelta(residentWeights, hostWeights)
-		if maxF32StateDelta(residentClearedGradients, make([]float32, len(residentClearedGradients))) != 0 {
+		momentumDelta := testcheck.RequireF32State(t, "momentum", residentMomentum, hostState.Momentum)
+		weightDelta := testcheck.RequireF32State(t, "weights", residentWeights, hostWeights)
+		if testcheck.MaxAbsDiff(residentClearedGradients, make([]float32, len(residentClearedGradients))) != 0 {
 			t.Fatalf("step %d resident gradients not consumed", step+1)
 		}
 		t.Logf("step=%d loss=%.9f host=%.9f gradient=%.3e weight=%.3e momentum=%.3e", step+1, state.loss, hostLoss, gradientDelta, weightDelta, momentumDelta)
-		if math.Abs(state.loss-hostLoss) > f32ScalarBound(hostLoss) ||
-			gradientDelta > f32StateBound(hostGradients) ||
-			weightDelta > f32StateBound(hostWeights) ||
-			momentumDelta > f64StateAsF32Bound(hostState.Momentum) {
+		if !(math.Abs(state.loss-hostLoss) <= f32ScalarBound(hostLoss)) || math.IsInf(hostLoss, 0) {
 			t.Fatalf("step %d resident state differs", step+1)
 		}
 	}
@@ -153,42 +150,4 @@ func TestScratchResidentStateParity(t *testing.T) {
 
 func f32ScalarBound(reference float64) float64 {
 	return math.Sqrt(roundoff.F32Epsilon) * max(1, math.Abs(reference))
-}
-
-func f32StateBound(reference []float32) float64 {
-	scale := float64(1)
-	for _, value := range reference {
-		scale = max(scale, math.Abs(float64(value)))
-	}
-	return math.Sqrt(roundoff.F32Epsilon) * scale
-}
-
-func f64StateAsF32Bound(reference []float64) float64 {
-	scale := float64(1)
-	for _, value := range reference {
-		scale = max(scale, math.Abs(value))
-	}
-	return math.Sqrt(roundoff.F32Epsilon) * scale
-}
-
-func maxF32StateDelta(left, right []float32) float64 {
-	if len(left) != len(right) {
-		return math.Inf(1)
-	}
-	var worst float64
-	for index := range left {
-		worst = max(worst, math.Abs(float64(left[index]-right[index])))
-	}
-	return worst
-}
-
-func maxF64F32StateDelta(left []float32, right []float64) float64 {
-	if len(left) != len(right) {
-		return math.Inf(1)
-	}
-	var worst float64
-	for index := range left {
-		worst = max(worst, math.Abs(float64(left[index])-right[index]))
-	}
-	return worst
 }

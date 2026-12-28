@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/adaptiveparity"
 	"overgo/internal/processcontrol"
-	"overgo/internal/roundoff"
 	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
@@ -140,15 +139,12 @@ func TestScratchTrainingLeadership(t *testing.T) {
 	for index := range losses {
 		worst = max(worst, math.Abs(losses[index]-oracle.LossHistory[index]))
 	}
-	weightDelta := maxF32Delta(weights, host.Weights)
-	gradientDelta := maxF32Delta(gradients, host.Gradients)
-	momentumDelta := maxF32F64Delta(momentum, host.Momentum)
+	weightDelta := testcheck.RequireF32State(t, "weights", weights, host.Weights)
+	gradientDelta := testcheck.RequireF32State(t, "gradients", gradients, host.Gradients)
+	momentumDelta := testcheck.RequireF32State(t, "momentum", momentum, host.Momentum)
 	t.Logf("scratch leadership process=%s compile=%s init=%s driver=%s model=%s program=%s cold=%s warm=%s/%s steps=%s peak=%d host=%d device=%d heap_base=%d heap_final=%d alloc=%d reference_steps=%s reference_peak=%d loss=%.3e weight=%.3e gradient=%.3e momentum=%.3e", processInitialization, compileWall, initWall, lifecycle.DriverPreparation, lifecycle.ModelInitialization, lifecycle.ProgramPreparation, walls[0], walls[1], walls[2], stepWall, candidatePeak, hostPeak, memory.PeakBytes, baseline.HeapAlloc, finalHeap.HeapAlloc, finalHeap.TotalAlloc-baseline.TotalAlloc, time.Duration(referenceWall), referencePeak, worst, weightDelta, gradientDelta, momentumDelta)
-	if worst > oracle.LossTolerance {
+	if !(worst <= oracle.LossTolerance) {
 		t.Fatalf("scratch trajectory delta %.3e", worst)
-	}
-	if weightDelta > f32Bound(host.Weights) || gradientDelta > f32Bound(host.Gradients) || momentumDelta > f64AsF32Bound(host.Momentum) {
-		t.Fatal("scratch final state differs from host oracle")
 	}
 	// Leadership is judged against the adaptive reference measured in the
 	// same run, never against a stored clock bound: the lanes run this
@@ -185,42 +181,4 @@ func measureScratchProcessInitialization(t *testing.T) time.Duration {
 		t.Fatal("scratch process probe marker absent")
 	}
 	return initialization
-}
-
-func maxF32Delta(left, right []float32) float64 {
-	if len(left) != len(right) {
-		return math.Inf(1)
-	}
-	var worst float64
-	for index := range left {
-		worst = max(worst, math.Abs(float64(left[index]-right[index])))
-	}
-	return worst
-}
-
-func maxF32F64Delta(left []float32, right []float64) float64 {
-	if len(left) != len(right) {
-		return math.Inf(1)
-	}
-	var worst float64
-	for index := range left {
-		worst = max(worst, math.Abs(float64(left[index])-right[index]))
-	}
-	return worst
-}
-
-func f32Bound(reference []float32) float64 {
-	scale := float64(1)
-	for _, value := range reference {
-		scale = max(scale, math.Abs(float64(value)))
-	}
-	return math.Sqrt(roundoff.F32Epsilon) * scale
-}
-
-func f64AsF32Bound(reference []float64) float64 {
-	scale := float64(1)
-	for _, value := range reference {
-		scale = max(scale, math.Abs(value))
-	}
-	return math.Sqrt(roundoff.F32Epsilon) * scale
 }

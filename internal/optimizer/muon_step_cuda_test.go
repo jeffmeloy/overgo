@@ -65,15 +65,7 @@ func TestDeviceMuonMatrixStepMatchesHost(t *testing.T) {
 			testcheck.NoError(t, deviceMuonMatrixStep(worker, ops, devW, devG, devM, tc.rows, tc.cols, mu, baseLR, false))
 
 			hostM := opt.Snapshot().Momentum
-			var maxW, maxM float64
-			for i := range n {
-				if d := math.Abs(float64(devW[i]) - float64(hostW[i])); d > maxW {
-					maxW = d
-				}
-				if d := math.Abs(float64(devM[i]) - hostM[i]); d > maxM {
-					maxM = d
-				}
-			}
+			maxW, maxM := testcheck.MaxAbsDiff(devW, hostW), testcheck.MaxAbsDiff(devM, hostM)
 			t.Logf("%s (%dx%d): max abs weight %.3e momentum %.3e", tc.name, tc.rows, tc.cols, maxW, maxM)
 			// Observed weight ~2.4e-7 (fp32 NS precision), momentum exact.
 			const tolerance = 1e-5
@@ -151,20 +143,12 @@ func TestDeviceMuonPlanResidentMatchesShared(t *testing.T) {
 	}{{weightsPtr, gotWeights}, {gradientsPtr, gotGradients}, {momentumPtr, gotMomentum}} {
 		testcheck.NoError(t, devicemath.ReadResident(worker, item.pointer, devicemath.ResidentSlice{Data: item.data}))
 	}
-	weightDelta, momentumDelta := maxF32Delta(gotWeights, wantWeights), maxF32Delta(gotMomentum, wantMomentum)
-	gradientDelta := maxF32Delta(gotGradients, wantGradients)
+	weightDelta, momentumDelta := testcheck.MaxAbsDiff(gotWeights, wantWeights), testcheck.MaxAbsDiff(gotMomentum, wantMomentum)
+	gradientDelta := testcheck.MaxAbsDiff(gotGradients, wantGradients)
 	t.Logf("resident/shared Muon plan weights=%.3e momentum=%.3e gradient=%.3e", weightDelta, momentumDelta, gradientDelta)
 	if weightDelta != 0 || momentumDelta != 0 || gradientDelta != 0 {
 		t.Fatalf("resident Muon plan differs")
 	}
-}
-
-func maxF32Delta(left, right []float32) float64 {
-	var result float64
-	for index := range left {
-		result = max(result, math.Abs(float64(left[index]-right[index])))
-	}
-	return result
 }
 
 // TestDeviceMuonStepPlanMatchesHost gates matrix and vector Muon groups.
@@ -204,15 +188,7 @@ func TestDeviceMuonStepPlanMatchesHost(t *testing.T) {
 	testcheck.NoError(t, DeviceMuonStepPlan(worker, devW, devG, devM, plan, 1, config))
 
 	hostM := opt.Snapshot().Momentum
-	var maxW, maxM float64
-	for i := range n {
-		if d := math.Abs(float64(devW[i]) - float64(hostW[i])); d > maxW {
-			maxW = d
-		}
-		if d := math.Abs(float64(devM[i]) - hostM[i]); d > maxM {
-			maxM = d
-		}
-	}
+	maxW, maxM := testcheck.MaxAbsDiff(devW, hostW), testcheck.MaxAbsDiff(devM, hostM)
 	t.Logf("mixed plan: max abs weight %.3e momentum %.3e", maxW, maxM)
 	const tolerance = 1e-5
 	if maxW > tolerance || maxM > tolerance {

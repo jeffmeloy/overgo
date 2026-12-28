@@ -27,6 +27,9 @@ func TestEveryComparisonRefusesAValueThatIsNotANumber(t *testing.T) {
 		compare func(testing.TB)
 	}{
 		{"RequireSliceClose", func(tb testing.TB) { RequireSliceClose(tb, "x", notANumber, []float64{0}, 1) }},
+		{"RequireF32State, gradient", func(tb testing.TB) { RequireF32State(tb, "gradient", notANumber, []float32{1}) }},
+		{"RequireF32State, reference", func(tb testing.TB) { RequireF32State(tb, "momentum", []float32{1}, []float64{math.Inf(1)}) }},
+		{"RequireF32State, non-finite scale", func(tb testing.TB) { RequireF32State(tb, "weights", []float32{1}, notANumber) }},
 		{"RequireWithin", func(tb testing.TB) { RequireWithin(tb, "x", notANumber, []float64{0}, 1) }},
 		{"RequireElementsWithin, computed side", func(tb testing.TB) { RequireElementsWithin(tb, "x", notANumber, []float64{0}, 1) }},
 		{"RequireElementsWithin, expected side", func(tb testing.TB) { RequireElementsWithin(tb, "x", []float32{0}, []float64{math.NaN()}, 1) }},

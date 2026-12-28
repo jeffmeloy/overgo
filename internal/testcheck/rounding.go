@@ -45,3 +45,19 @@ func RequireRounded[L, R Float](t testing.TB, label string, got []L, want []R, n
 		}
 	}
 }
+
+// RequireF32State checks a resident state against the host at the scratch
+// trajectory's F32 bound. A non-finite reference cannot set a usable scale.
+func RequireF32State[F Float](t testing.TB, name string, got []float32, want []F) float64 {
+	t.Helper()
+	delta := MaxAbsDiff(got, want)
+	scale := 1.0
+	for _, value := range want {
+		scale = max(scale, math.Abs(float64(value)))
+	}
+	bound := math.Sqrt(roundoff.F32Epsilon) * scale
+	if math.IsInf(delta, 1) || !(delta <= bound) {
+		t.Fatalf("%s max abs diff = %g, want finite and <= %g", name, delta, bound)
+	}
+	return delta
+}

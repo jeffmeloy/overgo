@@ -14,7 +14,7 @@
         {
           "id": "contracts",
           "title": "Inline JSON document contracts at every call site and remove the constructor.",
-          "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$'",
+          "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$' && awk '/^func JSONContract[(]/ { exit 1 }' internal/artifact/*.go",
           "files": [
             "internal/artifact",
             "cmd/evaluate",
@@ -216,7 +216,7 @@
         {
           "id": "browser",
           "title": "Wait for enabled controls and lead browser assertions with the error.",
-          "verify": "go test -count=1 ./internal/server -run '^TestWebUIBrowserPressWaitsForEnabled$'",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserPressWaitsForEnabled$'",
           "files": [
             "internal/server"
           ],

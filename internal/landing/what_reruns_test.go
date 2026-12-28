@@ -27,6 +27,51 @@ func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
 	}
 }
 
+const (
+	profileSource = "internal/cuda/device/profile.go"
+	workerSource  = "internal/cuda/device/worker.go"
+	graphSource   = "internal/cuda/executor/executor.go"
+	launchSource  = "internal/cuda/executor/fallback.go"
+)
+
+// A new timing field must reach the recorder, without invalidating ordinary
+// launches. Exercise the real declarations and the same reader used by lanes.
+func TestLaunchProfileReach(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	files := map[string]string{"go.mod": "module overgo\n\ngo 1.26\n"}
+	for _, file := range []string{profileSource, workerSource, graphSource, launchSource} {
+		files[file] = string(testcheck.Must(os.ReadFile(filepath.Join("../..", file)))(t))
+	}
+	writeModule(t, root, files)
+	git("add", "-A")
+	git("commit", "-qm", "base")
+	const declaration = "type LaunchProfile struct {"
+	testcheck.WriteTextFile(t, root, profileSource, strings.Replace(files[profileSource], declaration, declaration+"\n\textraInterval int64", 1))
+	changed := testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), "HEAD"))(t)
+	for _, function := range []string{profileSource + " LaunchProfile.Resolve", profileSource + " LaunchProfile.finish"} {
+		if !changed.functions[function] {
+			t.Errorf("a change in timing storage missed %s", function)
+		}
+	}
+	for _, function := range []string{workerSource + " New", graphSource + " Executor.runCompiled", launchSource + " launchGridSharedABI"} {
+		if changed.functions[function] {
+			t.Errorf("a change in timing storage reached %s", function)
+		}
+	}
+	// Actual workerSource layout changes still reach all three users.
+	const state = "type State struct {"
+	testcheck.WriteTextFile(t, root, workerSource, strings.Replace(files[workerSource], state, state+"\n\tExtraStream uintptr", 1))
+	changed = testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), "HEAD"))(t)
+	for _, function := range []string{workerSource + " New", graphSource + " Executor.runCompiled", launchSource + " launchGridSharedABI"} {
+		if !changed.functions[function] {
+			t.Errorf("a change in worker storage missed %s", function)
+		}
+	}
+}
+
 func TestPrivateHandleReach(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

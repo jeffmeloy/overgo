@@ -25,7 +25,7 @@ func (b *blasState) projectF32(state *device.State, operands cublas.DataType, we
 	}
 	if state.Profile != nil {
 		if input, known := floorOperand[operands]; known {
-			state.Profile.Work = productWork(rows, columns, inner, stride, input, dtype.F32)
+			state.Profile.SetWork(productWork(rows, columns, inner, stride, input, dtype.F32))
 		}
 	}
 	return runExternalCall(state, tag, func() error {
@@ -677,7 +677,7 @@ func launchFP8TensorCoreMulMat(
 		blas.stagedNode, blas.stagedType = rightNode, dtype.F8E4M3
 	}
 	if state.Profile != nil {
-		state.Profile.Work = productWork(leftRows, rightRows, inner, leftRows, dtype.F8E4M3, dtype.F32)
+		state.Profile.SetWork(productWork(leftRows, rightRows, inner, leftRows, dtype.F8E4M3, dtype.F32))
 	}
 	if err := runExternalCall(state, traceTagFP8Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, leftRows, rightRows, matmulFP8)
@@ -812,7 +812,7 @@ func launchStagedHalfMatMul(
 			// as IEEE binary16. One is 0x3c00, zero is all zero bits.
 			dst := output + driver.DevicePtr(uint64(start)*bf16ScalarBytes())
 			if state.Profile != nil {
-				state.Profile.Work = productWork(rows, rightRows, inner, leftRows, dtype.F16, dtype.F16)
+				state.Profile.SetWork(productWork(rows, rightRows, inner, leftRows, dtype.F16, dtype.F16))
 			}
 			if err := runExternalCall(state, traceTagGEMMEx, func() error {
 				return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,
@@ -1273,7 +1273,7 @@ func launchBF16GeluLinear(
 		return err
 	}
 	if state.Profile != nil {
-		state.Profile.Work = productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16)
+		state.Profile.SetWork(productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16))
 	}
 	if err := runExternalCall(state, traceTagBF16Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16GeluBias)

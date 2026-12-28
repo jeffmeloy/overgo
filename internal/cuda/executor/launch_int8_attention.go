@@ -128,7 +128,7 @@ func launchInt8Attention(state *device.State, functions functionSet, blas *blasS
 	signedWarpBlocks, signedQueryScales, signedKeyScales := int32(queryWarpBlocks), int32(queryScalesPerHead), int32(keyScalesPerHead)
 	signedPadded := int32(padded)
 	threads := driver.Dim3{X: int8AttentionThreads, Y: 1, Z: 1}
-	state.Profile.Phase(processmeasure.LaunchPhasePreparation)
+	state.ProfilePhase(processmeasure.LaunchPhasePreparation)
 	// The key heads' anchors, or a routed attention's plan and centres, which the quantizer's argument takes.
 	quantize, keyBase, keyStride := kernelInt8AttentionQuantizeQkF32, any(&anchors), []any{}
 	var route, pool, tiles driver.DevicePtr
@@ -186,7 +186,7 @@ func launchInt8Attention(state *device.State, functions functionSet, blas *blasS
 		&queryCodeSequence, &width, &queryCodeHead, &keyCodeSequence, &width, &keyCodeHead,
 		&valueCodeSequence, &valueCodeHead, &padded,
 		&querySequenceStride, &queryTokenStride, &headStride, &scale)
-	state.Profile.Phase(processmeasure.LaunchPhaseKernel)
+	state.ProfilePhase(processmeasure.LaunchPhaseKernel)
 	return launchGridSharedABI(state, functions[attention],
 		driver.Dim3{X: int8AttentionTiles(queryTokens, int8AttentionQueryTile), Y: queryHeads, Z: sequences},
 		driver.Dim3{X: uint32(kernel.WarpThreads()), Y: int8AttentionWarps, Z: 1}, int8AttentionSharedBytes, arguments...)

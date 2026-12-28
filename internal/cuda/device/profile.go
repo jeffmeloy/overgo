@@ -8,16 +8,35 @@ import (
 	"overgo/internal/processmeasure"
 )
 
+// LaunchTiming keeps optional measurement storage out of the worker's state.
+type LaunchTiming interface {
+	Operation(string, *processmeasure.AttentionShape)
+	Phase(string)
+	SetWork(processmeasure.LaunchWork)
+	Start(*State) (driver.Event, error)
+	Finish(*State, string, driver.Event, error) error
+	TimeLibrary(*State, string, func() error) error
+	Resolve(*State) error
+}
+
+func NewLaunchProfile(record processmeasure.LaunchRecorder, floor processmeasure.FloorReader) LaunchTiming {
+	return &LaunchProfile{record: record, readFloor: floor}
+}
+
+func (s *State) ProfilePhase(phase string) {
+	if s.Profile != nil {
+		s.Profile.Phase(phase)
+	}
+}
+
 // LaunchProfile times each kernel or library call on the stream between two timing events and files it under the
 // operation its launcher names (Operation) and the phase of it the launcher is in (Phase): what one launch took on the
 // device, apart from the launches queued around it. Resolve reads the times once the stream has passed them and hands
 // them to the requesting workflow section.
 type LaunchProfile struct {
-	Record    processmeasure.LaunchRecorder
-	ReadFloor processmeasure.FloorReader
-	// Work describes only the next submission. finish consumes it so a
-	// subsequent pack or fused kernel cannot inherit a product's shape.
-	Work           processmeasure.LaunchWork
+	record         processmeasure.LaunchRecorder
+	readFloor      processmeasure.FloorReader
+	work           processmeasure.LaunchWork
 	part           string
 	attention      *processmeasure.AttentionShape
 	phase          string
@@ -51,6 +70,12 @@ func (p *LaunchProfile) Phase(phase string) {
 	p.phase = phase
 }
 
+// SetWork describes only the next submission. finish consumes it so a
+// subsequent pack or fused kernel cannot inherit a product's shape.
+func (p *LaunchProfile) SetWork(work processmeasure.LaunchWork) {
+	p.work = work
+}
+
 // Start marks state's stream before a launch with a timing event, which Finish takes once the launch is queued.
 func (p *LaunchProfile) Start(state *State) (driver.Event, error) {
 	if len(p.pending) > 0 {
@@ -76,8 +101,8 @@ func (p *LaunchProfile) TimeLibrary(state *State, name string, submit func() err
 }
 
 func (p *LaunchProfile) finish(state *State, phase, kernel string, start driver.Event, launched error) error {
-	work := p.Work
-	p.Work = processmeasure.LaunchWork{}
+	work := p.work
+	p.work = processmeasure.LaunchWork{}
 	if launched != nil {
 		return errors.Join(launched, state.Driver.ReleaseEvent(start))
 	}
@@ -106,19 +131,19 @@ func (p *LaunchProfile) Resolve(state *State) error {
 			milliseconds, err = state.Driver.EventMilliseconds(launch.start, launch.done)
 			if err == nil {
 				launch.Device, launch.Milliseconds = uuid, float64(milliseconds)
-				p.Record.Add(launch.Launch, p.ReadFloor)
+				p.record.Add(launch.Launch, p.readFloor)
 			}
 		}
 		// Submission latency can overlap device work. A stream interval alone
 		// cannot establish whether the device was waiting for the host.
 		if err == nil && index > 0 {
 			launch.Phase, launch.Milliseconds = processmeasure.LaunchPhaseHostGap, float64(launch.hostGap)/float64(time.Millisecond)
-			p.Record.Add(launch.Launch, nil)
+			p.record.Add(launch.Launch, nil)
 			var between float32
 			between, err = state.Driver.EventMilliseconds(p.pending[index-1].done, launch.start)
 			if err == nil {
 				launch.Phase, launch.Milliseconds = processmeasure.LaunchPhaseStreamGap, float64(between)
-				p.Record.Add(launch.Launch, nil)
+				p.record.Add(launch.Launch, nil)
 			}
 		}
 	}

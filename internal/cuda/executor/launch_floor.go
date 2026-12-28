@@ -216,12 +216,12 @@ func readLaunchFloor(state *device.State, pool *deviceBufferPool, blas *blasStat
 		}
 	}
 	var i int
-	probe := device.LaunchProfile{Record: func(l processmeasure.Launch) {
+	probe := device.NewLaunchProfile(func(l processmeasure.Launch) {
 		if l.Phase == processmeasure.LaunchPhaseLibrary {
 			ms[i] = l.Milliseconds
 			i++
 		}
-	}}
+	}, nil)
 	for range ms {
 		if err := probe.TimeLibrary(state, "floor", submit); err != nil {
 			return errors.Join(err, probe.Resolve(state))

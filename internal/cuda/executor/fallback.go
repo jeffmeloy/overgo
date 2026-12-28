@@ -146,7 +146,7 @@ func launchGridSharedABI(
 	var started driver.Event
 	if profile != nil {
 		var err error
-		profile.Work = kernelWork(function.id, arguments)
+		profile.SetWork(kernelWork(function.id, arguments))
 		if started, err = profile.Start(state); err != nil {
 			return err
 		}

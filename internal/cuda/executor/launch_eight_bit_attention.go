@@ -122,7 +122,7 @@ func launchEightBitAttentionKernels(state *device.State, functions functionSet, 
 		if launch.function == kernelAttentionSage128F32 {
 			phase = processmeasure.LaunchPhaseKernel
 		}
-		state.Profile.Phase(phase)
+		state.ProfilePhase(phase)
 		if err := launchGridABI(state, functions[launch.function], launch.grid, threads, launch.args...); err != nil {
 			return err
 		}

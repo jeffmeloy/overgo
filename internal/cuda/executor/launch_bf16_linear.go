@@ -74,7 +74,7 @@ func launchBF16Linear(state *device.State, functions functionSet, blas *blasStat
 		tag = traceTagBF16Matmul
 	}
 	if state.Profile != nil {
-		state.Profile.Work = productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16)
+		state.Profile.SetWork(productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16))
 	}
 	if err := runExternalCall(state, tag, func() error {
 		if !biased {

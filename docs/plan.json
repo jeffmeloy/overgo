@@ -12,23 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "lookup-bursts",
-          "title": "Offer longer lookup drafts where measured tokens per second rise.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
-          "requires_win": true,
-          "files": [
-            "internal/strataspec",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "cmd/benchmark",
-            "cmd/evaluate"
-          ],
-          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
-        },
-        {
           "id": "kernel-floors",
           "title": "Report each kernel group's time beside floors measured on this card.",
           "verify": "go test -count=1 ./internal/processmeasure -run '^TestLaunchProfileReportsFloors$'",
@@ -40,22 +23,6 @@
             "internal/cuda/executor"
           ],
           "rationale": "LaunchProfile times kernels and compares them with nothing. Move launchSums from internal/workflowclock into internal/processmeasure and report each operation group beside a floor measured on this card, a copy for bytes moved and a tensor-core product for products, at that group's own byte count, shape and dtype, read five times: four consecutive distances, whose median neither extreme sets. Rank kernels by time above floor with the spread shown; set no fixed threshold. Kernel work starts from this record."
-        },
-        {
-          "id": "midbatch-quant-product",
-          "title": "Add a mid-width quantized product only if the records show products at those widths.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
-          "requires_win": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five.",
-          "depends_on": [
-            "saved-state-and-prefix/kernel-floors"
-          ]
         },
         {
           "id": "adapters",
@@ -80,6 +47,39 @@
           "depends_on": [
             "saved-state-and-prefix/adapters"
           ]
+        },
+        {
+          "id": "midbatch-quant-product",
+          "title": "Add a mid-width quantized product only if the records show products at those widths.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
+          "requires_win": true,
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five.",
+          "depends_on": [
+            "saved-state-and-prefix/kernel-floors"
+          ]
+        },
+        {
+          "id": "lookup-bursts",
+          "title": "Offer longer lookup drafts where measured tokens per second rise.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
+          "requires_win": true,
+          "files": [
+            "internal/strataspec",
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "cmd/benchmark",
+            "cmd/evaluate"
+          ],
+          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
         }
       ]
     },

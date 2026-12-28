@@ -152,6 +152,8 @@ type Manual struct {
 	// CapabilityIdentity supplies new canonical content during catalog
 	// publication; only Capability is stored in the manual itself.
 	CapabilityIdentity *runrecord.CapabilityIdentity `json:"-"`
+	// Research pins the host grant needed to reopen a registered search.
+	Research *ResearchGrant `json:"research,omitzero"`
 }
 
 // validManualName says a name begins with a lower-case letter and holds lower-case letters, digits and _.- after it.
@@ -204,6 +206,9 @@ func appendManualDocuments(
 		return err
 	}
 	*contents = append(*contents, content)
+	if grant := manual.Research; grant != nil {
+		*lineage = append(*lineage, artifact.DependencyLineage(manual.ID, grant.Corpus, grant.Index)...)
+	}
 	if manual.Capability.Valid() {
 		*lineage = append(*lineage, artifact.DependencyLineage(manual.ID, manual.Capability)...)
 	}
@@ -224,6 +229,9 @@ func RequireManual(ctx context.Context, reader artifact.Reader, id artifact.ID) 
 }
 
 func (manual *Manual) validate() error {
+	if manual.Research != nil && (manual.Name != "search" || manual.Transport.Kind != TransportBuiltin) {
+		return errors.New("agent tool: only builtin search can bind a research grant")
+	}
 	if manual.Version != ManualVersion {
 		return errors.New("agent tool: unsupported manual version")
 	}

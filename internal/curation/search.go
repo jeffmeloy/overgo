@@ -159,6 +159,20 @@ func OpenDocumentSearch(ctx context.Context, store artifact.Reader, corpus, save
 	return func(query string) []LexicalHit { return index.Rank(proseTokens(query)) }, nil
 }
 
+// SearchPassage uses the index analyzer to select the first matching
+// passage. A title-only hit opens at the start of the document.
+func SearchPassage(d dataset.SearchDocument, query string) int {
+	terms := termCounts(proseTokens(query))
+	for i, p := range d.Passages {
+		for _, token := range proseTokens(p.Text) {
+			if terms[token] != 0 {
+				return i + 1
+			}
+		}
+	}
+	return 1
+}
+
 // A replay checks every term count against its source and counts all rows
 // to reject extra postings too. Only one document's tokens are live at once.
 // Labels, locators and media never contribute words.

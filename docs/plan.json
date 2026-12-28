@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "capability-access",
-      "title": "Expose activated capabilities through the existing server and client configuration.",
-      "steps": [
-        {
-          "id": "search",
-          "title": "Expose the active corpus search tool to MCP and Chat.",
-          "verify": "go test -count=1 ./internal/server -run '^TestSearchToolReturnsAuthorizedLocators$'",
-          "files": [
-            "internal/server",
-            "internal/agenttool",
-            "internal/curation"
-          ],
-          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions."
-        }
-      ]
-    },
-    {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [

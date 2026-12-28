@@ -55,6 +55,10 @@ func (s *agentSessions) get(ctx context.Context, coordinator *agentloop.Coordina
 // classes and publication coverage; the GUI reads effect to badge
 // mutation tools and drives the approval control from it.
 func (h *Handler) agentTools(response http.ResponseWriter, request *http.Request) {
+	if err := h.repository.Refresh(request.Context()); err != nil {
+		writeError(response, http.StatusInternalServerError, "agent_error", err.Error())
+		return
+	}
 	names, err := aliasNamesUnder(request.Context(), h.repository, agenttool.RegisteredAliasPrefix)
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, "agent_error", err.Error())
@@ -141,6 +145,7 @@ func (h *Handler) agentStep(response http.ResponseWriter, request *http.Request)
 	if body.Agent == "" {
 		result, err = h.agentCoordinator.Propose(ctx, session, body.Tool, arguments)
 	} else {
+		ctx = agenttool.WithAgentDatasets(ctx, active.Definition.Datasets)
 		result, err = h.agentCoordinator.ProposeWithManuals(
 			ctx, session, body.Tool, arguments, active.Definition.ID, active.Definition.ToolManuals,
 		)
@@ -376,12 +381,19 @@ func (h *Handler) buildAgentRuntime() {
 		h.agentUnavailable = errors.New("the server holds no store")
 		return
 	}
+	// MCP can search even on a server without a chat model.
+	executor := agenttool.NewExecutor()
+	search, err := agenttool.RegisterSearch(executor, h.repository)
+	if err != nil {
+		h.agentUnavailable = err
+		return
+	}
+	h.search = search
 	description, ok := h.interactionDescription()
 	if !ok {
 		h.agentUnavailable = errors.New("the served model has no durable interaction identity")
 		return
 	}
-	executor := agenttool.NewExecutor()
 	if err := agenttool.RegisterStandardBuiltins(executor, h.repository); err != nil {
 		h.agentUnavailable = fmt.Errorf("its standard tools cannot be registered: %w", err)
 		return

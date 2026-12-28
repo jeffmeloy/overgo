@@ -37,12 +37,36 @@ type ResearchProtocol struct {
 	Listen  map[artifact.ID]artifact.ID `json:"listen,omitempty"`
 }
 
+// ResearchGrant records the host protocol and the policy window that identifies its manuals.
+type ResearchGrant struct {
+	ResearchProtocol
+	Window uint64
+}
+
+func searchDeclaration() Manual {
+	return Manual{Name: "search", Description: "Search local documents by query. Cite the returned snippet with its source revision and passage coordinates.", Arguments: []Field{{Name: "query", Kind: FieldString, Required: true}}}
+}
+
+func (g ResearchGrant) bind(m Manual) (Manual, error) {
+	id, err := artifact.JSONID(artifact.KindProfile, g)
+	if err != nil {
+		return Manual{}, err
+	}
+	m.Transport.Kind, m.Effect = TransportBuiltin, EffectInspection
+	m.Ceiling.Targets = []EffectTargetBinding{{Scope: EffectScopeRepository, Value: g.Corpus.String()}, {Scope: EffectScopeRepository, Value: id.String()}}
+	if m.Name == "search" {
+		m.Research = &g
+	}
+	return NewManual(m)
+}
+
 // HeardWords reads source-bound speech outputs. The speech runtime depends
 // on the tool executor, so the application supplies its reader here.
 type HeardWords func(context.Context, artifact.Reader, artifact.ID, artifact.ID, uint64) ([]recipecontract.AttributedWord, error)
 
 type researchSession struct {
 	store  artifact.Reader
+	corpus artifact.ID
 	rank   func(string) []curation.LexicalHit
 	assets map[string]dataset.Asset
 	urls   map[string]string
@@ -61,21 +85,19 @@ type heardWord struct {
 	Speakers []int                      `json:"speakers"`
 }
 
-// NewResearchTools gives one session its own executor and one call counter
-// shared by all inspections. Bind both the grant and the transcription
-// policy window into manual identity to reject stale catalog bindings.
-func NewResearchTools(ctx context.Context, store artifact.Reader, p ResearchProtocol, window uint64, heard HeardWords) (*Executor, []Manual, error) {
+func (g ResearchGrant) open(ctx context.Context, store artifact.Reader) (*researchSession, error) {
+	p, window := g.ResearchProtocol, g.Window
 	if ctx == nil || store == nil || p.Calls <= 0 || p.Prompt <= 0 || p.Answer <= 0 || p.Context <= p.Prompt || p.Context-p.Prompt <= p.Answer {
-		return nil, nil, errors.New("research: require a call budget and context beyond prompt and answer")
+		return nil, errors.New("research: require a call budget and context beyond prompt and answer")
 	}
-	if len(p.Listen) != 0 && (window == 0 || heard == nil) {
-		return nil, nil, errors.New("research: listen needs the transcription policy and a timing reader")
+	if len(p.Listen) != 0 && window == 0 {
+		return nil, errors.New("research: listen needs the transcription policy")
 	}
 	// One byte per remaining token is conservative for byte fallback.
 	s := researchSession{
-		store: store, assets: map[string]dataset.Asset{}, urls: map[string]string{},
+		store: store, corpus: p.Corpus, assets: map[string]dataset.Asset{}, urls: map[string]string{},
 		limit:  min(artifact.MaxContentBytes, p.Context-p.Prompt-p.Answer),
-		window: window, runs: maps.Clone(p.Listen), heard: heard,
+		window: window, runs: maps.Clone(p.Listen),
 	}
 	unseen := maps.Clone(p.Listen)
 	rank, err := curation.OpenDocumentSearch(ctx, store, p.Corpus, p.Index, func(a dataset.Asset, d dataset.SearchDocument) {
@@ -86,23 +108,32 @@ func NewResearchTools(ctx context.Context, store artifact.Reader, p ResearchProt
 		}
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(unseen) != 0 {
-		return nil, nil, errors.New("research: recording or run outside assigned corpus")
+		return nil, errors.New("research: recording or run outside assigned corpus")
 	}
 	s.rank = rank
-	grant, err := artifact.JSONID(artifact.KindProfile, struct {
-		ResearchProtocol
-		Window uint64
-	}{p, window})
+	return &s, nil
+}
+
+// NewResearchTools gives one session its own executor and one call counter
+// shared by all inspections. Bind both the grant and the transcription
+// policy window into manual identity to reject stale catalog bindings.
+func NewResearchTools(ctx context.Context, store artifact.Reader, p ResearchProtocol, window uint64, heard HeardWords) (*Executor, []Manual, error) {
+	if len(p.Listen) != 0 && heard == nil {
+		return nil, nil, errors.New("research: listen needs a timing reader")
+	}
+	grant := ResearchGrant{p, window}
+	s, err := grant.open(ctx, store)
 	if err != nil {
 		return nil, nil, err
 	}
+	s.heard = heard
 	text := func(name string) Field { return Field{Name: name, Kind: FieldString, Required: true} }
 	number := func(name string) Field { return Field{Name: name, Kind: FieldInteger, Required: true} }
 	manuals := []Manual{
-		{Name: "search", Description: "Find local documents by query. Inspect a result's URL with webterminal before citing it.", Arguments: []Field{text("query")}},
+		searchDeclaration(),
 		{Name: "webterminal", Description: "Read a local document with browse URL. Optionally append | head -n N, | sed -n 'N,Mp' or | rg -n -i 'term|term'. Each passage is one line.", Arguments: []Field{text("command")}},
 	}
 	if p.View {
@@ -113,18 +144,16 @@ func NewResearchTools(ctx context.Context, store artifact.Reader, p ResearchProt
 	}
 	e := NewExecutor()
 	e.allowed = make(map[string]artifact.ID)
-	var used atomic.Int64
+	var used researchCalls
 	for i, m := range manuals {
-		m.Transport.Kind, m.Effect = TransportBuiltin, EffectInspection
-		m.Ceiling.Targets = []EffectTargetBinding{{Scope: EffectScopeRepository, Value: p.Corpus.String()}, {Scope: EffectScopeRepository, Value: grant.String()}}
-		manuals[i], err = NewManual(m)
+		manuals[i], err = grant.bind(m)
 		if err != nil {
 			return nil, nil, err
 		}
 		e.allowed[m.Name] = manuals[i].ID
 		err = e.registerBuiltin(m.Name, func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-			if used.Add(1) > int64(p.Calls) {
-				return nil, errors.New("research: call budget exhausted")
+			if err := used.take(p.Calls); err != nil {
+				return nil, err
 			}
 			return s.read(ctx, m.Name, raw)
 		})
@@ -277,7 +306,9 @@ func (s *researchSession) search(ctx context.Context, query string) (json.RawMes
 		if err != nil {
 			return nil, err
 		}
-		snippet, _, _ := strings.Cut(d.Passages[0].Text, "\n")
+		number := curation.SearchPassage(d, query)
+		p := d.Passages[number-1]
+		snippet, _, _ := strings.Cut(p.Text, "\n")
 		snippet = snippet[:min(len(snippet), s.limit/leads)]
 		for !utf8.ValidString(snippet) {
 			snippet = snippet[:len(snippet)-1]
@@ -286,8 +317,9 @@ func (s *researchSession) search(ctx context.Context, query string) (json.RawMes
 			URL     string                 `json:"url"`
 			Title   string                 `json:"title"`
 			Snippet string                 `json:"snippet"`
+			Corpus  artifact.ID            `json:"corpus"`
 			Source  dataset.PassageLocator `json:"source"`
-		}{url, d.Title, snippet, a.Locate(1, d.Passages[0])}) {
+		}{url, d.Title, snippet, s.corpus, a.Locate(number, p)}) {
 			break
 		}
 	}
@@ -388,4 +420,96 @@ func browse(command string) (string, func(int, string) bool, error) {
 		}
 	}
 	return url, func(i int, _ string) bool { return i >= first && i <= last }, nil
+}
+
+// SearchStore can see grants changed by another publisher and distinguish
+// released bytes from a retained artifact identity.
+type SearchStore interface {
+	artifact.Reader
+	artifact.ContentPresence
+	Refresh(context.Context) error
+}
+
+type researchCalls struct{ used atomic.Int64 }
+
+func (c *researchCalls) take(limit int) error {
+	if c.used.Add(1) > int64(limit) {
+		return errors.New("research: call budget exhausted")
+	}
+	return nil
+}
+
+type searchTurn struct {
+	datasets []artifact.ID
+	calls    researchCalls
+}
+
+type searchTurnKey struct{}
+
+// WithAgentDatasets binds one turn to a named agent's active datasets.
+func WithAgentDatasets(ctx context.Context, ids []artifact.ID) context.Context {
+	return context.WithValue(ctx, searchTurnKey{}, &searchTurn{datasets: ids})
+}
+
+// A search description is usable only for its exact grant. Even a cached
+// index needs both its corpus and its postings to remain in the store.
+func requireSearch(ctx context.Context, store SearchStore, m Manual) error {
+	g := m.Research
+	if g == nil {
+		return ErrManualUnregistered
+	}
+	if turn, ok := ctx.Value(searchTurnKey{}).(*searchTurn); ok && !slices.Contains(turn.datasets, g.Corpus) {
+		return errors.New("search: corpus outside the active agent's datasets")
+	}
+	expected, err := g.bind(searchDeclaration())
+	if err != nil || expected.ID != m.ID {
+		return errors.Join(ErrManualUnregistered, err)
+	}
+	ids := []artifact.ID{g.Corpus, g.Index}
+	present, err := store.PresentContents(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(present) != len(ids) {
+		return ErrManualUnregistered
+	}
+	return nil
+}
+
+// RegisterSearch gives Chat and MCP the same local query operation. Recheck
+// the manual after waiting for the index, even when it is already open.
+// A Chat turn shares its call budget. Stateless MCP requests each ask once.
+func RegisterSearch(e *Executor, store SearchStore) (GrantedBuiltin, error) {
+	var current *researchSession
+	var id artifact.ID
+	entry := make(chan struct{}, 1)
+	search := func(ctx context.Context, manual Manual, raw json.RawMessage) (json.RawMessage, error) {
+		select {
+		case entry <- struct{}{}:
+			defer func() { <-entry }()
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
+		active, err := ResolveRegisteredManual(ctx, store, "search")
+		if err != nil || active.Research == nil || active.ID != manual.ID {
+			return nil, errors.Join(errors.New("search: inactive or stale manual"), err)
+		}
+		if turn, ok := ctx.Value(searchTurnKey{}).(*searchTurn); ok {
+			if err := turn.calls.take(active.Research.Calls); err != nil {
+				return nil, err
+			}
+		}
+		if id != active.ID {
+			opened, err := active.Research.open(ctx, store)
+			if err != nil {
+				return nil, err
+			}
+			current, id = opened, active.ID
+		}
+		return current.read(ctx, active.Name, raw)
+	}
+	if err := e.registerGranted("search", search); err != nil {
+		return nil, err
+	}
+	return search, nil
 }

@@ -23,6 +23,9 @@ import (
 // strict JSON out.
 type Builtin func(context.Context, json.RawMessage) (json.RawMessage, error)
 
+// GrantedBuiltin checks the incoming manual against a live grant at execution time.
+type GrantedBuiltin func(context.Context, Manual, json.RawMessage) (json.RawMessage, error)
+
 // transportAdapter is the one native invocation boundary. The executor owns
 // an immutable catalog of these adapters; protocols never branch through the
 // orchestration path and cannot change manual identity or admission policy.
@@ -32,7 +35,7 @@ type transportAdapter interface {
 
 type builtinAdapter struct {
 	mu              sync.RWMutex
-	implementations map[string]Builtin
+	implementations map[string]GrantedBuiltin
 }
 type httpAdapter struct{ client *http.Client }
 type argvAdapter struct{}
@@ -68,7 +71,7 @@ func NewOperatorExecutor() *Executor {
 }
 
 func newExecutor(client *http.Client) *Executor {
-	builtins := &builtinAdapter{implementations: map[string]Builtin{}}
+	builtins := &builtinAdapter{implementations: map[string]GrantedBuiltin{}}
 	executor := &Executor{
 		adapters: map[TransportKind]transportAdapter{
 			TransportBuiltin:        builtins,
@@ -91,6 +94,15 @@ func (e *Executor) manualEntry(name string) chan struct{} {
 
 // registerBuiltin binds one in-process implementation to a manual name.
 func (e *Executor) registerBuiltin(name string, implementation Builtin) error {
+	if implementation == nil {
+		return fmt.Errorf("agent tool: missing builtin %q", name)
+	}
+	return e.registerGranted(name, func(ctx context.Context, _ Manual, raw json.RawMessage) (json.RawMessage, error) {
+		return implementation(ctx, raw)
+	})
+}
+
+func (e *Executor) registerGranted(name string, implementation GrantedBuiltin) error {
 	if !validManualName(name) || implementation == nil {
 		return fmt.Errorf("agent tool: invalid builtin registration %q", name)
 	}
@@ -158,7 +170,7 @@ func (adapter *builtinAdapter) invoke(ctx context.Context, manual Manual, argume
 	if !registered {
 		return nil, fmt.Errorf("builtin %q is not registered", manual.Name)
 	}
-	return implementation(ctx, arguments)
+	return implementation(ctx, manual, arguments)
 }
 
 func (adapter *httpAdapter) invoke(ctx context.Context, manual Manual, arguments json.RawMessage) (json.RawMessage, error) {

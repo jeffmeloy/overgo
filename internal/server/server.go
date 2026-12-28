@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"overgo/internal/agentloop"
+	"overgo/internal/agenttool"
 	"overgo/internal/apimanifest"
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
@@ -408,6 +409,7 @@ type operatorWorkspace struct {
 // and its durable session registry.
 type agentWorkspace struct {
 	agentCoordinator *agentloop.Coordinator
+	search           agenttool.GrantedBuiltin
 	// agentUnavailable is why no agent coordinator was made (buildAgentRuntime), which the agent routes answer with.
 	agentUnavailable error
 	agentSessions    agentSessions

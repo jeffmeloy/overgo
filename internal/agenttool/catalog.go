@@ -163,6 +163,12 @@ func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name s
 	if ctx == nil || reader == nil {
 		return Manual{}, errors.New("agent tool: nil resolve context or reader")
 	}
+	store, live := reader.(SearchStore)
+	if name == "search" && live {
+		if err := store.Refresh(ctx); err != nil {
+			return Manual{}, err
+		}
+	}
 	alias := RegisteredAlias(name)
 	target, found, err := reader.ResolveAlias(ctx, alias)
 	if err != nil {
@@ -196,6 +202,14 @@ func ResolveRegisteredManual(ctx context.Context, reader artifact.Reader, name s
 		}
 		if !admitted {
 			return Manual{}, fmt.Errorf("%w: registered alias %q is outside the active catalog", ErrManualUnregistered, alias)
+		}
+	}
+	if name == "search" && manual.Transport.Kind == TransportBuiltin {
+		if !live {
+			return Manual{}, ErrManualUnregistered
+		}
+		if err := requireSearch(ctx, store, manual); err != nil {
+			return Manual{}, err
 		}
 	}
 	return manual, nil

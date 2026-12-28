@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 
 	"overgo/internal/agenttool"
+	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -77,11 +79,11 @@ func (h *Handler) toolCapabilities(ctx context.Context) ([]WorkflowCapability, e
 	return active, nil
 }
 
-// The full recipe digest fits in a tool name in unpadded URL-safe base64.
+// The full recipe or search manual digest fits in a tool name in unpadded URL-safe base64.
 // A stale name can never select a different model serving the same task.
-func capabilityToolName(c WorkflowCapability) string {
-	digest := c.Recipe.Digest()
-	return string(c.Task) + "_" + base64.RawURLEncoding.EncodeToString(digest[:])
+func identifiedToolName(name string, id artifact.ID) string {
+	digest := id.Digest()
+	return name + "_" + base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 func (h *Handler) listCapabilityTools(ctx context.Context) ([]agenttool.MCPTool, error) {
@@ -92,20 +94,49 @@ func (h *Handler) listCapabilityTools(ctx context.Context) ([]agenttool.MCPTool,
 	tools := make([]agenttool.MCPTool, 0, len(active))
 	for _, c := range active {
 		tools = append(tools, agenttool.MCPTool{
-			Name: capabilityToolName(c), Description: fmt.Sprintf("Run %s with %s (%s). Returns operation status, run and output artifact IDs.", c.Task, c.Name, c.Recipe),
+			Name: identifiedToolName(string(c.Task), c.Recipe), Description: fmt.Sprintf("Run %s with %s (%s). Returns operation status, run and output artifact IDs.", c.Task, c.Name, c.Recipe),
 			InputSchema: toolInputSchema(c.Controls), Annotations: map[string]bool{"readOnlyHint": false},
 		})
+	}
+	if h.search != nil {
+		m, err := agenttool.ResolveRegisteredManual(ctx, h.repository, "search")
+		if err != nil && !errors.Is(err, agenttool.ErrManualUnregistered) {
+			return nil, err
+		}
+		if m.Research != nil {
+			tools = append(tools, agenttool.MCPTool{
+				Name: identifiedToolName(m.Name, m.ID), Description: m.Description,
+				InputSchema: toolInputSchema([]workflowControl{{Name: m.Arguments[0].Name, Type: workflowControlText, Required: true}}),
+				Annotations: map[string]bool{"readOnlyHint": true},
+			})
+		}
 	}
 	return tools, nil
 }
 
 func (h *Handler) lookupCapabilityTool(ctx context.Context, name string) (agenttool.MCPCall, error) {
+	if h.search != nil && strings.HasPrefix(name, "search_") {
+		m, err := agenttool.ResolveRegisteredManual(ctx, h.repository, "search")
+		if err != nil {
+			return nil, err
+		}
+		if m.Research == nil || name != identifiedToolName(m.Name, m.ID) {
+			return nil, errWorkflowNotAdmitted
+		}
+		return func(input json.RawMessage) (any, error) {
+			args, err := agenttool.CanonicalArguments(m, input)
+			if err != nil {
+				return nil, err
+			}
+			return h.search(ctx, m, args)
+		}, nil
+	}
 	active, err := h.toolCapabilities(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, c := range active {
-		if capabilityToolName(c) != name {
+		if identifiedToolName(string(c.Task), c.Recipe) != name {
 			continue
 		}
 		return func(input json.RawMessage) (any, error) {

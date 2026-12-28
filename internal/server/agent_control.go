@@ -148,6 +148,7 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 			return
 		}
 		ctx = agenttool.WithOutputObserver(ctx, h.agentOutput(id))
+		ctx = agenttool.WithAgentDatasets(ctx, active.Definition.Datasets)
 	}
 	var answered chatResponse
 	var usage completionUsage
@@ -293,6 +294,7 @@ func (h *Handler) agentSimpleCreate(response http.ResponseWriter, request *http.
 		return
 	}
 	manuals := make([]artifact.ID, 0, len(body.Tools))
+	var datasets []artifact.ID
 	for _, name := range body.Tools {
 		manual, err := agenttool.ResolveRegisteredManual(ctx, h.repository, name)
 		if err != nil {
@@ -300,6 +302,9 @@ func (h *Handler) agentSimpleCreate(response http.ResponseWriter, request *http.
 			return
 		}
 		manuals = append(manuals, manual.ID)
+		if manual.Research != nil {
+			datasets = append(datasets, manual.Research.Corpus)
+		}
 	}
 	if _, err := artifact.Publish(ctx, h.repository, artifact.Batch{
 		Key: "agent/simple-create/" + promptID.String(),
@@ -317,7 +322,7 @@ func (h *Handler) agentSimpleCreate(response http.ResponseWriter, request *http.
 	}
 	definition, err := h.publishAgentDefinition(ctx, agentDefinitionInput{
 		Name: body.Name, Prompt: promptID, ModelRecipe: description.Identity.Recipe,
-		ToolManuals: manuals, Policies: []artifact.ID{policyID},
+		ToolManuals: manuals, Datasets: datasets, Policies: []artifact.ID{policyID},
 	})
 	if err != nil {
 		writeError(response, http.StatusUnprocessableEntity, "agent_create_refused", err.Error())

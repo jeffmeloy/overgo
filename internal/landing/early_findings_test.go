@@ -1,11 +1,14 @@
 package landing
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
 
@@ -73,5 +76,45 @@ func SaveUrl() {}
 	l := &landing{Options: Options{Repo: host.repo}}
 	if err := l.test(t.Context()); err == nil || !strings.Contains(err.Error(), "go test -json ./internal/repoanalysis ./...") {
 		t.Errorf("expected the rule suite first in the full host run, got %v", err)
+	}
+}
+
+func TestAnalysisAfterRulesReleasesTurn(t *testing.T) {
+	t.Parallel()
+	const file = "internal/p/p.go"
+	f := newRowFixture(t, map[string]string{
+		file: emptyPackage,
+		"internal/repoanalysis/rule_test.go": `package repoanalysis
+
+import (
+	"testing"
+
+	"fixture/internal/p"
+)
+
+func TestRule(t *testing.T) {
+	t.Fatal(p.LoadUrl())
+}
+`,
+		"internal/plan/other_test.go": "package plan\nimport \"testing\"\nfunc TestOther(t *testing.T) { t.Fatal(\"unrelated suite ran\") }\n",
+	})
+	f.write(file, emptyPackage+"\nfunc LoadUrl() string { return \"candidate finding\" }\n")
+	var log strings.Builder
+	released := false
+	report := freedLog{said: &log, freed: func() {
+		lock := testcheck.Must(processlock.Acquire(filepath.Join(f.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name()), clioptions.PrivateFileMode))(t)
+		testcheck.NoError(t, lock.Close())
+		released = true
+	}}
+	commit, err := Run(t.Context(), Options{Repo: f.repo, Ref: "row/do", Log: report,
+		Message: []byte("Change the fixture\n\nCause: exercise the gate.\nPredicted effect: first-output holds.\n")})
+	if err == nil || commit != "" || !released || !strings.Contains(err.Error(), "initialism:LoadUrl") ||
+		!strings.Contains(err.Error(), "candidate finding") || strings.Contains(err.Error(), "unrelated suite ran") ||
+		strings.Contains(log.String(), ": form\n") {
+		t.Fatalf("want both findings and a free turn after rules, got %q, %v\n%s", commit, err, &log)
+	}
+	refusals := testcheck.Must(ReadRefusals(trunkAt(t, f.repo)))(t)
+	if len(refusals) != 1 || refusals[0].Class != "rules" || !slices.Contains(refusals[0].By, "fixture/internal/repoanalysis: TestRule") {
+		t.Errorf("lost the rules refusal or the failed test: %+v", refusals)
 	}
 }

@@ -87,12 +87,20 @@ func trunkOf(ctx context.Context, repo string) (root, branch string, err error) 
 	return trees[0].Root, trees[0].Branch, nil
 }
 
-// holdTurn takes the repository's one turn for a commit's whole run. Of the
+// releaseTurn leaves the candidate worktree locked until the run ends.
+func (l *landing) releaseTurn() error {
+	release := l.turn
+	l.turn = nil
+	if release != nil {
+		return release()
+	}
+	return nil
+}
+
+// holdTurn takes the repository's one turn for a commit. Of the
 // commits begun in its worktrees one runs and the others wait here, each with
 // its candidate in its own worktree, so no two check trees that only one of
-// them can publish onto the trunk as it stands. The turn is held until the
-// run ends, and the wait for it is the run's to record. A repository with one
-// worktree has no one to wait for.
+// them can publish onto the trunk as it stands. The run records its own wait.
 func (l *landing) holdTurn(ctx context.Context) (release func() error, err error) {
 	if _, l.branch, err = trunkOf(ctx, l.Repo); err != nil {
 		return nil, err

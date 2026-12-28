@@ -635,15 +635,12 @@ func (l *landing) letGo() (bool, error) {
 	// commit waited hours behind a landing that was itself waiting on a measurement run. It goes free whether or not
 	// the card is held as the landing comes to take it: a card found free could be taken before the landing took it,
 	// and the landing would then wait for the card holding the commit turn (SQA-261).
-	release := l.turn
-	if release != nil {
-		l.turn = nil
-		if err := release(); err != nil {
-			return true, err
-		}
+	held := l.turn != nil
+	if err := l.releaseTurn(); err != nil {
+		return held, err
 	}
 	fmt.Fprintf(l.Log, "land: the landing takes the card's turn on the change as it stood, in %s: the checkout is free\n", l.tree)
-	return release != nil, nil
+	return held, nil
 }
 
 // takeTurnBack takes the commit turn again after the card's wait gave it up. A commit may have landed meanwhile, and

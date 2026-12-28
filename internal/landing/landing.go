@@ -362,16 +362,12 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			return "", err
 		}
 	}
-	// A run that may commit takes the repository's one turn first, and holds it to its end.
+	// A run that may commit takes the repository's one turn first, and releases it once it can no longer commit.
 	if !options.Preflight {
 		if l.turn, err = l.holdTurn(ctx); err != nil {
 			return "", err
 		}
-		defer func() {
-			if l.turn != nil {
-				_ = l.turn()
-			}
-		}()
+		defer func() { _ = l.releaseTurn() }()
 	}
 	// Under the turn the trunk stands still: a worktree that is behind it is brought up to it. A change from a ref is
 	// brought up to it for a preflight too, which would otherwise read nothing of it.
@@ -526,6 +522,11 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 				fmt.Fprintf(options.Log, "land: %s failed; the dry run goes on to the stages after it\n", check.name)
 				continue
 			}
+			if check.name == "rules" && !options.Preflight {
+				if err := l.analysisAfterRules(ctx); err != nil {
+					failures = append(failures, err)
+				}
+			}
 			break
 		}
 		l.reportStage(check.name, wall)
@@ -642,8 +643,8 @@ func (l *landing) keepPassed(tags string, tests ...string) {
 // the first, a change with a fault in two of them took a dry run for each, minutes apart (clone-process/dry-run-all:
 // page-voice/hears-stop took three on 2026-11-28, a comment the rules wanted and then a catch the page's review
 // wanted). A failure of an earlier stage, a file that does not format or code that does not build, ends the dry run
-// there, since the stages after it would say only that. A commit attempt ends at its first failure as before: it
-// holds the repository's commit turn, and its change has passed a dry run.
+// there, since the stages after it would say only that. A commit attempt stops at its first failure. After a rules refusal it can
+// still report independent repository findings on the captured tree without holding the commit turn.
 var judgesAlone = []string{"rules", "form", "verify", "invariants"}
 
 // check is one stage of the gate; cheap says the preflight runs it.
@@ -1244,6 +1245,23 @@ func (l *landing) test(ctx context.Context) error {
 }
 
 const analysisPackage = "./internal/repoanalysis"
+
+func (l *landing) analysisAfterRules(ctx context.Context) error {
+	if err := l.releaseTurn(); err != nil {
+		return fmt.Errorf("land: releasing the commit turn: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(l.stageRoot(), analysisPackage)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	fmt.Fprintln(l.Log, "land: the checkout is free, checking repository rules on the refused candidate")
+	if _, err := l.goTests(ctx, "invariants", []string{"-tags", wholeTreeTag, analysisPackage}); err != nil {
+		return fmt.Errorf("%sinvariants: %w", stagePrefix, err)
+	}
+	return nil
+}
 
 // invariantPackages are the packages whose tests hold the repository to its
 // own rules: what may be written where, which commands and documents refer to

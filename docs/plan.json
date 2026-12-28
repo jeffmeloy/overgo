@@ -75,17 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "analysis",
-          "title": "Release a failed commit turn before reporting additional repository findings.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAnalysisAfterRulesReleasesTurn$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop",
-            "cmd/gate"
-          ],
-          "rationale": "On a rules refusal release the turn first and run only analysisPackage. Keep both findings on the refused attempt. Preserve preflight behavior. Avoid a typed load in rules or later check stages after refusal."
-        },
-        {
           "id": "conditions",
           "title": "Identify discarded errors in compound conditions.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNoErrorConditionDropsTheError$'",

@@ -122,16 +122,47 @@ func (r heldRunner) strataRoundDrafter(options modelapi.GenerateOptions, deviceG
 	return r.card.strataRound && r.strataRoundOn(options, deviceGreedy) && !options.PlainDecode && r.strataTestDrafts == nil
 }
 
-// strataDraftSource drafts up to want tokens after the pending one, the request's ids so far ending with it.
+// strataDraftSource offers either verifier up to want tokens after the pending one, the last of ids.
+// The verifier consumes the offer before asking for another, so a source can reuse its buffer.
 type strataDraftSource func(ids []tokenizer.TokenID, want int) []tokenizer.TokenID
 
-// strataRoundDrafts is the request's draft source in place of the draft layer: none for plain decoding; the runner's
-// test source where one is set.
-func (r *Runner) strataRoundDrafts(options modelapi.GenerateOptions) strataDraftSource {
-	if options.PlainDecode {
-		return nil
+// strataRoundDraft holds the chain prepared beside the last commit and the choice the policy will observe.
+type strataRoundDraft struct {
+	mtp        executor.StrataDraft
+	fromLookup bool
+	match      int
+}
+
+// strataRoundDrafts offers the MTP chain or an earlier continuation of the same suffix. The policy prices
+// full windows before the request's remaining output limits the offer.
+func (r *Runner) strataRoundDrafts(ids []tokenizer.TokenID, draft *strataRoundDraft) strataDraftSource {
+	// The suffix history starts afresh for each request. The policy learns over the runner's life.
+	if r.strataSuffix == nil {
+		r.strataSuffix = strataspec.NewSuffixDrafter(strataSuffixMinMatch, strataSuffixMaxMatch,
+			int(r.strataRoundContext())+strataSuffixSlack)
+		r.strataPolicy = strataspec.NewDraftPolicy(strataRoundMaxTokens, strataspec.DefaultMargin)
 	}
-	return r.strataTestDrafts
+	r.strataSuffix.Reset()
+	for _, token := range ids {
+		r.strataSuffix.Append(int32(token))
+	}
+	var lookup [strataRoundMaxTokens - 1]int32
+	var offered [strataRoundMaxTokens - 1]tokenizer.TokenID
+	return func(_ []tokenizer.TokenID, want int) []tokenizer.TokenID {
+		size, proposal := strataRoundWindowSize(draft.mtp), draft.mtp.Tokens
+		k := r.strataSuffix.Propose(len(lookup), lookup[:])
+		draft.fromLookup, draft.match = false, r.strataSuffix.LastMatch()
+		if k > 0 && lookup[0] == proposal[0] {
+			if pick := r.strataPolicy.Choose(size, k, draft.match); pick.Lookup {
+				size, proposal, draft.fromLookup = pick.T, lookup[:], true
+			}
+		}
+		n := min(size-1, want)
+		for i, token := range proposal[:n] {
+			offered[i] = tokenizer.TokenID(token)
+		}
+		return offered[:n]
+	}
 }
 
 // strataWindowRows reads a window's final residual rows, the round's streams over its hidden width a row, into the
@@ -228,11 +259,11 @@ func (r heldRunner) generateStrataRound(
 		ids = append(ids, event.ID)
 		generated = 1
 	}
-	source := r.strataRoundDrafts(options)
 	// The draft layer: the prompt's last row read takes the token after it, the prompt's last, which the first window
 	// holds (mtp.cpp's prefill of a read's rows, each with the token after it), and the first window's rows draft the
 	// first chain; a prompt read whole drafts it with draft_first from that row and the first token.
-	var draft executor.StrataDraft
+	var source strataDraftSource
+	var draft strataRoundDraft
 	var loopErr error
 	drafting := r.strataRoundDrafter(options, !sampled) && round.drafter != nil
 	if drafting {
@@ -244,22 +275,13 @@ func (r heldRunner) generateStrataRound(
 					int64(prompt.position))
 				prompt.pending = false
 			} else {
-				draft, loopErr = r.cuda.FirstDraftStrata(ctx, round.drafter, round.promptLastRow(), int32(live.Selected),
+				draft.mtp, loopErr = r.cuda.FirstDraftStrata(ctx, round.drafter, round.promptLastRow(), int32(live.Selected),
 					int64(prompt.position), strataDraftMinP)
 			}
 		}
-	}
-	// The suffix drafter's history: the prompt and every token emitted; the policy is learned over the runner's life.
-	if drafting {
-		if r.strataSuffix == nil {
-			r.strataSuffix = strataspec.NewSuffixDrafter(strataSuffixMinMatch, strataSuffixMaxMatch,
-				int(r.strataRoundContext())+strataSuffixSlack)
-			r.strataPolicy = strataspec.NewDraftPolicy(strataRoundMaxTokens, strataspec.DefaultMargin)
-		}
-		r.strataSuffix.Reset()
-		for _, token := range ids {
-			r.strataSuffix.Append(int32(token))
-		}
+		source = r.strataRoundDrafts(ids, &draft)
+	} else if !options.PlainDecode {
+		source = r.strataTestDrafts
 	}
 	// The prompt's time ends with the round ready for its first window; a prompt read whole gives its first token
 	// then, its drafts and the suffix drafter's history made.
@@ -304,31 +326,14 @@ func (r heldRunner) generateStrataRound(
 	out := make([]int32, strataRoundMaxTokens)
 	// adapting is the adaptive tier's answer while its goroutine runs, nil otherwise.
 	var adapting chan error
-	lookup := make([]int32, strataRoundMaxTokens)
 	for loopErr == nil && !stop && generated < options.MaxNewTokens {
 		// the first window holds the prompt's last token alone, and teaches the policy nothing (Strata's timed_round)
 		first := firstWindow
 		firstWindow = false
 		window := []int32{int32(ids[len(ids)-1])}
 		var drafted []tokenizer.TokenID
-		fromLookup, match := false, 0
 		if source != nil && !first {
 			drafted = source(ids, min(strataRoundMaxTokens, options.MaxNewTokens-generated)-1)
-		} else if drafting && !first {
-			// a repeat of earlier context (prompt lookup) where the MTP's own first guess agrees: the policy takes it
-			// when its expected tokens per ms, from the measured acceptance and window costs, beat the MTP window's
-			size, proposal := strataRoundWindowSize(draft), draft.Tokens
-			k := r.strataSuffix.Propose(strataRoundMaxTokens-1, lookup)
-			match = r.strataSuffix.LastMatch()
-			if k > 0 && lookup[0] == draft.Tokens[0] {
-				if pick := r.strataPolicy.Choose(size, k, match); pick.Lookup {
-					size, proposal, fromLookup = pick.T, lookup, true
-				}
-			}
-			drafted = make([]tokenizer.TokenID, 0, strataRoundMaxTokens-1)
-			for _, token := range proposal[:min(size, options.MaxNewTokens-generated)-1] {
-				drafted = append(drafted, tokenizer.TokenID(token))
-			}
 		}
 		started := time.Now()
 		for _, token := range drafted {
@@ -417,13 +422,13 @@ func (r heldRunner) generateStrataRound(
 			ahead := []int32{out[kept-1]}
 			// What is not read ahead the window reads itself.
 			_ = r.strataRoundPrefetch(ctx, round, ahead)
-			draft, loopErr = r.cuda.DraftStrata(ctx, round.drafter, out[:len(window)], position, kept-1, strataDraftMinP, commit, func(token int32) {
+			draft.mtp, loopErr = r.cuda.DraftStrata(ctx, round.drafter, out[:len(window)], position, kept-1, strataDraftMinP, commit, func(token int32) {
 				ahead = append(ahead, token)
 				_ = r.strataRoundPrefetch(ctx, round, ahead)
 			})
 			// the round's window, its accepted drafts and its time (verify, commit and draft) teach the policy
 			if loopErr == nil && !first {
-				r.strataPolicy.Observe(fromLookup, len(window), agreed, match, float64(time.Since(started))/float64(time.Millisecond))
+				r.strataPolicy.Observe(draft.fromLookup, len(window), agreed, draft.match, float64(time.Since(started))/float64(time.Millisecond))
 			}
 		}
 		if adapting != nil {

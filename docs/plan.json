@@ -12,16 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "draft-sources",
-          "title": "Put every draft source of both verify loops behind one source type.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestDraftSourcesShareOneSourceType$'",
-          "files": [
-            "internal/inference",
-            "internal/strataspec"
-          ],
-          "rationale": "Two verify loops: nextn_device_speculation.go:485-506 with two inline sources, and the Strata round's (strata_round_generate.go:306-330) with its MTP drafter, the suffix lookup and a source only tests set (strataDraftSource, :125). Two more are planned. Move every source behind strataDraftSource, the one source type, output unchanged. Check the first loop with a scripted source: all accepted, the first rejected, a middle one rejected. The Strata round needs its real model; its scripted-draft tests stay."
-        },
-        {
           "id": "lookup-bursts",
           "title": "Offer longer lookup drafts where measured tokens per second rise.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
@@ -36,10 +26,7 @@
             "cmd/benchmark",
             "cmd/evaluate"
           ],
-          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported.",
-          "depends_on": [
-            "saved-state-and-prefix/draft-sources"
-          ]
+          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
         },
         {
           "id": "kernel-floors",
@@ -67,8 +54,7 @@
           ],
           "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five.",
           "depends_on": [
-            "saved-state-and-prefix/kernel-floors",
-            "saved-state-and-prefix/draft-sources"
+            "saved-state-and-prefix/kernel-floors"
           ]
         },
         {
@@ -1094,7 +1080,6 @@
           ],
           "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture.",
           "depends_on": [
-            "saved-state-and-prefix/draft-sources",
             "dory/loops"
           ]
         },
@@ -1111,7 +1096,6 @@
           ],
           "rationale": "The dflash profile reads block size and target layers but has no DFlash-2 convolution or selector tensors and no session (runner.go:484). Add them as a draft source bound to its trunk as a draft candidate; read goinfer's blockdraft/dflash2.go, copy none. Verify spans hold 8 (nextn_device_speculation.go:44); a block may be longer: from the record's drafted decodes verify at the length with the most accepted tokens per round cost. Lossless under greedy. Win: faster than plain in all five cmd/benchmark pairs.",
           "depends_on": [
-            "saved-state-and-prefix/draft-sources",
             "muse-glimmer/cells"
           ]
         }

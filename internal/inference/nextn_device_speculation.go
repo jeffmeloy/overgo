@@ -347,6 +347,24 @@ func (r heldRunner) draftDeviceTokenLocked(
 	return greedyTokenID(logits.Data), next, nil
 }
 
+// draftNextNLocked starts a fresh chain at the last kept hidden row and feeds each guess back to the draft head.
+func (r heldRunner) draftNextNLocked(
+	ctx context.Context, hidden reference.Value, position uint32, token tokenizer.TokenID, drafts []tokenizer.TokenID,
+) error {
+	session, err := r.newDeviceMTPSessionLocked(hidden, position)
+	if err != nil {
+		return err
+	}
+	for i := range drafts {
+		token, session, err = r.draftDeviceTokenLocked(ctx, token, session)
+		if err != nil {
+			return err
+		}
+		drafts[i] = token
+	}
+	return nil
+}
+
 // spanHiddenRow extracts one pre-output-norm hidden column from a span
 // append as a draft-session seed.
 func spanHiddenRow(hidden reference.Value, width uint64, row int) (reference.Value, error) {
@@ -469,6 +487,22 @@ func (r heldRunner) generateDeviceSpeculative(
 			return ids, boundary, false, "", err
 		}
 	}
+	// The source reads the seed left by the last verification. A device failure ends the request before the
+	// deferred commit, even when the source produced no tokens.
+	source := r.strataTestDrafts
+	var draftErr error
+	var offered [deviceSpeculationDraftTokens]tokenizer.TokenID
+	if source == nil && r.hyperDraft != nil {
+		source = func(_ []tokenizer.TokenID, _ int) []tokenizer.TokenID {
+			offered[0], draftErr = r.draftHyperFromHistoryLocked(ctx, seedRows, seedTokens, seedStart)
+			return offered[:1]
+		}
+	} else if source == nil {
+		source = func(ids []tokenizer.TokenID, want int) []tokenizer.TokenID {
+			draftErr = r.draftNextNLocked(ctx, seedHidden, seedPosition, ids[len(ids)-1], offered[:want])
+			return offered[:want]
+		}
+	}
 	// deferred is the last window's commit, which runs after the next draft.
 	var deferred func() error
 	for !stopped {
@@ -482,26 +516,10 @@ func (r heldRunner) generateDeviceSpeculative(
 		// one token more and appends its pending tokens and drafts to the boundary, so the request ends where plain
 		// decoding ends.
 		room := min(depth, options.MaxNewTokens-emitted-1, int(r.spec.ContextLength)-int(boundary.Tokens)-len(pending))
-		if haveSeed && room > 0 && len(pending)+depth <= int(q8InputSpanColumnsWindow) && (depth > 1 || len(pending) == 1) && r.hyperDraft != nil {
-			drafted, draftErr := r.draftHyperFromHistoryLocked(ctx, seedRows, seedTokens, seedStart)
+		if haveSeed && room > 0 && len(pending)+depth <= int(q8InputSpanColumnsWindow) && (depth > 1 || len(pending) == 1) {
+			drafts = source(ids, room)
 			if draftErr != nil {
 				return ids, boundary, false, "", draftErr
-			}
-			drafts = append(drafts, drafted)
-		} else if haveSeed && room > 0 && len(pending)+depth <= int(q8InputSpanColumnsWindow) && (depth > 1 || len(pending) == 1) {
-			session, sessionErr := r.newDeviceMTPSessionLocked(seedHidden, seedPosition)
-			if sessionErr != nil {
-				return ids, boundary, false, "", sessionErr
-			}
-			token := pending[len(pending)-1]
-			for len(drafts) < room {
-				drafted, next, draftErr := r.draftDeviceTokenLocked(ctx, token, session)
-				if draftErr != nil {
-					return ids, boundary, false, "", draftErr
-				}
-				session = next
-				token = drafted
-				drafts = append(drafts, token)
 			}
 		}
 		if deferred != nil {

@@ -75,15 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "numbers",
-          "title": "Distinguish an unchanged constant from a new deciding number.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestUnchangedNumberUse$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Cover a changed line reusing a constant and a new deciding number. Print one finding per line with the shared correction once at the end."
-        },
-        {
           "id": "derive",
           "title": "Let derivation refresh contested generator outputs.",
           "verify": "go test -count=1 ./internal/landing -run '^TestGeneratedConflictsAreDerived$'",

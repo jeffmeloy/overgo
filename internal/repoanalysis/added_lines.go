@@ -169,7 +169,7 @@ func checkNumbers(candidate, base, imports gosyntax.Snapshot, added addedLineSet
 		return err
 	}
 	if len(refused) > 0 {
-		return errors.New(strings.Join(refused, "\n"))
+		return errors.New(strings.Join(refused, "\n") + "\n" + numberDefinition)
 	}
 	return nil
 }

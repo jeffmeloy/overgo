@@ -497,6 +497,11 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	for _, number := range live {
 		if added.has(number.file, number.line) && !added[number.file].all {
 			paths = append(paths, "HEAD:"+number.file)
+			for _, site := range number.written {
+				if site.file != number.file && !added[site.file].all {
+					paths = append(paths, "HEAD:"+site.file)
+				}
+			}
 		}
 	}
 	slices.Sort(paths)
@@ -634,5 +639,42 @@ func TestADefinitionIsBoundToWhatItStates(t *testing.T) {
 	}
 	for _, name := range testcheck.Must(unboundDefinitions(testcheck.Must(liveTree())(t), "overgo"))(t) {
 		t.Errorf("%s: a definitions package's constant that no test function of its package binds to what it states; bind it there, or move it to the code that decides it", name)
+	}
+}
+
+func TestUnchangedNumberUse(t *testing.T) {
+	t.Parallel()
+	const file = "internal/p/use.go"
+	const constants = "internal/p/constants.go"
+	snapshot := func(expr, limits string) gosyntax.Snapshot {
+		return fixtureSnapshot(t, map[string]string{
+			file:      "package p\nfunc test(x float64) bool { return " + expr + " }\n",
+			constants: "package p\nconst limit = " + limits + "\nconst other = 0.6\n",
+		})
+	}
+	base := snapshot("x > limit", "0.4")
+	changed := addedLineSet{file: {lines: map[int]bool{2: true}}}
+	for _, tc := range []struct {
+		expr string
+		want bool
+	}{
+		{"x >= limit", false},
+		{"x > other", true},
+		{"x > 0.8", true},
+		{"x > limit || x < limit", true},
+	} {
+		err := checkNumbers(snapshot(tc.expr, "0.4"), base, gosyntax.Snapshot{}, changed)
+		if (err != nil) != tc.want {
+			t.Errorf("check %s: got %v, want refusal %t", tc.expr, err, tc.want)
+		}
+	}
+	changed[constants] = fileAddedLines{lines: map[int]bool{2: true}}
+	if err := checkNumbers(snapshot("x >= limit", "0.7"), base, gosyntax.Snapshot{}, changed); err == nil || !strings.Contains(err.Error(), constants+":2") {
+		t.Errorf("edited declaration should be named, got %v", err)
+	}
+	multiple := snapshot("x > 0.7 ||\nx < 0.6", "0.4")
+	err := checkNumbers(multiple, base, gosyntax.Snapshot{}, addedLineSet{file: {all: true}})
+	if err == nil || !strings.HasPrefix(err.Error(), file+":2:") || !strings.Contains(err.Error(), file+":3:") || strings.Count(err.Error(), "take it from a definition") != 1 {
+		t.Errorf("want both sites followed by one shared correction, got %v", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/token"
+	"go/types"
 	"maps"
 	"math"
 	"path"
@@ -911,9 +912,15 @@ func (walk *censusWalk) place(class string, expression ast.Expr) *decidingNumber
 			return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line))
 		})
 		written = slices.Compact(written)
+		value := writtenValue(expression)
+		// writtenValue erases names. Keep an indirect bound distinct from
+		// another constant, including one under the same import alias.
+		here := lineSite{walk.file.path, walk.file.file.Line(expression.Pos())}
+		if len(written) == 1 && written[0] != here {
+			value = fmt.Sprintf("%s:%s:%s", written[0].file, walk.function, types.ExprString(expression))
+		}
 		walk.found = append(walk.found, decidingNumber{
-			class: class, file: walk.file.path, line: walk.file.file.Line(expression.Pos()), function: walk.function, written: written,
-			value: writtenValue(expression),
+			class: class, file: here.file, line: here.line, function: walk.function, written: written, value: value,
 		})
 		// The number is placed once: no place within it takes it again.
 		ast.Inspect(expression, func(node ast.Node) bool {
@@ -1332,7 +1339,8 @@ func refusedNumbers(found, before []decidingNumber, added addedLineSet, base gos
 	var refused []string
 	for _, number := range found {
 		here := lineSite{number.file, number.line}
-		if number.class != numberFlag && spare[held{number.file, number.class, number.value}] >= 0 && !slices.ContainsFunc(number.written, func(site lineSite) bool { return site != here }) {
+		if number.class != numberFlag && spare[held{number.file, number.class, number.value}] >= 0 &&
+			len(number.written) == 1 && (number.written[0] == here || !added.has(number.written[0].file, number.written[0].line)) {
 			continue
 		}
 		kept := number.class == numberFlag && previous[number.flag] >= 0
@@ -1342,8 +1350,10 @@ func refusedNumbers(found, before []decidingNumber, added addedLineSet, base gos
 			refused = append(refused, numberRefusal(number))
 		}
 	}
-	return refused, nil
+	return slices.Compact(refused), nil
 }
+
+const numberDefinition = "Alternatively, take it from a definition such as zero, a language, OS or protocol constant, a tested constant in a definitions package, or an array width."
 
 // numberRefusal says a number has no provenance, where it is written, and what it becomes.
 func numberRefusal(number decidingNumber) string {
@@ -1351,7 +1361,7 @@ func numberRefusal(number decidingNumber) string {
 	for index, site := range number.written {
 		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
 	}
-	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s), edit: %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a constant a package of constants alone declares and its tests bind to what it states, or a width the code lays an array out by)",
+	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s), edit: %s",
 		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
 }
 

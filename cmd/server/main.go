@@ -32,6 +32,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processmeasure"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -333,11 +334,30 @@ func (o *serverCommand) local(ctx context.Context, store *overgodb.Store, modelR
 			}
 		}
 	}
-	runner, err := o.modelFlags.OpenRunnerFromStore(ctx, store, modelReference, openOptions)
+	loading, stages := processmeasure.WithStages(ctx)
+	before, _ := driver.ProcessTransferBytes()
+	started := time.Now()
+	runner, err := o.modelFlags.OpenRunnerFromStore(loading, store, modelReference, openOptions)
 	if err != nil {
 		return err
 	}
 	defer runner.Close()
+	// Swap's readiness also pays for starting a process and opening the
+	// workbench. Report the runner and its weight load separately.
+	load := time.Since(started)
+	after, _ := driver.ProcessTransferBytes()
+	parts, measureErr := stages.Parts()
+	host, hostErr := processmeasure.SelfPeakWorkingSet()
+	if err := errors.Join(measureErr, hostErr); err != nil {
+		log.Printf("load measurement unavailable: %v", err)
+	} else {
+		for _, part := range parts {
+			if part.Name == "weights" {
+				log.Printf("runner load %s including weights %s, %d bytes uploaded, peak host %d device %d bytes",
+					load, part.Wall, after-before, host, driver.ProcessPeakBytes())
+			}
+		}
+	}
 	bind(runner)
 	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil {

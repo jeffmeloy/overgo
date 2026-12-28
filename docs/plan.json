@@ -639,18 +639,6 @@
           ]
         },
         {
-          "id": "restore-cost",
-          "title": "Compare parked restore phases with a warm page cache.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
-          "files": [
-            "cmd/swap",
-            "internal/modelswap",
-            "internal/processmeasure",
-            "cmd/evaluate"
-          ],
-          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output."
-        },
-        {
           "id": "gemma",
           "title": "Read Gemma-4-E4B image and audio prompts on the card.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestGemmaE4BMediaOnCard$'",

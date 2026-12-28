@@ -729,6 +729,26 @@ opening during the pause from 22 frames to 10. Both takes closed on
 frame 39. With speech first, both mouths stayed closed over the last
 28 frames on visual review. The prompt can help but cannot enforce timing.
 
+### Edit part of an image
+
+Open **Canvas → Edit image** and mark the area you want to change.
+Draw a mask or choose **Import mask** for a PNG. With a depth model
+available, choose **Depth**, drag a line across the subject and adjust
+**Far depth** and **Near depth**. Turn on **Show protected area** to
+check which parts of the picture will stay untouched, then choose
+**Save selection**.
+
+Start with **Detail** at 1 to give the editor the whole picture. For a
+small object, try 2 to focus on a smaller window around the mask.
+Compare the edges at **Actual pixels**. A tighter crop can change how
+light and colour meet the surrounding image. With **Repaint**, lower
+**Repaint strength** to keep more of the original.
+
+Set **Candidates** above 1 and choose **Preview alternate** to try
+consecutive seeds. Studio renders one at a time. **Cancel preview**
+keeps completed candidates. Choose a tile to compare with the original,
+then select **Use as project image** to save your choice.
+
 ### Image enhancement
 
 Open **Finish image** on an imported picture, a generated result or a PNG

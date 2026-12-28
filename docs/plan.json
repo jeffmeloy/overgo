@@ -287,42 +287,6 @@
       ]
     },
     {
-      "id": "wan-spatial-mask",
-      "title": "Measure how well Wan preserves the protected part of a clip before starting stereo work.",
-      "steps": [
-        {
-          "id": "inp-spatial-mask",
-          "title": "Measure whether Wan2.1-Fun-InP follows a spatial mask built from a tracked selection.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestWanSpatialMask$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestWanInPSpatialMaskRecord$'",
-          "card_work": true,
-          "files": [
-            "internal/latentvideo",
-            "cmd/evaluate",
-            "internal/bookstudio"
-          ],
-          "rationale": "In cmd/evaluate, map the saved tracked selection to Wan2.1-Fun-InP cells using VAEStride. Generate where any pixel is selected. Use the first frame as the start picture. Compare the intact source and a source with selected pixels at 0.5 grey against a whole-frame control. Record mean absolute change inside and outside the mask, input identities, sample counts, SignPower, wall time and peak memory. Keep the existing frame mask path bit-identical."
-        }
-      ]
-    },
-    {
-      "id": "still-edit-measures",
-      "title": "One card record of what the still editors and the MOSS repaint change on protected pixels.",
-      "steps": [
-        {
-          "id": "drift-record",
-          "title": "Measure once what each still editor and the MOSS repaint change on protected pixels, for the whole picture and for a window.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestStillEditDriftRecord$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/bookstudio",
-            "internal/media"
-          ],
-          "rationale": "Unmeasured: whether an editor on a window matches worse at the mask edge, whether editors shift tone on kept pixels, how the repaint depends on strength. cmd/evaluate edits the frozen Studio stills, each with its saved selection and instruction, with each listed editor, whole and window, and repaints at 0.72 (profiles.json:78) and 1. It records media.RegionChange's per-channel mean and deviation on protected pixels before compositing, a resize-only control, seconds and SignPower's bound."
-        }
-      ]
-    },
-    {
       "id": "bookstudio-writer",
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
@@ -819,10 +783,7 @@
           "files": [
             "internal/media"
           ],
-          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right.",
-          "depends_on": [
-            "wan-spatial-mask/inp-spatial-mask"
-          ]
+          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right."
         },
         {
           "id": "finish-stereo",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"slices"
 	"testing"
 
 	"overgo/internal/media"
@@ -18,6 +19,79 @@ func solidImage(w, h int, c color.NRGBA) image.Image {
 		}
 	}
 	return img
+}
+
+func TestWanSpatialMask(t *testing.T) {
+	t.Parallel()
+	const width, height, frames = 16, 8, 9
+	const frame = width * height
+	req := WanConditioningRequest{
+		Mode: WanConditioningInP, Width: width, Height: height, Frames: frames,
+		Profile: SourceCodecProfile{
+			InputChannels: media.RGBChannels, LatentChannels: 1, Stride: [3]int{4, 4, 8},
+			LatentStats: VAELatentStats{Mean: []float32{0}, Std: []float32{1}},
+		},
+		StartImages: slices.Repeat([]image.Image{solidImage(width, height, color.NRGBA{R: 255, A: 255})}, frames),
+	}
+	var source []float32
+	encode := func(_ context.Context, p sourceCodecPlan, rgb []float32) ([]float32, error) {
+		source = rgb
+		return make([]float32, testcheck.Must(p.LatentElements())(t)), nil
+	}
+	var memo wanVisualMemo
+	calls := 0
+	read := func() WanConditioning {
+		return testcheck.Must(memo.conditioning(req, func() (WanConditioning, error) {
+			calls++
+			return BuildWanConditioning(t.Context(), encode, req)
+		}))(t)
+	}
+	original := read()
+	req.GeneratePixels = make([]byte, frame*frames)
+	if !slices.Equal(original.ModelInput, read().ModelInput) {
+		t.Fatal("empty selection changed full conditioning")
+	}
+	// Top right in frame zero repeats in all four channels. Frame
+	// four closes the first group, five starts the next, eight ends it.
+	for _, p := range []int{8, frame + 7, 4*frame + width*4, 5 * frame, 9*frame - 1} {
+		req.GeneratePixels[p] = 1
+	}
+	intact := read()
+	want := make([]float32, 48)
+	for _, i := range []int{1, 13, 25, 37, 4, 36 + 4 + 2, 8, 36 + 8 + 3} {
+		want[i] = 1
+	}
+	if !slices.Equal(intact.Mask, want) {
+		t.Fatalf("mask %v, want %v", intact.Mask, want)
+	}
+	for i, v := range want {
+		if intact.ModelInput[i] != 1-v {
+			t.Fatalf("denoiser mask at %d", i)
+		}
+	}
+	before := source
+	req.Neutralize = true
+	neutral := read()
+	read()
+	if calls != 4 || !slices.Equal(neutral.Mask, want) {
+		t.Fatalf("stale mask or source, %d encodes", calls)
+	}
+	for i, v := range before {
+		if req.GeneratePixels[i%len(req.GeneratePixels)] != 0 {
+			v = 0
+		}
+		if source[i] != v {
+			t.Fatalf("signed input at %d = %g, want %g", i, source[i], v)
+		}
+	}
+	req.GeneratePixels = req.GeneratePixels[:len(req.GeneratePixels)-1]
+	if _, err := BuildWanConditioning(t.Context(), encode, req); err == nil {
+		t.Fatal("accepted truncated mask")
+	}
+	req.GeneratePixels = nil
+	if _, err := BuildWanConditioning(t.Context(), encode, req); err == nil {
+		t.Fatal("accepted neutralization without a mask")
+	}
 }
 
 func TestWanConditioningBuilderModes(t *testing.T) {

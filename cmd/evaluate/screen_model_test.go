@@ -117,7 +117,7 @@ func offByOne(t *testing.T, picture []byte) image.Image {
 	return shifted
 }
 
-func pngBytes(t *testing.T, picture image.Image) []byte {
+func pngBytes(t testing.TB, picture image.Image) []byte {
 	t.Helper()
 	var encoded bytes.Buffer
 	testcheck.NoError(t, png.Encode(&encoded, picture))

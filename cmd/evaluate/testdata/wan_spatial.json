@@ -1,0 +1,44 @@
+{
+  "StudioReplay": {"film": "crossing", "revision": 1},
+  "SourceRGBA": "bde79463c7e9dff2a0ab57ccb263c56b9d3ecbce0d93a092a90792e9d3fa61fe",
+  "Selection": "3b4e796a557d948d6a130015176f26fadf6081220f0b60fb6290dc603cda5e03",
+  "Mask": "5a7feb8f2d5e831a4c9ee0413bd4f56488a90a943a6a0023dcf6cdcc20fd41ae",
+  "Model": "model:sha256:49c5666b3265dd50ffdfb3ef8de3234d127e42ba87a8bbabf6daf9b3e65a48ad",
+  "Recipe": "recipe:sha256:ba6634b614a130f03824767f0b60a6a570aa017c65969b968864cbe076814629",
+  "Prompt": "A bright blue ball rolls across the table behind the hand. Fixed camera.",
+  "Seed": 2,
+  "Power": {
+    "pairs": 1,
+    "alpha": 0.05,
+    "power": 0.8,
+    "reason": "even unanimous wins cannot reach the one-sided significance level"
+  },
+  "Inside": 167596,
+  "Outside": 9432404,
+  "Runs": [
+    {
+      "Arm": "whole",
+      "Video": "ccd2bd61f8c3b89c8ab05133c9cff14e7c8048be79adb06386c30a0dca54d7b3",
+      "WallNS": 24629606477,
+      "PeakBytes": 11230848480,
+      "InsideError": 50108979,
+      "OutsideError": 313948833
+    },
+    {
+      "Arm": "intact",
+      "Video": "1b7ec9e45cff198c14b5047701c23d728d48554616c3de6b99b69b30328e8c94",
+      "WallNS": 24280452919,
+      "PeakBytes": 11230848480,
+      "InsideError": 4420334,
+      "OutsideError": 28483752
+    },
+    {
+      "Arm": "neutral",
+      "Video": "a51dec76422be6f1a2ff974e511113507787cc5ef505233a402155543fdc6162",
+      "WallNS": 24190661053,
+      "PeakBytes": 11230848480,
+      "InsideError": 33566314,
+      "OutsideError": 29308600
+    }
+  ]
+}

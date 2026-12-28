@@ -7,9 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
 	"image/color"
-	"image/draw"
 	"image/png"
 	"math"
 	"net/http"
@@ -34,86 +32,6 @@ import (
 	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 )
-
-// One requested colour with an independent geometric oracle. At 24 Hz
-// the ball crosses the palm, is invisible on frames 11..13, then returns.
-// The camera rolls before and after the selected 21 frames.
-const (
-	propW      = 800
-	propH      = 480
-	propFrames = 25
-	propRadius = 64
-	propY      = 268
-	palmLeft   = 304
-	palmRight  = 496
-)
-
-func propX(n int) int { return propW/2 + (n-12)*24 }
-
-func visibleBall(n, x, y int) bool {
-	dx, dy := 2*(x-propX(n))+1, 2*(y-propY)+1
-	return n >= 2 && n < 23 && (x < palmLeft || x >= palmRight) && dx*dx+dy*dy < 4*propRadius*propRadius
-}
-
-func ballFrame(n int) *image.RGBA {
-	pic := image.NewRGBA(image.Rect(0, 0, propW, propH))
-	fill := func(r image.Rectangle, c color.RGBA) { draw.Draw(pic, r, image.NewUniform(c), image.Point{}, draw.Src) }
-	fill(pic.Rect, color.RGBA{193, 202, 199, 255})
-	fill(image.Rect(0, propY, propW, propH), color.RGBA{184, 148, 107, 255})
-	for y := -propRadius; y < propRadius; y++ {
-		for x := -propRadius; x < propRadius; x++ {
-			u, v := (float64(x)+.5)/propRadius, (float64(y)+.5)/propRadius
-			if d := 1 - u*u - v*v; d > 0 {
-				light := max(0, .8*math.Sqrt(d)-.36*u-.48*v)
-				glint := uint8(110 * math.Pow(light, 60))
-				pic.SetRGBA(propX(n)+x, propY+y, color.RGBA{uint8(105 + 150*light), 18 + glint, 14 + glint, 255})
-			}
-		}
-	}
-	drawPropHand(pic)
-	fill(image.Rect(141, propH-54, 177, propH-18), color.RGBA{20, 45, 168, 255})
-	return pic
-}
-
-func drawPropHand(pic *image.RGBA) {
-	fill := func(r image.Rectangle, c color.RGBA) { draw.Draw(pic, r, image.NewUniform(c), image.Point{}, draw.Src) }
-	skin := color.RGBA{212, 151, 104, 255}
-	fill(image.Rect(336, 300, 464, propH), skin)
-	fill(image.Rect(palmLeft, 184, palmRight, 366), skin)
-	// The thumb angles away from the palm above the ball's path.
-	for y := 134; y < 204; y++ {
-		x := palmLeft - 70 + (y - 134)
-		fill(image.Rect(x, y, x+54, y+1), skin)
-	}
-	for i, top := range []int{101, 65, 48, 79} {
-		left := palmLeft + 48*i
-		fill(image.Rect(left, top, left+44, 192), skin)
-		for y := -22; y < 0; y++ {
-			for x := -22; x < 22; x++ {
-				if x*x+y*y < 22*22 {
-					pic.SetRGBA(left+22+x, top+y, skin)
-				}
-			}
-		}
-	}
-}
-
-func ballSelection() bookstudio.TrackedSelection {
-	s := bookstudio.TrackedSelection{Label: "ball", From: 2.0 / propFrames, To: 23.0 / propFrames}
-	for n := 2; n < 23; n++ {
-		key := bookstudio.MaskKeyframe{At: float64(n) / propFrames}
-		if n >= 11 && n <= 13 {
-			key.Occluded = true
-		} else {
-			key.Strokes = []bookstudio.MaskStroke{
-				{Tool: "paint", Width: 2.0 * propRadius / propH, Points: []bookstudio.MaskPoint{{X: float64(propX(n)) / propW, Y: float64(propY) / propH}}},
-				{Tool: "erase", Width: float64(palmRight-palmLeft) / propH, Points: []bookstudio.MaskPoint{{X: .5, Y: 0}, {X: .5, Y: 1}}},
-			}
-		}
-		s.Keys = append(s.Keys, key)
-	}
-	return s
-}
 
 func propClip(t *testing.T, swap bool) []byte {
 	t.Helper()
@@ -355,7 +273,7 @@ func editStudio(t *testing.T, roots dataroot.Roots, db *overgodb.Store) (func(st
 	}, keep
 }
 
-func studioRequests(t *testing.T, roots dataroot.Roots, db *overgodb.Store, capabilities map[recipe.Task]mediacapability.Capability) (func(string, any, any), func([]byte, string) artifact.ID) {
+func studioRequests(t testing.TB, roots dataroot.Roots, db *overgodb.Store, capabilities map[recipe.Task]mediacapability.Capability) (func(string, any, any), func([]byte, string) artifact.ID) {
 	t.Helper()
 	ctx := t.Context()
 	catalog := server.BindGenerationCatalog(capabilities, mediacapability.Controls, mediacapability.OutputContent)

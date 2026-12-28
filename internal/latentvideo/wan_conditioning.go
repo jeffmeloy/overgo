@@ -46,10 +46,15 @@ type WanConditioningRequest struct {
 	Profile                               SourceCodecProfile
 	Width, Height, Frames                 int
 	StartImages, EndImages, ControlFrames []image.Image
-	CLIPVisionPath                        string
-	StartImagePNG                         []byte
-	CameraMove                            string
-	CameraSpeed                           float64
+	// GeneratePixels holds one alpha byte per source pixel in frame order.
+	// For spatial InP, StartImages supplies the full clip. Neutralize blanks
+	// only selected source pixels to 0.5 before the VAE sees them.
+	GeneratePixels []byte
+	Neutralize     bool
+	CLIPVisionPath string
+	StartImagePNG  []byte
+	CameraMove     string
+	CameraSpeed    float64
 }
 
 func (p Profile) codecProfile() SourceCodecProfile {
@@ -100,6 +105,19 @@ func BuildWanConditioning(ctx context.Context, encode WanVideoEncoder, req WanCo
 	latC := fullPlan.Latent.Channels
 	latSpatial := latH * latW
 	latPlane := latF * latSpatial
+	if req.GeneratePixels != nil {
+		pixels, err := checkedProduct(req.Frames, req.Height, req.Width)
+		if err != nil {
+			return WanConditioning{}, fmt.Errorf("wan conditioning: spatial mask size: %w", err)
+		}
+		if len(req.GeneratePixels) != pixels || req.Mode != WanConditioningInP ||
+			len(req.StartImages) != req.Frames || len(req.EndImages) != 0 || len(req.ControlFrames) != 0 ||
+			req.Profile.Stride[0] != 4 || req.Frames != 1+(latF-1)*4 {
+			return WanConditioning{}, errors.New("wan conditioning: spatial InP requires one full mask and source clip on the causal frame grid")
+		}
+	} else if req.Neutralize {
+		return WanConditioning{}, errors.New("wan conditioning: neutralizing requires a pixel mask")
+	}
 
 	encodeSlice := func(frames []image.Image) ([]float32, int, error) {
 		if len(frames) > req.Frames {
@@ -139,11 +157,14 @@ func BuildWanConditioning(ctx context.Context, encode WanVideoEncoder, req WanCo
 		if err != nil {
 			return WanConditioning{}, err
 		}
+		mask := buildWanFrameMask(latF, latH, latW, len(start), len(end))
+		if req.GeneratePixels != nil {
+			req.selectCells(mask, source, latPlane, latSpatial, latW)
+		}
 		latent, err := encode(ctx, fullPlan, source)
 		if err != nil {
 			return WanConditioning{}, err
 		}
-		mask := buildWanFrameMask(latF, latH, latW, len(start), len(end))
 		modelInput := make([]float32, len(mask)+len(latent))
 		for i, v := range mask {
 			modelInput[i] = 1.0 - v
@@ -246,6 +267,35 @@ func packComfyScaledPlanar(start, end []image.Image, width, height, totalFrames 
 	return out, nil
 }
 
+// The first picture fills all four channels at latent time zero. Each
+// later picture occupies one channel. A single selected pixel opens its
+// spatial cell, but does not erase its neighbours from the source.
+func (req WanConditioningRequest) selectCells(mask, source []float32, plane, spatial, width int) {
+	stride := req.Profile.Stride
+	frame := req.Width * req.Height
+	for i, alpha := range req.GeneratePixels {
+		if alpha == 0 {
+			continue
+		}
+		if req.Neutralize {
+			for c := range media.RGBChannels {
+				source[c*len(req.GeneratePixels)+i] = 0
+			}
+		}
+		n, p := i/frame, i%frame
+		cell := (p/req.Width/stride[1])*width + (p%req.Width)/stride[2]
+		if n == 0 {
+			for c := range stride[0] {
+				mask[c*plane+cell] = 1
+			}
+		} else {
+			channel := (n - 1) % stride[0]
+			time := 1 + (n-1)/stride[0]
+			mask[channel*plane+time*spatial+cell] = 1
+		}
+	}
+}
+
 // buildWanFrameMask builds ComfyUI's [4, latentFrames, latentH, latentW]
 // concat_mask (0.0 for conditioned frames, 1.0 for generated frames):
 // raw[0 : startCount+3] = 0 when startCount > 0, and
@@ -338,6 +388,13 @@ func (m *wanVisualMemo) conditioning(req WanConditioningRequest, compute func() 
 	writeMemoImages(sum, req.StartImages)
 	writeMemoImages(sum, req.EndImages)
 	writeMemoImages(sum, req.ControlFrames)
+	if req.GeneratePixels != nil || req.Neutralize {
+		writeMemoUint64(sum, uint64(len(req.GeneratePixels)))
+		_, _ = sum.Write(req.GeneratePixels)
+		if req.Neutralize {
+			writeMemoString(sum, "neutral")
+		}
+	}
 	var key [sha256.Size]byte
 	sum.Sum(key[:0])
 	m.mu.Lock()

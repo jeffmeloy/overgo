@@ -41,16 +41,22 @@ type (
 	editTrack struct {
 		Clips []editClip `xml:"clipitem"`
 	}
+	editMarker struct {
+		Name string `xml:"name"`
+		In   int    `xml:"in"`
+		Out  int    `xml:"out"`
+	}
 	editList struct {
-		XMLName  xml.Name    `xml:"xmeml"`
-		Version  string      `xml:"version,attr"`
-		Name     string      `xml:"sequence>name"`
-		Duration int         `xml:"sequence>duration"`
-		Rate     editRate    `xml:"sequence>rate"`
-		Width    int         `xml:"sequence>media>video>format>samplecharacteristics>width"`
-		Height   int         `xml:"sequence>media>video>format>samplecharacteristics>height"`
-		Video    []editTrack `xml:"sequence>media>video>track"`
-		Audio    []editTrack `xml:"sequence>media>audio>track"`
+		Markers  []editMarker `xml:"sequence>marker"`
+		XMLName  xml.Name     `xml:"xmeml"`
+		Version  string       `xml:"version,attr"`
+		Name     string       `xml:"sequence>name"`
+		Duration int          `xml:"sequence>duration"`
+		Rate     editRate     `xml:"sequence>rate"`
+		Width    int          `xml:"sequence>media>video>format>samplecharacteristics>width"`
+		Height   int          `xml:"sequence>media>video>format>samplecharacteristics>height"`
+		Video    []editTrack  `xml:"sequence>media>video>track"`
+		Audio    []editTrack  `xml:"sequence>media>audio>track"`
 	}
 )
 
@@ -189,20 +195,14 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer, output *O
 	if o := view.Output; o != nil && film.Production.Mode != movie {
 		frame := func(sample int) int { return framesCovering(sample, o.Rate, rate.Timebase) }
 		start = frame(o.Samples)
-		caption := func(from, to int, text string) {
-			if text != "" {
-				shown = append(shown, cue{float64(from) / float64(o.Rate), float64(to) / float64(o.Rate), text})
-			}
-		}
+		full := rendition{OutputRequest: OutputRequest{To: o.Samples}, rate: o.Rate}
+		shown = full.readerCues(view, view.Screens)
 		// Preserve the continuous mix across speaker and chapter boundaries.
 		if film.Production.Mode == followAudio && !edited {
 			for i, p := range film.Soundtrack.Mix {
 				if err := add(fmt.Sprintf("recordings/mix-%d.wav", i+1), p.File, frame(p.From), 0, frame(p.To)-frame(p.From), &list.Audio[0]); err != nil {
 					return err
 				}
-			}
-			for _, r := range film.Production.Ranges {
-				caption(r.From, r.To, r.Text)
 			}
 		}
 		for _, screen := range view.Screens {
@@ -220,7 +220,6 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer, output *O
 				if err := add(fmt.Sprintf("recordings/reader-%d.wav", screen.At), screen.Sound, at, frame(screen.SoundOffset), runs, &list.Audio[0]); err != nil {
 					return err
 				}
-				caption(screen.At, end, screen.Caption)
 			}
 		}
 	}
@@ -229,6 +228,18 @@ func (st *Studio) Export(ctx context.Context, id string, to io.Writer, output *O
 		words = selected.words
 	} else {
 		list.Duration = start
+	}
+	if o := view.Output; o != nil {
+		markers := o.Chapters
+		if selected != nil {
+			markers = selected.markers
+		}
+		for _, c := range markers {
+			at := framesCovering(c.At, o.Rate, rate.Timebase)
+			if at < list.Duration {
+				list.Markers = append(list.Markers, editMarker{Name: c.Title, In: at, Out: -1})
+			}
+		}
 	}
 	timeline, err := xml.MarshalIndent(list, "", " ")
 	if err != nil {

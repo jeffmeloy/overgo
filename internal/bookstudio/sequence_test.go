@@ -124,3 +124,52 @@ func TestNarrationSequenceCarriesPauses(t *testing.T) {
 		t.Fatalf("misplaced narration or pause: %+v, %s", r.sound, r.words)
 	}
 }
+
+func TestSubtitleCuesFollowWordTimes(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	const rate = 16000
+	wav := testcheck.Must(media.EncodeWAVPCM16(make([]float32, rate), rate))(t)
+	mix := m.keep(wav, media.WAVMediaType)
+	id := m.create(Film{Script: Script{Title: "Interview"}, Production: Production{Mode: followAudio, Recording: mix}}).ID
+	path := []string{"production", "ranges"}
+	ranges := `[{"from":1600,"to":14400,"words":[{"from":1920,"to":3200,"text":"One"},{"from":5600,"to":8000,"text":"two"},{"from":9600,"to":13600,"text":"two."}]}]`
+	if err := m.edit(id, path, "null", ranges); err != nil {
+		t.Fatalf("save word times on the original recording: %v", err)
+	}
+	for _, bad := range []string{"1500", "3000", "8000"} {
+		if m.edit(id, path, ranges, strings.Replace(ranges, "5600", bad, 1)) == nil {
+			t.Fatalf("accepted invalid second word start %s", bad)
+		}
+	}
+	replacement := make([]float32, rate)
+	replacement[rate/2] = .5
+	other := m.keep(testcheck.Must(media.EncodeWAVPCM16(replacement, rate))(t), media.WAVMediaType)
+	if m.edit(id, []string{"production", "recording"}, strconv.Quote(mix.String()), strconv.Quote(other.String())) == nil {
+		t.Fatal("the same duration let another recording inherit these words")
+	}
+	state := func() *State { return testcheck.Must(m.State(t.Context(), id))(t) }
+	render := func(from, to int) string {
+		s := state()
+		r := testcheck.Must(s.rendition(OutputRequest{Revision: s.Revision, Scope: "selection", From: from, To: to, Quality: "draft", Height: clipHeight, Captions: true}))(t)
+		return r.words
+	}
+	_, original := m.editArchive(id)
+	if original["recordings/mix-1.wav"] != string(wav) || original["subtitles.srt"] != render(0, rate) {
+		t.Fatal("archive changed the audio or disagrees with the render")
+	}
+	// Trim through the first and last words, then select across a pause.
+	testcheck.NoError(t, m.edit(id, []string{"sequence", "recording/1600"}, strconv.Itoa(state().Revision), `{"action":"trim","from":800,"to":9600}`))
+	_, trimmed := m.editArchive(id)
+	want := "1\n00:00:00,100 --> 00:00:00,150\nOne\n\n2\n00:00:00,300 --> 00:00:00,450\ntwo\n\n3\n00:00:00,550 --> 00:00:00,650\ntwo.\n\n"
+	if got := render(0, state().Output.Samples); got != want || trimmed["subtitles.srt"] != want {
+		t.Fatalf("trim: render %q, archive %q", got, trimmed["subtitles.srt"])
+	}
+	if got := render(6400, 8800); got != "1\n00:00:00,000 --> 00:00:00,050\ntwo\n\n" {
+		t.Fatalf("selection retained a removed word or filled a pause: %q", got)
+	}
+	testcheck.NoError(t, m.edit(id, []string{"sequence", "recording/1600"}, strconv.Itoa(state().Revision), `{"action":"split","from":4000}`))
+	if got := render(0, state().Output.Samples); got != want {
+		t.Fatalf("a picture split broke a continuous word into two cues: %q", got)
+	}
+}

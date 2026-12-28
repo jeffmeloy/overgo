@@ -59,7 +59,8 @@ export function recordingSections(overgo, { button, grid, edit, importText }, pr
     const lines = ranges.filter(r => r.from < s.to && r.to > s.from);
     if (lines.some(r => r.from < s.from || r.to > s.to)) return fail("Split ranges at the section boundaries before repeating.");
     commit({ sections: [...sections, { ...s, from: start, to: s.to + shift }],
-      ranges: [...ranges, ...lines.map(r => ({ ...r, from: r.from + shift, to: r.to + shift }))] });
+      ranges: [...ranges, ...lines.map(r => ({ ...r, from: r.from + shift, to: r.to + shift,
+        words: r.words?.map(w => ({ ...w, from: w.from + shift, to: w.to + shift })) }))] });
   });
   const locked = Object.values(production.locks || {}).some(Boolean);
   menu.onchange = () => {

@@ -397,3 +397,38 @@ func TestWebUIBrowserStudioFinishProduction(t *testing.T) {
 		t.Fatal("a finish changed approvals, repeated work or generated another take")
 	}
 }
+
+func TestWebUIBrowserStudioShotBoundaries(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "review and merge a suggested split on an imported cutaway")
+	h, clip := exportMovie(t)
+	ctx := t.Context()
+	insert := clip("green", 250)
+	testcheck.Must(h.studio.Change(ctx, "crossing", func(f *bookstudio.Film) error {
+		f.Keep["a"] = f.Takes["a"][0].Clip.String()
+		f.Production.Cuts = []bookstudio.PictureCut{{Shot: "a", Picture: insert, From: 24000, To: 72000}}
+		return nil
+	}))(t)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	_, browser, check, settle := openBrowserLeg(t, server.URL+"/#bookstudio?film=crossing")
+	defer browser.Close()
+	studioPage(t, check, settle, webuilane.TabBuilt("bookstudio")+` && !!document.querySelector('[aria-label="Timeline shot"]')`, `
+ window.btn=name=>[...panel.querySelectorAll("button")].find(b=>b.textContent===name);
+ return !!btn("Find shot boundaries");`)()
+	settle(`get("Timeline sound").readyState>0`)
+	check(`(press("Find shot boundaries"),true)`)
+	settle(`get("Suggested split")?.options.length===2 && get("Scrub timeline").value==="24000"`)
+	check(`(press("Before"),true)`)
+	settle(`get("Scrub timeline").value==="22000"`)
+	check(`(press("After"),true)`)
+	settle(`get("Scrub timeline").value==="24000"`)
+	check(`(press("Split here"),true)`)
+	settle(`get("Timeline shot").options.length===3 && !!btn("Merge with next")`)
+	check(`(press("Merge with next"),true)`)
+	settle(`get("Timeline shot").options.length===2 && !btn("Merge with next")`)
+	after := testcheck.Must(h.studio.State(ctx, "crossing"))(t)
+	if len(after.Screens) != 2 || after.Screens[0].Samples != 96000 || len(after.Screens[0].Pictures) != 1 || after.Screens[0].Pictures[0].Picture != insert || after.Screens[0].Pictures[0].From != 24000 {
+		t.Fatalf("lost source interval %+v", after.Screens)
+	}
+}

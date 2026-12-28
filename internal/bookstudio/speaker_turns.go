@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
+	"overgo/internal/runrecord"
 	"overgo/internal/speechactivity"
 )
 
@@ -26,6 +27,68 @@ type suggestedTurn struct {
 type turnSuggestions struct {
 	Revision int             `json:"revision"`
 	Turns    []suggestedTurn `json:"turns"`
+	Readings []reading       `json:"readings,omitzero"`
+}
+
+type reading struct {
+	Terms    string      `json:"terms"`
+	Evidence string      `json:"evidence"`
+	Words    []heardWord `json:"words"`
+}
+
+type heardWord struct {
+	WordCue
+	Label string `json:"label"`
+}
+
+// Runs on the same file are alternatives. Let listen authenticate the
+// recording clock, words and speaker attribution before exposing any text.
+func (st *Studio) readings(ctx context.Context, file artifact.ID, samples int, at func(uint64) int) ([]reading, error) {
+	children, err := st.Store.Children(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	var results []reading
+	for _, edge := range children {
+		if edge.Child.Kind() != artifact.KindRun || edge.Relation != artifact.RelationDependsOn {
+			continue
+		}
+		run, err := runrecord.RequireRun(ctx, st.Store, edge.Child)
+		if err != nil {
+			return nil, err
+		}
+		if run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 2 {
+			continue
+		}
+		report, _, err := speechactivity.ReadTimedWords(ctx, st.Store, run)
+		if err != nil || report.Source.Audio != file || report.TextSource != "heard" || !report.Speakers.Valid() {
+			continue
+		}
+		words, err := speechactivity.RequireHeardWords(ctx, st.Store, edge.Child, file, uint64(samples))
+		if err != nil {
+			return nil, err
+		}
+		result := reading{Terms: report.SpeakerTerms, Evidence: report.Evidence}
+		voices := map[string]int{}
+		for _, w := range words {
+			var ids []int
+			for _, speaker := range w.Speakers {
+				if voices[speaker] == 0 {
+					voices[speaker] = len(voices) + 1
+				}
+				ids = append(ids, voices[speaker])
+			}
+			span := w.Word.Span
+			cue := WordCue{at(span.Start), at(span.End), w.Word.Text}
+			if cue.From < cue.To {
+				result.Words = append(result.Words, heardWord{cue, voiceLabel(ids)})
+			}
+		}
+		if len(result.Words) > 0 {
+			results = append(results, result)
+		}
+	}
+	return results, ctx.Err()
 }
 
 // Read only on request. Rechecking for new analyses never edits the film.
@@ -41,11 +104,16 @@ func (st *Studio) suggestTurns(ctx context.Context, f *Film) (turnSuggestions, e
 	// is on the native sample clock, while each WAV starts again at zero.
 	read := func(file artifact.ID, origin, end, hz int) ([]suggestedTurn, error) {
 		samples := ((end-origin)*hz + rate/2) / rate
+		at := func(sample uint64) int { return min(end, max(0, origin+(int(sample)*rate+hz/2)/hz)) }
+		readings, err := st.readings(ctx, file, samples, at)
+		if err != nil {
+			return nil, err
+		}
+		out.Readings = append(out.Readings, readings...)
 		runs, activity, err := speechactivity.SavedAnalysis(ctx, st.Store, file, samples)
 		if err != nil {
 			return nil, err
 		}
-		at := func(sample uint64) int { return min(end, max(0, origin+(int(sample)*rate+hz/2)/hz)) }
 		var voices []suggestedTurn
 		for _, turns := range runs {
 			voices = append(voices, anonymousTurns(turns, samples, at, &voice)...)
@@ -63,6 +131,7 @@ func (st *Studio) suggestTurns(ctx context.Context, f *Film) (turnSuggestions, e
 		piece := mix[i]
 		var voices []suggestedTurn
 		var err error
+		prior := len(out.Readings)
 		if piece.Native.Valid() && (i == 0 || mix[i-1].Native != piece.Native || mix[i-1].SourceStart != piece.SourceStart) {
 			last := i
 			for last+1 < len(mix) && mix[last+1].Native == piece.Native && mix[last+1].SourceStart == piece.SourceStart {
@@ -72,11 +141,11 @@ func (st *Studio) suggestTurns(ctx context.Context, f *Film) (turnSuggestions, e
 			if err != nil {
 				return out, err
 			}
-			if len(voices) > 0 {
+			if len(voices) > 0 || len(out.Readings) > prior {
 				i = last
 			}
 		}
-		if len(voices) == 0 {
+		if len(voices) == 0 && len(out.Readings) == prior {
 			voices, err = read(piece.File, piece.From, piece.To, rate)
 			if err != nil {
 				return out, err
@@ -106,6 +175,21 @@ func (st *Studio) suggestTurns(ctx context.Context, f *Film) (turnSuggestions, e
 	return out, nil
 }
 
+func voiceLabel(ids []int) string {
+	if len(ids) == 0 {
+		return "Unknown voice"
+	}
+	slices.Sort(ids)
+	var labels []string
+	for _, id := range ids {
+		labels = append(labels, fmt.Sprintf("Voice %d", id))
+	}
+	if len(ids) > 1 {
+		return "Overlap · " + strings.Join(labels, " + ")
+	}
+	return labels[0]
+}
+
 // Divide a podcast into single and overlapping voices at every change of
 // speaker. Count active intervals so a speaker overlapping itself stays one.
 func anonymousTurns(turns []recipecontract.SpeechTurn, samples int, at func(uint64) int, voice *int) []suggestedTurn {
@@ -129,14 +213,7 @@ func anonymousTurns(turns []recipecontract.SpeechTurn, samples int, at func(uint
 	start := 0
 	for _, e := range events {
 		if start < e.at && len(active) > 0 {
-			var labels []string
-			for _, id := range slices.Sorted(maps.Keys(active)) {
-				labels = append(labels, fmt.Sprintf("Voice %d", id))
-			}
-			label := strings.Join(labels, " + ")
-			if len(labels) > 1 {
-				label = "Overlap · " + label
-			}
+			label := voiceLabel(slices.Collect(maps.Keys(active)))
 			if n := len(result); n > 0 && result[n-1].To == start && result[n-1].Label == label {
 				result[n-1].To = e.at
 			} else {

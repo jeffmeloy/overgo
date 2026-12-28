@@ -40,7 +40,8 @@ type placedLine struct {
 
 // part is a chapter of the film, which is put together by itself: a change of one shot leaves the others as they are.
 type part struct {
-	from, to int // half-open output interval within the chapter, zero end means the whole chapter
+	marker   string // chapter name even when there is no title card
+	from, to int    // half-open output interval within the chapter, zero end means the whole chapter
 	size     Resolution
 	draft    bool
 	titles   []string // shown before its first shot, the largest first
@@ -98,7 +99,7 @@ func (f *Film) timeline() ([]part, error) {
 				start += parts[len(parts)-1].runs
 			}
 			chapter = screen.Chapter
-			next := part{}
+			next := part{marker: f.Script.chapterTitle(chapter)}
 			if f.Titles {
 				number, err := strconv.Atoi(chapter)
 				if err != nil {

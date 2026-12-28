@@ -301,9 +301,9 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 	}
 	var key string
 	if len(r.chapters) > 0 {
-		key, err = movieKey(list.String(), r.words)
+		key, err = movieKey(list.String(), r.words, r.markers)
 	} else {
-		key, err = digest(list.String(), r.sound, r.From, r.To, r.rate, r.words)
+		key, err = digest(list.String(), r.sound, r.From, r.To, r.rate, r.words, r.markers)
 	}
 	if err != nil {
 		return err
@@ -380,8 +380,7 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		say("Writing MP4")
 		current[cut.Film], current[cut.Subtitles] = true, true
 		temp := filepath.Join(dir, "output.mp4")
-		args = append(args, streams...)
-		if _, err := ffmpeg(ctx, home, append(args, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movie_timescale", strconv.Itoa(r.rate*limitsNow().FramesPerSecond.count()), "-movflags", "+faststart", temp)...); err != nil {
+		if err := writeMovie(ctx, home, args, streams, r.markers, r.To-r.From, r.rate, temp); err != nil {
 			return err
 		}
 		info, err := os.Stat(temp)

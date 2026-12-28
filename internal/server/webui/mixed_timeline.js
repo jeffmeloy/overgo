@@ -124,6 +124,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         const offset = sourceAt - (recording ? recording.from : line.start);
         const performance = direct(saved, speaker, {
           group: line?.group, performance: turn.performance, overlap: recording?.overlap, words: s.caption || "", rate: s.rate,
+          timing: s.words && recording,
           samples: recording ? recording.to - recording.from : line.samples, playhead: () => offset + Number(seek.value)
         });
         const save = () => {
@@ -159,7 +160,8 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         updateHold();
       }
       const jump = sample => { sound.currentTime = (start + sample) / s.rate; show(); };
-      const snap = controlInput({ label: "Snap to", ...pick([...(saved.mode === "movie" ? [] : ["Sample"]), "Frame", ["Word", "Word (estimated)"], "Chapter"]) });
+      const timed = s.words?.flatMap(w => [Math.max(w.from - sourceAt, 0), Math.min(w.to - sourceAt, s.samples)]);
+      const snap = controlInput({ label: "Snap to", ...pick([...(saved.mode === "movie" ? [] : ["Sample"]), "Frame", ["Word", timed ? "Word (timed)" : "Word (estimated)"], "Chapter"]) });
       snap.value = saved.mode === "movie" && snapping === "Sample" ? "Frame" : snapping;
       snap.onchange = () => { snapping = snap.value; };
       const words = s.caption?.trim().split(/\s+/).filter(Boolean) || [];
@@ -173,6 +175,7 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
       const playhead = () => s.at + Number(seek.value);
       function snapped(sample) {
         if (snap.value === "Chapter") return boundaries.reduce((a, b) => Math.abs(a - sample) <= Math.abs(b - sample) ? a : b);
+        if (snap.value === "Word" && timed) return s.at + timed.reduce((a, b) => Math.abs(a + s.at - sample) <= Math.abs(b + s.at - sample) ? a : b);
         if (snap.value === "Word" && words.length) sample = s.at + Math.round((sample - s.at) * words.length / s.samples) * s.samples / words.length;
         if (snap.value === "Frame" || saved.mode === "movie") {
           if (sample === s.at || sample === s.at + s.samples || sample === duration) return sample;
@@ -236,6 +239,39 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         });
         control.disabled = locked;
         return control;
+      }
+      const review = [];
+      if (saved.mode === "movie" && s.clip) {
+        const proposals = el("div", { class: "row", "aria-live": "polite" });
+        const status = el("div", { role: "status" });
+        const find = button("Find shot boundaries", () => {
+          find.after(status, proposals);
+          proposals.replaceChildren();
+          return overgo.act(status, async signal => {
+            status.textContent = "";
+            const query = new URLSearchParams({ film: id, boundaries: JSON.stringify({ revision, shot: s.shot }) });
+            const found = await api.get("/bookstudio/film?" + query, { signal });
+            if (!proposals.isConnected) return;
+            if (!found.length) {
+              proposals.textContent = "No changes found in this shot.";
+              return;
+            }
+            const marks = studioMenu(overgo, "Suggested split", found.map(mark =>
+              [String(mark.at), mark.kind + " · " + ((s.at + mark.at) / s.rate).toFixed(3) + " s"]));
+            const preview = offset => {
+              sound.pause();
+              jump(Math.max(0, Number(marks.value) + offset));
+            };
+            marks.onchange = () => preview(0);
+            proposals.append(field("Suggested split", marks), button("Before", () => preview(-frameStart(1))),
+              button("After", () => preview(0)), command("Split here", "split", () => ({ from: Number(marks.value) })));
+            preview(0);
+          });
+        });
+        review.push(find);
+        const next = screens[index + 1];
+        if (next && (next.source || next.shot) === (s.source || s.shot) && next.offset === (s.offset || 0) + s.samples)
+          review.push(command("Merge with next", "merge"));
       }
       const destination = () => {
         let target = screens.find(r => r.shot === before.value);
@@ -331,10 +367,11 @@ export function mixedTimeline(overgo, { part, card, grid, pick, button, act, out
         el("div", { class: "row" }, button("Set in", () => mark(from, 0)), button("Set out", () => mark(to, 1)),
           button("Send selection to output", () => output.select(absolute(from), absolute(to))),
           command("Trim shot", "trim", () => ({ from: absolute(from) - s.at, to: absolute(to) - s.at })),
-          command("Split at playhead", "split", () => ({ from: snapped(playhead()) - s.at }))),
+          command("Split at playhead", "split", () => ({ from: snapped(playhead()) - s.at })), ...review),
         grid(field("Slip source by (s)", slip), field("Place before", before)),
         el("div", { class: "row" }, command("Slip shot", "slip", () => ({ offset: Math.round(slip.valueAsNumber * s.rate) })),
           command("Insert copy", "insert", destination), command("Move shot", "move", destination), command("Move scene", "scene", destination)),
+        s.words && el("p", { class: "note", text: "Save caption replaces word timing for this shot. Correct individual words in the recording range." }),
         field("Shot caption", caption), command("Save caption", "caption", () => ({ caption: caption.value }), !!locks.captions),
         grid(field("Cutaway source", take), field("Cutaway file", source), field("Source offset (s)", offset), field("Presenter width (%)", width)),
         el("div", { class: "row" }, place, hold, restore),

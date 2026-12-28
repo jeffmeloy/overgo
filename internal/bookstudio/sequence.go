@@ -154,6 +154,9 @@ func (s *State) arrange() error {
 		screen.SoundOffset += part.From
 		if part.Caption != nil {
 			screen.Caption, screen.caption = *part.Caption, part.Caption
+			screen.Words = nil
+		} else {
+			screen.wordCaption(screen.Words, screen.SourceAt)
 		}
 		screen.At = at
 		if mode == movie {
@@ -291,6 +294,33 @@ func (e sequenceEdit) apply(f *Film, screens []Screen, order []Segment, i int) (
 		part.From += e.Offset
 		part.To += e.Offset
 		order[i] = part
+	case "merge":
+		if f.Production.Mode != movie || i+1 >= len(order) {
+			return nil, errors.New("select a split with a following shot")
+		}
+		right := order[i+1]
+		if part.Source != right.Source || part.Chapter != right.Chapter || part.To != right.From || part.Pause != 0 || !reflect.DeepEqual(part.Caption, right.Caption) || source.Clip != screens[i+1].Clip {
+			return nil, errors.New("merge adjacent portions of the same take with matching picture and captions")
+		}
+		// Joining must not silently replace or discard a picture edit.
+		byUse := f.Production.picturesByUse()
+		for key, id := range byUse {
+			if key.shot == part.ID && byUse[pictureUse{right.ID, key.source}] != id || key.shot == right.ID && byUse[pictureUse{part.ID, key.source}] != id {
+				return nil, errors.New("match picture edits before merging the shots")
+			}
+		}
+		part.To, part.Pause = right.To, right.Pause
+		order[i] = part
+		for j := range f.Production.Cuts {
+			c := &f.Production.Cuts[j]
+			if c.Shot == right.ID {
+				c.Shot = part.ID
+				c.From += n
+				c.To += n
+			}
+		}
+		f.Production.Alternates = slices.DeleteFunc(f.Production.Alternates, func(a Alternate) bool { return a.Shot == right.ID })
+		order = slices.Delete(order, i+1, i+2)
 	case "trim", "split":
 		if e.Action == "split" {
 			e.To = n

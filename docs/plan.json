@@ -367,18 +367,6 @@
             "cmd/evaluate"
           ],
           "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection."
-        },
-        {
-          "id": "studio",
-          "title": "Analyze a recording and propose editable ranges and word-timed subtitles.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSubtitleCuesFollowWordTimes$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioRecordingAnalysis$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio",
-            "internal/media",
-            "internal/mediacapability"
-          ],
-          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export."
         }
       ]
     },
@@ -920,17 +908,6 @@
           "depends_on": [
             "bookstudio-writer/chapter"
           ]
-        },
-        {
-          "id": "chapters",
-          "title": "Export chapter markers and split supplied footage into reviewable shots.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestShotBoundariesAndChapterMarkers$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "Use existing timeline and export clocks. Check known cuts, dissolves, stills and speech spanning a boundary. Review, merge or undo proposed splits, verify exact first and last samples and preserve source media. Read back chapter markers after trimming."
         },
         {
           "id": "busy-switch",

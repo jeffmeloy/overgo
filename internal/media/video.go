@@ -287,7 +287,7 @@ func validateVideoDecode(fps float64, maximum int) error {
 // smaller one covers: a clip cut for a model to edit is given at the size the
 // model works at.
 func DecodeVideoFileAt(ctx context.Context, path, configuredFFmpeg string, fps float64, maximum, width, height int) ([]image.Image, error) {
-	return decodeVideoFileSized(ctx, path, configuredFFmpeg, fps, maximum, width, height, ":flags=area")
+	return decodeVideoFileSized(ctx, path, configuredFFmpeg, fps, 0, maximum, width, height, ":flags=area")
 }
 
 // DecodeEncodedVideoAt applies DecodeVideoFileAt to the bytes whose digest was checked.
@@ -297,13 +297,19 @@ func DecodeEncodedVideoAt(ctx context.Context, data []byte, configuredFFmpeg str
 	})
 }
 
+// DecodeVideoRangeAt samples on the same frame grid as DecodeVideoFileAt
+// and discards the prefix before scaling or retaining any output frames.
+func DecodeVideoRangeAt(ctx context.Context, path string, fps float64, first, maximum, width, height int) ([]image.Image, error) {
+	return decodeVideoFileSized(ctx, path, "", fps, first, maximum, width, height, ":flags=area")
+}
+
 // DecodeVideoFileCovering decodes a clip's first frames like
 // DecodeVideoFileAt, but keeps each frame's proportions: the frame is scaled
 // until it covers width by height and its middle is taken. A clip cut to a
 // square, for a model that works at one, is not squashed into it.
 func DecodeVideoFileCovering(ctx context.Context, path, configuredFFmpeg string, fps float64, maximum, width, height int) ([]image.Image, error) {
 	size := strconv.Itoa(width) + ":" + strconv.Itoa(height)
-	return decodeVideoFileSized(ctx, path, configuredFFmpeg, fps, maximum, width, height, ":force_original_aspect_ratio=increase:flags=area,crop="+size)
+	return decodeVideoFileSized(ctx, path, configuredFFmpeg, fps, 0, maximum, width, height, ":force_original_aspect_ratio=increase:flags=area,crop="+size)
 }
 
 // DecodeEncodedVideoCovering decodes an encoded clip's first frames as
@@ -342,7 +348,7 @@ const ResizeSiting = ":in_chroma_loc=center"
 // decodeVideoFileSized decodes a clip's first frames through the frame-rate
 // filter and a scale to width by height that ends in fit, the scale's
 // options and any filter after it.
-func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fps float64, maximum, width, height int, fit string) ([]image.Image, error) {
+func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fps float64, first, maximum, width, height int, fit string) ([]image.Image, error) {
 	if err := validateVideoDecode(fps, maximum); err != nil {
 		return nil, err
 	}
@@ -358,6 +364,12 @@ func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fp
 		return nil, err
 	}
 	scale := ",scale=" + strconv.Itoa(width) + ":" + strconv.Itoa(height) + ResizeSiting + fit
+	if first < 0 {
+		return nil, errors.New("media: negative first video frame")
+	}
+	if first > 0 {
+		scale = ",trim=start_frame=" + strconv.Itoa(first) + ",setpts=PTS-STARTPTS" + scale
+	}
 	return decodeFFmpegFrames(ctx, ffmpeg, absolutePath, fps, maximum, scale)
 }
 

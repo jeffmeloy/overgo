@@ -515,7 +515,7 @@ export const studio = (function () {
         settings.show(film.id, film.production);
         showLibrary();
         const recorded = film.production.mode === "avatar-audio" && film.soundtrack;
-        if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait, film.production.cuts?.length ? film.screens : undefined);
+        if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait, film.production.cuts?.length ? film.screens : undefined, film.transfer_blocked);
         if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
         sources.show(film.production, film.id, film.soundtrack, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length && !film.sequence_error;
@@ -636,7 +636,7 @@ export const studio = (function () {
 
       // A single audio element plays the mix in file order. The picture follows
       // its clock and holds through gaps. Guide comparison is confined to the audition below.
-      function audioReader(id, production, track, shots = [], title, portrait, screens = []) {
+      function audioReader(id, production, track, shots = [], title, portrait, screens = [], blocked) {
         const { rate, samples, mix, chapters } = track, ranges = production.ranges || [];
         const seconds = sample => (sample / rate).toFixed(3) + " s";
         const canvas = el("canvas", { class: "recording-wave", width: 1344, height: 96, "aria-label": "Recording waveform" });
@@ -706,9 +706,10 @@ export const studio = (function () {
         const presenters = (production.presenters || []).map(p => p.id);
         const speaker = overgo.controlInput({ label: "Range speaker", ...pick(presenters, "Hold picture") });
         const overlap = overgo.controlInput({ label: "Overlap speaker", ...pick(presenters, "No overlap") });
+        let suggested;
         const turns = speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
-          { id, production, track, seconds, selection: () => ({ start: from.value(), end: to.value() }),
-            select: (start, end) => select(start, end, -1, true), current: revision => film?.id === id && film.revision === revision });
+          { id, production, track, seconds, pause: () => audio.pause(), selection: () => ({ start: from.value(), end: to.value() }),
+            select: (start, end, timed) => select(start, end, -1, true, timed), current: revision => film?.id === id && film.revision === revision });
         const words = overgo.controlInput({ label: "Range transcript", ...prose });
         const status = el("p", { class: "note", role: "status", "aria-label": "Selected range" });
         function boundary(label) {
@@ -739,12 +740,15 @@ export const studio = (function () {
           overgo.field("Waveform source", sourceMenu), el("span", { class: "note", text: "Playback uses the original mix." })));
         // Cue times are local to the speaker's turn. Keep the same samples
         // of the mix under each direction when a boundary moves.
+        const transcript = r => r?.words?.map(w => w.text).join(" ") || r?.text || "";
         function portion(r, start, end) {
           const performance = r.performance && { ...r.performance };
           if (performance?.cues) performance.cues = performance.cues.map(c => ({ ...c,
             from: Math.max(start, r.from + c.from) - start, to: Math.min(end, r.from + c.to) - start
           })).filter(c => c.from < c.to);
-          return { ...r, from: start, to: end, performance };
+          const words = r.words?.filter(w => w.from < end && start < w.to).map(w =>
+            ({ ...w, from: Math.max(start, w.from), to: Math.min(end, w.to) }));
+          return { ...r, from: start, to: end, performance, words: words?.length ? words : undefined };
         }
         function replace(first, count, ...parts) {
           const next = ranges.slice();
@@ -771,24 +775,29 @@ export const studio = (function () {
             }).sort((a, b) => a.from - b.from);
             if (affected.size) return edit(["production"], { ...production, ranges: next, cuts }, production);
           }
+          if (suggested || ranges.some(r => r.words)) return edit(["production"], { ...production, ranges: next }, production);
           edit(["production", "ranges"], next, production.ranges ?? null);
         }
+        const tokens = () => words.value.trim().split(/\s+/).filter(Boolean);
         function saveSelection(split) {
-          const r = ranges[index], start = from.value(), end = to.value();
-          const selected = portion(r || {}, start, end);
+          const r = ranges[index] || suggested, start = from.value(), end = to.value();
+          const text = tokens();
+          if (r?.words && text.length !== r.words.length) return rangeActions();
+          const corrected = r?.words ? { ...r, words: r.words.map((w, i) => ({ ...w, text: text[i] })) } : r;
+          const selected = portion(corrected || {}, start, end);
           selected.speaker = speaker.value;
           selected.overlap = overlap.value;
-          selected.text = words.value;
+          if (!r?.words) selected.text = words.value;
           if (!selected.speaker) delete selected.performance;
           else if (selected.performance && (selected.overlap || selected.performance.listener === selected.speaker)) delete selected.performance.listener;
           const parts = [];
           if (split && r.from < start) {
-            parts.push(portion(r, r.from, start));
+            parts.push(portion(corrected, r.from, start));
             if (selected.text === r.text) selected.text = "";
           }
           parts.push(selected);
-          if (split && end < r.to) parts.push({ ...portion(r, end, r.to), text: "" });
-          replace(index, r ? 1 : 0, ...parts);
+          if (split && end < r.to) parts.push({ ...portion(corrected, end, r.to), text: "" });
+          replace(index, index >= 0 ? 1 : 0, ...parts);
         }
         const save = button("Save range", () => saveSelection(false));
         const split = button("Split range", () => saveSelection(true));
@@ -798,7 +807,12 @@ export const studio = (function () {
         const move = button("Move shared boundary", () => {
           const left = from.value() !== ranges[index].from;
           const first = left ? index - 1 : index, at = left ? from.value() : to.value();
-          const a = ranges[first], b = ranges[first + 1];
+          let a = ranges[first], b = ranges[first + 1];
+          if (a.words || b.words) {
+            const words = [...(a.words || []), ...(b.words || [])];
+            a = { ...a, words };
+            b = { ...b, words };
+          }
           if (a.speaker && a.speaker === b.speaker) {
             const cues = joinedCues(a, b);
             const both = r => ({ ...r, from: a.from, performance: { ...r.performance, cues } });
@@ -810,6 +824,7 @@ export const studio = (function () {
           const a = ranges[index], b = ranges[index + 1];
           const joined = portion(a, a.from, b.to);
           joined.text = [a.text, b.text].filter(Boolean).join(" ");
+          if (a.words || b.words) joined.words = [...(a.words || []), ...(b.words || [])];
           if (a.speaker) joined.performance = { ...a.performance, cues: joinedCues(a, b) };
           replace(index, 2, joined);
         });
@@ -834,18 +849,23 @@ export const studio = (function () {
           const valid = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= samples;
           play.disabled = focus.disabled = use.disabled = !valid;
           const prev = ranges[index - 1], r = ranges[index], next = ranges[index + 1];
-          const unchanged = r && speaker.value === (r.speaker || "") && overlap.value === (r.overlap || "") && words.value === (r.text || "");
+          const timed = (r || suggested)?.words;
+          const unchanged = r && speaker.value === (r.speaker || "") && overlap.value === (r.overlap || "") && words.value === transcript(r);
+          const compatible = other => !(r?.words && other?.text || other?.words && r?.text);
           save.disabled = !valid || ranges.some((other, i) => i !== index && other.from < end && start < other.to);
           split.disabled = !r || !valid || start < r.from || end > r.to || start === r.from && end === r.to;
           move.hidden = !valid || !unchanged || !(
-            prev?.to === r.from && start !== r.from && start > prev.from && end === r.to ||
-            next?.from === r.to && end !== r.to && end < next.to && start === r.from);
-          merge.disabled = !unchanged || !next || start !== r.from || end !== r.to || r.to !== next.from ||
+            compatible(prev) && prev?.to === r.from && start !== r.from && start > prev.from && end === r.to ||
+            compatible(next) && next?.from === r.to && end !== r.to && end < next.to && start === r.from);
+          merge.disabled = !unchanged || !next || !compatible(next) || start !== r.from || end !== r.to || r.to !== next.from ||
             r.speaker !== next.speaker || r.overlap !== next.overlap || r.performance?.listener !== next.performance?.listener ||
             !!r.performance?.neutral_prompt !== !!next.performance?.neutral_prompt;
           if (Object.values(production.locks || {}).some(Boolean)) {
             save.disabled = split.disabled = move.disabled = merge.disabled = remove.disabled = true;
             status.textContent = "Unlock the timeline tracks to edit speaker ranges.";
+          } else if (timed && tokens().length !== timed.length) {
+            save.disabled = split.disabled = true;
+            status.textContent = "Keep one word per timestamp (" + timed.length + "). Use Shot caption for an untimed replacement.";
           } else status.textContent = !valid ? "Choose a start before the end, within the recording." : save.disabled && move.hidden ?
             "Select a saved range to edit it, or choose an unassigned interval." : seconds(start) + " – " + seconds(end) + " · " + (end - start) + " samples";
         }
@@ -882,7 +902,7 @@ export const studio = (function () {
             stop = samples;
           }
           const turn = atSample(ranges, at);
-          const text = turn?.text || "";
+          const text = turn?.words ? atSample(turn.words, at)?.text || "" : turn?.text || "";
           if (caption.textContent !== text) caption.textContent = text;
           const cue = turn?.performance?.cues?.find(c => c.from <= at - turn.from && at - turn.from < c.to);
           const active = turn?.speaker ? [onCamera(production.presenters.find(p => p.id === turn.speaker), turn.performance?.listener, turn.overlap),
@@ -930,15 +950,16 @@ export const studio = (function () {
           if (audio.readyState) ready();
           else audio.onloadedmetadata = ready;
         }
-        function select(start, end, n = -1, anonymous = false) {
+        function select(start, end, n = -1, anonymous = false, timed) {
           index = n;
+          suggested = timed && { from: start, to: end, words: timed };
           tools.hidden = n < 0;
           cues.hidden = !ranges[n]?.speaker;
           from.update(start);
           to.update(end);
           speaker.value = anonymous ? "" : n < 0 ? production.presenter || "" : ranges[n].speaker || "";
           overlap.value = ranges[n]?.overlap || "";
-          words.value = ranges[n]?.text || "";
+          words.value = transcript(ranges[n] || suggested);
           if (left === 0 && right === samples && audio) draw();
           else zoom(0, samples);
           seek(start, false);
@@ -992,10 +1013,10 @@ export const studio = (function () {
             button("Full recording", () => select(0, samples)), use),
           el("div", { class: "row" },
             button("Send range to output", () => output.select(from.value(), to.value())), save,
-            el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
+            blocked ? overgo.refused(blocked) : el("a", { href: "/bookstudio/file?film=" + encodeURIComponent(id) + "&part=export", download: id + ".zip", text: "Export timeline and original mix" })),
           tools,
           sections,
-          el("p", { class: "note", text: "Only assigned speakers animate. Select a range and move a handle to trim it. Split keeps both sides and leaves the transcript on the first part." }),
+          el("p", { class: "note", text: "Only assigned speakers animate. Move a handle to trim a range. Split keeps timed words with the audio and leaves an untimed transcript on the first part." }),
           studioPages(overgo, button, intervals, 12, page => el("div", { class: "row" }, ...page.map(draw => draw()))))];
       }
 

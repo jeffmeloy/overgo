@@ -74,12 +74,8 @@ func (s *State) outputTimeline() *OutputTimeline {
 		}
 		for i, screen := range s.Screens {
 			if i == 0 || screen.Chapter != s.Screens[i-1].Chapter {
-				title := "Chapter " + screen.Chapter
-				if n, _ := strconv.Atoi(screen.Chapter); n > 0 && n <= len(s.Script.Chapters) {
-					title = cmp.Or(s.Script.Chapters[n-1], title)
-				}
 				// The title belongs to the following chapter.
-				o.Chapters = append(o.Chapters, AudioChapter{o.Samples, title})
+				o.Chapters = append(o.Chapters, AudioChapter{o.Samples, s.Script.chapterTitle(screen.Chapter)})
 			}
 			o.Samples = screen.At + screen.Samples
 			source := cmp.Or(screen.Source, screen.Shot)
@@ -107,9 +103,34 @@ func (s *State) outputTimeline() *OutputTimeline {
 	return o
 }
 
+func (s *Script) chapterTitle(number string) string {
+	if n, _ := strconv.Atoi(number); n > 0 && n <= len(s.Chapters) && s.Chapters[n-1] != "" {
+		return s.Chapters[n-1]
+	}
+	return "Chapter " + number
+}
+
+// The chapter containing the in point opens at zero. A marker exactly
+// at the out point belongs to the next selection.
+func (o *OutputTimeline) markers(from, to int) []AudioChapter {
+	var out []AudioChapter
+	for _, chapter := range o.Chapters {
+		if chapter.At >= to {
+			break
+		}
+		if chapter.At <= from {
+			out = out[:0]
+		}
+		chapter.At = max(0, chapter.At-from)
+		out = append(out, chapter)
+	}
+	return out
+}
+
 type rendition struct {
 	OutputRequest
 	Resolution Resolution
+	markers    []AudioChapter
 	rate       int
 	sound      []AudioPiece
 	words      string
@@ -163,14 +184,7 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 	if req.From < 0 || req.To <= req.From || req.To > o.Samples {
 		return nil, fmt.Errorf("select a nonempty interval within the first %d samples", o.Samples)
 	}
-	r := &rendition{OutputRequest: req, Resolution: *size, rate: o.Rate}
-	var shown []cue
-	caption := func(from, to int, words string) {
-		from, to = max(from, r.From), min(to, r.To)
-		if r.Captions && from < to && strings.TrimSpace(words) != "" {
-			shown = append(shown, cue{float64(from-r.From) / float64(r.rate), float64(to-r.From) / float64(r.rate), strings.Join(strings.Fields(words), " ")})
-		}
-	}
+	r := &rendition{OutputRequest: req, Resolution: *size, rate: o.Rate, markers: o.markers(req.From, req.To)}
 	if s.Production.Mode == movie {
 		if req.From%o.FrameSamples != 0 || req.To%o.FrameSamples != 0 {
 			return nil, errors.New("choose whole frames for the movie range")
@@ -195,8 +209,9 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 			start += p.runs
 		}
 		if r.Captions {
+			var shown []cue
 			for _, c := range cues(parts) {
-				caption(int(math.Round(c.from*mixRate)), int(math.Round(c.to*mixRate)), c.text)
+				shown = r.caption(shown, int(math.Round(c.from*mixRate)), int(math.Round(c.to*mixRate)), c.text)
 			}
 			r.words = subtitles(shown)
 		}
@@ -205,18 +220,9 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 	originalMix := s.Production.Mode == followAudio && len(s.order) == 0
 	if originalMix {
 		r.sound = s.Soundtrack.pieces(r.From, r.To, false)
-		if r.Captions {
-			lines := s.Production.Ranges
-			start := sort.Search(len(lines), func(i int) bool { return lines[i].To > r.From })
-			for _, line := range lines[start:] {
-				if line.From >= r.To {
-					break
-				}
-				caption(line.From, line.To, line.Text)
-			}
-		}
 	}
-	for _, screen := range r.place(s.Screens) {
+	screens := r.place(s.Screens)
+	for _, screen := range screens {
 		if !screen.approved && (screen.Speaker != "" || screen.Clip.Valid() || s.Production.Mode == readScript) {
 			return nil, fmt.Errorf("render and approve %s at sample %d first", screen.Shot, screen.At)
 		}
@@ -224,7 +230,6 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 			continue
 		}
 		end := screen.At + screen.Samples
-		caption(screen.At, end, screen.Caption)
 		// Adjacent splits of the same recording need only one decode.
 		if n := len(r.sound); n != 0 {
 			last := &r.sound[n-1]
@@ -235,8 +240,66 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 		}
 		r.sound = append(r.sound, AudioPiece{From: screen.At, To: end, File: screen.Sound, Offset: screen.SoundOffset})
 	}
-	r.words = subtitles(shown)
+	if r.Captions {
+		r.words = subtitles(r.readerCues(s, screens))
+	}
 	return r, nil
+}
+
+func (r *rendition) caption(shown []cue, from, to int, text string) []cue {
+	from, to = max(from, r.From), min(to, r.To)
+	if from < to && strings.TrimSpace(text) != "" {
+		shown = append(shown, cue{float64(from-r.From) / float64(r.rate), float64(to-r.From) / float64(r.rate), strings.Join(strings.Fields(text), " ")})
+	}
+	return shown
+}
+
+// Render and editing archives share the same projection. An uncut mix
+// can cross several picture boundaries during a single spoken word.
+func (r *rendition) readerCues(s *State, screens []Screen) []cue {
+	var shown []cue
+	original := s.Production.Mode == followAudio && len(s.order) == 0
+	if original {
+		lines := s.Production.Ranges
+		start := sort.Search(len(lines), func(i int) bool { return lines[i].To > r.From })
+		for _, line := range lines[start:] {
+			if line.From >= r.To {
+				break
+			}
+			shown = r.caption(shown, line.From, line.To, line.Text)
+			for _, w := range line.Words {
+				shown = r.caption(shown, w.From, w.To, w.Text)
+			}
+		}
+	}
+	var previous *WordCue
+	var shift int
+	for _, screen := range screens {
+		if original && !strings.HasPrefix(screen.Shot, "rehearsal/") {
+			continue
+		}
+		end := screen.At + screen.Samples
+		if len(screen.Words) == 0 {
+			previous = nil
+			shown = r.caption(shown, screen.At, end, screen.Caption)
+			continue
+		}
+		offset := screen.At - screen.SourceAt
+		for i := range screen.Words {
+			w := &screen.Words[i]
+			from, to := max(screen.At, w.From+offset), min(end, w.To+offset)
+			if from >= r.To || to <= r.From {
+				continue
+			}
+			if previous == w && shift == offset {
+				shown[len(shown)-1].to = float64(min(to, r.To)-r.From) / float64(r.rate)
+			} else {
+				shown = r.caption(shown, from, to, w.Text)
+			}
+			previous, shift = w, offset
+		}
+	}
+	return shown
 }
 
 func (st *Studio) startOutput(ctx context.Context, ask askMake) error {

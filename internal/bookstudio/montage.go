@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -100,6 +101,7 @@ type Screen struct {
 	Chapter       string       `json:"chapter,omitzero"`
 	Speaker       string       `json:"speaker,omitzero"`
 	Caption       string       `json:"caption,omitzero"`
+	Words         []WordCue    `json:"words,omitzero"` // retained words, still on the recording clock
 	At            int          `json:"at"`
 	Samples       int          `json:"samples"`
 	Rate          int          `json:"rate"`
@@ -109,6 +111,26 @@ type Screen struct {
 	Sound         artifact.ID  `json:"sound,omitzero"`
 	SoundOffset   int          `json:"sound_offset,omitzero"`
 	Pictures      []PictureCut `json:"pictures,omitzero"`
+}
+
+// Keep the source bounds intact so an edit through a word can be undone
+// or slipped, and adjacent screens can share a single subtitle.
+func (s *Screen) wordCaption(words []WordCue, start int) {
+	if len(words) == 0 {
+		return
+	}
+	first := sort.Search(len(words), func(i int) bool { return words[i].To > start })
+	last := sort.Search(len(words), func(i int) bool { return words[i].From >= start+s.Samples })
+	if first == last {
+		s.Words, s.Caption = nil, ""
+		return
+	}
+	s.Words = words[first:last]
+	var text []string
+	for _, w := range s.Words {
+		text = append(text, w.Text)
+	}
+	s.Caption = strings.Join(text, " ")
 }
 
 // attachPictures is linear in takes and cuts. Unavailable takes keep their
@@ -231,6 +253,7 @@ func (s *State) readerScreens() {
 				end = min(end, take.To)
 			}
 			screen.Samples = end - at
+			screen.wordCaption(r.Words, at)
 			add(screen)
 			at = end
 		}

@@ -9,7 +9,7 @@ export function onCamera(p, listener, overlap) {
 // screen starts partway through it. Only the playhead needs that offset.
 export function performanceEditor(overgo, { grid, pick, button, supported }) {
   const { el, field, controlInput } = overgo;
-  return (saved, speaker, { group, performance = {}, overlap, words, rate, samples, playhead }) => {
+  return (saved, speaker, { group, performance = {}, overlap, words, timing, rate, samples, playhead }) => {
     const cast = saved.presenters || [];
     const fallback = saved.overrides?.find(o => o.scene === group)?.presenter || saved.presenter;
     const prompts = supported(saved.avatar);
@@ -35,7 +35,7 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
     frame();
 
     const list = el("div", { class: "control-items" }), rows = [];
-    const tokens = words.trim().split(/\s+/).filter(Boolean);
+    const tokens = timing ? timing.words.map(w => w.text) : words.trim().split(/\s+/).filter(Boolean);
     const changed = () => list.dispatchEvent(new Event("change", { bubbles: true }));
     function add(cue) {
       const time = (label, sample) => controlInput({ label, attrs: { type: "number", class: "text", step: "any",
@@ -45,8 +45,8 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
       word.onchange = () => {
         if (!word.value) return;
         const i = Number(word.value);
-        start.value = Math.round(samples * i / tokens.length) / rate;
-        end.value = Math.round(samples * (i + 1) / tokens.length) / rate;
+        start.value = (timing ? timing.words[i].from - timing.from : Math.round(samples * i / tokens.length)) / rate;
+        end.value = (timing ? timing.words[i].to - timing.from : Math.round(samples * (i + 1) / tokens.length)) / rate;
       };
       start.oninput = end.oninput = () => { word.value = ""; };
       const describe = (label, value, placeholder) => {
@@ -58,7 +58,7 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
       const gesture = describe("Gesture", cue.gesture, "Nod");
       const expression = describe("Facial expression", cue.expression, "Smile");
       const row = el("fieldset", { class: "control-group" }, el("legend", { text: "Visual cue" }),
-        grid(tokens.length > 0 && field("Word (estimated)", word),
+        grid(tokens.length > 0 && field(timing ? "Word (timed)" : "Word (estimated)", word),
         field("Start (s)", start), field("End (s)", end)),
         grid(field("Gaze", gaze), field("Gesture", gesture), field("Facial expression", expression)),
         button("Remove cue", () => { rows.splice(rows.indexOf(read), 1); row.remove(); changed(); }, "quiet"));
@@ -101,7 +101,7 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
       prompts && field("Neutral camera prompt", neutral),
       prompts && el("p", { class: "note", text: "Ask the presenter to look at the camera without asking them to speak. Preview pauses, the first words and any camera movement." }),
       el("p", { class: "note", text: prompts ?
-        "Visual prompts use seconds from the start of this " + (group ? "line" : "recorded range") + ". Word estimates divide the duration evenly." :
+        "Visual prompts use seconds from the start of this " + (group ? "line" : "recorded range") + (timing ? ". Words use saved timestamps." : ". Word estimates divide the duration evenly.") :
         "Choose an avatar recipe with a prompt to direct gaze, gestures and facial expressions." }),
       list, message, prompts && el("div", { class: "row" },
         button(playhead ? "Add cue at playhead" : "Add visual cue", () => insert("")),
@@ -111,26 +111,91 @@ export function performanceEditor(overgo, { grid, pick, button, supported }) {
   };
 }
 
-// Suggestions are a read-only view over gaps. Selecting one only moves the
-// handles. The same range editor saves manual and suggested intervals.
+// Match a unique passage, preserving punctuation and case from the paste.
+// Never interpolate timestamps for inserted words or guess between repeats.
+function alignedWords(words, text) {
+  if (!text.trim()) return words;
+  const tokens = text.trim().split(/\s+/);
+  const key = t => t.toLowerCase().replace(/^[\p{P}]+|[\p{P}]+$/gu, "") || t;
+  const line = " " + words.map(w => key(w.text)).join(" ") + " ";
+  const phrase = " " + tokens.map(key).join(" ") + " ";
+  const at = line.indexOf(phrase);
+  if (at < 0) return "No match in the saved words. Paste a passage as spoken.";
+  if (line.indexOf(phrase, at + 1) >= 0) return "This passage occurs more than once. Include more words.";
+  const start = line.slice(0, at).split(" ").length - 1;
+  return tokens.map((text, i) => ({ ...words[start + i], text }));
+}
+
+// Each reading has its own anonymous voices. A saved interval interrupts
+// the proposed turn even if the same person speaks on both sides of it.
+function timedRanges(words, saved) {
+  const ranges = [];
+  let i = 0;
+  for (const { label, ...word } of words) {
+    while (saved[i]?.to <= word.from) i++;
+    if (saved[i]?.from < word.to) continue;
+    let turn = ranges.at(-1);
+    if (turn?.label !== label || turn.to < saved[i - 1]?.to) {
+      turn = { label, from: word.from, words: [] };
+      ranges.push(turn);
+    }
+    turn.to = word.to;
+    turn.words.push(word);
+  }
+  return ranges;
+}
+
 export function speakerTurns(overgo, { button, pick, grid, source, formats, uploadRecording, act, edit, studioPages },
-  { id, production, track, select, seconds, current, selection }) {
+  { id, production, track, select, seconds, current, selection, pause }) {
   const { el, field, controlInput, api } = overgo;
   const suggestions = el("div", { "aria-label": "Turn suggestions", role: "status" });
-  const suggest = button("Suggest turns", async () => {
+  const interval = t => t.label + " · " + seconds(t.from) + " – " + seconds(t.to);
+  function review({ words, terms, evidence }, revision) {
+    const paste = controlInput({ label: "Align pasted text", type: "prose", rows: 2, placeholder: "Optional passage from this recording" });
+    const preview = el("div"), saved = production.ranges || [];
+    const locked = Object.values(production.locks || {}).some(Boolean);
+    let ranges;
+    const save = button("Save timed ranges", () => {
+      pause();
+      return act(signal => api.post("/bookstudio/edit", { film: id, revision, at: ["production", "ranges"],
+        was: production.ranges ?? null, to: [...saved, ...ranges.map(({ label, ...range }) => range)] }, { signal }));
+    });
+    paste.oninput = paste.onchange = () => {
+      const aligned = alignedWords(words, paste.value);
+      ranges = typeof aligned === "string" ? [] : timedRanges(aligned, saved);
+      save.disabled = locked || !ranges.length;
+      if (!ranges.length) {
+        preview.textContent = typeof aligned === "string" ? aligned : "These words already fall in saved ranges.";
+        return;
+      }
+      function row(r) {
+        const times = studioPages(overgo, button, r.words, 12, group => el("div", {}, ...group.map(w =>
+          button(w.text + " · " + seconds(w.from) + " – " + seconds(w.to), () => select(w.from, w.to, [w])))));
+        return el("div", { class: "row" }, button(interval(r), () => select(r.from, r.to, r.words)),
+          el("span", { text: r.words.map(w => w.text).join(" ") }), overgo.fold("Word times", false, times));
+      }
+      preview.replaceChildren(studioPages(overgo, button, ranges, 12, page => el("div", {}, ...page.map(row))));
+    };
+    paste.oninput();
+    return el("div", {}, el("p", { class: "note", text: [terms, evidence].filter(Boolean).join(" ") }),
+      field("Align pasted text", paste), preview,
+      el("p", { class: "note", text: locked ? "Unlock the timeline tracks to save ranges." :
+        "Save all unassigned words as holds, or select a range to correct it and assign a presenter with Save range." }), save);
+  }
+  const suggest = button("Analyze recording", async () => {
     suggest.disabled = true;
     try {
-      const { revision, turns } = await api.get("/bookstudio/film?turns=true&film=" + encodeURIComponent(id), { signal: overgo.signal });
+      const { revision, turns, readings } = await api.get("/bookstudio/film?turns=true&film=" + encodeURIComponent(id), { signal: overgo.signal });
       if (!current(revision)) {
         suggestions.textContent = "The recording has changed. Refresh the project first.";
         return;
       }
-      if (!turns?.length) {
-        suggestions.textContent = "No saved detections in unassigned intervals. Choose a range and cast it manually.";
-        return;
-      }
-      suggestions.replaceChildren(studioPages(overgo, button, turns, 12, page => el("div", { class: "row" },
-        ...page.map(t => button(t.label + " · " + seconds(t.from) + " – " + seconds(t.to), () => select(t.from, t.to))))));
+      suggestions.replaceChildren();
+      if (readings?.length) suggestions.append(studioPages(overgo, button, readings, 1, ([r]) => review(r, revision)));
+      else suggestions.append("No saved word timestamps for this recording. Set ranges and captions manually.");
+      if (turns?.length) suggestions.append(studioPages(overgo, button, turns, 12, page => el("div", { class: "row" },
+        ...page.map(t => button(interval(t), () => select(t.from, t.to))))));
+      else if (!readings?.length) suggestions.append(" No saved detections in unassigned intervals.");
     } catch (err) {
       suggestions.textContent = overgo.friendlyError(err);
     } finally {
@@ -138,7 +203,7 @@ export function speakerTurns(overgo, { button, pick, grid, source, formats, uplo
     }
   });
   const host = el("div", {}, el("div", { class: "row" }, suggest, el("span", { class: "note",
-    text: "Check saved speech analysis. Voice numbers apply only within each analysis. Choose a turn, then assign its speakers." })), suggestions);
+    text: "Review saved speech analysis. Voice numbers apply only within each result. Choose a turn to audition it." })), suggestions);
   const cast = production.presenters || [];
   if (!cast.length) return host;
   const guides = production.guides || [];

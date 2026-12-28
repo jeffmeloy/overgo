@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +18,17 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
+
+func recordingArchive(t *testing.T, h *Handler, film string) func(string) []byte {
+	t.Helper()
+	download := serveTestRequest(h, http.MethodGet, "/bookstudio/file?film="+film+"&part=export", "")
+	requireStatus(t, download, http.StatusOK)
+	archive := testcheck.Must(zip.NewReader(bytes.NewReader(download.Body.Bytes()), int64(download.Body.Len())))(t)
+	return func(name string) []byte {
+		t.Helper()
+		return testcheck.Must(fs.ReadFile(archive, name))(t)
+	}
+}
 
 // The presenter follows a selection in the second file, after more silence
 // than a voice reference can contain. Only the complete original mix is heard.
@@ -159,14 +170,7 @@ func TestWebUIBrowserBookStudioRecordedPerformance(t *testing.T) {
 	if len(reopened.Recorded) != 1 || reopened.Recorded[0].Clip != output || reopened.Recorded[0].Raw != output || reopened.Soundtrack.Rate != rate || reopened.Soundtrack.Samples != start+len(sound.Samples) || len(ws.inputs) != 1 {
 		t.Fatal("reopen changed the selected take, clock or model requests")
 	}
-	download := serveTestRequest(h, http.MethodGet, "/bookstudio/file?film=crossing&part=export", "")
-	requireStatus(t, download, http.StatusOK)
-	archive := testcheck.Must(zip.NewReader(bytes.NewReader(download.Body.Bytes()), int64(download.Body.Len())))(t)
-	read := func(name string) []byte {
-		file := testcheck.Must(archive.Open(name))(t)
-		defer file.Close()
-		return testcheck.Must(io.ReadAll(file))(t)
-	}
+	read := recordingArchive(t, h, "crossing")
 	xml := string(read("timeline.xml"))
 	_, audio, _ := strings.Cut(xml, "<audio>")
 	if !bytes.Equal(read("recordings/mix-1.wav"), quiet) || !bytes.Equal(read("recordings/mix-2.wav"), wav) || strings.Contains(audio, ".mp4") || strings.Count(audio, "<clipitem") != 2 || !strings.Contains(string(read("subtitles.srt")), "00:00:28,000 --> 00:00:30,250\nA crossing.") {

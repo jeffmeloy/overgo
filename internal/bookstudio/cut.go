@@ -352,7 +352,7 @@ func (f *Film) cutting(missing bool) ([]Step, error) {
 		}
 		fmt.Fprintf(&list, "file '%s'\n", name)
 	}
-	name, err := movieKey(list.String(), subtitles(cues(parts)))
+	name, err := movieKey(list.String(), subtitles(cues(parts)), movieMarkers(parts))
 	if err != nil || f.Cut != nil && f.Cut.Asked == name {
 		return nil, err
 	}
@@ -375,8 +375,18 @@ func movieTarget() string {
 
 // The automatic cut and an explicit final export share the same identity
 // when they play the same chapters, mix and captions.
-func movieKey(list, words string) (string, error) {
-	return digest(list, filmMeter, movieTarget(), mixRate, words)
+func movieMarkers(parts []part) []AudioChapter {
+	var markers []AudioChapter
+	at := 0
+	for _, p := range parts {
+		markers = append(markers, AudioChapter{at, p.marker})
+		at += p.frames() * frameSamples()
+	}
+	return markers
+}
+
+func movieKey(list, words string, markers []AudioChapter) (string, error) {
+	return digest(list, filmMeter, movieTarget(), mixRate, words, markers)
 }
 
 // A single dynamic pass changes the relative gain around a line and can
@@ -470,7 +480,7 @@ func (st *Studio) cut(ctx context.Context, film *Film, parts []part) (Cut, error
 	if len(shown) > 0 {
 		args, streams = append(args, "-i", unfinishedWords), append(streams, "-map", "1:s", "-c:s", "mov_text")
 	}
-	if _, err := ffmpeg(ctx, home, append(append(args, streams...), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movie_timescale", strconv.Itoa(mixRate*now.FramesPerSecond.count()), "-movflags", "+faststart", unfinished)...); err != nil {
+	if err := writeMovie(ctx, home, args, streams, movieMarkers(parts), frames*frameSamples(), mixRate, unfinished); err != nil {
 		return cut, err
 	}
 	if err := errors.Join(fsatomic.Replace(filepath.Join(home, unfinished), filepath.Join(home, cut.Film)),
@@ -551,4 +561,34 @@ func levelFilter(loudness float64) string {
 	// take starts five milliseconds late and loses the same time at its end.
 	peak := math.Pow(10, limitsNow().LoudestPeak.Value/20)
 	return fmt.Sprintf(",volume=%.2fdB,alimiter=limit=%.3f:level=false:latency=true", limitsNow().Loudness.Value-loudness, peak)
+}
+
+// Pipe chapter metadata as a separate input after the pictures, sound
+// and optional subtitles. Keep their stream indices and clocks intact.
+func writeMovie(ctx context.Context, home string, args, streams []string, markers []AudioChapter, samples, rate int, output string) error {
+	var meta strings.Builder
+	if len(markers) > 0 {
+		meta.WriteString(";FFMETADATA1\n")
+		escape := strings.NewReplacer("\\", "\\\\", "=", "\\=", ";", "\\;", "#", "\\#", "\r", " ", "\n", " ")
+		for i, c := range markers {
+			end := samples
+			if i+1 < len(markers) {
+				end = markers[i+1].At
+			}
+			if c.At < 0 || c.At >= end || end > samples {
+				return errors.New("chapter falls outside the output clock")
+			}
+			fmt.Fprintf(&meta, "[CHAPTER]\nTIMEBASE=1/%d\nSTART=%d\nEND=%d\ntitle=%s\n", rate, c.At, end, escape.Replace(c.Title))
+		}
+		inputs := 0
+		for _, arg := range args {
+			if arg == "-i" {
+				inputs++
+			}
+		}
+		args = append(args, "-f", "ffmetadata", "-i", "pipe:0", "-map_chapters", strconv.Itoa(inputs))
+	}
+	args = append(args, streams...)
+	_, err := ffmpegInput(ctx, home, strings.NewReader(meta.String()), append(args, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movie_timescale", strconv.Itoa(rate*limitsNow().FramesPerSecond.count()), "-movflags", "+faststart", output)...)
+	return err
 }

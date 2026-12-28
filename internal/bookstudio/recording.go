@@ -45,6 +45,13 @@ type AudioRange struct {
 	Speaker     string      `json:"speaker,omitzero" says:"Presenter ID, empty for a hold."`
 	Overlap     string      `json:"overlap,omitzero" says:"A second presenter speaking simultaneously, with a separate guide."`
 	Text        string      `json:"text,omitzero"`
+	Words       []WordCue   `json:"words,omitzero" says:"Word subtitles on the original recording clock, instead of one caption for the whole range."`
+}
+
+type WordCue struct {
+	From int    `json:"from"`
+	To   int    `json:"to"`
+	Text string `json:"text"`
 }
 
 type AudioChapter struct {
@@ -97,6 +104,12 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 		return nil
 	}
 	if f.Soundtrack == nil || p.Recording != before.Recording || !reflect.DeepEqual(p.Sources, before.Sources) {
+		// Titles can change without moving a word. A replacement or
+		// reorder can have exactly the same duration as the old mix.
+		if before.Recording.Valid() && slices.ContainsFunc(p.Ranges, func(r AudioRange) bool { return len(r.Words) > 0 }) &&
+			(p.Recording != before.Recording || !slices.EqualFunc(p.Sources, before.Sources, func(a, b AudioSource) bool { return slices.Equal(a.Parts, b.Parts) })) {
+			return errors.New("remove timed ranges before replacing the recording")
+		}
 		sources := p.Sources
 		if len(sources) == 0 {
 			sources = []AudioSource{{Title: "Recording", Parts: []artifact.ID{p.Recording}}}
@@ -190,6 +203,13 @@ func (st *Studio) checkRecording(ctx context.Context, f *Film, before Production
 	for _, r := range p.Ranges {
 		if r.From < end || r.From >= r.To || r.To > track.Samples {
 			return fmt.Errorf("choose non-overlapping ranges within the recording's %d samples", track.Samples)
+		}
+		last := r.From
+		for _, w := range r.Words {
+			if r.Text != "" || w.From < last || w.From >= w.To || w.To > r.To || len(strings.Fields(w.Text)) != 1 || w.Text != strings.TrimSpace(w.Text) {
+				return errors.New("use one word per ordered, non-overlapping subtitle inside the range or one range transcript")
+			}
+			last = w.To
 		}
 		if r.Speaker != "" && p.presenter(r.Speaker) == nil {
 			return fmt.Errorf("choose a saved presenter for speaker %q", r.Speaker)

@@ -613,19 +613,6 @@
           "depends_on": [
             "acestep-serving-and-fantasi/mediacapability-and-http"
           ]
-        },
-        {
-          "id": "fields",
-          "title": "Test whether enum and boolean token probabilities predict correct fields.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestFieldProbabilityAgainstPermutation$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Freeze model, quantization, schema and held-out groups. Compare value-token probabilities against within-field permutations with exact paired evidence and calibration by observed accuracy. Account for multi-token values, constrained choices and missing data. Expose a field statistic only after a win. Reserve confidence language for measured calibration."
         }
       ]
     },

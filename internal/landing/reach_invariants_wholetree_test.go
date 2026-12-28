@@ -122,24 +122,8 @@ func TestReachInvariants(t *testing.T) {
 		}
 		pkg := "overgo/cmd/" + filepath.Base(filepath.Dir(path))
 		f := testcheck.Must((treeAt{root: filepath.Dir(path)}).syntax(filepath.Base(path)))(t)
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || !strings.HasPrefix(fn.Name.Name, "Test") || archives[pkg+" "+fn.Name.Name] || pkg == "overgo/cmd/evaluate" && fn.Name.Name == "TestStillServerSupport" {
-				continue
-			}
-			var replay, experiment, packed bool
-			for node := range ast.Preorder(fn) {
-				switch n := node.(type) {
-				case *ast.Ident:
-					replay = replay || n.Name == "replayRoots"
-					experiment = experiment || n.Name == "RoleExperiments"
-				case *ast.BasicLit:
-					packed = packed || n.Value == `"packed-http"` || n.Value == `"packed-server"`
-				}
-			}
-			if replay || experiment && packed {
-				t.Errorf("%s %s has no matching live draw", pkg, fn.Name)
-			}
+		for _, finding := range missingDraws(pkg, f, archives) {
+			t.Error(finding)
 		}
 	}
 	// The lanes as a landing finds them in this checkout: the cuda lane reads its packages from the tree, so the table
@@ -237,10 +221,11 @@ func TestReachInvariants(t *testing.T) {
 			t.Errorf("an edit to %s reaches no cycle lane %s, so the cycle never runs what the gate gave up: %s", row.path, row.cycle, row.reason)
 		}
 		for _, candidate := range everyLane {
+			entered := reaches(candidate, []string{row.path})
 			switch {
-			case reaches(candidate, []string{row.path}).by == "":
+			case entered.by == "":
 			case slices.Contains(row.mustNotReach, candidate.name):
-				t.Errorf("an edit to %s reaches lane %s: %s", row.path, candidate.name, row.reason)
+				t.Error(reachFailure(entered, candidate.name, row.reason))
 			case row.production:
 				production, listed := productions[candidate.name]
 				if !listed {
@@ -248,7 +233,7 @@ func TestReachInvariants(t *testing.T) {
 					productions[candidate.name] = production
 				}
 				if !production.Files[row.path] {
-					t.Errorf("an edit to %s reaches lane %s only through a test import; move the fixture that needs it out of the lane or import the smaller owner it uses", row.path, candidate.name)
+					t.Error(reachFailure(entered, candidate.name, "test import only, move the fixture out of the lane or import the smaller owner it uses"))
 				}
 			}
 		}

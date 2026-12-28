@@ -75,15 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "reach",
-          "title": "Identify the missing live draw pairing and the entering package in reach failures.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestReachFailureNamesTheRepair$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Name stillDraws in internal/landing/executed_reach.go and the replay missing its pair. Show the entering package on a reach violation."
-        },
-        {
           "id": "rerun",
           "title": "Report tests passing after failure on an identical tree and base.",
           "verify": "go test -count=1 ./internal/landing -run '^TestSameTreeRecoveryNamesFailedTest$'",

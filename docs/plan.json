@@ -443,7 +443,7 @@
     },
     {
       "id": "muse-glimmer",
-      "title": "Serve Muse Glimmer 1.5 30B from the largest standard GGUF under 24 GB.",
+      "title": "Serve Muse Glimmer 1.5 30B from the largest standard GGUF under 24 GB. Use the published Glimmer Forge RTX 3090 speeds as thresholds for Q6_K. Record matched workloads, device and weight differences, failures and each five-run median in the scorecard. Require separate output parity.",
       "steps": [
         {
           "id": "weights",
@@ -463,7 +463,7 @@
           "files": [
             "internal/parity"
           ],
-          "rationale": "Run capture-command on the Q6_K file. Prompts: one per template channel (plain, reasoning, tool call), prose and code prompts to draft, the images after-wins/muse-glimmer-vision names, one longer than a prefill chunk plus the sliding window plus two cell pages so the ring wraps. Stages: token ids, rendering, the taps the drafter's target-layer key names, the greedy continuation with its logits, image embeddings, a drafted decode with acceptance counts per draft prompt. Index committed, blobs in data root.",
+          "rationale": "Capture Q6_K with llama.cpp b13584 for plain, reasoning, tools, draft prose/code, the planned vision images and a prompt exceeding chunk + window + two pages. Save rendering, ids, drafter taps, greedy tokens/logits, image embeddings and drafted acceptance per prompt. Commit index, keep blobs in data root. Freeze performance workloads separately from parity using Glimmer Forge v0.2.5 P1, RTX 3090 24 GB at 262.5 W, Windows 11, README tables 1–3 at ApatheticMioz/glimmer-forge 3349606.",
           "depends_on": [
             "muse-glimmer/weights"
           ]
@@ -493,7 +493,7 @@
             "internal/hfconvert",
             "fixtures/pre_tokenizer"
           ],
-          "rationale": "Add the inkling2 row to preTokenizers (vocab.go:405) with ignoreMerges, as the reference does; BOS from the file's key. Cut its fixture from the publisher's tokenizer file at a recorded revision by the script the fixture test names, absent here, so rewritten; hfconvert's name table takes the rule. Rename that test TestPreTokenizerFixturesByRule, a subtest per rule. Add the reasoning markers to chatReasoningMarkers (chat_parse.go:135) and the tool-call form to parseChatToolOutput, cases from the record.",
+          "rationale": "Q6_K and its drafter declare llama4, BOS 200000 enabled. Verify both against b13584. Add inkling2 separately with ignoreMerges and BOS from metadata. Register in preTokenizers and hfconvert. Rebuild the missing fixture script against the pinned publisher tokenizer, one TestPreTokenizerFixturesByRule subtest per rule. Use captured channel markers and calls in chatReasoningMarkers and parseChatToolOutput.",
           "depends_on": [
             "muse-glimmer/reference-capture"
           ]
@@ -530,7 +530,7 @@
             "internal/evaluation",
             "internal/dataset"
           ],
-          "rationale": "Add the sixth geometry, two KV heads of 128 under 32 queries, in builder_cell and block_cells. Decide numerical parity with the hermetic cell suite. Prove int8 admission and ring wrap on the model. On frozen passages repeat F32 and report per-kind and per-layer attention differences, every changed token and reference lead, cache bytes per token and speed at the window and full context.",
+          "rationale": "Add 2 KV heads of 128 under 32 queries in builder_cell and block_cells. Check hermetic parity, int8 admission and wrap on 39 sliding layers with 13 global. Replay F32 on frozen passages. Report layer/kind errors, changed tokens and leads, cache bytes/token and window/full speed. Forge P1 offline 52-layer ceilings in ms for M=1/4/8/16/32/64/128/512/1024 are 18.40/18.29/18.66/20.88/23.58/30.15/48.09/160.53/314.61 (93e73f6 update).",
           "depends_on": [
             "muse-glimmer/parity"
           ]
@@ -545,7 +545,7 @@
             "internal/modelrecipe",
             "internal/inference"
           ],
-          "rationale": "Serve through the OpenAI and Anthropic routes with the publisher's sampling defaults (temperature 1.0, top_p 0.95, top_k 64). Reasoning effort is a number the template writes into the system prompt, not a token limit: pass it as the template expects and record it in each run record. Check channel and tool-call parsing on the record's fixed token streams as cases of TestChatReasoningDeclaredChannels. On the model, pass a fixed seed and assert structure only: stream kinds, stop reason, a parsed tool call.",
+          "rationale": "Serve both APIs at temperature 1, top_p 0.95, top_k 64. Record numeric template effort separately from limits. Check captured channels/tools and seeded stream kinds, stop and call. Forge club-3090 floors in tok/s are 200.8 sampled narrative and 170.5 sampled code (Meta INT4), 181.8 greedy code (UD). Repo prefill 43.6K/179.6K at most 17.2/88.9 s. At 480K require repeat TTFT ≤53.3 ms and cold/warm ≥81/89.8 tok/s. At 900K require ≥57.7/53.3 tok/s.",
           "depends_on": [
             "muse-glimmer/cells"
           ]
@@ -646,8 +646,8 @@
         },
         {
           "id": "dflash2",
-          "title": "Draft Muse Glimmer with its DFlash-2 drafter as a draft source.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$'",
+          "title": "Draft Muse Glimmer with DFlash-2 and check the published RTX 3090 thresholds from Glimmer Forge v0.2.5 P1 (README tables 1–3 at 3349606) against the scorecard.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
           "requires_win": true,
           "files": [
             "internal/inference",
@@ -655,7 +655,7 @@
             "internal/modelintake",
             "cmd/benchmark"
           ],
-          "rationale": "The dflash profile reads block size and target layers but has no DFlash-2 convolution or selector tensors and no session (runner.go:484). Add them as a draft source bound to its trunk as a draft candidate; read goinfer's blockdraft/dflash2.go, copy none. Verify spans hold 8 (nextn_device_speculation.go:44); a block may be longer: from the record's drafted decodes verify at the length with the most accepted tokens per round cost. Lossless under greedy. Win: faster than plain in all five cmd/benchmark pairs.",
+          "rationale": "Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.",
           "depends_on": [
             "muse-glimmer/cells"
           ]

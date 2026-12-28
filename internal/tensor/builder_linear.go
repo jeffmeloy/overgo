@@ -64,10 +64,11 @@ func (b *Builder) MulMat(left, right *Tensor) *Tensor {
 	return b.MulMatWithCompute(left, right, b.mulMatCompute)
 }
 
-// SetBF16ProjectionInputs selects the matrices that consume BF16-rounded
-// rows, even when the host materializes their weights in F32. The caller
-// keeps the name set immutable for the life of this graph.
-func (b *Builder) SetBF16ProjectionInputs(names map[string]bool) {
+// SetHostProjectionArithmetic follows the host BF16 graph. It accumulates
+// normalization squares in double and rounds inputs of the named matrices
+// even when the host materializes their weights in F32. Resident BF16
+// decode uses paired dot products. Keep names immutable for this graph.
+func (b *Builder) SetHostProjectionArithmetic(names map[string]bool) {
 	b.bf16Projections = names
 	b.bf16Inputs = make(map[*Tensor]*Tensor)
 }
@@ -167,10 +168,12 @@ func (b *Builder) projection(left, right *Tensor, compute MulMatCompute, half bo
 		outputType = dtype.F16
 	}
 	var attributes Attributes
-	if compute != MulMatComputeExact {
+	paired := left.Type == dtype.BF16 && b.bf16Projections[left.Name] && right.Op == OpBF16Round && left.Shape.Dims[0]%64 == 0
+	if compute != MulMatComputeExact || paired {
 		attributes = MulMatAttributes{
-			Compute: compute,
-			StageQ8: half || compute == MulMatComputeNativeTensorCore && left.Type == dtype.Q8_0 && b.groupedQ8Columns != 0 && right.Shape.Dims[1] == b.groupedQ8Columns,
+			PairedBF16: paired,
+			Compute:    compute,
+			StageQ8:    half || compute == MulMatComputeNativeTensorCore && left.Type == dtype.Q8_0 && b.groupedQ8Columns != 0 && right.Shape.Dims[1] == b.groupedQ8Columns,
 		}
 	}
 	return b.add("", outputType, shape, OpMulMat, []*Tensor{left, right}, attributes)

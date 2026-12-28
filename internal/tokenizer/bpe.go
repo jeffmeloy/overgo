@@ -563,7 +563,14 @@ func preTokenizeQwen35(text string) []string {
 	return output
 }
 
-func preTokenizeGPT4O(text string) []string {
+func preTokenizeGPT4O(text string) []string { return splitMarkedWords(text, false) }
+
+// llama.cpp c7a2009584dc, llama-vocab.cpp: pixtral and tekken use the
+// same split, one digit at a time, no suffix contractions, and ASCII
+// case classes after the Unicode letter/mark test.
+func preTokenizeTekken(text string) []string { return splitMarkedWords(text, true) }
+
+func splitMarkedWords(text string, tekken bool) []string {
 	values := []rune(text)
 	output := make([]string, 0, len(values)/3+1)
 	for position := 0; position < len(values); {
@@ -575,19 +582,26 @@ func preTokenizeGPT4O(text string) []string {
 			letterStart++
 		}
 		if letterStart < len(values) && isLetterOrMark(values[letterStart]) {
-			position = letterStart + 1
-			for position < len(values) && isLetterOrMark(values[position]) {
-				position++
-			}
-			if count := contractionLength(values[position:], true); count > 0 {
-				position += count
+			position = letterStart
+			if tekken {
+				for position < len(values) && isLetterOrMark(values[position]) && !(values[position] >= 'a' && values[position] <= 'z') {
+					position++
+				}
+				for position < len(values) && isLetterOrMark(values[position]) && !(values[position] >= 'A' && values[position] <= 'Z') {
+					position++
+				}
+			} else {
+				for position < len(values) && isLetterOrMark(values[position]) {
+					position++
+				}
+				position += contractionLength(values[position:], true)
 			}
 			output = append(output, string(values[start:position]))
 			continue
 		}
 		if unicode.IsNumber(values[position]) {
 			position++
-			for position < len(values) && position-start < 3 && unicode.IsNumber(values[position]) {
+			for position < len(values) && !tekken && position-start < 3 && unicode.IsNumber(values[position]) {
 				position++
 			}
 			output = append(output, string(values[start:position]))
@@ -602,7 +616,7 @@ func preTokenizeGPT4O(text string) []string {
 			for position < len(values) && isQwen35NonWord(values[position]) {
 				position++
 			}
-			for position < len(values) && (values[position] == '\r' || values[position] == '\n') {
+			for position < len(values) && (values[position] == '\r' || values[position] == '\n' || tekken && values[position] == '/') {
 				position++
 			}
 			output = append(output, string(values[start:position]))

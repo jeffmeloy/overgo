@@ -395,7 +395,8 @@ func broadcastIndex(index uint64, outputShape, inputShape tensor.Shape) uint64 {
 	return result
 }
 
-func rmsNorm(shape tensor.Shape, input Value, epsilon float32) (Value, error) {
+func rmsNorm(shape tensor.Shape, input Value, attrs tensor.RMSNormAttributes) (Value, error) {
+	epsilon := attrs.Epsilon
 	width := int(shape.Dims[0])
 	if width == 0 || len(input.Data)%width != 0 {
 		return Value{}, errors.New("invalid RMSNorm row width")
@@ -404,9 +405,17 @@ func rmsNorm(shape tensor.Shape, input Value, epsilon float32) (Value, error) {
 	for row := 0; row < len(input.Data); row += width {
 		var sumSquares float64
 		for _, value := range input.Data[row : row+width] {
-			sumSquares += float64(value) * float64(value)
+			if attrs.DoubleSum {
+				sumSquares += float64(value * value)
+			} else {
+				sumSquares += float64(value) * float64(value)
+			}
 		}
-		inverse := float32(1 / math.Sqrt(sumSquares/float64(width)+float64(epsilon)))
+		mean := sumSquares / float64(width)
+		inverse := float32(1 / math.Sqrt(mean+float64(epsilon)))
+		if attrs.DoubleSum {
+			inverse = 1 / float32(math.Sqrt(float64(float32(mean)+epsilon)))
+		}
 		for column, value := range input.Data[row : row+width] {
 			output[row+column] = value * inverse
 		}

@@ -86,7 +86,7 @@ func TestReferenceRecordsCompareByStage(t *testing.T) {
 		{Name: "embed", Bound: exact}, {Name: "hidden", Bound: measured}, {Name: "output", Bound: counted},
 	}
 	ref := writeRecord(t, t.TempDir(), model, "pinned", stages, []float32{0, 1, 1, 2, 2, 2}, nil)
-	if got, want := testcheck.Must(counted.limit())(t), testcheck.MixedRoundingBound(2, 0, 1); got != want {
+	if got, want := testcheck.Must(counted.Limit())(t), testcheck.MixedRoundingBound(2, 0, 1); got != want {
 		t.Fatalf("rounding bound %g, want %g", got, want)
 	}
 	oneStep := math.Nextafter32(1, 2)

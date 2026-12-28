@@ -189,6 +189,7 @@ const (
 	kernelMulMatBf16ArgmaxPartialsF32
 	kernelMulMatBf16F32
 	kernelMulMatBf16GateF32
+	kernelMulMatBf16PairF32
 	kernelMulMatF16F32
 	kernelMulMatF32
 	kernelMulMatFp8F32
@@ -246,6 +247,7 @@ const (
 	kernelReluSquaredF32
 	kernelRepeatHeadsF32
 	kernelRmsNormBackwardF32
+	kernelRmsNormDoubleSumF32
 	kernelRmsNormF32
 	kernelRmsNormInputBackwardF32
 	kernelRmsNormMeanAffineBf16RoundF32
@@ -726,6 +728,7 @@ var kernelFunctionNames = [...]string{
 	"mul_mat_bf16_argmax_partials_f32",
 	"mul_mat_bf16_f32",
 	"mul_mat_bf16_gate_f32",
+	"mul_mat_bf16_pair_f32",
 	"mul_mat_f16_f32",
 	"mul_mat_f32",
 	"mul_mat_fp8_f32",
@@ -783,6 +786,7 @@ var kernelFunctionNames = [...]string{
 	"relu_squared_f32",
 	"repeat_heads_f32",
 	"rms_norm_backward_f32",
+	"rms_norm_double_sum_f32",
 	"rms_norm_f32",
 	"rms_norm_input_backward_f32",
 	"rms_norm_mean_affine_bf16_round_f32",
@@ -1264,6 +1268,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	7,
 	6,
 	6,
+	6,
 	7,
 	6,
 	6,
@@ -1319,6 +1324,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	3,
 	6,
 	8,
+	5,
 	5,
 	7,
 	9,
@@ -1801,6 +1807,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
+	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 4, 4, 4},
@@ -1856,6 +1863,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 4},
 	{8, 8, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4},
+	{8, 8, 4, 4, 4},
 	{8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4},
@@ -2157,6 +2165,8 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
+	0,
 	0,
 	0,
 	0,

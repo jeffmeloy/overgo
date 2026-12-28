@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 88,
+  "abiVersion": 89,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -120,7 +120,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_norms.cuh",
-          "sha256": "2d52c7dd4319400f588a9de6ef08e1d35610b248f86bebdf855058a34ec189cc"
+          "sha256": "f05eda3668c44f7909a06bfb0fa910729034e7c38fa4fe9d8c3f9f902f309195"
         },
         {
           "path": "kernels/cuda/ops_f32_packed.cuh",
@@ -128,7 +128,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_quant.cuh",
-          "sha256": "e0c6f9661663ee42738fb64ca765e8322b3a8ab2c01a91f3889c2fe5ba10fdb1"
+          "sha256": "6f2c5e888a099cbced1f05454eafd1438fdcdcbc6fbbe39d3aa83177b4bd7f05"
         },
         {
           "path": "kernels/cuda/ops_f32_recurrent.cuh",
@@ -176,9 +176,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "395485d5d1e18e6b982a9ed71cc24cc3a80e798cdf30707ac735da204b0d9f6f",
+      "assetSha256": "cbca90bd26d829d471a378161ae41e990d8724892ebb800c616a470455507b12",
       "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
-      "sm80AssetSha256": "2b982349730323b2d8b5b36a32b085483da5e463885b8384b8863f92f087dfb3",
+      "sm80AssetSha256": "3a95745fee3f777ba2c7a93d343b1cf39ef33e461d6cc213f1b17c3c6985235a",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -362,6 +362,7 @@
         "mul_mat_bf16_argmax_partials_f32",
         "mul_mat_bf16_f32",
         "mul_mat_bf16_gate_f32",
+        "mul_mat_bf16_pair_f32",
         "mul_mat_f16_f32",
         "mul_mat_f32",
         "mul_mat_fp8_f32",
@@ -419,6 +420,7 @@
         "relu_squared_f32",
         "repeat_heads_f32",
         "rms_norm_backward_f32",
+        "rms_norm_double_sum_f32",
         "rms_norm_f32",
         "rms_norm_input_backward_f32",
         "rms_norm_mean_affine_bf16_round_f32",
@@ -531,6 +533,7 @@
         "moss_situ_halves_f32",
         "quantize_int8_convrot_norm_columns_f32",
         "rms_norm_backward_f32",
+        "rms_norm_double_sum_f32",
         "rms_norm_f32",
         "rms_norm_input_backward_f32",
         "rms_norm_mean_affine_bf16_round_f32",
@@ -1671,6 +1674,7 @@
             "l2_norm_f32",
             "layer_norm_f32",
             "mad_norm_f32",
+            "rms_norm_double_sum_f32",
             "rms_norm_f32",
             "rms_norm_mean_bf16_round_f32",
             "rms_norm_mean_f32"
@@ -1752,6 +1756,7 @@
             "mid_q8_product_f32",
             "moe_gather_rows_f16",
             "mul_mat_bf16_f32",
+            "mul_mat_bf16_pair_f32",
             "mul_mat_f16_f32",
             "mul_mat_f32",
             "mul_mat_iq1_m_f32",

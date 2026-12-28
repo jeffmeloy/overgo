@@ -678,11 +678,11 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 	}
 	nextCache := &KVCache{
 		controlSignature: r.control.Signature(),
-		Layers:           make([]LayerCache, len(r.weights.Layers)),
+		Layers:           make([]LayerCache, r.program.Model.LayerCount()),
 		Tokens:           pastTokens + uint32(len(tokenIDs)),
 		Position:         cachePosition,
 	}
-	if r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense {
+	if r.spec.Loop != nil || r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense {
 		return r.forwardDenseLayersPreloaded(
 			ctx, activation, embeddingSkip, perLayerInputs, positions, multiPositions,
 			deepstackBase, deepstackInputs, attentionBlockIDs,

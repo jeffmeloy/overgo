@@ -352,7 +352,8 @@ extern "C" __global__ void mul_mat_q8_0_input_gated_add_f32(
 
 // warp-per-row BF16 matvec: packed pair loads keep coalesced 128B segments;
 // fp32 input and accumulation. Decode-regime replacement for staged GEMMEx.
-extern "C" __global__ void mul_mat_bf16_f32(
+template<bool PAIRED>
+__device__ __forceinline__ void mul_mat_bf16_row(
         const unsigned int * left,
         const float * right,
         float * output,
@@ -375,14 +376,45 @@ extern "C" __global__ void mul_mat_bf16_f32(
         const unsigned int packed = weight_row[pair];
         const float low = __uint_as_float(packed << 16);
         const float high = __uint_as_float(packed & 0xffff0000U);
-        sum += low * input_row[2 * pair] + high * input_row[2 * pair + 1];
+        if (PAIRED) {
+            // VDPBF16PS adds the high product first, then the low product.
+            sum = __fmaf_rn(high, input_row[2 * pair + 1], sum);
+            sum = __fmaf_rn(low, input_row[2 * pair], sum);
+        } else {
+            sum += low * input_row[2 * pair] + high * input_row[2 * pair + 1];
+        }
     }
-    for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
+    // For pairs of BF16 operands the reference reduces two 16-lane
+    // vectors independently, then adds the two rounded partial sums.
+    for (unsigned int offset = CUDA_WARP_WIDTH / (PAIRED ? 4 : 2); offset > 0; offset /= 2) {
         sum += __shfl_down_sync(0xffffffff, sum, offset);
+    }
+    if (PAIRED) {
+        sum += __shfl_down_sync(0xffffffff, sum, CUDA_WARP_WIDTH / 2);
     }
     if (lane == 0) {
         output[right_row * left_rows + left_row] = sum;
     }
+}
+
+extern "C" __global__ void mul_mat_bf16_f32(
+        const unsigned int * left,
+        const float * right,
+        float * output,
+        unsigned int inner,
+        unsigned int left_rows,
+        unsigned int right_rows) {
+    mul_mat_bf16_row<false>(left, right, output, inner, left_rows, right_rows);
+}
+
+extern "C" __global__ void mul_mat_bf16_pair_f32(
+        const unsigned int * left,
+        const float * right,
+        float * output,
+        unsigned int inner,
+        unsigned int left_rows,
+        unsigned int right_rows) {
+    mul_mat_bf16_row<true>(left, right, output, inner, left_rows, right_rows);
 }
 
 // warp-per-row F16 matvec: packed pair loads keep coalesced 128B segments;

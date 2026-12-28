@@ -148,6 +148,8 @@ type RMSNormAttributes struct {
 	Native  bool
 	// NativeMean preserves the vectorized source reduction and rounded count ratio.
 	NativeMean bool
+	// DoubleSum accumulates F32 squares in F64 before the rounded square root and reciprocal.
+	DoubleSum bool
 }
 
 // NativeMathAttributes selects native F32 scalar arithmetic instead of fast approximations.
@@ -201,6 +203,8 @@ type MulMatAttributes struct {
 	Compute MulMatCompute
 	// StageQ8 keeps the activations of a grouped Q8 read in half precision.
 	StageQ8 bool
+	// PairedBF16 uses two 16-lane dot products for each 64-element group.
+	PairedBF16 bool
 }
 
 type GetRowsAttributes struct {

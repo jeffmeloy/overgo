@@ -53,7 +53,8 @@ type Roundings struct {
 	Magnitude float64 `json:"magnitude"`
 }
 
-func (b Bound) limit() (float64, error) {
+// Limit gives the absolute error allowed by this stage’s bound.
+func (b Bound) Limit() (float64, error) {
 	var limit float64
 	switch {
 	case b.Bits && b.CardHost == nil && b.Rounding == nil:
@@ -91,7 +92,7 @@ func readRecord(path, model string) (Record, error) {
 			return r, fmt.Errorf("%s: duplicate or invalid stage %q", path, s.Name)
 		}
 		seen[s.Name] = true
-		if _, err := s.Bound.limit(); err != nil {
+		if _, err := s.Bound.Limit(); err != nil {
 			return r, fmt.Errorf("%s: %s: %w", path, s.Name, err)
 		}
 	}
@@ -181,7 +182,7 @@ type StageComparison struct {
 
 // Add compares one pair of rows under the stage's reference bound.
 func (s *StageComparison) Add(want, got []float32) error {
-	limit, err := s.Bound.limit()
+	limit, err := s.Bound.Limit()
 	if err != nil {
 		return err
 	}

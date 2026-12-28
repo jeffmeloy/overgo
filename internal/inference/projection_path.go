@@ -313,7 +313,7 @@ func (r heldRunner) sequenceCacheBytes(tokens uint32) (uint64, error) {
 	if r.cellLayers != nil {
 		plan.cellCapacity = cellCapacity(capacity)
 	}
-	for layer := range r.weights.Layers {
+	for layer := range r.program.Model.LayerCount() {
 		// A layer over cells keeps its tokens in them, no cache value of its own.
 		if r.layerProgram(layer).Layer().SharedKV || r.holdsCells(layer) {
 			continue

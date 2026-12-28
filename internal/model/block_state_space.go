@@ -387,6 +387,7 @@ func buildCausalProjectionMixCached(
 	positions []uint32,
 	pastKey, pastValue *tensor.Tensor,
 	layerIndex uint32,
+	write tensor.CacheWriteMode,
 ) (DenseBlockResult, error) {
 	if builder == nil || normalized == nil {
 		return DenseBlockResult{}, errors.New("sparse grouped attention input is invalid")
@@ -431,9 +432,9 @@ func buildCausalProjectionMixCached(
 		if !validKey || !validValue || pastTokens != valueTokens {
 			return DenseBlockResult{}, errors.New("sparse grouped cache shape is invalid")
 		}
-		queryStart = pastTokens
-		cacheKey = builder.Concat(pastKey, key, keyAxis)
-		cacheValue = builder.Concat(pastValue, value, valueAxis)
+		queryStart = builder.CacheTokenOffset(pastTokens)
+		cacheKey = builder.WriteCache(pastKey, key, keyAxis, write)
+		cacheValue = builder.WriteCache(pastValue, value, valueAxis, write)
 	}
 	scale := spec.resolvedAttentionScale(uint64(spec.KeyLength))
 	attention := builder.AttentionWithOptions(query, cacheKey, cacheValue, causalAttention(scale, queryStart))

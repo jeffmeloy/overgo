@@ -426,6 +426,8 @@ var preTokenizers = map[string]preTokenizerPolicy{
 	"llama3":           {split: preTokenizeLlama3, addBOS: true, ignoreMerges: true},
 	"llama-v3":         {split: preTokenizeLlama3, addBOS: true, ignoreMerges: true},
 	"llama-bpe":        {split: preTokenizeLlama3, addBOS: true, ignoreMerges: true},
+	"pixtral":          {split: preTokenizeTekken, addBOS: true, ignoreMerges: true},
+	"tekken":           {split: preTokenizeTekken, addBOS: true, ignoreMerges: true},
 	"gpt-4o":           {split: preTokenizeGPT4O},
 	"llama4":           {split: preTokenizeGPT4O},
 	"kanana2":          {split: preTokenizeGPT4O},

@@ -320,15 +320,16 @@ func checkLoopGraph(t *testing.T, plan ModelPlan, weights Weights, count uint32)
 	bind := func(info gguf.TensorInfo) (*tensor.Tensor, error) {
 		return b.Input(info.Name, info.Type, tensor.MustShape(info.Extents()...)), b.Err()
 	}
-	g := &LoopContext{Count: count, Bind: bind}
-	layers := bindLoopLayers(t, weights, g)
+	g, layers, err := weights.BindLoop(bind)
+	testcheck.NoError(t, err)
+	plan = testcheck.Must(plan.WithLoopCount(count))(t)
 	spec := plan.Spec()
 	x := floatInput(b, "embedded", uint64(spec.EmbeddingLength), 2)
 	for i, layer := range spec.Loop.Schedule(count) {
-		program := testcheck.Must(plan.LayerProgram(layer))(t)
+		program := testcheck.Must(plan.LayerProgram(uint32(i)))(t)
 		c := CachedBlockContext{Builder: b, Input: x, Layer: layer, Recurrent: program.Layer().Recurrent, Loop: g, Positions: []uint32{0, 1}}
 		if c.Recurrent {
-			schema := testcheck.Must(plan.CacheSchema(layer, 2))(t).Primary
+			schema := testcheck.Must(plan.CacheSchema(uint32(i), 2))(t).Primary
 			if !tensor.HasDimensions(schema.Key.Value.Shape, 3, 11264) || !tensor.HasDimensions(schema.Value.Value.Shape, 64, 32, 96, 1) {
 				t.Fatalf("invalid convolution or delta product cache at layer %d", layer)
 			}

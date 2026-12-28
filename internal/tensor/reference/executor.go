@@ -182,7 +182,7 @@ func executeNode(node *tensor.Tensor, inputs []Value) (Value, error) {
 			return float32(math.Copysign(math.Sqrt(math.Max(math.Abs(float64(x)), minimum)), float64(x)))
 		}), nil
 	case tensor.OpRMSNorm:
-		return rmsNorm(node.Shape, inputs[0], node.Attrs.(tensor.RMSNormAttributes).Epsilon)
+		return rmsNorm(node.Shape, inputs[0], node.Attrs.(tensor.RMSNormAttributes))
 	case tensor.OpMADNorm:
 		return madNorm(node.Shape, inputs[0], node.Attrs.(tensor.MADNormAttributes).Epsilon)
 	case tensor.OpLayerNorm:

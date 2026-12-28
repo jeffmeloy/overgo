@@ -24,6 +24,36 @@ extern "C" __global__ void rms_norm_f32(
     }
 }
 
+// ggml-cpu accumulates rounded F32 squares in double. Keep the mean,
+// square root and reciprocal separately rounded before BF16 projections.
+extern "C" __global__ void rms_norm_double_sum_f32(
+        const float * input, float * output, unsigned int width, unsigned int rows, float epsilon) {
+    const unsigned int row = blockIdx.x;
+    if (row >= rows) {
+        return;
+    }
+    const unsigned int offset = row * width;
+    double sum = 0.0;
+    for (unsigned int i = threadIdx.x; i < width; i += blockDim.x) {
+        const float value = input[offset + i];
+        sum = __dadd_rn(sum, (double)__fmul_rn(value, value));
+    }
+    __shared__ double partial[256];
+    partial[threadIdx.x] = sum;
+    for (unsigned int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        __syncthreads();
+        if (threadIdx.x < stride) {
+            partial[threadIdx.x] = __dadd_rn(partial[threadIdx.x], partial[threadIdx.x + stride]);
+        }
+    }
+    __syncthreads();
+    const float mean = __double2float_rn(__ddiv_rn(partial[0], (double)width));
+    const float scale = __fdiv_rn(1.0f, __fsqrt_rn(__fadd_rn(mean, epsilon)));
+    for (unsigned int i = threadIdx.x; i < width; i += blockDim.x) {
+        output[offset + i] = __fmul_rn(input[offset + i], scale);
+    }
+}
+
 extern "C" __global__ void weighted_rms_norm_f32(
         const float * input,
         const float * weight,

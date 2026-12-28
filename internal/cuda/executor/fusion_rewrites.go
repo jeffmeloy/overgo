@@ -375,7 +375,7 @@ sums:
 				norm := context.consumers[part][0]
 				attr, ok := norm.Attrs.(tensor.RMSNormAttributes)
 				if _, skipped := c.skipped[norm]; !skipped && norm.Op == tensor.OpRMSNorm && ok && attr.Epsilon > 0 &&
-					!attr.Native && !attr.NativeMean && !attr.MMQ && c.fusions[norm] == nil {
+					!attr.Native && !attr.NativeMean && !attr.DoubleSum && !attr.MMQ && c.fusions[norm] == nil {
 					heads[i] = norm
 				}
 			}
@@ -407,7 +407,7 @@ func applyWeightedRMSRewrite(context *rewriteContext) {
 		if normalization.Op != tensor.OpRMSNorm || context.uses[normalization] != 1 {
 			continue
 		}
-		if attributes := normalization.Attrs.(tensor.RMSNormAttributes); attributes.Native || attributes.NativeMean {
+		if attributes := normalization.Attrs.(tensor.RMSNormAttributes); attributes.Native || attributes.NativeMean || attributes.DoubleSum {
 			continue
 		}
 		weightRows, compatible := rmsWeightRows(normalization, weight)

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
 
@@ -176,6 +178,10 @@ func (r heldRunner) logits(
 	outputInfo gguf.TensorInfo,
 	hidden []float32,
 ) ([]float32, error) {
+	if r.spec.Loop != nil && outputInfo.Type == dtype.BF16 {
+		hidden = slices.Clone(hidden)
+		dtype.RoundBF16Slice(hidden)
+	}
 	if !r.hasPreloadedWeights() {
 		logits, err := model.DotRows(
 			ctx,

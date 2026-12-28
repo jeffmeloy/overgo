@@ -210,7 +210,7 @@ func executeAttentionOperator(
 	case layerOperatorAttentionCausalProjection:
 		return buildCausalProjectionMixCached(
 			c.Builder, execution.current, options.Spec, options.Weights, c.Positions,
-			operands.caches[runtimeCachePrimaryKey], operands.caches[runtimeCachePrimaryValue], plan.Layer,
+			operands.caches[runtimeCachePrimaryKey], operands.caches[runtimeCachePrimaryValue], plan.Layer, c.CacheWrite,
 		)
 	case layerOperatorAttentionGatedProjection:
 		if c.QSA != nil {
@@ -594,7 +594,7 @@ func executeLayerInstruction(
 			return errors.New("compiled sentinel-cache positions are invalid")
 		}
 		key, value, err := buildSentinelCache(
-			c.Builder, execution.residual, operands.caches[runtimeCachePrimaryKey], operands.caches[runtimeCachePrimaryValue],
+			c.Builder, execution.residual, operands.caches[runtimeCachePrimaryKey], operands.caches[runtimeCachePrimaryValue], c.CacheWrite,
 		)
 		if err != nil {
 			return err
@@ -737,6 +737,7 @@ func executeLayerInstruction(
 func buildSentinelCache(
 	builder *tensor.Builder,
 	input, pastKey, pastValue *tensor.Tensor,
+	write tensor.CacheWriteMode,
 ) (*tensor.Tensor, *tensor.Tensor, error) {
 	if input == nil {
 		return nil, nil, errors.New("sentinel-cache input is invalid")
@@ -762,8 +763,8 @@ func buildSentinelCache(
 		if !validCache || !pastKey.Shape.Equal(pastValue.Shape) {
 			return nil, nil, errors.New("sentinel cache shape is invalid")
 		}
-		cacheKey = builder.Concat(pastKey, cacheKey, cacheAxis)
-		cacheValue = builder.Concat(pastValue, cacheValue, cacheAxis)
+		cacheKey = builder.WriteCache(pastKey, cacheKey, cacheAxis, write)
+		cacheValue = builder.WriteCache(pastValue, cacheValue, cacheAxis, write)
 	}
 	return cacheKey, cacheValue, builder.Err()
 }

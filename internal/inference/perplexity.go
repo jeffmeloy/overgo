@@ -307,6 +307,9 @@ func (r heldRunner) graphLogitsBatch(runtime *inferenceGraphRuntime, outputInfo 
 	if err != nil {
 		return reference.Value{}, err
 	}
+	if r.spec.Loop != nil && outputInfo.Type == gguf.DTypeBF16 {
+		input = runtime.builder.BF16Round(input)
+	}
 	output := runtime.builder.MulMat(table, input)
 	if r.weights.OutputBias != nil {
 		bias, biasErr := runtime.weight(*r.weights.OutputBias)

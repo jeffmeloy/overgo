@@ -22,6 +22,31 @@ func TestExecutorBF16MulMatMatchesReference(t *testing.T) {
 	storage := testcheck.Must(quant.Quantize(dtype.BF16, leftValue.Data))(t)
 	dequantized := testcheck.Must(quant.Dequantize(dtype.BF16, storage, uint64(len(leftValue.Data))))(t)
 	checkResidentMulMat(t, dtype.BF16, leftShape, storage, dequantized)
+	t.Run("paired", func(t *testing.T) {
+		// The first row cancels before the low product is added. The
+		// second cancels within one 16-lane vector before adding the other.
+		const n = 128
+		weights := make([]float32, 2*n)
+		weights[0], weights[64], weights[65] = 1, 1, 1
+		weights[n], weights[n+2], weights[n+32] = 1, 1, 1
+		x := make([]float32, n)
+		x[0], x[64], x[65] = 1<<25, 1, -(1 << 25)
+		x[2], x[32] = -(1 << 25), 1
+		b := tensor.NewBuilder()
+		b.SetHostProjectionArithmetic(map[string]bool{"paired": true})
+		w := b.Input("paired", dtype.BF16, tensor.MustShape(n, 2))
+		input := b.Input("input", dtype.F32, tensor.MustShape(n, 1))
+		product := b.MulMat(w, input)
+		norm := b.RMSNorm(input, 1e-6)
+		worker := newFixtureWorker(t)
+		ptr := copyFixtureDeviceBytes(t, worker, testcheck.Must(quant.Quantize(dtype.BF16, weights))(t))
+		cuda := newFixtureExecutorWithWorker(t, worker)
+		feeds := map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: x}}
+		got := testcheck.Must(cuda.executeWithDeviceFeeds(t.Context(), []*tensor.Tensor{product, norm}, feeds, map[*tensor.Tensor]driver.DevicePtr{w: ptr}))(t)
+		compare(t, got[product].Data, []float32{1, 1}, accuracyExact)
+		want := testcheck.Must(reference.Execute([]*tensor.Tensor{norm}, feeds))(t)
+		compare(t, got[norm].Data, want[norm].Data, accuracyExact)
+	})
 }
 
 func TestExecutorBF16GetRowsMatchesReference(t *testing.T) {

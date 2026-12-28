@@ -13,6 +13,8 @@ import (
 )
 
 type loopProgram struct {
+	count   uint32
+	order   []uint32
 	weights *loopWeights[gguf.TensorInfo]
 	bf16    map[string]bool
 }
@@ -51,14 +53,37 @@ type LoopContext struct {
 	one, alpha, state, loopInput, condition *tensor.Tensor
 }
 
+// BindLoop binds each physical layer once for a forward graph. Each visit
+// adds its own side inputs to a copy of the shared graph weights. The first
+// visit to the recurrent block binds the global projections through Bind.
+func (w *Weights) BindLoop(bind func(gguf.TensorInfo) (*tensor.Tensor, error)) (*LoopContext, []LayerGraphWeights, error) {
+	if w.Loop == nil {
+		return nil, nil, nil
+	}
+	if bind == nil {
+		return nil, nil, errors.New("loop graph requires a weight binder")
+	}
+	layers := make([]LayerGraphWeights, len(w.Layers))
+	for i := range layers {
+		err := BindLayerGraphInventory(&w.Layers[i], &layers[i], func(_ LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
+			return bind(*info)
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return &LoopContext{Bind: bind}, layers, nil
+}
+
 var loopGraphFields = sync.OnceValue(func() []graphWeightField {
 	return compileGraphWeightFields(reflect.TypeFor[loopWeights[gguf.TensorInfo]](), reflect.TypeFor[loopWeights[*tensor.Tensor]]())
 })
 
-// build_condition in the pinned loader uses a 100-radian sinusoid, with
-// progress followed by budget and each cosine half preceding its sine half.
+// ConditionFeatures follows build_condition in the pinned loader, with a
+// 100-radian sinusoid for progress and budget, each cosine half before
+// its sine half.
 // Preserve its float operation boundaries before the learned projections.
-func (l LoopSpec) features(pass, count uint32) []float32 {
+func (l LoopSpec) ConditionFeatures(pass, count uint32) []float32 {
 	const base = 100
 	half := int(l.ConditioningWidth / 2)
 	step := -float32(math.Log(base)) / float32(half)
@@ -101,14 +126,18 @@ func (p CompiledLayerProgram) buildLoopLayer(options blockDispatchOptions) (Dens
 		return DenseBlockResult{}, errors.New("loop graph requires one sequence and ordinary layer caches")
 	}
 	if g.next == 0 {
-		if g.Count == 0 {
-			g.Count = l.DefaultLoops
+		if p.loop.order != nil {
+			g.Count, g.order = p.loop.count, p.loop.order
+		} else {
+			if g.Count == 0 {
+				g.Count = l.DefaultLoops
+			}
+			g.order = l.Schedule(g.Count)
 		}
-		g.order = l.Schedule(g.Count)
 		g.builder = b
-		if len(p.loop.bf16) > 0 {
-			b.SetBF16ProjectionInputs(p.loop.bf16)
-		}
+		// Normalization is a property of the loop graph, independent
+		// of which projections happen to be stored in BF16.
+		b.SetHostProjectionArithmetic(p.loop.bf16)
 	}
 	if g.builder != b || g.next >= len(g.order) || g.order[g.next] != c.Layer {
 		return DenseBlockResult{}, fmt.Errorf("invalid loop count or layer order at position %d", g.next)
@@ -124,7 +153,7 @@ func (p CompiledLayerProgram) buildLoopLayer(options blockDispatchOptions) (Dens
 			g.alpha = b.Softplus(w.StateAlpha)
 			g.Input, g.state = c.Input, c.Input
 		}
-		features := b.EmbeddedInput(fmt.Sprintf("loop.%d.features", pass), tensor.MustShape(2*uint64(l.ConditioningWidth), 1), l.features(pass, g.Count))
+		features := b.EmbeddedInput(fmt.Sprintf("loop.%d.features", pass), tensor.MustShape(2*uint64(l.ConditioningWidth), 1), l.ConditionFeatures(pass, g.Count))
 		up := loopLinear(b, features, w.CondUp, w.CondUpBias)
 		g.condition = loopLinear(b, b.SiLU(up), w.CondDown, w.CondDownBias)
 		g.Conditions = append(g.Conditions, g.condition)
@@ -202,4 +231,34 @@ func buildDeltaProductMix(c CachedBlockContext, x *tensor.Tensor, s Spec, w Laye
 		c.Loop.DeltaInput, c.Loop.DeltaOutput = x, out
 	}
 	return DenseBlockResult{Output: out, Key: nextWindow, Value: state}, b.Err()
+}
+
+// WithLoopCount schedules a compiled physical plan for inference. A visit
+// selects a physical program and schema, but owns its own cache position.
+// Keep the physical plan immutable so another count can share its weights.
+func (p ModelPlan) WithLoopCount(count uint32) (ModelPlan, error) {
+	l := p.spec.Loop
+	if l == nil || p.loop == nil || l.KVCacheMode != "per_loop" {
+		return ModelPlan{}, errors.New("loop schedule requires loop weights and per-loop cache")
+	}
+	if count == 0 {
+		count = l.DefaultLoops
+	}
+	order := l.Schedule(count)
+	if order == nil {
+		return ModelPlan{}, fmt.Errorf("invalid loop count %d", count)
+	}
+	loop := *p.loop
+	loop.order, loop.count = order, count
+	p.loop, p.cacheLayers = &loop, uint32(len(order))
+	return p, nil
+}
+
+// An out-of-range visit is also outside the physical table, since the
+// shortest schedule visits every layer once.
+func (p ModelPlan) physicalLayer(visit uint32) uint32 {
+	if p.loop != nil && int(visit) < len(p.loop.order) {
+		return p.loop.order[visit]
+	}
+	return visit
 }

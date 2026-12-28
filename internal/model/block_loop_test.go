@@ -8,74 +8,17 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
 
-func loopFixture() *gguf.File {
-	file := &gguf.File{Metadata: archMetadata("dory2",
-		".block_count", 5, ".context_length", 16, ".embedding_length", 4, ".vocab_size", 8,
-		".feed_forward_length", 6, ".attention.head_count", 2, ".attention.head_count_kv", 1,
-		".attention.key_length", 2, ".attention.value_length", 2, ".attention.layer_norm_rms_epsilon", 1e-5,
-		".ssm.conv_kernel", 3, ".ssm.inner_size", 4, ".ssm.state_size", 2,
-		".ssm.time_step_rank", 4, ".ssm.group_count", 2, ".ssm.householder_count", 3,
-		".input_layer_count", 1, ".recurrent_layer_count", 3, ".output_layer_count", 1,
-		".num_loops", 4, ".layer_pattern", "M-*M-", ".recurrent_kv_cache_mode", "per_loop",
-		".loop_conditioning.hidden_size", 2, ".loop_conditioning.max_loops", 4,
-		".loop_adapter_rank", 1, ".loop_input_mixing", true,
-	), Tensors: tensorInfos("token_embd.weight", 4, 8, "output_norm.weight", 4,
-		"state_alpha.weight", 4, "loop_entry_norm.weight", 4)}
-	add := func(entries ...any) { file.Tensors = append(file.Tensors, tensorInfos(entries...)...) }
-	linear := func(name string, in, out int) { add(name+".weight", in, out, name+".bias", out) }
-	linear("loop_cond_up", 4, 2)
-	linear("loop_cond_down", 2, 2)
-	linear("state_update", 4, 4)
-	for _, name := range []string{"loop_entry_gamma", "loop_entry_beta", "loop_input_mix", "loop_exit_gate"} {
-		linear(name, 2, 4)
-	}
-	for i, kind := range "M-*M-" {
-		p := fmt.Sprintf("blk.%d.", i)
-		add(p+"attn_norm.weight", 4)
-		if i > 0 {
-			for _, name := range []string{"loop_gamma", "loop_beta", "loop_gate"} {
-				linear(p+name, 2, 4)
-			}
-			linear(p+"loop_adapter_gate", 2, 1)
-			add(p+"loop_adapter_down.weight", 4, 1, p+"loop_adapter_up.weight", 1, 4)
-		}
-		switch kind {
-		case 'M':
-			add(p+"attn_q.weight", 4, 4, p+"attn_k.weight", 4, 12, p+"attn_v.weight", 4, 12,
-				p+"attn_gate.weight", 4, 4, p+"ssm_alpha.weight", 4, 4, p+"ssm_beta.weight", 4, 12,
-				p+"ssm_conv1d.weight", 3, 28, p+"ssm_dt.bias", 4, p+"ssm_a", 4,
-				p+"ssm_norm.weight", 4, p+"ssm_out.weight", 4, 4)
-		case '*':
-			add(p+"attn_q.weight", 4, 4, p+"attn_k.weight", 4, 2,
-				p+"attn_v.weight", 4, 2, p+"attn_output.weight", 4, 4)
-		case '-':
-			add(p+"ffn_up.weight", 4, 6, p+"ffn_down.weight", 6, 4)
-		}
-	}
-	return file
-}
-
 type loopRun struct {
 	output, input, delta []float32
 	states, conditions   [][]float32
 	cache                []CachePair[reference.Value]
-}
-
-func bindLoopLayers(t *testing.T, weights Weights, g *LoopContext) []LayerGraphWeights {
-	t.Helper()
-	layers := make([]LayerGraphWeights, len(weights.Layers))
-	for i := range layers {
-		testcheck.NoError(t, BindLayerGraphInventory(&weights.Layers[i], &layers[i], func(_ LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
-			return g.Bind(*info)
-		}))
-	}
-	return layers
 }
 
 func runLoop(t *testing.T, plan ModelPlan, weights Weights, count uint32, active bool, data []float32, past []CachePair[reference.Value]) loopRun {
@@ -105,8 +48,9 @@ func runLoop(t *testing.T, plan ModelPlan, weights Weights, count uint32, active
 		}
 		return input(info.Name, reference.Value{Shape: shape, Data: v}), nil
 	}
-	g := &LoopContext{Count: count, Bind: bind}
-	layers := bindLoopLayers(t, weights, g)
+	g, layers, err := weights.BindLoop(bind)
+	testcheck.NoError(t, err)
+	g.Count = count
 	positions := make([]uint32, len(data)/4)
 	for i := range positions {
 		positions[i] = uint32(i)
@@ -153,7 +97,7 @@ func runLoop(t *testing.T, plan ModelPlan, weights Weights, count uint32, active
 }
 
 func TestLoopedBlockBuildsFromItsProfile(t *testing.T) {
-	file := loopFixture()
+	file := gguftest.LoopFixture()
 	spec := testcheck.Must(ReadSpec(file))(t)
 	weights := testcheck.Must(ReadWeights(file, spec))(t)
 	plan := testcheck.Must(CompileModelPlanWithProfile(spec, weights, spec.Profile()))(t)
@@ -164,7 +108,7 @@ func TestLoopedBlockBuildsFromItsProfile(t *testing.T) {
 			"ssm.householder_count": uint32(0), "ssm.inner_size": uint32(3), "ssm.group_count": uint32(3),
 			"input_layer_count": uint32(2), "recurrent_layer_count": uint32(0), "loop_input_mixing": "yes",
 		} {
-			bad := loopFixture()
+			bad := gguftest.LoopFixture()
 			for i := range bad.Metadata {
 				if bad.Metadata[i].Key == spec.Architecture+"."+key {
 					bad.Metadata[i].Value.Data = value

@@ -92,8 +92,8 @@ func TestIndexerSelectionAgainstDenseAttention(t *testing.T) {
 						probabilities = append(probabilities, testcheck.Must(row.probabilities(values, n))(t))
 					}
 				}
-				var delta lossyDelta
-				testcheck.NoError(t, delta.observe(artifact.ID{}, tokens[n:n+1], int(r.Spec().VocabularySize), dense, logits))
+				var delta inference.LossyDelta
+				testcheck.NoError(t, delta.Observe(artifact.ID{}, tokens[n:n+1], int(r.Spec().VocabularySize), dense, logits))
 				if len(rows) != len(reading.rows) {
 					t.Fatal("sparse layers changed across arms")
 				}

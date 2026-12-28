@@ -359,7 +359,7 @@ func (s Spec) planLayer(profile ArchitectureProfile, layer uint32, recurrent boo
 	cacheWrite := cacheWriteFixed
 	if cache.PrimaryMode().TokenAligned() {
 		cacheWrite = cacheWriteConcatOnly
-		if mixer == recurrentMixerNone || profile.Attention == AttentionGatedDelta {
+		if mixer == recurrentMixerNone || profile.Attention == AttentionGatedDelta || profile.LayerTopology == layerTopologyLoop {
 			cacheWrite = cacheWriteConcatOrAppend
 		}
 	}
@@ -837,6 +837,7 @@ func (p ModelPlan) HasCache(policy CachePolicy) bool {
 
 // Layer: bounds-checked layer contract.
 func (p ModelPlan) Layer(layer uint32) (LayerPlan, error) {
+	layer = p.physicalLayer(layer)
 	if uint64(layer) >= uint64(len(p.layers)) {
 		return LayerPlan{}, fmt.Errorf("model plan layer %d is outside [0,%d)", layer, len(p.layers))
 	}
@@ -870,7 +871,12 @@ func (p ModelPlan) Forward() ForwardProgram { return p.forward }
 func (p ModelPlan) ProjectedInput() projectedInputProgram { return p.input }
 
 // LayerCount: compiled trunk layer count.
-func (p ModelPlan) LayerCount() int { return len(p.layers) }
+func (p ModelPlan) LayerCount() int {
+	if p.loop != nil && p.loop.order != nil {
+		return len(p.loop.order)
+	}
+	return len(p.layers)
+}
 
 // DraftLayer: bounds-checked appended draft contract.
 func (p ModelPlan) DraftLayer(offset uint32) (LayerPlan, error) {
@@ -964,6 +970,7 @@ func (p ModelPlan) DraftProgram(offset uint32) (CompiledLayerProgram, error) {
 
 // CacheSchema: materialized compiled layer-cache contract.
 func (p ModelPlan) CacheSchema(layer uint32, tokens uint32) (LayerCacheSchema, error) {
+	layer = p.physicalLayer(layer)
 	if uint64(layer) >= uint64(len(p.cacheSchemas)) {
 		return LayerCacheSchema{}, fmt.Errorf("model plan cache schema %d is unavailable", layer)
 	}

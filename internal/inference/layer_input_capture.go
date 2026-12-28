@@ -42,8 +42,8 @@ func (r *Runner) AttentionCaptureLayers() []int32 {
 	if r.closed || !r.forwardProgram().LayerCapture() {
 		return nil
 	}
-	result := make([]int32, 0, len(r.weights.Layers))
-	for layer := range r.weights.Layers {
+	result := make([]int32, 0, r.program.Model.LayerCount())
+	for layer := range r.program.Model.LayerCount() {
 		if r.layerProgram(layer).Layer().ExactAttentionReplay() {
 			result = append(result, int32(layer))
 		}
@@ -69,7 +69,7 @@ func (r heldRunner) extractAttentionHeld(ctx context.Context, tokenIDs []tokeniz
 	if !r.forwardProgram().LayerCapture() {
 		return modelapi.AttentionCapture{}, errors.New("inference: attention capture is unsupported for this architecture")
 	}
-	if layer < 0 || int(layer) >= len(r.weights.Layers) {
+	if layer < 0 || int(layer) >= r.program.Model.LayerCount() {
 		return modelapi.AttentionCapture{}, fmt.Errorf("inference: attention layer %d is out of range", layer)
 	}
 	if !r.layerProgram(int(layer)).Layer().ExactAttentionReplay() {
@@ -122,7 +122,7 @@ func (r *Runner) ExtractProjectedLayerInputs(ctx context.Context, ids []tokenize
 		_, _, rows, err := h.forwardCachedExtractLayerInputsHeld(ctx, ids, nil, layers, inputs)
 		return rows, err
 	}
-	capture, err := newLayerInputCapture(layers, len(r.weights.Layers)+1)
+	capture, err := newLayerInputCapture(layers, r.program.Model.LayerCount()+1)
 	if err != nil {
 		return reference.Value{}, err
 	}
@@ -209,7 +209,7 @@ func (r heldRunner) forwardCachedExtractLayerInputsHeld(
 	if !r.forwardProgram().LayerCapture() {
 		return reference.Value{}, nil, reference.Value{}, errors.New("inference: cached layer extraction is unsupported for this architecture")
 	}
-	capture, err := newLayerInputCapture(layerIDs, len(r.weights.Layers))
+	capture, err := newLayerInputCapture(layerIDs, r.program.Model.LayerCount())
 	if err != nil {
 		return reference.Value{}, nil, reference.Value{}, err
 	}
@@ -292,8 +292,8 @@ func (r *Runner) ProbeLayerLogits(ctx context.Context, ids []tokenizer.TokenID, 
 		return nil, err
 	}
 	defer r.mu.Unlock()
-	if !r.forwardProgram().LayerCapture() || r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense ||
-		layer <= 0 || layer >= len(r.weights.Layers) || last <= 0 || last > len(ids) || edit == nil {
+	if !r.forwardProgram().LayerCapture() || r.spec.Loop != nil || r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense ||
+		layer <= 0 || layer >= r.program.Model.LayerCount() || last <= 0 || last > len(ids) || edit == nil {
 		return nil, errors.New("inference: invalid layer probe or unsupported capture path")
 	}
 	capture := &layerInputCapture{attnLayer: -1, editLayer: layer, edit: edit}

@@ -40,11 +40,15 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		attentionBlockInput = builder.Input("model.attention_block_ids", dtype.F32, shape)
 		hostFeeds[attentionBlockInput] = reference.Value{Shape: shape, Data: attentionBlockIDs}
 	}
-	keys := make([]*tensor.Tensor, len(r.weights.Layers))
-	values := make([]*tensor.Tensor, len(r.weights.Layers))
+	keys := make([]*tensor.Tensor, len(nextCache.Layers))
+	values := make([]*tensor.Tensor, len(nextCache.Layers))
 	captured := make(map[int32]*tensor.Tensor)
 	var attnQueryNode *tensor.Tensor
-	for layerIndex, info := range r.weights.Layers {
+	loop, shared, err := r.weights.BindLoop(runtime.weight)
+	if err != nil {
+		return reference.Value{}, nil, err
+	}
+	for layerIndex := range nextCache.Layers {
 		program := r.layerProgram(layerIndex)
 		plan := program.Layer()
 		if stream := deepstackInputForLayer(plan.DeepstackBefore, deepstackBase, deepstackInputs); stream != nil {
@@ -57,9 +61,15 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		if capture.wants(layerIndex) {
 			captured[int32(layerIndex)] = current
 		}
-		graphWeights, err := runtime.layer(info, fmt.Sprintf("blk.%d.", layerIndex))
-		if err != nil {
-			return reference.Value{}, nil, err
+		info := r.weights.Layers[plan.Layer]
+		var graphWeights model.LayerGraphWeights
+		if loop != nil {
+			graphWeights = shared[plan.Layer]
+		} else {
+			graphWeights, err = runtime.layer(info, fmt.Sprintf("blk.%d.", layerIndex))
+			if err != nil {
+				return reference.Value{}, nil, err
+			}
 		}
 		if visualMode {
 			if err := r.applyCogVLMVisualWeights(
@@ -86,20 +96,16 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		var pastKey, pastValue *tensor.Tensor
 		if plan.SharedKV {
 			pastKey, pastValue = keys[plan.KVSource], values[plan.KVSource]
-		} else if cache != nil {
-			past := cache.Layers[layerIndex]
-			pastKey = builder.Input(
-				fmt.Sprintf("blk.%d.cache_key", layerIndex),
-				dtype.F32,
-				past.Key.Shape,
-			)
-			pastValue = builder.Input(
-				fmt.Sprintf("blk.%d.cache_value", layerIndex),
-				dtype.F32,
-				past.Value.Shape,
-			)
-			hostFeeds[pastKey] = past.Key
-			hostFeeds[pastValue] = past.Value
+		} else if cache != nil || plan.Recurrent {
+			var past *LayerCache
+			if cache != nil {
+				past = &cache.Layers[layerIndex]
+			}
+			pair, err := r.hostLayerCacheInputs(builder, layerIndex, past, hostFeeds)
+			if err != nil {
+				return reference.Value{}, nil, err
+			}
+			pastKey, pastValue = pair.key, pair.value
 		}
 		var axes *[4][]uint32
 		if multiPositions != nil {
@@ -108,7 +114,7 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		}
 		result, err := program.Build(model.CachedBlockContext{
 			Builder: builder, Input: current, Positions: positions, MultiPositions: axes,
-			PastKey: pastKey, PastValue: pastValue, Layer: plan.Layer,
+			PastKey: pastKey, PastValue: pastValue, Layer: plan.Layer, Loop: loop, Recurrent: plan.Recurrent,
 		}, graphWeights)
 		if err != nil {
 			return reference.Value{}, nil, err
@@ -132,7 +138,7 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 		}
 	}
 	if applyOutputNorm {
-		normalized, normErr := r.applyDeviceOutputNorm(builder, current, &deviceFeeds)
+		normalized, normErr := r.buildOutputNorm(builder, current, runtime.weight)
 		if normErr != nil {
 			return reference.Value{}, nil, normErr
 		}

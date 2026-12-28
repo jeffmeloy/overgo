@@ -19,7 +19,7 @@ func (r *Runner) ExtractLayerReadout(ctx context.Context, ids []tokenizer.TokenI
 		return reference.Value{}, nil, err
 	}
 	defer r.mu.Unlock()
-	count := len(r.weights.Layers)
+	count := r.program.Model.LayerCount()
 	if !r.forwardProgram().LayerCapture() || r.spec.NonCausalAttention || r.spec.IsEncoderOnly() || count == 0 || r.spec.VocabularySize == 0 {
 		return reference.Value{}, nil, fmt.Errorf("inference: layer readout requires a causal vocabulary head and layer taps: %w", errors.ErrUnsupported)
 	}
@@ -76,7 +76,7 @@ func (r *Runner) ExtractLayerReadout(ctx context.Context, ids []tokenizer.TokenI
 // Keep residuals on the card and project one layer at a time. Only the
 // structure view and one layer's vocabulary rows need host storage.
 func (r heldRunner) deviceLayerReadout(ctx context.Context, encoder *deviceEncoder, retained *executor.RetainedOutputs, positions int) error {
-	if len(encoder.residuals) != len(r.weights.Layers) {
+	if len(encoder.residuals) != r.program.Model.LayerCount() {
 		return errors.New("inference: incomplete layer readout taps")
 	}
 	return r.readLayers(ctx, encoder.readout, positions, func(i int) (reference.Value, error) {
@@ -97,7 +97,7 @@ func (r heldRunner) deviceLayerReadout(ctx context.Context, encoder *deviceEncod
 }
 
 func (r heldRunner) readLayers(ctx context.Context, report *modelapi.LayerReadout, positions int, project func(int) (reference.Value, error)) error {
-	order := make([]int, len(r.weights.Layers))
+	order := make([]int, r.program.Model.LayerCount())
 	for i := range order {
 		order[i] = int(r.layerProgram(i).Layer().Layer)
 	}

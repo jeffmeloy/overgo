@@ -12,6 +12,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
@@ -446,8 +447,8 @@ func (r heldRunner) copyDeviceCacheRows(
 		}
 		return rows(value, stored)
 	}
-	if len(cache.Keys) != len(r.weights.Layers) ||
-		len(cache.Values) != len(r.weights.Layers) {
+	if len(cache.Keys) != r.program.Model.LayerCount() ||
+		len(cache.Values) != r.program.Model.LayerCount() {
 		return nil, errors.New("inference: device cache layer count differs")
 	}
 	copies := make([]executor.DeviceCopy, 0, len(cache.Keys)*2)
@@ -670,6 +671,7 @@ func (c *deviceKVCache) storedCapacity() uint32 {
 }
 
 type deviceBatchGraph struct {
+	loopTaps   []*tensor.Tensor
 	loadInputs func() error
 	logits     *tensor.Tensor
 	selection  *tensor.Tensor
@@ -1175,7 +1177,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	if capacity != 0 {
 		cacheWrite = tensor.CacheWriteAppend
 	}
-	outputs := make([]*tensor.Tensor, 0, len(appends)*(1+2*len(r.weights.Layers)))
+	outputs := make([]*tensor.Tensor, 0, len(appends)*(1+2*r.program.Model.LayerCount()))
 	for index, appendInput := range appends {
 		if capacity != 0 {
 			branchPlan := appendPlan.CacheAppendPlan
@@ -1730,7 +1732,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if past != nil {
 		pastTokens = past.Tokens
 		nextPosition = past.Position
-		if len(past.Keys) != len(r.weights.Layers) || len(past.Values) != len(r.weights.Layers) {
+		if len(past.Keys) != r.program.Model.LayerCount() || len(past.Values) != r.program.Model.LayerCount() {
 			return fail(errors.New("device cache layer count differs"))
 		}
 	}
@@ -1874,12 +1876,13 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		attentionBlocks = builder.Input(prefix+"attention_block_ids", dtype.F32, shape)
 		hostFeeds[attentionBlocks] = reference.Value{Shape: shape, Data: ids}
 	}
-	keys := make([]*tensor.Tensor, len(r.weights.Layers))
-	values := make([]*tensor.Tensor, len(r.weights.Layers))
+	layers := r.program.Model.LayerCount()
+	keys := make([]*tensor.Tensor, layers)
+	values := make([]*tensor.Tensor, layers)
 	var streams *tensor.Tensor
-	states := make([]deviceGraphStates, len(r.weights.Layers))
-	layerCheckpoints := make([][]model.LayerCheckpoint, len(r.weights.Layers))
-	cacheBindings := make([]layerGraphCacheInputs, len(r.weights.Layers))
+	states := make([]deviceGraphStates, layers)
+	layerCheckpoints := make([][]model.LayerCheckpoint, layers)
+	cacheBindings := make([]layerGraphCacheInputs, layers)
 	var qsaInputs, cellInputs [][]*tensor.Tensor
 	var qsaPositions [][tensor.QSAPositionAxes]uint32
 	var qsaStageCapacity uint32
@@ -1887,10 +1890,10 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		return fail(errors.New("cell layers take one sequence's cells at a capacity"))
 	}
 	if r.cellLayers != nil {
-		cellInputs = make([][]*tensor.Tensor, len(r.weights.Layers))
+		cellInputs = make([][]*tensor.Tensor, layers)
 	}
 	if r.qsaLayers != nil {
-		qsaInputs = make([][]*tensor.Tensor, len(r.weights.Layers))
+		qsaInputs = make([][]*tensor.Tensor, layers)
 		// A multi-row span can replay at a different prefix. Keep the fallback
 		// bound in that graph. In-place windows always use the decode kernels.
 		first := pastTokens
@@ -1921,7 +1924,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		if controlErr != nil {
 			return fail(controlErr)
 		}
-		windowRows = make([]model.LayerWindow, len(r.weights.Layers))
+		windowRows = make([]model.LayerWindow, layers)
 		windowOne = builder.Input(prefix+"window_one", dtype.I32, control.one.Shape)
 		*deviceFeeds = append(*deviceFeeds, tensor.InputBinding[driver.DevicePtr]{Node: windowOne, Value: control.one.Pointer})
 	}
@@ -1932,22 +1935,36 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if decodeCatalog {
 		bindLayerTensor = r.decodeDeviceInput
 	}
-	layers := r.weights.Layers
+	loop, shared, err := r.weights.BindLoop(func(info gguf.TensorInfo) (*tensor.Tensor, error) {
+		node, ptr, err := bindLayerTensor(builder, info)
+		if err == nil {
+			deviceFeeds.Add(node, ptr)
+		}
+		return node, err
+	})
+	if err != nil {
+		return fail(err)
+	}
 	encoder := plan.encoder
 	if encoder != nil {
 		encoder.tap(builder, r.spec, 0, current)
-		layers = layers[:encoder.limit]
+		layers = encoder.limit
 	}
-	for layerIndex, info := range layers {
+	for layerIndex := range layers {
 		program := r.layerProgram(layerIndex)
 		plan := program.Layer()
-		graphWeights, layerFeeds, layerErr := modeldevice.BindDeviceLayerGraphInputs(
-			builder, info, bindLayerTensor,
-		)
-		if layerErr != nil {
-			return fail(layerErr)
+		var graphWeights model.LayerGraphWeights
+		var layerErr error
+		if loop != nil {
+			graphWeights = shared[plan.Layer]
+		} else {
+			var layerFeeds tensor.InputBindings[driver.DevicePtr]
+			graphWeights, layerFeeds, layerErr = modeldevice.BindDeviceLayerGraphInputs(builder, r.weights.Layers[layerIndex], bindLayerTensor)
+			if layerErr != nil {
+				return fail(layerErr)
+			}
+			*deviceFeeds = append(*deviceFeeds, layerFeeds...)
 		}
-		*deviceFeeds = append(*deviceFeeds, layerFeeds...)
 		sideInputs := layerSideInputs{embeddingSkip: embeddingSkip, multiPositions: projected.MultiAxisPositions, attentionBlock: attentionBlocks}
 		if len(perLayerInputs) > 0 {
 			sideInputs.perLayerInput = perLayerInputs[layerIndex]
@@ -2033,7 +2050,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 			PastStates:       cacheInputs.states,
 			CurrentPositions: boundSideInputs.currentPositions,
 			PerLayerInput:    graphWeights.PerLayerInput,
-			Layer:            uint32(layerIndex), Recurrent: plan.Recurrent,
+			Layer:            plan.Layer, Recurrent: plan.Recurrent, Loop: loop,
 			CacheWrite: cacheWrite, Sequences: sequences, Checkpoints: checkpoints,
 			QSA: qsa, Cells: cellBinding, Window: windowBinding,
 		}
@@ -2060,7 +2077,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		current = addDeepstackRows(builder, prefix+fmt.Sprintf("blk.%d.deepstack_output", layerIndex), current, plan.DeepstackAfter, projected.DeepstackEmbeddings, hostFeeds)
 		if encoder != nil {
 			encoder.tap(builder, r.spec, layerIndex+1, current)
-			if encoder.readout != nil && layerIndex+1 == len(layers) && r.spec.GatedHyper() {
+			if encoder.readout != nil && layerIndex+1 == layers && r.spec.GatedHyper() {
 				if err := encoder.mixStreams(builder, r.spec, graphWeights); err != nil {
 					return fail(err)
 				}
@@ -2154,8 +2171,8 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		r.qsaWindowLayouts[tokensPerSequence] = windowRows
 	}
 	return deviceBatchGraph{
-		loadInputs: loadInputs,
-		logits:     logits, selection: selection, candidates: candidates, feedback: feedbackInput,
+		loadInputs: loadInputs, loopTaps: plan.loopTaps(loop),
+		logits: logits, selection: selection, candidates: candidates, feedback: feedbackInput,
 		hidden: spanHidden, tokenInput: tokenRowInput, ownRow: placedRows, perLayerRows: perLayerRows, positionRows: positionRows,
 		positionFeeds: positionFeeds, ngramEmbedding: ngramEmbedding, ngramHistory: ngramHistory,
 		keys: keys, values: values, states: states, cacheInputs: cacheBindings,
@@ -2286,7 +2303,7 @@ func (r heldRunner) downloadDeviceCache(ctx context.Context, cache *deviceKVCach
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
-	if cache == nil || len(cache.Keys) != len(r.weights.Layers) || len(cache.Values) != len(cache.Keys) {
+	if cache == nil || len(cache.Keys) != r.program.Model.LayerCount() || len(cache.Values) != len(cache.Keys) {
 		return nil, errors.New("inference: device cache layer count differs")
 	}
 	reads := make([]executor.DeviceValue, 0, tensor.PairedExtent*len(cache.Keys))
@@ -2350,7 +2367,7 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
-	if host == nil || len(host.Layers) != len(r.weights.Layers) || host.controlSignature != r.control.Signature() {
+	if host == nil || len(host.Layers) != r.program.Model.LayerCount() || host.controlSignature != r.control.Signature() {
 		return nil, errors.New("inference: host cache layer count or residual control differs from the device")
 	}
 	capacity := uint64(cachePageCapacity(host.Tokens, r.spec.ContextLength, r.program.Decode.Session))

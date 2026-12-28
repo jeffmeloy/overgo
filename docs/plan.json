@@ -340,20 +340,6 @@
       "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
       "steps": [
         {
-          "id": "parity",
-          "title": "Match BF16 to the reference at every loop count, then describe Q8_0 against BF16.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modelrecipe",
-            "compatibility.json",
-            "internal/evaluation",
-            "internal/dataset"
-          ],
-          "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count."
-        },
-        {
           "id": "loops",
           "title": "Serve the Q8_0 file with loop count and cache mode as request state.",
           "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^loop-count$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^loops$'",
@@ -363,10 +349,7 @@
             "internal/server",
             "internal/runrecord"
           ],
-          "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
-          "depends_on": [
-            "dory/parity"
-          ]
+          "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size."
         }
       ]
     },
@@ -1366,7 +1349,6 @@
           ],
           "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain. Other counts reported.",
           "depends_on": [
-            "dory/parity",
             "claims/dory-loop-cost"
           ]
         },

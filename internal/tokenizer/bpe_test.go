@@ -306,3 +306,17 @@ func scalar(key string, kind gguf.ValueType, data any) gguf.Metadata {
 func array(key string, kind gguf.ValueType, data any) gguf.Metadata {
 	return gguftest.Array(key, kind, data)
 }
+
+func TestTekkenSplit(t *testing.T) {
+	for _, name := range []string{"pixtral", "tekken"} {
+		policy := preTokenizers[name]
+		if !policy.addBOS || !policy.ignoreMerges {
+			t.Fatalf("%s lost the default BOS or whole-piece lookup", name)
+		}
+		got := policy.split("HTTPServer camelCase WE'RE 1234!!\r\n/ café\u0301")
+		want := []string{"HTTPServer", " camel", "Case", " WE", "'RE", " ", "1", "2", "3", "4", "!!\r\n/", " café\u0301"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s split %q, want %q", name, got, want)
+		}
+	}
+}

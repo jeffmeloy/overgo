@@ -116,6 +116,8 @@ func launchLinearLayout(
 		function := functions[kernelRmsNormF32]
 		if runtimeAttributes.(tensor.RMSNormAttributes).NativeMean {
 			function = functions[kernelRmsNormMeanF32]
+		} else if runtimeAttributes.(tensor.RMSNormAttributes).DoubleSum {
+			function = functions[kernelRmsNormDoubleSumF32]
 		}
 		return launchNormalizationABI(state, function, rows, &input, &output, &width, &rows, &epsilon)
 	case tensor.OpMADNorm:
@@ -197,6 +199,9 @@ func launchLinearLayout(
 			weightScalarBytes, _ := leftNode.Type.ScalarBytes()
 			if leftNode.Type == dtype.BF16 {
 				decodeKernel = kernelMulMatBf16F32
+				if attrs, ok := runtimeAttributes.(tensor.MulMatAttributes); ok && attrs.PairedBF16 {
+					decodeKernel = kernelMulMatBf16PairF32
+				}
 				upconvertKernel = kernelBf16ToF32
 			}
 			if nativeDecodeServes(node) {

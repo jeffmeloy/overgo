@@ -56,6 +56,12 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		program.Model = program.Model.WithPromptTensorCores(*options.PromptTensorCores)
 		spec = program.Model.Spec()
 	}
+	if spec.Loop != nil {
+		program.Model, err = program.Model.WithLoopCount(0)
+		if err != nil {
+			return nil, errors.Join(err, file.Close())
+		}
+	}
 	promptCacheCapacity := options.PromptCacheEntries
 	if promptCacheCapacity == 0 {
 		promptCacheCapacity = runtimePolicy.Serving.PromptCacheEntries

@@ -60,7 +60,7 @@ func kernelWork(id kernelFunctionID, args []any) processmeasure.LaunchWork {
 		input = dtype.F16
 	case kernelBf16ToF32:
 		input = dtype.BF16
-	case kernelTranspose2dF32, kernelLayerNormF32, kernelRmsNormF32, kernelRmsNormMeanF32,
+	case kernelTranspose2dF32, kernelLayerNormF32, kernelRmsNormF32, kernelRmsNormMeanF32, kernelRmsNormDoubleSumF32,
 		kernelRmsNormMeanBf16RoundF32, kernelRmsNormNativeF32, kernelL2NormF32, kernelSoftmaxF32:
 		count, columns = word(2), word(3)
 		if columns == 0 {
@@ -72,7 +72,7 @@ func kernelWork(id kernelFunctionID, args []any) processmeasure.LaunchWork {
 		return w
 	case kernelInt8ConvrotProductBf16F32, kernelInt8ConvrotProductGatedAddBf16F32, kernelInt8ConvrotProductNormRotateBf16F32:
 		return productWork(word(len(args)-2), count, word(len(args)-3), word(len(args)-2), dtype.I8, dtype.F32)
-	case kernelMulMatBf16F32, kernelMulMatF16F32:
+	case kernelMulMatBf16F32, kernelMulMatBf16PairF32, kernelMulMatF16F32:
 		input = dtype.BF16
 		if id == kernelMulMatF16F32 {
 			input = dtype.F16

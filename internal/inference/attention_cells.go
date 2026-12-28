@@ -27,7 +27,7 @@ import (
 // path, where every layer that holds tokens holds them as cells and every other layer keeps only fixed state, so the
 // cells are a sequence's only token-aligned storage; nil where none is, and for a QSA runner, whose cells are its own.
 func (r *Runner) cellLayerSet() []bool {
-	if !r.persistentDeviceCache() || r.qsaLayers != nil {
+	if !r.persistentDeviceCache() || r.qsaLayers != nil || r.spec.Loop != nil {
 		return nil
 	}
 	holds := make([]bool, len(r.weights.Layers))

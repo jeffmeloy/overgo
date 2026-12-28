@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
@@ -18,7 +19,6 @@ import (
 	"overgo/internal/peft"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"path/filepath"
@@ -42,7 +42,6 @@ func TestMOSSRoute(t *testing.T) {
 	t.Setenv(dataroot.Env, dataBase)
 	_, identity, err := trainingworkflow.PictureManifest(manifest)
 	testcheck.NoError(t, err)
-	trainingdatatest.Raw(t, store, identity)
 	arguments := []string{"moss", "-model", root, "-pictures", manifest, "-size", fmt.Sprint(mossRouteSize), "-rank", "2", "-alpha", "2", "-steps", "6", "-out", out, "-adapter", adapterOut, "-served", served}
 	heldout, report := filepath.Join(filepath.Dir(manifest), "heldout.tsv"), filepath.Join(checkpoints, "heldout.json")
 	testcheck.NoError(t, os.WriteFile(heldout, []byte("held-0.png\ta red square\n"), 0o600))
@@ -59,6 +58,10 @@ func TestMOSSRoute(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(manifest), "held-0.png"), encoded.Bytes(), 0o600))
 	arguments = append(arguments, "-heldout", heldout, "-report", report)
 	testcheck.NoError(t, runRoute(t.Context(), arguments))
+	checkpoint := testcheck.Must(trainingprogram.ReadCheckpoint(out))(t)
+	if want := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, identity))(t); checkpoint.Dataset != want {
+		t.Fatalf("checkpoint names dataset %s, want the manifest and pictures %s", checkpoint.Dataset, want)
+	}
 	adapter := testcheck.Must(peft.Load(adapterOut))(t)
 	if len(adapter.Modules) == 0 {
 		t.Fatal("the adapter holds no modules")

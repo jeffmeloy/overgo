@@ -11,7 +11,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -30,7 +29,6 @@ func derivedIdentity(t *testing.T, prefix string) func(artifact.Kind, string) ar
 func registerObjective(t *testing.T, ctx context.Context, store *overgodb.Store, root string, objective trainingprogram.ObjectiveDocument, alias string) (string, artifact.ID) {
 	t.Helper()
 	modelPath := filepath.Join(root, "model.safetensors")
-	trainingdatatest.Source(t, store, objective.Dataset)
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("model"), 0o600))
 	modelFile := testcheck.Must(os.Open(modelPath))(t)
 	modelID, _, err := artifact.Identify(artifact.KindModel, modelFile)

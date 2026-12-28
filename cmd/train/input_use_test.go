@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -17,16 +16,17 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
+	"overgo/internal/optimizer"
 	"overgo/internal/oscillatorimage"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
+	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/tabularicl"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"overgo/internal/workflowrecipe"
@@ -46,11 +46,17 @@ func TestEveryTrainingRouteChecksInputUse(t *testing.T) {
 				return path
 			}
 			model := write(roots.Models, "model.safetensors", []byte("synthetic weights"))
-			raw := []byte("this record has no permission")
+			raw := []byte(`{"x":"source","y":"target","canary_string":"held-out question"}`)
 			text := write(roots.Datasets, "text", raw)
 			out := filepath.Join(roots.Checkpoints, "out")
 			var args []string
-			want := "training input: missing proof"
+			want := "prohibited canary"
+			holdOut := func(file string, data []byte) {
+				dir := filepath.Join(roots.Datasets, "held-out")
+				testcheck.NoError(t, os.Mkdir(dir, 0700))
+				write(dir, file, data)
+				want = "held-out overlap shared=1"
+			}
 			switch name {
 			case "mixture", "thoughtbank", "seq2seq":
 				args = []string{"-model", roots.Models, "-dataset", text}
@@ -59,13 +65,12 @@ func TestEveryTrainingRouteChecksInputUse(t *testing.T) {
 					args = append(args, "-rows", "1", "-layer", "0")
 				}
 				if name == "seq2seq" {
-					write(roots.Datasets, "text", []byte(`{"x":"source","y":"target"}`))
 					args = append(args, "-input-field", "x", "-target-field", "y")
 				}
 			case "adapter", "e4b":
 				args = []string{"-model", model, "-dataset", text}
 			case "hybrid-stack":
-				args = []string{"-model", model, "-fixture", write(roots.Datasets, "fixture.json", []byte(`{"cases":[{"name":"capital","prompt_ids":[1,2]}]}`))}
+				args = []string{"-model", model, "-fixture", write(roots.Datasets, "fixture.json", []byte(`{"cases":[{"name":"capital","prompt_ids":[1,2],"canary_string":"held out"}]}`))}
 			case "mot":
 				testcheck.NoError(t, os.Remove(model))
 				testcheck.NoError(t, safetensors.Save(filepath.Join(roots.Models, "model-1-of-1.safetensors"), map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
@@ -82,30 +87,40 @@ func TestEveryTrainingRouteChecksInputUse(t *testing.T) {
 				testcheck.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 8, 8))))
 				write(roots.Datasets, "image.png", data.Bytes())
 				if name == "moss" {
-					args = []string{"-model", roots.Models, "-pictures", write(roots.Datasets, "pictures", []byte("image.png\tred apple\n")), "-size", "8", "-rank", "1", "-batch", "1", "-alpha", "1"}
+					manifest := []byte("image.png\tred apple\n")
+					holdOut("pictures.bin", trainingworkflow.MediaIdentity(manifest, [][]byte{data.Bytes()}))
+					args = []string{"-model", roots.Models, "-pictures", write(roots.Datasets, "pictures", manifest), "-size", "8", "-rank", "1", "-batch", "1", "-alpha", "1"}
 				} else {
+					// The bytes differ, but the processor reads the same pixels.
+					holdOut("other.png", append(data.Bytes(), 0))
 					args = []string{"-model", roots.Models, "-images", write(roots.Datasets, "pictures", []byte("image.png\n"))}
 				}
 			case "graft":
 				tokens := write(roots.Datasets, "tokens", []byte("[1,2,3,4,1,2]"))
-				trainingdatatest.File(t, roots.Store, tokens)
 				want = "held-out overlap shared=1"
 				args = []string{"-record", roots.Store, "-target", roots.Models, "-donor", roots.Models, "-tokens", tokens, "-window", "2"}
 			case "codec":
 				pair := writeBridgedPair(t, roots.Models)
-				args = []string{"-pair", filepath.Dir(pair.Bridge), "-frames", write(roots.Datasets, "clips", []byte("text\n")), "-cache", t.TempDir(), "-batch", "1"}
+				manifest := []byte("text\n")
+				holdOut("clips.bin", trainingworkflow.MediaIdentity(manifest, [][]byte{raw}))
+				args = []string{"-pair", filepath.Dir(pair.Bridge), "-frames", write(roots.Datasets, "clips", manifest), "-cache", t.TempDir(), "-batch", "1"}
 			case "caption-projector":
 				capture := filepath.Join(roots.Datasets, "capture")
-				sample := evaluation.CapturedCaption{CaptionTrainingClip: evaluation.CaptionTrainingClip{Vid: "frame", Source: "source", Caption: "red apple"}, Frame: testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, raw))(t)}
+				sample := evaluation.CapturedCaption{CaptionTrainingClip: evaluation.CaptionTrainingClip{Vid: "apple", Source: "source", Caption: "red apple"}, Frame: testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, raw))(t)}
 				testcheck.NoError(t, jsonfile.Write(capture, evaluation.CaptionTrainingCapture{TextModel: roots.Models, Tokens: roots.Datasets, EncoderWidth: 1, TextWidth: 1, Samples: []evaluation.CapturedCaption{sample}}, 0600))
+				write(roots.Datasets, sample.Vid+captionTokensSuffix, []byte("replacement tokens"))
+				want = "frame apple differs from the tokens the capture recorded"
 				args = []string{"-capture", capture, "-from", model, "-placeholder", "image", "-batch", "1", "-held", "0"}
 			case "encoder-bridge":
-				items := testcheck.Must(frameItems(text, trainingworkflow.BytesItem("first", raw), []float32{0, 0, 0}, 1))(t)
-				var authority trainingworkflow.SessionAuthority
-				if _, err := authority.CheckSelection(ctx, store, items, nil); err == nil || !strings.Contains(err.Error(), want) {
-					t.Fatalf("unproved fit: %v", err)
+				clip := trainingworkflow.BytesItem("first", raw)
+				picture := []float32{0, 0, 0}
+				write(roots.Datasets, "text", []byte("replacement clip"))
+				if _, err := frameItems(text, clip, picture, 1); err == nil || !strings.Contains(err.Error(), "changed during decode") {
+					t.Fatalf("changed clip: %v", err)
 				}
-				trainingdatatest.Raw(t, roots.Store, testcheck.Must(json.Marshal(items))(t))
+				write(roots.Datasets, "text", raw)
+				items := testcheck.Must(frameItems(text, clip, picture, 1))(t)
+				var authority trainingworkflow.SessionAuthority
 				copy := items[1]
 				copy.Name = "recoded"
 				if _, err := authority.CheckSelection(ctx, store, items, []trainingworkflow.TrainingItem{copy}); err == nil || !strings.Contains(err.Error(), "shared=1") {
@@ -116,9 +131,16 @@ func TestEveryTrainingRouteChecksInputUse(t *testing.T) {
 			case "oscillatorimage":
 				construction, processor, err := bootstrapConstruction(oscillatorimage.Config{ModelType: "fixture"}, testMatrix.End, 1, raw)
 				testcheck.NoError(t, err)
-				_, err = scratchSession(ctx, store, construction, processor, generationContract(trainingprogram.ObjectiveLatentL2, recipecontract.ModalityText, recipecontract.ModalityImage, trainingprogram.MetricImagePSNRUnit))
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Fatalf("unproved scratch: %v", err)
+				session := testcheck.Must(scratchSession(ctx, store, construction, processor,
+					generationContract(trainingprogram.ObjectiveLatentL2, recipecontract.ModalityText, recipecontract.ModalityImage, trainingprogram.MetricImagePSNRUnit)))(t)
+				session.data = raw
+				plan := testcheck.Must(probeSession(session.authority.Objective, 2, testMatrix.End, 0))(t)
+				matrix := newHostMatrix(t, session.authority.Objective, plan.Optimizer())
+				err = (boundedRun{name: name, plan: plan, session: session, loss: matrix.loss,
+					step: func(int) (optimizer.ObservedStepResult, error) { return matrix.step(), nil },
+				}).train(ctx)
+				if steps := matrix.Snapshot().Step; err == nil || !strings.Contains(err.Error(), want) || steps != 0 {
+					t.Fatalf("scratch declaration: %v after %d steps, want %q before any", err, steps, want)
 				}
 				return
 			case "controller":
@@ -140,6 +162,23 @@ func TestEveryTrainingRouteChecksInputUse(t *testing.T) {
 			}
 			if _, err := os.Stat(out); !os.IsNotExist(err) {
 				t.Fatalf("refused input produced checkpoint: %v", err)
+			}
+			// Some routes finish input checks after session admission. No
+			// admitted session may have consumed a batch or sampled a step.
+			recorded := overgodbtest.OpenReadOnly(t, roots.Store)
+			sessions := testcheck.Must(recorded.RecentArtifacts(ctx, artifact.KindEvidence, 1, func(d artifact.Descriptor) bool {
+				return d.Schema == runrecord.ServingObservationSchema
+			}))(t)
+			for _, session := range sessions {
+				observation := testcheck.Must(runrecord.RequireServingObservation(ctx, recorded, session.Descriptor.ID))(t)
+				if observation.Outcome != runrecord.OutcomeFailed || observation.Usage.InputTokens != 0 {
+					t.Fatalf("refused session: %+v", observation)
+				}
+				for _, sample := range observation.Hardware {
+					if sample.Stage == runrecord.ServingHardwarePrefill {
+						t.Fatal("refused session sampled an optimizer step")
+					}
+				}
 			}
 		})
 	}
@@ -171,7 +210,6 @@ func checkObjectiveFixture(t *testing.T, name string) {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, id+".json"), []byte(`{"x":`+jsonFloats(values)+"}"), 0600))
 		}
 		source, split := registerSplit(t, ctx, store, "curves", corpus, 8, nil)
-		trainingdatatest.Source(t, store, source)
 		alias = "objective.registered.curves"
 		objective, path := registerObjective(t, ctx, store, roots.Models, alias, trainingprogram.ObjectiveSpec{Name: "curves", Kind: trainingprogram.ObjectiveForecast, Signature: forecastSignature, Dataset: source, Split: split, Metric: trainingprogram.MetricForecastMAE})
 		model = path

@@ -12,7 +12,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -37,7 +36,6 @@ func TestGraftPublishesEachSeedsBridge(t *testing.T) {
 	}
 	tokens, storePath, out := filepath.Join(roots.Datasets, "tokens.json"), roots.Store, filepath.Join(roots.Checkpoints, "bridges")
 	testcheck.NoError(t, os.WriteFile(tokens, []byte("[1, 2, 3, 4, 2, 3, 4, 1, 1, 3, 2, 4]"), 0o600))
-	trainingdatatest.File(t, roots.Store, tokens)
 	testcheck.NoError(t, runRoute(t.Context(), []string{"graft", "-target", targetDir, "-donor", donorDir, "-tokens", tokens,
 		"-record", storePath, "-out", out, "-steps", "1", "-window", "4"}))
 	store := overgodbtest.Create(t, storePath)

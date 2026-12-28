@@ -24,7 +24,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -175,7 +174,6 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 		base, dataset := writeServingFixture(t, roots.Models), filepath.Join(roots.Datasets, "dataset.txt")
 		testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 		recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(ctx, store, base, dataset))(t)
-		trainingdatatest.File(t, roots.Store, dataset)
 		model := testcheck.Must(trainingworkflow.WeightsIdentity(base))(t)
 		t.Setenv(commandChildEnvironment, childStandIn)
 		// started runs the training command over the arguments and returns
@@ -255,7 +253,6 @@ func TestProofWritesOnlyWhatItsClaimReads(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(text), 0o600))
 		}
 		source, training := registerSplit(t, ctx, store, "texts", corpus, documents, nil)
-		trainingdatatest.Source(t, store, source)
 		const alias = "objective.registered.texts"
 		registerObjective(t, ctx, store, roots.Models, alias, trainingprogram.ObjectiveSpec{
 			Name: "texts", Kind: trainingprogram.ObjectiveTokenPrediction, Metric: trainingprogram.MetricTokenAccuracy,
@@ -322,7 +319,6 @@ func routeFixture(t *testing.T) (root string, store *overgodb.Store, modelPath, 
 	for path, data := range map[string]string{modelPath: "weights", datasetPath: routeFixtureDataset} {
 		testcheck.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	}
-	trainingdatatest.File(t, roots.Store, datasetPath)
 	return root, store, modelPath, datasetPath
 }
 

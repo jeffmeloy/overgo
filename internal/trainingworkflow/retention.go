@@ -62,6 +62,12 @@ func ReadRetention(ctx context.Context, store *overgodb.Store, id artifact.ID) (
 			if err != nil || inputs.Checkpoint != id || inputs.Dataset != checkpoint.Dataset || inputs.Resume != checkpoint.Resume || inputs.Policy.Kind() != artifact.KindEvidence || len(inputs.Selected) == 0 {
 				return reading, errors.Join(err, fmt.Errorf("training: invalid input evidence %s", child))
 			}
+			if inputs.References != nil {
+				policy, err := artifact.JSONID(artifact.KindEvidence, inputs.References)
+				if err != nil || policy != inputs.Policy {
+					return reading, errors.Join(err, fmt.Errorf("training: invalid reference set in %s", child))
+				}
+			}
 			if inputs.Shared != nil && (*inputs.Shared < 0 || *inputs.Shared > len(inputs.Selected)) {
 				return reading, fmt.Errorf("training: invalid overlap count in %s", child)
 			}

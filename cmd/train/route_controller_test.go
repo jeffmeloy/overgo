@@ -11,11 +11,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/controllertrain"
 	"overgo/internal/jsonfile"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -32,9 +30,6 @@ func TestControllerRoutePublishesCheckpoint(t *testing.T) {
 	roots := newRouteDataRoot(t)
 	corpus := testcheck.Must(controllertrain.Compile(spec))(t)
 	construction := testcheck.Must(scratchmodel.Compile(scratchmodel.CorpusFacts{Documents: corpus.TrainingDocuments(), Seed: seed, Steps: routeTestSteps}, scratchmodeltest.Profile(t)))(t)
-	store := overgodbtest.Create(t, roots.store)
-	trainingdatatest.Source(t, store, construction.Dataset())
-	testcheck.NoError(t, store.Close())
 	checkpoint, _ := requireRoutePublishesIn(t, roots, "controller", "-corpus", path, "-seed", fmt.Sprint(seed))
 	scratch := construction.Authority()
 	if checkpoint.Model != scratch.InitializedModel() || checkpoint.Dataset != scratch.Dataset() || checkpoint.Split != scratch.Split() ||

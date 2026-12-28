@@ -20,7 +20,6 @@ import (
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -83,7 +82,6 @@ func TestTrainedModelLoadsForServing(t *testing.T) {
 	storeRoot := roots.Store
 	ctx := t.Context()
 	recipeID := testcheck.Must(trainingworkflow.BootstrapTokenRecipe(ctx, store, base, dataset))(t)
-	trainingdatatest.File(t, roots.Store, dataset)
 	out := filepath.Join(roots.Checkpoints, "trained")
 	result := testcheck.Must(trainingworkflow.Execute(ctx, trainingworkflow.Request{
 		Repository: store, Recipe: recipeID, Observations: store,

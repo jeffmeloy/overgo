@@ -1,7 +1,6 @@
 package trainingworkflow
 
 import (
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 )
 
 const synthesisComponentTensor = "model.layers.0.mlp.gate_proj.weight"
@@ -54,9 +52,7 @@ func TestCompositeSynthesisUsesComponentSessionLifetimes(t *testing.T) {
 		Seeds: []int64{7}, Steps: 1, BaseLR: 0.01, Momentum: 0.9,
 		Train: [][]int{{1, 2, 3, 4}, {2, 3, 4, 1}}, HeldOut: []int{1, 3, 2, 4},
 	}
-	raw := testcheck.Must(json.Marshal(config.Train))(t)
-	trainingdatatest.Raw(t, store.DataRoots().Store, raw)
-	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, raw))(t)
+	source := testcheck.Must(artifact.JSONID(artifact.KindDataset, config.Train))(t)
 	testcheck.NoError(t, config.BindWindows(SessionAuthority{use: testcheck.Must(loadInputUse(t.Context(), store, source))(t)}))
 	outcome := testcheck.Must(SynthesizeBridge(store, proposal, config, decider))(t)
 	want := recipe.DecisionRefused

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -129,7 +128,6 @@ func newPreferenceFixture(t *testing.T, documents []map[string]any, processorPro
 	}
 	testcheck.NoError(t, os.WriteFile(fixture.dataset, lines.Bytes(), 0o600))
 	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, lines.Bytes()))(t)
-	trainingdatatest.Source(t, store, source)
 	const splitSeed = 17
 	mid := len(records) / 2
 	split := testcheck.Must(dataset.SplitOf(source, splitSeed, []dataset.PartitionRecords{

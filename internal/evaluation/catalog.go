@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/overgodb"
 	"overgo/internal/strictjson"
 )
 
@@ -217,4 +218,65 @@ func benchmarkImportForDeclaration(ctx context.Context, repository artifact.Repo
 		return dataset.BenchmarkImport{}, errors.New("evaluation: benchmark path must be absolute")
 	}
 	return dataset.ImportBenchmark(ctx, repository, path, declaration.Spec)
+}
+
+// VisitScoredInputs checks every bound suite and every direct import at the
+// same store head. A catalog can be absent in a new private training store.
+func VisitScoredInputs(ctx context.Context, reader *overgodb.HeadRead, visit func(dataset.BenchmarkImport, dataset.BenchmarkRecord) error) (artifact.ID, error) {
+	catalog, _, err := benchmarkCatalogCodec().Resolve(ctx, reader, benchmarkCatalogAlias)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	bound := make(map[artifact.ID][]benchmarkEntry)
+	for _, entry := range catalog.Entries {
+		bound[entry.Dataset] = append(bound[entry.Dataset], entry)
+	}
+	// Collect IDs before opening any record. The document visitor holds a read lock.
+	var ids []artifact.ID
+	_, err = reader.VisitDocuments(ctx, overgodb.DocumentQuery{
+		Contracts: []artifact.DocumentContract{dataset.BenchmarkImportContract()}, Order: overgodb.DocumentOldestFirst,
+	}, func(view overgodb.DocumentView) error {
+		ids = append(ids, view.Content.Descriptor.ID)
+		return nil
+	})
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	for _, id := range ids {
+		imported, ok, err := dataset.ReadBenchmarkImport(ctx, reader, id)
+		if err != nil || !ok {
+			return artifact.ID{}, errors.Join(err, fmt.Errorf("evaluation: missing benchmark import %s", id))
+		}
+		for _, entry := range bound[id] {
+			if imported.Profile != entry.Profile || imported.Spec.Split != entry.Split {
+				return artifact.ID{}, fmt.Errorf("evaluation: invalid import %s", entry.Name)
+			}
+		}
+		delete(bound, id)
+		if err := visitBenchmarkRecords(ctx, reader, imported, func(record dataset.BenchmarkRecord) error {
+			return visit(imported, record)
+		}); err != nil {
+			return artifact.ID{}, err
+		}
+	}
+	for _, entries := range bound {
+		return artifact.ID{}, fmt.Errorf("evaluation: missing benchmark import %s", entries[0].Name)
+	}
+	return catalog.ID, nil
+}
+
+func visitBenchmarkRecords(ctx context.Context, reader artifact.Reader, imported dataset.BenchmarkImport, visit func(dataset.BenchmarkRecord) error) error {
+	for i, key := range imported.Records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		record, ok, err := dataset.ReadBenchmarkRecord(ctx, reader, key)
+		if err != nil || !ok || record.Profile != imported.Profile || record.Ordinal != uint64(i) {
+			return errors.Join(err, fmt.Errorf("evaluation: invalid record %s/%d", imported.ID, i))
+		}
+		if err := visit(record); err != nil {
+			return err
+		}
+	}
+	return nil
 }

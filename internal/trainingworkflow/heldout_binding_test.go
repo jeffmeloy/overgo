@@ -17,7 +17,6 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -45,7 +44,6 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "texts", corpus, ""))(t)
-	trainingdatatest.Source(t, store, registered.Dataset)
 	var records []dataset.Record
 	for index := range uint64(documents) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

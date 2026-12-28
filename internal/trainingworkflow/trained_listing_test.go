@@ -13,7 +13,6 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 )
 
 // TestATrainedModelIsListedWhenItsTrainingEnds holds a run to what it owes the model it trained, in either format: with no
@@ -41,7 +40,6 @@ func TestATrainedModelIsListedWhenItsTrainingEnds(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("abcd"), 64), 0o600))
 			weights := testcheck.Must(IdentifyModelWeights(model))(t)
 			recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, weights, dataset))(t)
-			trainingdatatest.File(t, roots.Store, dataset)
 			result := testcheck.Must(Execute(ctx, Request{
 				Repository: store, Recipe: recipeID, Observations: store, ModelDirectory: model, DatasetPath: dataset,
 				OutputDirectory: filepath.Join(roots.Checkpoints, "out"), Steps: 1, MaximumSequence: 8, Host: true,

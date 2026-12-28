@@ -46,7 +46,7 @@ func TestRetentionPairsCheckpointWithBase(t *testing.T) {
 	if got := read(); got.Shared != nil || len(got.Suites) != 0 {
 		t.Fatalf("legacy checkpoint inferred evidence: %+v", got)
 	}
-	session := SessionAuthority{use: &inputUse{dataset: source, policy: id(artifact.KindEvidence, "policy")}}
+	session := SessionAuthority{use: testcheck.Must(loadInputUse(ctx, store, source))(t)}
 	testcheck.Must(session.CheckInputs([]TrainingItem{BytesItem("example", []byte("retention/source"))}, nil))(t)
 	testcheck.NoError(t, session.RecordInputs(ctx, store, checkpoint, nil))
 

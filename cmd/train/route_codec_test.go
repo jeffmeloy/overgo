@@ -47,6 +47,7 @@ func installedBridgedPair(t *testing.T, liveRoots, testRoots dataroot.Roots, cou
 	if err != nil || len(clips) < count {
 		t.Fatal("no clips to train on under " + filepath.Join(liveRoots.Datasets, "VidGen"))
 	}
+	trainingdatatest.Licensed(t, liveRoots.Dataset("VidGen", "README.md"), "apache-2.0")
 	pair = overgodbtest.StageModel(t, testRoots, livePair)
 	overgodbtest.StageModel(t, testRoots, resolved.SourceEncoder)
 	overgodbtest.StageModel(t, testRoots, resolved.CollectionDirectory)
@@ -126,14 +127,13 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 		pair, manifest := installedBridgedPair(t, liveRoots, roots, 2)
 		corpus := testcheck.Must(readClipCorpus(manifest))(t)
 		version := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, corpus.identity))(t)
-		trainingdatatest.Licensed(t, created, version, liveRoots.Dataset("VidGen", "README.md"), "VidGen-1M clips", "apache-2.0")
 		testcheck.NoError(t, created.Close())
 		t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 		out := filepath.Join(roots.Checkpoints, "out")
 		testcheck.NoError(t, runRoute(t.Context(), []string{"codec", "-frames", manifest, "-batch", "2", "-steps", "1",
 			"-cache", filepath.Join(roots.Checkpoints, "cache"), "-out", out, "-pair", pair}))
-		if checkpoint := recordedBridgeCheckpoint(t, roots.Store, out); checkpoint.Optimizer.Step != 1 {
-			t.Fatalf("the checkpoint is at step %d, want the one step taken", checkpoint.Optimizer.Step)
+		if checkpoint := recordedBridgeCheckpoint(t, roots.Store, out); checkpoint.Optimizer.Step != 1 || checkpoint.Dataset != version {
+			t.Fatalf("checkpoint at step %d on %s, want one step on %s", checkpoint.Optimizer.Step, checkpoint.Dataset, version)
 		}
 	})
 }
@@ -171,7 +171,6 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "out")
 	cache := filepath.Join(roots.Checkpoints, "cache")
 	source, training := registerSplit(t, ctx, store, "frames", pictures, frames, nil)
-	trainingdatatest.Licensed(t, store, source, liveRoots.Dataset("VidGen", "README.md"), "VidGen-1M first frames", "apache-2.0")
 	registerObjective(t, ctx, store, roots.Models, pictureObjectiveAlias, trainingprogram.ObjectiveSpec{
 		Name: "frames", Kind: trainingprogram.ObjectiveImageLatent,
 		Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityImage}, Outputs: []recipecontract.Modality{recipecontract.ModalityImage}},
@@ -194,8 +193,8 @@ func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 		}
 		return nil
 	}, nil)
-	if err != nil || verdicts != 1 || checkpoint.Optimizer.Step != 1 {
-		t.Fatalf("read %d verdicts (%v) of a checkpoint at step %d, want one verdict of the one step", verdicts, err, checkpoint.Optimizer.Step)
+	if err != nil || verdicts != 1 || checkpoint.Optimizer.Step != 1 || checkpoint.Dataset != source || checkpoint.Split != training {
+		t.Fatalf("read %d verdicts (%v) at step %d on %s/%s, want one verdict of one step on %s/%s", verdicts, err, checkpoint.Optimizer.Step, checkpoint.Dataset, checkpoint.Split, source, training)
 	}
 
 	// A proof re-verifies the recipe the judged run trained under by a

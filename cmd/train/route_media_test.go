@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -61,8 +61,10 @@ func TestTrainRoutesReachTheMediaTrainers(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(manifest, []byte("gradient.png\n"), 0o600))
 		_, identity, err := manifestImages(manifest)
 		testcheck.NoError(t, err)
-		trainingdatatest.Raw(t, roots.store, identity)
-		requireRoutePublishesIn(t, roots, "diffusionimage", "-model", model, "-images", manifest)
+		checkpoint, _ := requireRoutePublishesIn(t, roots, "diffusionimage", "-model", model, "-images", manifest)
+		if want := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, identity))(t); checkpoint.Dataset != want {
+			t.Fatalf("checkpoint names dataset %s, want the manifest and image %s", checkpoint.Dataset, want)
+		}
 	})
 
 }

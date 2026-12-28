@@ -53,20 +53,17 @@ func CheckedLossyInputs(ctx context.Context, reader artifact.Reader) (LossyInput
 		if err != nil || !ok || imported.Profile != entry.Profile || imported.Spec.Split != entry.Split {
 			return LossyInputs{}, errors.Join(err, fmt.Errorf("evaluation: invalid import %s", entry.Name))
 		}
-		for i, key := range imported.Records {
-			if err := ctx.Err(); err != nil {
-				return LossyInputs{}, err
-			}
-			record, ok, err := dataset.ReadBenchmarkRecord(ctx, reader, key)
-			if err != nil || !ok || record.Profile != entry.Profile || record.Ordinal != uint64(i) {
-				return LossyInputs{}, errors.Join(err, fmt.Errorf("evaluation: invalid record %s/%d", entry.Name, i))
-			}
+		err = visitBenchmarkRecords(ctx, reader, imported, func(record dataset.BenchmarkRecord) error {
 			for _, field := range record.Fields {
 				if err := checkPassageField(index, field.Value); err != nil {
-					return LossyInputs{}, fmt.Errorf("evaluation: %s/%d/%s: %w", entry.Name, i, field.Name, err)
+					return fmt.Errorf("evaluation: %s/%d/%s: %w", entry.Name, record.Ordinal, field.Name, err)
 				}
 			}
 			inputs.Records++
+			return nil
+		})
+		if err != nil {
+			return LossyInputs{}, err
 		}
 	}
 	if inputs.Records == 0 {

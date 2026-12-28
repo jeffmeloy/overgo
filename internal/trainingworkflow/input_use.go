@@ -17,15 +17,15 @@ import (
 	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/evaluation"
+	"overgo/internal/overgodb"
 	"overgo/internal/strictjson"
 	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
 
-// The data root owner supplies the declarations independently of the recipe,
-// model and command. Scored holds the union of the owner's scored references.
-// A question includes its turns so a change of wrapper cannot hide a copy.
-// For decoded media the digest is curation.DecodedItem's, not a path.
+// Previously supplied restrictions and additional exclusions remain binding.
+// A local source needs no sidecar to participate in the automatic checks.
 type trainingUse struct {
 	Sources []dataset.CatalogSource `json:"sources"`
 	Scored  []struct {
@@ -35,7 +35,16 @@ type trainingUse struct {
 	} `json:"scored"`
 }
 
+type referenceSet struct {
+	Catalog    artifact.ID    `json:"catalog,omitzero"`
+	Suites     artifact.ID    `json:"suites,omitzero"`
+	Imports    []artifact.ID  `json:"imports,omitempty"`
+	Held       []TrainingItem `json:"held,omitempty"`
+	Additional artifact.ID    `json:"additional,omitzero"`
+}
+
 type inputUse struct {
+	references       referenceSet
 	dataset, policy  artifact.ID
 	held             map[string]string
 	index            *curation.OverlapIndex
@@ -46,64 +55,93 @@ type inputUse struct {
 }
 
 func loadInputUse(ctx context.Context, reader artifact.Reader, source artifact.ID) (*inputUse, error) {
-	root, ok := reader.(interface{ DataRoots() dataroot.Roots })
+	store, ok := reader.(interface {
+		DataRoots() dataroot.Roots
+		ReadAtHead() *overgodb.HeadRead
+	})
 	if !ok || source.Kind() != artifact.KindDataset {
 		return nil, errors.New("training input: missing data root or dataset")
 	}
-	path := filepath.Join(filepath.Dir(root.DataRoots().Store), "training-use.json")
-	raw, err := os.ReadFile(dataroot.ReadPath(path))
-	if err != nil {
-		return nil, fmt.Errorf("training input: missing proof for %s: %w", source, err)
-	}
+	roots := store.DataRoots()
+	head := store.ReadAtHead()
+	use := &inputUse{dataset: source, held: map[string]string{}, index: curation.NewIdentityIndex()}
+	refs := &use.references
 	var proof trainingUse
-	if err := strictjson.DecodeBytes(raw, &proof); err != nil {
-		return nil, fmt.Errorf("training input: %s: %w", path, err)
+	path := filepath.Join(filepath.Dir(roots.Store), "training-use.json")
+	raw, err := os.ReadFile(dataroot.ReadPath(path))
+	if err == nil {
+		if err := strictjson.DecodeBytes(raw, &proof); err != nil {
+			return nil, fmt.Errorf("training input: %s: %w", path, err)
+		}
+		refs.Additional, err = artifact.IdentifyBytes(artifact.KindEvidence, raw)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	original := source
 	if render, ok := ctx.Value(renderingKey{}).(rendering); ok && render.rendered == source {
 		original = render.source
-	}
-	if original != source {
-		for _, claim := range proof.Sources {
-			if claim.Dataset == source {
-				if err := dataset.CheckTrainingUse(ctx, reader, source, proof.Sources); err != nil {
-					return nil, err
-				}
-				break
-			}
+		if _, err := dataset.CheckTrainingUse(ctx, head, source, proof.Sources); err != nil {
+			return nil, err
 		}
 	}
-	if err := dataset.CheckTrainingUse(ctx, reader, original, proof.Sources); err != nil {
-		return nil, err
-	}
-	if len(proof.Scored) == 0 {
-		return nil, errors.New("training input: missing scored references")
-	}
-	id, err := artifact.IdentifyBytes(artifact.KindEvidence, raw)
+	refs.Catalog, err = dataset.CheckTrainingUse(ctx, head, original, proof.Sources)
 	if err != nil {
 		return nil, err
 	}
-	use := &inputUse{dataset: source, policy: id, held: map[string]string{}, index: curation.NewOverlapIndex()}
 	for _, held := range proof.Scored {
-		if !dataset.ValidName(held.Reference) || !artifact.ValidHexDigest(held.SHA256) {
-			return nil, fmt.Errorf("training input: invalid scored reference %q", held.Reference)
-		}
-		digest := strings.ToLower(held.SHA256)
-		if digest == source.DigestHex() || digest == original.DigestHex() {
-			return nil, fmt.Errorf("training input: held-out overlap shared=1 with %s", held.Reference)
-		}
-		use.held[digest] = held.Reference
+		item := TrainingItem{Name: held.Reference, Digest: strings.ToLower(held.SHA256)}
 		if held.Messages != nil {
-			item, err := curation.ConversationItem(dataset.Conversation{Messages: held.Messages})
-			if err != nil || item.Digest() != digest {
+			item.Content, err = curation.ConversationItem(dataset.Conversation{Messages: held.Messages})
+			if err != nil || item.Content.Digest() != item.Digest {
 				return nil, errors.Join(err, fmt.Errorf("training input: scored reference %q changed", held.Reference))
 			}
-			if err := use.index.Add(held.Reference, item); err != nil {
-				return nil, err
-			}
+		}
+		if err := use.exclude(item); err != nil {
+			return nil, err
 		}
 	}
-	return use, nil
+	refs.Suites, err = evaluation.VisitScoredInputs(ctx, head, func(imported dataset.BenchmarkImport, record dataset.BenchmarkRecord) error {
+		if record.Ordinal == 0 {
+			refs.Imports = append(refs.Imports, imported.ID)
+			if err := use.exclude(TrainingItem{Name: imported.ID.String(), Digest: imported.Spec.SHA256}); err != nil {
+				return err
+			}
+		}
+		for _, field := range record.Fields {
+			if err := visitScoredValue(record.ID.String(), field.Name, field.Value, use.exclude); err != nil {
+				return fmt.Errorf("training input: %s/%s: %w", record.ID, field.Name, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := visitHeldFiles(ctx, roots, func(item TrainingItem) error {
+		refs.Held = append(refs.Held, TrainingItem{Name: item.Name, Digest: item.Digest})
+		return use.exclude(item)
+	}); err != nil {
+		return nil, err
+	}
+	for _, id := range []artifact.ID{source, original} {
+		if name := use.held[id.DigestHex()]; name != "" {
+			return nil, fmt.Errorf("training input: held-out overlap shared=1 with %s", name)
+		}
+	}
+	use.policy, err = artifact.JSONID(artifact.KindEvidence, refs)
+	return use, err
+}
+
+func (use *inputUse) exclude(item TrainingItem) error {
+	if !dataset.ValidName(item.Name) || !artifact.ValidHexDigest(item.Digest) {
+		return fmt.Errorf("training input: invalid scored reference %q", item.Name)
+	}
+	use.held[strings.ToLower(item.Digest)] = item.Name
+	if item.Content.Digest() != "" {
+		return use.index.Add(item.Name, item.Content)
+	}
+	return nil
 }
 
 // TrainingItem identifies one input from the values consumed by the trainer.
@@ -136,7 +174,7 @@ func (s SessionAuthority) CheckInputs(training, held []TrainingItem) (int, error
 		return 0, errors.New("training input: missing input proof or selection")
 	}
 	local := make(map[string]string, len(held))
-	localIndex := curation.NewOverlapIndex()
+	localIndex := curation.NewIdentityIndex()
 	for _, item := range held {
 		if item.Name == "" || !artifact.ValidHexDigest(item.Digest) {
 			return 0, errors.New("training input: missing held-out identity")
@@ -205,7 +243,7 @@ func (s SessionAuthority) CheckInputs(training, held []TrainingItem) (int, error
 	return 0, nil
 }
 
-// CheckSelection requires an independent grant for an ordered selection
+// CheckSelection checks an independent ordered selection
 // outside the recipe's dataset, including a closed-form fit without a recipe.
 func (s SessionAuthority) CheckSelection(ctx context.Context, reader artifact.Reader, selected, held []TrainingItem) (artifact.ID, error) {
 	id, err := artifact.JSONID(artifact.KindDataset, selected)
@@ -273,6 +311,7 @@ func MediaItem(name string, value trainingdata.Value) (TrainingItem, error) {
 var inputContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/training-inputs/v1"}
 
 type checkedInputs struct {
+	References     *referenceSet                `json:"references,omitempty"`
 	Policy         artifact.ID                  `json:"policy"`
 	Dataset        artifact.ID                  `json:"dataset"`
 	Supplemental   []artifact.ID                `json:"supplemental,omitempty"`
@@ -297,7 +336,7 @@ func (s SessionAuthority) inputEvidence(checkpoint trainingprogram.Checkpoint, p
 	if previous != nil && previous.ID().Valid() {
 		use.previous, use.resume = previous.ID(), previous.Resume
 	}
-	return artifact.JSONContent(inputContract, checkedInputs{use.policy, use.dataset, use.supplemental, checkpoint.ID(), checkpoint.Resume, use.previous, use.resume, checkpoint.Stream, use.selected, use.reads, new(int)})
+	return artifact.JSONContent(inputContract, checkedInputs{&use.references, use.policy, use.dataset, use.supplemental, checkpoint.ID(), checkpoint.Resume, use.previous, use.resume, checkpoint.Stream, use.selected, use.reads, new(int)})
 }
 
 // ReadInput records a read only if the preflight admitted the same value.
@@ -324,15 +363,13 @@ func ValueItem(name string, value any) (TrainingItem, error) {
 // A publisher's explicit marker survives JSON arrays, line records and
 // nested wrappers. This is independent of the source's permission.
 func checkMarkers(raw []byte) error {
-	if !bytes.Contains(raw, []byte("canary_string")) && !bytes.Contains(raw, []byte(`\u`)) {
-		return nil
-	}
 	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '{' && raw[0] != '[' {
+	if len(raw) == 0 || raw[0] != '{' && raw[0] != '[' || !bytes.ContainsRune(raw, '"') || !bytes.ContainsRune(raw, ':') {
 		return nil
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
+	var key string
 	for {
 		token, err := d.Token()
 		if errors.Is(err, io.EOF) {
@@ -341,12 +378,30 @@ func checkMarkers(raw []byte) error {
 		if err != nil {
 			return fmt.Errorf("training input: cannot inspect publisher marker: %w", err)
 		}
-		// A JSON string is a key only when a colon follows it.
-		if token == "canary_string" && bytes.HasPrefix(bytes.TrimLeft(raw[d.InputOffset():], " \n\r\t"), []byte(":")) {
-			value, err := d.Token()
-			if err != nil || value != nil && value != "" {
-				return errors.Join(err, errors.New("training input: prohibited canary"))
-			}
+		// The next token after a key is its value, including an opening
+		// delimiter. Keep walking nested objects even inside metadata.
+		if name, ok := token.(string); ok && bytes.HasPrefix(bytes.TrimLeft(raw[d.InputOffset():], " \n\r\t"), []byte(":")) {
+			key = strings.ToLower(strings.ReplaceAll(name, "-", "_"))
+			continue
 		}
+		prohibited := false
+		switch key {
+		case "canary_string":
+			if token != nil && token != "" {
+				return errors.New("training input: prohibited canary")
+			}
+		case "terms", "license", "use":
+			if text, ok := token.(string); ok {
+				prohibited = dataset.ProhibitedTerms(text) || key == "use" && strings.EqualFold(text, dataset.UseEval)
+			}
+		case "training_permitted":
+			prohibited = token != true
+		case "do_not_train", "no_train", "no_training", "training_prohibited", "eval_only", "evaluation_only":
+			prohibited = token != nil && token != "" && token != false && token != "false"
+		}
+		if prohibited {
+			return errors.New("training input: prohibited by publisher")
+		}
+		key = ""
 	}
 }

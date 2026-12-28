@@ -8,7 +8,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"path/filepath"
@@ -26,7 +25,6 @@ func TestUn0RoutePublishesCheckpoint(t *testing.T) {
 		t.Fatal("the Un-0 checkpoint is absent at " + model)
 	}
 	testRoots, created := overgodbtest.ScratchDataRoot(t, filepath.Dir(roots.Store))
-	trainingdatatest.File(t, testRoots.Store, filepath.Join(repository, "docs", "verification", "un0-training-dataset.txt"))
 	testcheck.NoError(t, created.Close())
 	model = overgodbtest.StageModel(t, testRoots, model)
 	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))

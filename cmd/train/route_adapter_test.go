@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -34,7 +33,6 @@ func TestRouteAdapterResumesItsCheckpoint(t *testing.T) {
 	t.Setenv(dataroot.Env, filepath.Dir(testRoots.Store))
 	dataset := filepath.Join(testRoots.Datasets, "text.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte("The adapter learns one sentence, and then it learns it again."), 0o600))
-	trainingdatatest.File(t, testRoots.Store, dataset)
 	train := func(out string, steps int, more ...string) error {
 		return runRoute(t.Context(), append([]string{"adapter", "-model", model, "-dataset", dataset, "-layer", "0",
 			"-steps", strconv.Itoa(steps), "-out", out}, more...))

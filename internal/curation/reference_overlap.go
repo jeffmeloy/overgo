@@ -209,9 +209,16 @@ type question struct {
 }
 
 func NewOverlapIndex() *OverlapIndex {
+	index := NewIdentityIndex()
+	index.runs, index.short = map[string]string{}, map[string]string{}
+	return index
+}
+
+// NewIdentityIndex indexes whole items, prefixes and contained questions
+// without retaining sliding prose windows that cannot establish identity.
+func NewIdentityIndex() *OverlapIndex {
 	return &OverlapIndex{
 		exact: map[string]string{}, prefixes: map[string]string{},
-		runs: map[string]string{}, short: map[string]string{},
 		questions: map[string][]question{},
 	}
 }
@@ -302,6 +309,9 @@ func (index *OverlapIndex) Add(reference string, item OverlapItem) error {
 		words := strings.Fields(item.turns[0].Content)
 		index.questions[words[0]] = append(index.questions[words[0]], question{words, reference})
 	}
+	if index.runs == nil {
+		return nil
+	}
 	for _, turn := range item.turns {
 		index.addText(reference, turn.Content, turn.Role == "user")
 	}
@@ -338,6 +348,9 @@ func (index *OverlapIndex) Match(item OverlapItem) Overlap {
 		if longest.reference != "" {
 			return Overlap{longest.reference, "contained"}
 		}
+	}
+	if index.runs == nil {
+		return Overlap{}
 	}
 	for _, turn := range item.turns {
 		if hit := index.matchText(turn.Content); hit.Reference != "" {

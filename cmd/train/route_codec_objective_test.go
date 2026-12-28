@@ -29,7 +29,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -59,7 +58,6 @@ func registerPictureObjective(t *testing.T, ctx context.Context, store *overgodb
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("picture-%04d.png", index)), encoded.Bytes(), 0o600))
 	}
 	source, training := registerSplit(t, ctx, store, "pictures", corpus, count, nil)
-	trainingdatatest.Source(t, store, source)
 	return registerObjective(t, ctx, store, root, pictureObjectiveAlias, trainingprogram.ObjectiveSpec{
 		Name: "pictures", Kind: trainingprogram.ObjectiveImageLatent,
 		Signature: recipecontract.ModalitySignature{Inputs: []recipecontract.Modality{recipecontract.ModalityImage}, Outputs: []recipecontract.Modality{recipecontract.ModalityImage}},

@@ -94,7 +94,7 @@ func AuditCatalog(ctx context.Context, reader artifact.Reader, root string, decl
 		}
 		claims[s.Name] = &s
 		declared[s.Dataset] = true
-		if s.TrainingProhibited || s.Use == UseEval || prohibitedTerms(s.Terms) {
+		if s.TrainingProhibited || s.Use == UseEval || ProhibitedTerms(s.Terms) {
 			prohibited[s.Dataset] = true
 		}
 	}
@@ -146,9 +146,8 @@ func AuditCatalog(ctx context.Context, reader artifact.Reader, root string, decl
 	return report, nil
 }
 
-// The structured declaration is required even when the terms name a familiar
-// license. Negative labels cannot be overridden by a contradictory permission.
-func prohibitedTerms(terms string) bool {
+// ProhibitedTerms recognizes explicit publisher restrictions on training.
+func ProhibitedTerms(terms string) bool {
 	switch strings.ToLower(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(terms)), "-")) {
 	case "do-not-train", "no-training", "no-train", "training-prohibited", "eval-only", "evaluation-only", "prohibited":
 		return true
@@ -232,52 +231,66 @@ func (s *SourceAudit) inspectFiles(ctx context.Context, row CatalogCoverageEntry
 	return nil
 }
 
-// CheckTrainingUse requires an explicit grant for the exact dataset. For
-// registered sources the grant must also name the active inventory and alias.
-// A raw file is identified directly by its bytes and has no inventory.
-// A prohibition on any alias applies to the whole version.
-func CheckTrainingUse(ctx context.Context, reader artifact.Reader, source artifact.ID, claims []CatalogSource) error {
-	catalog, _, err := ResolveCatalog(ctx, reader)
+// CheckTrainingUse validates all active bindings of a registered version.
+// Local selections can be identified by bytes alone. Any explicit restriction
+// still applies across aliases and a stale registration cannot become raw data.
+func CheckTrainingUse(ctx context.Context, reader artifact.Reader, source artifact.ID, claims []CatalogSource) (artifact.ID, error) {
+	catalog, found, err := ResolveCatalog(ctx, reader)
 	if err != nil {
-		return err
+		return artifact.ID{}, err
+	}
+	if found && catalog.Type != TypeCatalog {
+		return artifact.ID{}, fmt.Errorf("training input: active dataset catalog has type %s", catalog.Type)
 	}
 	bindings := map[string]CatalogEntry{}
 	for _, entry := range catalog.Catalog {
-		if entry.Dataset == source {
-			bindings[entry.Name] = entry
-		}
-	}
-	found := false
-	for _, claim := range claims {
-		if claim.Dataset != source {
+		if entry.Dataset != source {
 			continue
 		}
-		if !ValidName(claim.Name) || !knownFact(claim.Source) || !knownFact(claim.Terms) || claim.Use != UseTrain || !claim.TrainingPermitted || claim.TrainingProhibited || prohibitedTerms(claim.Terms) {
-			return fmt.Errorf("training input: %s lacks permission for %s", claim.Name, source)
+		target, ok, err := reader.ResolveAlias(ctx, registeredAlias(entry.Name))
+		if err != nil {
+			return artifact.ID{}, err
 		}
-		if len(bindings) > 0 || claim.Inventory.Valid() {
-			target, ok, err := reader.ResolveAlias(ctx, registeredAlias(claim.Name))
+		if !ok || target != source {
+			return artifact.ID{}, fmt.Errorf("training input: %s differs from its registered dataset", entry.Name)
+		}
+		inventory, status, detail := validateCatalogEntry(ctx, reader, entry)
+		if status != CatalogEntryPublished || len(inventory.Files) == 0 {
+			return artifact.ID{}, fmt.Errorf("training input: %s lacks a published inventory: %s", entry.Name, detail)
+		}
+		for _, file := range inventory.Files {
+			if !artifact.ValidHexDigest(file.Digest) {
+				return artifact.ID{}, fmt.Errorf("training input: %s is not pinned by its inventory", file.Path)
+			}
+		}
+		bindings[entry.Name] = entry
+	}
+	if len(bindings) == 0 {
+		desc, ok, err := reader.Artifact(ctx, source)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		if ok && desc.Schema == Schema {
+			doc, ok, err := Load(ctx, reader, source)
 			if err != nil {
-				return err
+				return artifact.ID{}, err
 			}
-			entry := bindings[claim.Name]
-			if !ok || target != source || !claim.Inventory.Valid() || entry.Inventory != claim.Inventory {
-				return fmt.Errorf("training input: %s differs from its registered dataset or inventory", claim.Name)
-			}
-			inventory, status, detail := validateCatalogEntry(ctx, reader, entry)
-			if status != CatalogEntryPublished || len(inventory.Files) == 0 {
-				return fmt.Errorf("training input: %s lacks a published inventory: %s", claim.Name, detail)
-			}
-			for _, file := range inventory.Files {
-				if !artifact.ValidHexDigest(file.Digest) {
-					return fmt.Errorf("training input: %s is not pinned by its inventory", file.Path)
-				}
+			if !ok || doc.Type == TypeVersion && len(doc.Assets) == 1 && doc.Assets[0].Name == InventoryAssetName {
+				return artifact.ID{}, fmt.Errorf("training input: no active inventory for %s", source)
 			}
 		}
-		found = true
 	}
-	if !found {
-		return fmt.Errorf("training input: missing permission for %s", source)
+	for _, claim := range claims {
+		entry, bound := bindings[claim.Name]
+		if claim.Dataset != source && !bound {
+			continue
+		}
+		if !ValidName(claim.Name) || !knownFact(claim.Source) || !knownFact(claim.Terms) || claim.Use != UseTrain || !claim.TrainingPermitted || claim.TrainingProhibited || ProhibitedTerms(claim.Terms) {
+			return artifact.ID{}, fmt.Errorf("training input: %s lacks permission for %s", claim.Name, source)
+		}
+		if (len(bindings) > 0 || claim.Inventory.Valid()) && (!bound || claim.Dataset != source || entry.Inventory != claim.Inventory) {
+			return artifact.ID{}, fmt.Errorf("training input: %s differs from its registered dataset or inventory", claim.Name)
+		}
 	}
-	return nil
+	return catalog.ID, nil
 }

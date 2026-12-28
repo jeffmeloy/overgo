@@ -23,7 +23,6 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingworkflow"
 )
 
@@ -88,7 +87,6 @@ func newSFTFixture(t *testing.T) sftFixture {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, fmt.Sprintf("%02d.json", index+1)), data, 0o600))
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "chats", directory, dataset.ModalityStructured))(t)
-	trainingdatatest.Source(t, store, registered.Dataset)
 	workspace := testcheck.Must(NewSFTWorkspace(store, roots, SFTTrainer{Model: model, File: served, Render: sftLetters}))(t)
 	return sftFixture{store: store, roots: roots, workspace: workspace, model: model, conversations: registered.Dataset}
 }

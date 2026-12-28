@@ -23,7 +23,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingdata"
-	"overgo/internal/trainingdata/trainingdatatest"
 )
 
 // demoIdentity is the demo set that teaches a model to say who it is: an assistant
@@ -304,7 +303,6 @@ func TestDemoDatasetsTrainOnTheTinyModel(t *testing.T) {
 				t.Errorf("%s record %d replies %q, which says neither the made-up name Pebble nor that it was made in the overgo workbench", name, index+1, record.Output)
 			}
 		}
-		trainingdatatest.Source(t, store, receipt.Dataset)
 		steps, skipped := &atomic.Int64{}, &atomic.Int64{}
 		input := json.RawMessage(fmt.Sprintf(`{"dataset":%q,"steps":%d,"output":%q}`, receipt.Dataset.String(), demoSteps, name+"-tuned"))
 		completion, err := workspace.ExecuteWorkflow(ctx, WorkflowTraining, capabilities[0], input, skipCounter{stepCounter: stepCounter{steps: steps}, skipped: skipped})

@@ -178,6 +178,9 @@ func ImportBenchmark(ctx context.Context, repository artifact.Repository, path s
 	return result, nil
 }
 
+// BenchmarkImportContract selects committed imports, including those without a catalog alias.
+func BenchmarkImportContract() artifact.DocumentContract { return benchmarkImportCodec().Contract }
+
 // ReadBenchmarkImport loads one committed benchmark import document.
 func ReadBenchmarkImport(ctx context.Context, reader artifact.Reader, id artifact.ID) (BenchmarkImport, bool, error) {
 	return benchmarkImportCodec().Read(ctx, reader, id)

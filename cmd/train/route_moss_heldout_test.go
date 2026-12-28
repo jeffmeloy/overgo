@@ -15,8 +15,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
-	"overgo/internal/trainingworkflow"
 )
 
 // TestMOSSRouteRefusesAHeldOutCopyOfATrainedPicture: a held-out picture whose model input is a trained one's is refused,
@@ -73,9 +71,6 @@ func TestAMOSSRunIsRefusedBeforeItsFirstPicture(t *testing.T) {
 	testcheck.NoError(t, created.Close())
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	srcRoot, manifest := mossRouteFixture(t)
-	_, identity, err := trainingworkflow.PictureManifest(manifest)
-	testcheck.NoError(t, err)
-	trainingdatatest.Raw(t, roots.Store, identity)
 	root := filepath.Join(roots.Models, "moss")
 	testcheck.NoError(t, os.Rename(srcRoot, root))
 	directory := filepath.Dir(manifest)

@@ -25,7 +25,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -85,7 +84,6 @@ func TestEncoderBridgeTrainsACaptionProjector(t *testing.T) {
 	}
 	capturePath := filepath.Join(work, "capture.samples.json")
 	testcheck.NoError(t, jsonfile.Write(capturePath, capture, 0o600))
-	trainingdatatest.File(t, roots.store, capturePath)
 
 	// Serial: the runs hold the card.
 	sequences, positions, err := captionSequences(t.Context(), capture, placeholder, rows)

@@ -15,7 +15,6 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 )
@@ -47,7 +46,6 @@ func TestForecastObjectiveProbeScoresOnlyHeldoutRecords(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("curve-%02d.json", curve)), []byte(data), 0o600))
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "curves", corpus, ""))(t)
-	trainingdatatest.Source(t, store, registered.Dataset)
 	var records []dataset.Record
 	for index := range uint64(curves) {
 		id := dataset.RecordID(registered.Dataset, dataset.InventoryAssetName, index)

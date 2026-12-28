@@ -29,7 +29,6 @@ import (
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 	"overgo/internal/trainingworkflow"
 	"overgo/internal/workflowrecipe"
@@ -186,7 +185,6 @@ func newRewardCommandFixture(t *testing.T) rewardCommandFixture {
 		return testutil.ArtifactID(t, artifact.KindProfile, "workbench reward "+name)
 	}
 	dataset := testutil.ArtifactID(t, artifact.KindDataset, rows)
-	trainingdatatest.Source(t, store, dataset)
 	split := testutil.ArtifactID(t, artifact.KindDatasetShard, "all\x00"+rows)
 	processor := testutil.ArtifactID(t, artifact.KindProfile, "overgo/training/grouped-rollout/v1")
 	optimizerPolicy := trainingprogram.BuiltinOptimizerPolicy()

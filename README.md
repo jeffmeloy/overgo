@@ -592,23 +592,23 @@ Use `cmd/train` with a registered recipe, `-objective <alias>` for a training
 split with a held-out verdict, or `-route <trainer>` for a bounded family
 trainer. A training recipe activates when its first successful run verifies it.
 
-Before a fresh or resumed run, put `training-use.json` beside the store in
-the private data root. Its two arrays describe the inputs and the questions
-or media the model is scored on.
+Fresh and resumed runs automatically compare selected inputs with the run's
+own held-out split, committed OvergoDB benchmark imports (including direct
+imports outside the active catalog), and files under `datasets/held-out/` and
+`datasets/heldout/` in the data root. Local data needs no permission file.
+The check covers file bytes, text and JSON questions, conversations, decoded
+PNG and JPEG images, and decoded WAV audio. A `.bin` file is compared by
+bytes alone. Unsupported held-out formats and unreadable references stop
+the run.
 
-- Each `sources` entry names the `name`, `dataset` ID, `source`, `terms`,
-  `use` and `training_permitted` flag. Registered versions also need the
-  current `inventory` ID. Use `go run ./cmd/overgodb query -dataset-audit`
-  to check IDs and disk contents. Only an explicit grant for `train` can
-  admit a source. A prohibition on another alias blocks the same version.
-- Each `scored` entry gives a `reference` and `sha256`. Include the
-  original `messages` for matching questions inside longer prompts. Use
-  [decoded item identities](internal/curation/reference_overlap.go) for
-  media. The owner supplies this inventory. The check can only detect
-  overlap with the supplied references and the run's own held-out items.
-
-The trainer refuses missing evidence. A successful run links its input
-record to the checkpoint so the selection and recorded reads can be audited.
+Registered sources must match their current aliases and pinned inventories.
+Publisher canaries, explicit training prohibitions and evaluation-only
+restrictions still block use. Existing `training-use.json` declarations
+beside the store can add restrictions and exclusions. They cannot override
+a match or a prohibition. Each checkpoint records the checked reference
+identities, selected inputs and reads, including the prior checkpoint on
+resume. Use `go run ./cmd/overgodb query -dataset-audit` to check the
+catalog against disk.
 
 See the [optimizer](internal/hostoptimizer/optimizer.go) and
 [training compatibility](docs/TRAINING_COMPATIBILITY.md) for implementation and

@@ -34,6 +34,7 @@ import (
 
 func TestASRProductionTrainingAcceptance(t *testing.T) {
 	t.Parallel()
+	trainingdatatest.Licensed(t, librispeechPath(t, "README.md"), "cc-by-4.0")
 	l := newAdapterLifecycle(t)
 	reference := l.update(t, l.batcher(t, nil))
 	referenceWeights := adapterWeights(t, l.adapter, l.binding)
@@ -65,7 +66,6 @@ func TestASRProductionTrainingAcceptance(t *testing.T) {
 		Lineage: append([]artifact.Lineage{membership.Lineage()}, version.Lineage()...),
 	}
 	l.commit(t, batch, nil)
-	trainingdatatest.Licensed(t, l.store, version.ID, librispeechPath(t, "README.md"), "LibriSpeech clean "+l.fixture.record.Split, "cc-by-4.0")
 	inspection, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/audio-text-processor/v1"), l.policy)
 	l.content(t, inspection, err)
 	profile, found := l.base.PrimaryDependency(recipe.DependencyProcessorProfile)

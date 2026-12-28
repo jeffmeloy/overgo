@@ -23,7 +23,6 @@ import (
 	"overgo/internal/sampling"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
-	"overgo/internal/trainingdata/trainingdatatest"
 	"overgo/internal/trainingprogram"
 )
 
@@ -57,7 +56,6 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	base = overgodbtest.StageModel(t, roots, base)
 	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(e4bTrainingText), 0o600))
-	trainingdatatest.File(t, roots.Store, dataset)
 	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "trained")
 	testcheck.NoError(t, store.Close())
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))

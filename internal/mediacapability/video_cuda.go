@@ -22,8 +22,40 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
+	"overgo/internal/vitencoder"
 	"overgo/internal/workflowruntime"
 )
+
+// StillDepth reads the full picture on the host. The MOSS preview crops it to the generator canvas.
+func StillDepth(pic image.Image) ([]float32, error) {
+	size := pic.Bounds().Size()
+	// The encoder scales the short side up to its training size. Bound
+	// the token grid to four training squares even for a one-row input.
+	if max(size.X, size.Y) > 4*min(size.X, size.Y) {
+		return nil, errors.New("crop the picture to at most 4:1 before selecting by depth")
+	}
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	const name = "depth_anything_v2_vits.pth"
+	path := roots.ResolveModelPath(filepath.Join("moss-ultra", "depth", name))
+	if !filepath.IsAbs(path) {
+		path = roots.ResolveModelPath(filepath.Join("depth-anything-v2-small", name))
+	}
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("install Depth Anything V2 Small to select by depth")
+	}
+	m, err := vitencoder.LoadDepthAnything(path)
+	if err != nil {
+		return nil, err
+	}
+	unit, err := media.ScaleBilinearLikeComfyUI(pic, size.X, size.Y)
+	if err != nil {
+		return nil, err
+	}
+	return m.RawDepth(unit, size.Y, size.X)
+}
 
 // FinishClip prepares the same finish used by generated clips.
 func FinishClip(ctx context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/url"
@@ -30,6 +31,8 @@ type Studio struct {
 	Resources   func(context.Context, RenderWork) RenderResources
 	FinishStill media.StillFinisher
 	FinishClip  media.ClipFinisher
+	StillDepth  func(image.Image) ([]float32, error)
+	depth       depthPlane
 
 	changing sync.Mutex // held while a film's record is read, changed and kept
 	cast     atomic.Pointer[castIndex]
@@ -93,12 +96,16 @@ type reference struct {
 }
 
 type pictureRequest struct {
-	Model  string      `json:"model"`
-	Prompt string      `json:"prompt"`
-	Width  int         `json:"width"`
-	Height int         `json:"height"`
-	Seed   int64       `json:"seed"`
-	From   []reference `json:"reference_images,omitzero"`
+	Preset  string            `json:"preset,omitzero"`
+	Image   artifact.ID       `json:"image,omitzero"`
+	Denoise float64           `json:"denoise,omitzero"`
+	Sharpen *media.Sharpening `json:"sharpen,omitzero"`
+	Model   string            `json:"model"`
+	Prompt  string            `json:"prompt"`
+	Width   int               `json:"width"`
+	Height  int               `json:"height"`
+	Seed    int64             `json:"seed"`
+	From    []reference       `json:"reference_images,omitzero"`
 }
 
 type speechRequest struct {

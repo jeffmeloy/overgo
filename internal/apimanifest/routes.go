@@ -207,7 +207,7 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 	for _, question := range []string{"films", "film", "progress"} {
 		routes = append(routes, Endpoint[H]{Path: "/bookstudio/" + question, Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.StudioQuestion})
 	}
-	for _, operation := range []string{"create", "edit", "undo", "rewrite", "make", "stop", "alternate", "finish-clip", "finish-still"} {
+	for _, operation := range []string{"create", "edit", "undo", "rewrite", "make", "stop", "alternate", "depth-mask", "difference-mask", "finish-clip", "finish-still"} {
 		routes = append(routes, Endpoint[H]{Path: "/bookstudio/" + operation, Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.StudioOperation})
 	}
 	for _, base := range []string{"/sdcpp/v1/", "/local-ai/{recipe}/sdcpp/v1/"} {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"image/png"
 	"math"
 	"reflect"
 	"slices"
@@ -19,6 +20,8 @@ import (
 // mode changes. Times are fractions of the source duration, independent of
 // the project's sample rate and of the (possibly variable) video frame rate.
 type TrackedSelection struct {
+	Grow      int            `json:"grow,omitzero" says:"Expand positive or shrink negative source pixels over a square before feathering a still mask."`
+	Raster    artifact.ID    `json:"raster,omitzero" says:"Source-sized grayscale PNG. White selects pixels, black protects them. Strokes apply on top."`
 	Source    artifact.ID    `json:"source"`
 	Label     string         `json:"label"`
 	Still     bool           `json:"still,omitzero"`
@@ -39,14 +42,62 @@ type MaskKeyframe struct {
 }
 
 type MaskStroke struct {
-	Tool   string      `json:"tool" says:"Box or paint to start, then paint or erase. Video keyframes can end with protect strokes for independently moving foreground."`
-	Width  float64     `json:"width,omitzero" says:"Brush diameter as a fraction of the shorter side."`
-	Points []MaskPoint `json:"points" says:"Fractions of source width and height from the top left."`
+	Subtract bool        `json:"subtract,omitzero" says:"Cut a polygon or ellipse out of a still selection."`
+	Tool     string      `json:"tool" says:"Box or paint to start, then paint or erase. Stills also take polygons and ellipses. Video keyframes can end with protect strokes for independently moving foreground."`
+	Width    float64     `json:"width,omitzero" says:"Brush diameter as a fraction of the shorter side."`
+	Points   []MaskPoint `json:"points" says:"Fractions of source width and height from the top left."`
 }
 
 type MaskPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
+}
+
+// A frame moves the final coverage, including feathering, in integer pixels.
+// Keep the editable strokes on the original. Recompute at approval so a
+// preview cannot substitute its own mask or a different canvas size.
+func (st *Studio) frameSelection(ctx context.Context, s *TrackedSelection, edges media.CanvasExtension, source, picture artifact.ID, production *Production) (string, error) {
+	w, h, err := st.selectionShape(ctx, source, true)
+	if err != nil {
+		return "", err
+	}
+	keep, canvas, err := edges.Frame(image.Rect(0, 0, w, h))
+	if err != nil {
+		return "", err
+	}
+	if production != nil {
+		width, height, err := st.selectionShape(ctx, picture, true)
+		if err != nil {
+			return "", err
+		}
+		if canvas.Size() != image.Pt(width, height) {
+			return "", errors.New("the framed picture does not match its margins")
+		}
+		if slices.ContainsFunc(production.Selections, func(a TrackedSelection) bool { return a.Source == picture }) {
+			return "", nil
+		}
+	}
+	if s == nil {
+		return "", nil
+	}
+	mask, err := st.selectionMask(ctx, *s, 0, w, h)
+	if err != nil {
+		return "", err
+	}
+	if !media.SelectionBounds(mask).In(keep) || s.Reference == picture && picture.Valid() {
+		return "The selection stays with the original image.", nil
+	}
+	if production != nil {
+		layer := image.NewGray(canvas)
+		from := &image.Gray{Pix: mask.Pix, Stride: mask.Stride, Rect: mask.Rect}
+		draw.Draw(layer, canvas, from, image.Pt(-edges.Left, -edges.Top), draw.Src)
+		id, err := st.keepPicture(ctx, layer)
+		if err != nil {
+			return "", err
+		}
+		production.Selections = append(production.Selections, TrackedSelection{Source: picture, Label: s.Label, Still: true, To: 1, Reference: s.Reference, Raster: id, Keys: []MaskKeyframe{{}}})
+	}
+	return "The saved selection fits and will also be available on this version.", nil
 }
 
 func (st *Studio) checkSelections(ctx context.Context, selections, before []TrackedSelection) error {
@@ -70,6 +121,9 @@ func (st *Studio) checkSelections(ctx context.Context, selections, before []Trac
 		if err != nil {
 			return err
 		}
+		if s.Grow < -max(width, height) || s.Grow > max(width, height) {
+			return errors.New("keep the mask growth radius within the longer side of the picture")
+		}
 		if s.Feather > min(width, height) {
 			return errors.New("keep the feather radius within the shorter side of the image")
 		}
@@ -82,7 +136,10 @@ func (st *Studio) checkSelections(ctx context.Context, selections, before []Trac
 			if key.Occluded {
 				continue
 			}
-			mask := s.MaskAt(key.At, width, height)
+			mask, err := st.selectionMask(ctx, s, key.At, width, height)
+			if err != nil {
+				return err
+			}
 			if !slices.ContainsFunc(mask.Pix, func(a byte) bool { return a != 0 }) {
 				return errors.New("an empty mask must be marked hidden or corrected")
 			}
@@ -123,8 +180,8 @@ func (st *Studio) selectionShape(ctx context.Context, source artifact.ID, still 
 }
 
 func (s TrackedSelection) check() error {
-	if s.Feather < 0 || !s.Still && (s.Feather != 0 || s.Inverted || s.Reference.Valid()) {
-		return errors.New("use feather, invert and a separate replacement picture only on stills")
+	if s.Feather < 0 || !s.Still && (s.Feather != 0 || s.Grow != 0 || s.Inverted || s.Reference.Valid() || s.Raster.Valid()) {
+		return errors.New("use raster masks, growth, feather, invert and a separate replacement picture only on stills")
 	}
 	if s.Reference.Valid() && s.Reference == s.Source {
 		return errors.New("choose a different replacement picture")
@@ -133,13 +190,13 @@ func (s TrackedSelection) check() error {
 		s.Still && (s.From != 0 || s.To != 1 || len(s.Keys) != 1 || s.Keys[0].At != 0) {
 		return errors.New("select a range within the source and draw a mask")
 	}
-	last, visible := -1.0, false
+	last, visible := -1.0, s.Raster.Valid()
 	for _, k := range s.Keys {
 		if k.At < s.From || k.At >= s.To || k.At <= last {
 			return errors.New("place distinct keyframes in order inside the selection")
 		}
 		last = k.At
-		if k.Occluded != (len(k.Strokes) == 0) {
+		if k.Occluded != (len(k.Strokes) == 0 && !s.Raster.Valid()) {
 			return errors.New("draw a mask on visible keyframes only")
 		}
 		for i, stroke := range k.Strokes {
@@ -150,6 +207,21 @@ func (s TrackedSelection) check() error {
 					return errors.New("keep the mask inside the picture")
 				}
 			}
+			if stroke.Tool == "ellipse" || stroke.Tool == "polygon" {
+				if !s.Still || stroke.Width != 0 || stroke.Subtract && i == 0 && !s.Raster.Valid() {
+					return errors.New("draw a still selection before cutting a shape from it")
+				}
+				if stroke.Tool == "ellipse" && (len(p) != 2 || p[0].X >= p[1].X || p[0].Y >= p[1].Y) {
+					return errors.New("draw an ellipse between two opposite corners")
+				}
+				if stroke.Tool == "polygon" && len(p) < 3 {
+					return errors.New("draw a polygon with at least three vertices")
+				}
+				continue
+			}
+			if stroke.Subtract {
+				return errors.New("only polygons and ellipses support shape subtraction")
+			}
 			if stroke.Tool == "box" && i == 0 && stroke.Width == 0 && len(p) == 2 && p[0].X < p[1].X && p[0].Y < p[1].Y {
 				continue
 			}
@@ -159,7 +231,7 @@ func (s TrackedSelection) check() error {
 				}
 			} else if i > 0 && k.Strokes[i-1].Tool == "protect" {
 				return errors.New("place foreground protection after all subject corrections")
-			} else if stroke.Tool != "paint" && !(i > 0 && stroke.Tool == "erase") {
+			} else if stroke.Tool != "paint" && !((i > 0 || s.Raster.Valid()) && stroke.Tool == "erase") {
 				return errors.New("start with a box or paint, then paint or erase with a brush")
 			}
 			if len(p) == 0 || stroke.Width <= 0 || stroke.Width > 1 {
@@ -173,30 +245,90 @@ func (s TrackedSelection) check() error {
 	return nil
 }
 
+// selectionMask resolves any saved layer before applying the editable strokes.
+func (st *Studio) selectionMask(ctx context.Context, s TrackedSelection, at float64, width, height int) (*image.Alpha, error) {
+	if !s.Raster.Valid() {
+		return s.MaskAt(at, width, height), nil
+	}
+	data, kind, err := st.file(ctx, s.Raster)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || kind != media.PNGMediaType || cfg.Width != width || cfg.Height != height {
+		return nil, errors.Join(err, errors.New("choose a grayscale PNG matching the source dimensions"))
+	}
+	pic, err := editImage(data)
+	if err != nil {
+		return nil, err
+	}
+	layer := image.NewAlpha(pic.Bounds())
+	for y := range height {
+		for x := range width {
+			r, g, b, a := pic.At(x, y).RGBA()
+			if r != g || g != b || a != 0xffff {
+				return nil, errors.New("choose an opaque grayscale PNG for the mask")
+			}
+			layer.Pix[y*layer.Stride+x] = byte((r + 128) / 257)
+		}
+	}
+	s.drawOn(at, layer)
+	s.finishMask(layer)
+	return layer, nil
+}
+
 // MaskAt rasterizes a checked selection at a source time fraction (zero for
 // a still). Opaque pixels take the edit. The range, hidden intervals and
 // stroke order match the viewer. Sample at pixel centres before feathering.
 func (s TrackedSelection) MaskAt(at float64, width, height int) *image.Alpha {
 	mask, _ := s.raster(at, width, height)
-	if s.Still && s.Feather > 0 {
-		featherMask(mask, s.Feather)
+	if s.Still {
+		s.finishMask(mask)
 	}
 	return mask
 }
 
-// Average along each axis, clipping the window at the image edge so a
-// selection reaching the border stays opaque. Reuse one scanline.
-func featherMask(mask *image.Alpha, radius int) {
+// Clip each axis at the image edge. A monotone queue keeps the extreme
+// alpha in the moving window. Feather only after both square passes.
+func (s TrackedSelection) finishMask(mask *image.Alpha) {
+	if s.Grow == 0 && s.Feather == 0 {
+		return
+	}
 	w, h := mask.Rect.Dx(), mask.Rect.Dy()
 	line := make([]byte, max(w, h))
-	pass := func(count, length, step, stride int) {
+	var queue []int
+	if s.Grow != 0 {
+		queue = make([]int, len(line))
+	}
+	pass := func(count, length, step, stride, radius int, average bool) {
 		for i := range count {
 			p := mask.Pix[i*stride:]
 			sum, left, right := 0, 0, 0
+			head, tail := 0, 0
 			for x := range length {
 				for right < length && right <= x+radius {
-					sum += int(p[right*step])
+					v := p[right*step]
+					if average {
+						sum += int(v)
+					} else {
+						for tail > head {
+							last := p[queue[tail-1]*step]
+							if s.Grow > 0 && last > v || s.Grow < 0 && last < v {
+								break
+							}
+							tail--
+						}
+						queue[tail] = right
+						tail++
+					}
 					right++
+				}
+				if !average {
+					if queue[head] < x-radius {
+						head++
+					}
+					line[x] = p[queue[head]*step]
+					continue
 				}
 				if left < x-radius {
 					sum -= int(p[left*step])
@@ -210,8 +342,15 @@ func featherMask(mask *image.Alpha, radius int) {
 			}
 		}
 	}
-	pass(h, w, 1, mask.Stride)
-	pass(w, h, mask.Stride, 1)
+	if s.Grow != 0 {
+		r := max(s.Grow, -s.Grow)
+		pass(h, w, 1, mask.Stride, r, false)
+		pass(w, h, mask.Stride, 1, r, false)
+	}
+	if s.Feather > 0 {
+		pass(h, w, 1, mask.Stride, s.Feather, true)
+		pass(w, h, mask.Stride, 1, s.Feather, true)
+	}
 }
 
 // interval holds the last visible pose until a new visible key or a cut.
@@ -236,11 +375,16 @@ func rasterBox(p, q MaskPoint) image.Rectangle {
 
 // The tracked box stays whole when a brush cuts out a foreground occluder.
 func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, image.Rectangle) {
-	var box image.Rectangle
 	mask := image.NewAlpha(image.Rect(0, 0, width, height))
+	return mask, s.drawOn(at, mask)
+}
+
+func (s TrackedSelection) drawOn(at float64, mask *image.Alpha) image.Rectangle {
+	var box image.Rectangle
+	width, height := mask.Rect.Dx(), mask.Rect.Dy()
 	i, f := s.interval(at)
 	if i < 0 {
-		return mask, box
+		return box
 	}
 	a := s.Keys[i]
 	// Invert the subject before applying foreground protection. Hidden
@@ -248,7 +392,9 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 	paint, erase := uint8(255), uint8(0)
 	fill := image.Opaque
 	if s.Inverted {
-		draw.Draw(mask, mask.Rect, image.Opaque, image.Point{}, draw.Src)
+		for i, v := range mask.Pix {
+			mask.Pix[i] = 255 - v
+		}
 		fill = image.Transparent
 		paint, erase = erase, paint
 	}
@@ -289,10 +435,14 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 			continue
 		}
 		alpha := paint
-		if stroke.Tool == "erase" {
+		if stroke.Tool == "erase" || stroke.Subtract {
 			alpha = erase
 		} else if stroke.Tool == "protect" {
 			alpha = 0
+		}
+		if stroke.Tool == "ellipse" || stroke.Tool == "polygon" {
+			fillShape(mask, stroke, alpha)
+			continue
 		}
 		radius := stroke.Width * min(w, h) / 2
 		for _, v := range stroke.Points {
@@ -304,7 +454,45 @@ func (s TrackedSelection) raster(at float64, width, height int) (*image.Alpha, i
 	if s.Inverted {
 		box = mask.Rect
 	}
-	return mask, box
+	return box
+}
+
+// Fill between successive scanline crossings. Count a vertex only on
+// the lower-inclusive edge so a folded lasso follows the even-odd rule.
+func fillShape(mask *image.Alpha, stroke MaskStroke, alpha byte) {
+	w, h := float64(mask.Rect.Dx()), float64(mask.Rect.Dy())
+	points := make([]MaskPoint, len(stroke.Points))
+	top, bottom := h, 0.0
+	for i, p := range stroke.Points {
+		points[i] = MaskPoint{p.X * w, p.Y * h}
+		top, bottom = min(top, points[i].Y), max(bottom, points[i].Y)
+	}
+	crossings := make([]float64, 0, len(points))
+	for y := int(math.Ceil(top - media.RasterSampleCenter)); float64(y)+media.RasterSampleCenter < bottom; y++ {
+		at := float64(y) + media.RasterSampleCenter
+		crossings = crossings[:0]
+		if stroke.Tool == "ellipse" {
+			middle := (points[0].X + points[1].X) / 2
+			v := 2*(at-top)/(bottom-top) - 1
+			dx := (points[1].X - points[0].X) / 2 * math.Sqrt(max(0, 1-v*v))
+			crossings = append(crossings, middle-dx, middle+dx)
+		} else {
+			prev := points[len(points)-1]
+			for _, p := range points {
+				if (prev.Y > at) != (p.Y > at) {
+					crossings = append(crossings, prev.X+(at-prev.Y)*(p.X-prev.X)/(p.Y-prev.Y))
+				}
+				prev = p
+			}
+			slices.Sort(crossings)
+		}
+		for i := 1; i < len(crossings); i += 2 {
+			left := int(math.Ceil(crossings[i-1] - media.RasterSampleCenter))
+			for x := left; float64(x)+media.RasterSampleCenter < crossings[i]; x++ {
+				mask.Pix[y*mask.Stride+x] = alpha
+			}
+		}
+	}
 }
 
 // The nearest point on the segment includes its round caps. A click has

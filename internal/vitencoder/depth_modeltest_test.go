@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,6 +34,76 @@ const (
 	depthWidth      = 1024
 	depthHeight     = 576
 )
+
+func readDepthFile(t *testing.T, path, digest string) []byte {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile(path))(t)
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != digest {
+		t.Fatalf("%s hashes %x; want %s", path, sum, digest)
+	}
+	return data
+}
+
+func recordedDepthPicture(t *testing.T) image.Image {
+	t.Helper()
+	path := testcheck.Must(dataroot.Resolve())(t).References("comfy", "moss-ultra", "overgo-recorder-input.png")
+	return testcheck.Must(png.Decode(bytes.NewReader(readDepthFile(t, path, depthPicture))))(t)
+}
+
+// The two pictures are already at the trained size. Reading the normalized
+// planes directly gives an independent oracle before any range adjustment.
+func TestClipDepthKeepsRawValuesAcrossFrames(t *testing.T) {
+	m := testcheck.Must(LoadDepthAnything(filepath.Join(testutil.ModelArtifactDir(t, "depth-anything-v2-small"), "depth_anything_v2_vits.pth")))(t)
+	side := m.spec.InputSize
+	area := side * side
+	clip := make([]float32, 2*area*channels)
+	pixels := make([]float32, len(clip))
+	levels := testcheck.Must(media.ScaleLikeComfyUI(recordedDepthPicture(t), side, side))(t)
+	for i := range 2 * area {
+		index := i
+		if i >= area {
+			index = 2*area - 1 - i
+		}
+		for c := range channels {
+			level := levels[index*channels+c]
+			clip[i*channels+c] = float32(level) / 255
+			pixels[(i/area*channels+c)*area+i%area] = float32((float64(level)/255 - m.spec.Mean[c]) / m.spec.Std[c])
+		}
+	}
+	type reader func([]float32, int, int) ([]float32, error)
+	check := func(t *testing.T, read, forward reader) {
+		t.Helper()
+		got := testcheck.Must(read(clip, side, side))(t)
+		if len(got) != 2*area || slices.Equal(got[:area], got[area:]) {
+			t.Fatal("expected two distinct source-sized planes")
+		}
+		for frame := range 2 {
+			want := testcheck.Must(forward(pixels[frame*area*channels:(frame+1)*area*channels], side, side))(t)
+			for i, v := range want {
+				if got[frame*area+i] != v {
+					t.Fatalf("frame %d pixel %d: got %g want raw %g", frame, i, got[frame*area+i], v)
+				}
+			}
+		}
+	}
+	t.Run("host", func(t *testing.T) {
+		if _, err := m.RawDepth(clip[1:], side, side); err == nil {
+			t.Fatal("read partial RGB frame")
+		}
+		if _, _, _, err := m.DepthMap(clip, side, side, side); err == nil {
+			t.Fatal("single-picture preview accepted a clip")
+		}
+		check(t, m.RawDepth, m.Depth)
+	})
+	t.Run("card", func(t *testing.T) {
+		session := testcheck.Must(graphruntime.NewResidentSession(device.DefaultOrdinal()))(t)
+		t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
+		card := m.OpenCard(session)
+		t.Cleanup(func() { testcheck.NoError(t, card.Close()) })
+		check(t, func(unit []float32, h, w int) ([]float32, error) { return card.RawDepth(t.Context(), unit, h, w) },
+			func(p []float32, h, w int) ([]float32, error) { return card.depth(t.Context(), p, h, w) })
+	})
+}
 
 // TestDepthMapIsWithinOneLevelOfTheRecordedOne holds overgo's Depth Anything V2 Small (moss-ultra-sections/depth) to
 // the MOSS Ultra workflow's depth map as ComfyUI made it: the checkpoint the workflow loads, read from its PyTorch file
@@ -78,25 +149,17 @@ func holdDepthMapToTheRecording(t *testing.T, depthMap func(unit []float32, heig
 	if recording.Set["513.image"] != "overgo-recorder-input.png" || recording.Set["690.megapixels"] != 0.5625 {
 		t.Fatalf("the recording set %v; want the recorder's picture at 1024 x 576", recording.Set)
 	}
-	read := func(path, digest string) []byte {
-		t.Helper()
-		data := testcheck.Must(os.ReadFile(path))(t)
-		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != digest {
-			t.Fatalf("%s hashes %x; want %s", path, sum, digest)
-		}
-		return data
-	}
 	var preview image.Image
 	for _, file := range recording.Files {
 		if file.Node == depthPreview {
-			data := read(filepath.Join(references, "pass-1", "depth-control", file.Name), file.SHA256)
+			data := readDepthFile(t, filepath.Join(references, "pass-1", "depth-control", file.Name), file.SHA256)
 			preview = testcheck.Must(png.Decode(bytes.NewReader(data)))(t)
 		}
 	}
 	if preview == nil || preview.Bounds().Dx() != depthWidth || preview.Bounds().Dy() != depthHeight {
 		t.Fatalf("the recording keeps no %d x %d preview of the depth map", depthWidth, depthHeight)
 	}
-	picture := testcheck.Must(png.Decode(bytes.NewReader(read(filepath.Join(references, "overgo-recorder-input.png"), depthPicture))))(t)
+	picture := recordedDepthPicture(t)
 
 	// The section's picture as ComfyUI holds it on the canvas.
 	levels := testcheck.Must(media.ScaleLikeComfyUI(picture, depthWidth, depthHeight))(t)

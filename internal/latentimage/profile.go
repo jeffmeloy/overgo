@@ -298,19 +298,22 @@ func PresetPlainNames(directory string) (names map[string]string, sectioned bool
 	return names, len(catalog.Sections) > 0, nil
 }
 
-// SectionShows are, for each section of the workflow of the model in directory, the request's fields it runs that
-// another section does not, none for a section that runs only what every section runs; nothing for a model with no
-// sections.
-func SectionShows(directory string) (map[string][]string, error) {
+// SectionControls lists each section's visible fields and canvas alignment.
+func SectionControls(directory string) (map[string][]string, map[string]int, error) {
 	catalog, err := catalogOf(directory)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	shows := make(map[string][]string, len(catalog.Sections))
+	multiples := make(map[string]int, len(catalog.Sections))
 	for _, section := range catalog.Sections {
-		shows[section] = append([]string{}, catalog.Presets[section].Shows...)
+		preset := catalog.Presets[section]
+		shows[section] = append([]string{}, preset.Shows...)
+		if preset.Canvas != nil {
+			multiples[section] = preset.Canvas.Multiple
+		}
 	}
-	return shows, nil
+	return shows, multiples, nil
 }
 
 // NegativeGuided says the model in directory honours a negative prompt by normalized attention guidance

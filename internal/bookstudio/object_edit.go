@@ -14,6 +14,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,12 +25,15 @@ import (
 )
 
 type objectEdit struct {
+	Preset      string                 `json:"preset,omitzero" says:"Image-to-image section for repainting a still selection at source resolution."`
+	Strength    *float64               `json:"strength,omitzero" says:"Share of the denoising schedule for a repaint, above 0 through 1."`
+	Detail      *int                   `json:"detail,omitzero" says:"Whole magnification around a saved still selection, from 1 (full image) to the largest that fits the mask."`
 	Finish      string                 `json:"finish,omitzero" says:"Restyle the project image (restyle), keep a larger editor canvas (upscale) or refine an approved enhancement at exactly its size (refine)."`
-	Extend      *media.CanvasExtension `json:"extend,omitzero" says:"Add pixels outside the project image, protecting the whole original instead of using its selection."`
+	Extend      *media.CanvasExtension `json:"extend,omitzero" says:"Crop negative margins, then generate positive margins around the protected remainder."`
 	Remove      bool                   `json:"remove,omitzero" says:"Clear the selection to the surrounding surface color before generation."`
 	ColorOnly   bool                   `json:"color_only,omitzero" says:"Use a still editor on the first selected frame and transfer only its hue change to the tracked clip."`
-	Recipe      artifact.ID            `json:"recipe" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
-	Instruction string                 `json:"instruction" says:"Describe the change, replacement or removal."`
+	Recipe      artifact.ID            `json:"recipe,omitzero" says:"An image reference editor or source clip editor listed by /generation/capabilities."`
+	Instruction string                 `json:"instruction,omitzero" says:"Describe the change, replacement or removal."`
 	Replacement artifact.ID            `json:"replacement,omitzero" says:"Optional second image reference for a still, or a picture to place in the tracked box or background before video editing."`
 	Seed        int                    `json:"seed,omitzero"`
 }
@@ -84,16 +88,27 @@ func pngPicture(pic image.Image) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, selection *TrackedSelection, ask askAlternate) (artifact.ID, error) {
+func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, selection *TrackedSelection, ask askAlternate, preview *alternatePreview) (artifact.ID, error) {
 	edit := ask.Object
 	before, err := editImage(original)
 	if err != nil {
 		return artifact.ID{}, err
 	}
 	var mask *image.Alpha
+	detail, multiple := 1, 1
+	var repaint pictureRequest
 	var extend *media.CanvasExtension
 	if edit != nil {
 		extend = edit.Extend
+		if edit.Preset != "" {
+			repaint, multiple, err = st.repaintRequest(ctx, *edit)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+		}
+		if edit.Detail != nil {
+			detail = *edit.Detail
+		}
 		if edit.Finish != "" {
 			out, err := st.editPicture(ctx, *edit, before, ask.Source)
 			if err != nil {
@@ -104,9 +119,12 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 	}
 	if extend == nil {
 		size := before.Bounds().Size()
-		mask = selection.MaskAt(0, size.X, size.Y)
+		mask, err = st.selectionMask(ctx, *selection, 0, size.X, size.Y)
+		if err != nil {
+			return artifact.ID{}, err
+		}
 	}
-	out, err := media.MaskedComposite(before, mask, extend, func(reference image.Image) (image.Image, error) {
+	generate := func(reference image.Image) (image.Image, error) {
 		if edit == nil {
 			cfg, _, err := image.DecodeConfig(bytes.NewReader(edited))
 			if err != nil || image.Pt(cfg.Width, cfg.Height) != before.Bounds().Size() {
@@ -115,20 +133,74 @@ func (st *Studio) stillAlternate(ctx context.Context, original, edited []byte, s
 			result, _, err := image.Decode(bytes.NewReader(edited))
 			return result, err
 		}
+		if edit.Preset != "" {
+			repaint.Width, repaint.Height = reference.Bounds().Dx(), reference.Bounds().Dy()
+			id, err := st.keepPicture(ctx, reference)
+			if err != nil {
+				return nil, err
+			}
+			repaint.Image = id
+			return st.renderEdit(ctx, repaint)
+		}
 		if edit.Remove {
 			guide := image.NewNRGBA(before.Bounds())
 			draw.Draw(guide, guide.Rect, before, guide.Rect.Min, draw.Src)
 			if _, err := removalGuide(guide, mask, false); err != nil {
 				return nil, err
 			}
-			reference = guide
+			reference = guide.SubImage(reference.Bounds())
 		}
 		return st.editPicture(ctx, *edit, reference, artifact.ID{})
-	})
+	}
+	var out image.Image
+	if detail == 1 && multiple == 1 {
+		out, err = media.MaskedComposite(before, mask, extend, generate)
+	} else {
+		out, err = media.MaskedCompositeAtDetail(before, mask, extend, detail, multiple, generate)
+	}
 	if err != nil {
 		return artifact.ID{}, err
 	}
+	if preview != nil {
+		if extend != nil {
+			preview.Selection, err = st.frameSelection(ctx, selection, *extend, ask.Source, artifact.ID{}, nil)
+		} else {
+			stats, compareErr := media.RegionChange(before, out, mask)
+			preview.Changes, err = &stats, compareErr
+		}
+		if err != nil {
+			return artifact.ID{}, err
+		}
+	}
 	return st.keepPicture(ctx, out)
+}
+
+func (st *Studio) readPicture(ctx context.Context, id artifact.ID) (image.Image, error) {
+	data, _, err := st.file(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return editImage(data)
+}
+
+func (st *Studio) savedRegionChange(ctx context.Context, a Alternate, selection TrackedSelection) (media.RegionStats, error) {
+	before, err := st.readPicture(ctx, a.Source)
+	if err != nil {
+		return media.RegionStats{}, err
+	}
+	after, err := st.readPicture(ctx, a.Picture)
+	if err != nil {
+		return media.RegionStats{}, err
+	}
+	if a.Inputs.Request.Background {
+		selection.Inverted = !selection.Inverted
+	}
+	size := before.Bounds().Size()
+	mask, err := st.selectionMask(ctx, selection, 0, size.X, size.Y)
+	if err != nil {
+		return media.RegionStats{}, err
+	}
+	return media.RegionChange(before, after, mask)
 }
 
 func (st *Studio) keepPicture(ctx context.Context, out image.Image) (artifact.ID, error) {
@@ -139,26 +211,94 @@ func (st *Studio) keepPicture(ctx context.Context, out image.Image) (artifact.ID
 	return st.keepFile(ctx, data, media.PNGMediaType)
 }
 
-func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image, original artifact.ID) (image.Image, error) {
+func (st *Studio) repaintRequest(ctx context.Context, e objectEdit) (pictureRequest, int, error) {
 	slots, err := st.editor(ctx, e, recipe.TaskImageGen)
+	if err != nil {
+		return pictureRequest{}, 0, err
+	}
+	preset := slots["preset"]
+	shows := preset.Shows[e.Preset]
+	multiple := preset.CanvasMultiples[e.Preset]
+	w, h := slots["width"].Bounds, slots["height"].Bounds
+	if !slices.Contains(preset.Choices, e.Preset) || !slices.Contains(shows, "image") || !slices.Contains(shows, "denoise") ||
+		slots["image"].Type != media.ControlArtifact || slots["image"].Media != "image" || slots["denoise"].Type != media.ControlNumber ||
+		slots["sharpen"].Type != media.ControlObject || w == nil || h == nil || w.Step <= 0 || w.Step != h.Step || multiple <= 0 || multiple%w.Step != 0 {
+		return pictureRequest{}, 0, errors.New("choose a repaint section with a picture, denoise, sharpening and canvas alignment")
+	}
+	var settings struct{ Sharpen media.Sharpening }
+	if err := json.Unmarshal(preset.Settings[e.Preset], &settings); err != nil {
+		return pictureRequest{}, 0, err
+	}
+	settings.Sharpen.Alpha = 0
+	if err := settings.Sharpen.Validate(); err != nil {
+		return pictureRequest{}, 0, err
+	}
+	return pictureRequest{Model: e.Recipe.String(), Prompt: e.Instruction, Seed: int64(e.Seed), Preset: e.Preset, Denoise: *e.Strength, Sharpen: &settings.Sharpen}, multiple, nil
+}
+
+type askDifferenceMask struct {
+	Source    artifact.ID `json:"source"`
+	Picture   artifact.ID `json:"picture" says:"Whole-image edit at the original size."`
+	Editor    objectEdit  `json:"editor" says:"Editor used for the resize-only control."`
+	Threshold *float64    `json:"threshold,omitzero" says:"Select changes above this many channel levels after removing global drift. Omit to measure the resize floor."`
+}
+
+func (st *Studio) differenceMask(ctx context.Context, ask askDifferenceMask) (any, error) {
+	before, err := st.readPicture(ctx, ask.Source)
 	if err != nil {
 		return nil, err
 	}
+	after, err := st.readPicture(ctx, ask.Picture)
+	if err != nil {
+		return nil, err
+	}
+	canvas := before.Bounds().Size()
+	if ask.Threshold == nil {
+		canvas, err = st.referenceCanvas(ctx, ask.Editor, canvas)
+		if err != nil {
+			return nil, err
+		}
+	}
+	mask, threshold, err := media.DifferenceMask(before, after, canvas, ask.Threshold)
+	if err != nil {
+		return nil, err
+	}
+	id, err := st.keepPicture(ctx, mask)
+	return struct {
+		Raster    artifact.ID `json:"raster"`
+		Threshold float64     `json:"threshold"`
+	}{id, threshold}, err
+}
+
+func (st *Studio) referenceCanvas(ctx context.Context, e objectEdit, size image.Point) (image.Point, error) {
+	slots, err := st.editor(ctx, e, recipe.TaskImageGen)
+	if err != nil {
+		return image.Point{}, err
+	}
 	w, h := slots["width"].Bounds, slots["height"].Bounds
 	if slots["reference_1"].Media != "image" || e.Replacement.Valid() && slots["reference_2"].Media != "image" || w == nil || h == nil || w.Step != h.Step {
-		return nil, errors.New("choose a picture editor with enough image reference slots and a declared canvas")
+		return image.Point{}, errors.New("choose a picture editor with enough image reference slots and a declared canvas")
 	}
-	size := source.Bounds().Size()
 	// Fit the entire first reference to the editor's native pixel budget.
 	// The reference and the generated canvas must agree before sampling.
 	area := w.Default * h.Default
 	height, width, err := media.ResizeAligned(size.Y, size.X, w.Step, area, area)
 	if err != nil {
-		return nil, err
+		return image.Point{}, err
 	}
 	if width > artifact.MaxContentBytes/4/height {
-		return nil, errors.New("reference canvas is too large")
+		return image.Point{}, errors.New("reference canvas is too large")
 	}
+	return image.Pt(width, height), nil
+}
+
+func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Image, original artifact.ID) (image.Image, error) {
+	size := source.Bounds().Size()
+	canvas, err := st.referenceCanvas(ctx, e, size)
+	if err != nil {
+		return nil, err
+	}
+	width, height := canvas.X, canvas.Y
 	if e.Finish == "upscale" && (width <= size.X || height <= size.Y) {
 		return nil, errors.New("choose an editor with a larger canvas to upscale this picture")
 	}
@@ -189,11 +329,7 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 		}
 	}
 	if e.Replacement.Valid() {
-		data, _, err := st.file(ctx, e.Replacement)
-		if err != nil {
-			return nil, err
-		}
-		pic, err := editImage(data)
+		pic, err := st.readPicture(ctx, e.Replacement)
 		if err != nil {
 			return nil, err
 		}
@@ -201,22 +337,26 @@ func (st *Studio) editPicture(ctx context.Context, e objectEdit, source image.Im
 			return nil, err
 		}
 	}
-	made, err := st.generate(ctx, "/v1/images/generations", req)
+	out, err := st.renderEdit(ctx, req)
 	if err != nil {
 		return nil, err
-	}
-	data, _, err := st.file(ctx, made.id)
-	if err != nil {
-		return nil, err
-	}
-	out, err := editImage(data)
-	if err != nil || out.Bounds().Size() != image.Pt(width, height) {
-		return nil, errors.Join(err, errors.New("editor changed the image canvas"))
 	}
 	if e.Finish == "upscale" || size == out.Bounds().Size() {
 		return out, nil
 	}
 	return media.ResizeBicubic(out, size.X, size.Y), nil
+}
+
+func (st *Studio) renderEdit(ctx context.Context, req pictureRequest) (image.Image, error) {
+	made, err := st.generate(ctx, "/v1/images/generations", req)
+	if err != nil {
+		return nil, err
+	}
+	out, err := st.readPicture(ctx, made.id)
+	if err != nil || out.Bounds().Size() != image.Pt(req.Width, req.Height) {
+		return nil, errors.Join(err, errors.New("editor changed the image canvas"))
+	}
+	return out, nil
 }
 
 func (s *TrackedSelection) visibleFrames(frames int) (int, int) {

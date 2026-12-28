@@ -1,3 +1,76 @@
+// Share source-pixel drag coordinates and dimming across both crop tools.
+function cropView(el, image, width, height, label, select) {
+  const scale = Math.min(1, 640 / Math.max(width, height));
+  const view = el("canvas", { "aria-label": label, width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)) });
+  view.style.cssText = "display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:none";
+  const ctx = view.getContext("2d");
+  ctx.scale(view.width / width, view.height / height);
+  const point = e => {
+    const r = view.getBoundingClientRect();
+    const at = (v, size) => Math.round(Math.max(0, Math.min(1, v)) * size);
+    return [at((e.clientX - r.left) / r.width, width), at((e.clientY - r.top) / r.height, height)];
+  };
+  view.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    view.setPointerCapture(e.pointerId);
+    const [x, y] = point(e);
+    view.onpointermove = move => {
+      if (!view.hasPointerCapture(move.pointerId)) return;
+      const [u, v] = point(move);
+      if (u === x || v === y) return;
+      select(Math.min(x, u), Math.min(y, v), Math.abs(x - u), Math.abs(y - v));
+    };
+  };
+  function draw(x, y, w, h) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(image, 0, 0, width, height);
+    if (w > 0 && h > 0) {
+      ctx.fillStyle = "rgba(0,0,0,.65)";
+      ctx.beginPath();
+      ctx.rect(0, 0, width, height);
+      ctx.rect(x, y, w, h);
+      ctx.fill("evenodd");
+    }
+  }
+  return { view, draw };
+}
+
+export function frameControls(overgo, { button, grid }, picture, point, clear) {
+  const { el, field, controlInput } = overgo;
+  const { naturalWidth: width, naturalHeight: height } = picture;
+  // Convert displayed edges to the stored raster's axes for rotated photos.
+  const sides = ["left", "top", "right", "bottom"];
+  const edges = sides.map((side, i) => {
+    const { x, y } = point(...[[0, .5], [.5, 0], [1, .5], [.5, 1]][i]);
+    const stored = x === 0 ? "left" : y === 0 ? "top" : x === 1 ? "right" : "bottom";
+    const input = controlInput({ label: "Extend " + side, attrs: { type: "number", required: true, step: 1, value: 0 } });
+    input.oninput = input.onchange = () => { show(); clear(); };
+    return { side, stored, input };
+  });
+  function select(x, y, w, h) {
+    [-x, -y, x + w - width, y + h - height].forEach((n, i) => { edges[i].input.value = n; });
+    show();
+    clear();
+  }
+  const { view, draw } = cropView(el, picture, width, height, "Frame area", select);
+  const status = el("p", { class: "note", role: "status", "aria-label": "Frame size" });
+  function show() {
+    const [left, top, right, bottom] = edges.map(e => e.input.valueAsNumber);
+    const w = width + Math.min(left, 0) + Math.min(right, 0), h = height + Math.min(top, 0) + Math.min(bottom, 0);
+    draw(Math.max(0, -left), Math.max(0, -top), w, h);
+    status.textContent = w > 0 && h > 0 ? (width + left + right) + " × " + (height + top + bottom) + " px" : "Keep at least one source pixel.";
+  }
+  const ratios = overgo.aspectPresets.map(([name, x, y]) => button(name, () => {
+    const unit = Math.floor(Math.min(width / x, height / y));
+    if (!unit) { status.textContent = "The source is too small for this ratio."; return; }
+    select(Math.floor((width - x * unit) / 2), Math.floor((height - y * unit) / 2), x * unit, y * unit);
+  }, "chip"));
+  const host = el("div", {}, el("p", { class: "note", text: "Drag a rectangle or enter negative margins to crop. Only added pixels need an editor." }), view, el("div", { class: "preset-chips" }, ...ratios),
+    grid(...edges.map(({ side, input }) => field(side + " (px)", input))), status);
+  return { host, edges, show };
+}
+
 // Work in oriented source pixels. Only the selection preview is scaled.
 // Save through the presenter's usual intake after checking permission.
 export function portraitCrop(overgo, { button, grid }, source) {
@@ -23,12 +96,10 @@ export function portraitCrop(overgo, { button, grid }, source) {
       if (!host.contains(panel)) { image.close(); return; }
       bitmap = image;
       const { width, height } = image;
-      const scale = Math.min(1, 640 / Math.max(width, height));
-      const view = el("canvas", { "aria-label": "Select portrait area", width: Math.max(1, Math.round(width * scale)),
-        height: Math.max(1, Math.round(height * scale)) });
-      view.style.cssText = "display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:none";
-      const ctx = view.getContext("2d");
-      ctx.scale(view.width / width, view.height / height);
+      const { view, draw } = cropView(el, image, width, height, "Select portrait area", (...bounds) => {
+        bounds.forEach((n, i) => { fields[i].value = n; });
+        show();
+      });
       const fields = ["left", "top", "width", "height"].map((name, i) => {
         const limit = i % 2 ? height : width;
         return overgo.controlInput({ label: "Crop " + name, attrs: { type: "number", class: "text", required: true,
@@ -37,38 +108,15 @@ export function portraitCrop(overgo, { button, grid }, source) {
       const status = el("p", { class: "note", role: "status" });
       function show() {
         const [x, y, w, h] = fields.map(f => f.valueAsNumber);
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(image, 0, 0);
+        draw(x, y, w, h);
         if (!fields.every(f => f.validity.valid) || x + w > width || y + h > height) {
           status.textContent = "Choose a rectangle within the portrait.";
           return;
         }
-        ctx.fillStyle = "rgba(0,0,0,.65)";
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-        ctx.rect(x, y, w, h);
-        ctx.fill("evenodd");
         status.textContent = w + " × " + h + " px · Save presenter to use this area.";
         return [x, y, w, h];
       }
       for (const f of fields) f.oninput = f.onchange = show;
-      const point = e => {
-        const r = view.getBoundingClientRect();
-        const at = (v, size) => Math.round(Math.max(0, Math.min(1, v)) * size);
-        return [at((e.clientX - r.left) / r.width, width), at((e.clientY - r.top) / r.height, height)];
-      };
-      view.onpointerdown = e => {
-        if (!e.isPrimary || e.button !== 0) return;
-        view.setPointerCapture(e.pointerId);
-        const [x, y] = point(e);
-        view.onpointermove = move => {
-          if (!view.hasPointerCapture(move.pointerId)) return;
-          const [u, v] = point(move);
-          if (u === x || v === y) return;
-          [Math.min(x, u), Math.min(y, v), Math.abs(x - u), Math.abs(y - v)].forEach((n, i) => { fields[i].value = n; });
-          show();
-        };
-      };
       panel.append(el("p", { class: "note", text: "Drag around the face and shoulders or enter pixel bounds." }),
         view, grid(fields.map(f => field(f.getAttribute("aria-label"), f))), status);
       show();

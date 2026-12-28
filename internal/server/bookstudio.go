@@ -47,9 +47,10 @@ func newStudio(h *Handler, repository *overgodb.Store) *bookstudio.Studio {
 	}
 	studio := &bookstudio.Studio{
 		Store: repository, Client: &http.Client{Transport: ownRequests{models}}, Server: "http://127.0.0.1", Key: h.config.APIKey,
-		Folder:    dataroot.Roots{Store: h.config.OvergoDBPath}.Films(),
-		Resources: h.renderResources,
-		Changed:   func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
+		Folder:     dataroot.Roots{Store: h.config.OvergoDBPath}.Films(),
+		Resources:  h.renderResources,
+		StillDepth: h.config.StillDepth,
+		Changed:    func() { h.events.publish("workspace.changed", workspaceChange{Inventory: "/bookstudio"}) },
 	}
 	finish := studioFinishers{h, h.config.FinishStill, h.config.FinishClip}
 	if finish.still != nil {

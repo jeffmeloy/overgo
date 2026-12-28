@@ -39,7 +39,18 @@ func (m *DepthModel) OpenCard(session *graphruntime.ResidentSession) *DepthCard 
 
 // DepthMap is the model's DepthMap with its depth read on the card.
 func (c *DepthCard) DepthMap(ctx context.Context, unit []float32, height, width, resolution int) ([]uint8, int, int, error) {
-	return c.model.depthMap(unit, height, width, resolution, func(pixels []float32, height, width int) ([]float32, error) {
+	return depthMap(unit, height, width, resolution, func(frame []float32, h, w int) ([]float32, error) {
+		return c.RawDepth(ctx, frame, h, w)
+	})
+}
+
+// RawDepth reads the same source-sized inverse depth planes as DepthModel.RawDepth
+// with the encoder and depth head resident on the card.
+func (c *DepthCard) RawDepth(ctx context.Context, unit []float32, height, width int) ([]float32, error) {
+	return c.model.rawDepth(unit, height, width, func(pixels []float32, height, width int) ([]float32, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return c.depth(ctx, pixels, height, width)
 	})
 }

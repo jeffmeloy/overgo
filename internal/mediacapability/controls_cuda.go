@@ -133,7 +133,7 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 		return nil, err
 	}
 	// A section shows the fields it runs that another does not, and hides those it does not run (moss-page/groups).
-	shows, err := latentimage.SectionShows(directory)
+	shows, multiples, err := latentimage.SectionControls(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +152,13 @@ func imageControls(directory string, controls []Control) ([]Control, error) {
 			if sectioned {
 				control.Role = sectionRole
 				control.Shows = map[string][]string{}
+				control.CanvasMultiples = make(map[string]int)
 				for _, choice := range control.Choices {
 					if fields, section := shows[choice]; section {
 						control.Shows[choice] = fields
+						if step := multiples[choice]; step > 0 {
+							control.CanvasMultiples[choice] = step
+						}
 					}
 				}
 			}

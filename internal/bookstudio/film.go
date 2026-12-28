@@ -130,7 +130,7 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 	if err := st.checkAlternates(ctx, f, before); err != nil {
 		return err
 	}
-	if err := st.checkSelections(ctx, p.Selections, before.Selections); err != nil {
+	if err := st.checkSelections(ctx, f.Production.Selections, before.Selections); err != nil {
 		return err
 	}
 	if err := p.checkReading(); err != nil {
@@ -661,7 +661,7 @@ func (f *Film) files() []artifact.ID {
 	for _, a := range f.Production.Alternates {
 		files = append(files, a.Source, a.Picture)
 		if i := a.Inputs; i != nil {
-			files = append(files, i.Request.Source, i.Request.Candidate, i.Portrait, i.Mask.Source, i.Mask.Reference)
+			files = append(files, i.Request.Source, i.Request.Candidate, i.Portrait, i.Mask.Source, i.Mask.Reference, i.Mask.Raster)
 			if o := i.Request.Object; o != nil {
 				files = append(files, o.Recipe, o.Replacement)
 			}
@@ -671,7 +671,7 @@ func (f *Film) files() []artifact.ID {
 		}
 	}
 	for _, selection := range f.Production.Selections {
-		files = append(files, selection.Source, selection.Reference)
+		files = append(files, selection.Source, selection.Reference, selection.Raster)
 	}
 	for _, sources := range [][]AudioSource{f.Production.Sources, f.Production.Stem} {
 		for _, src := range sources {

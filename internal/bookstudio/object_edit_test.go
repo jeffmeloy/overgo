@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -212,6 +213,169 @@ func TestObjectEditFollowsTheSourceGrid(t *testing.T) {
 			if white(got) != selected || !selected && got != before[n].At(x, 48) {
 				t.Fatalf("wrong inverse crop at frame %d for x=%d", n, x)
 			}
+		}
+	}
+}
+
+func TestStillEditWindowFollowsTheSelection(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	source := image.NewNRGBA(image.Rect(0, 0, 16, 12))
+	draw.Draw(source, source.Rect, image.Black, image.Point{}, draw.Src)
+	window := image.Rect(8, 6, 16, 12)
+	draw.Draw(source, window, image.White, image.Point{}, draw.Src)
+	keep := func(pic image.Image) artifact.ID {
+		return m.keep(testcheck.Must(pngPicture(pic))(t), media.PNGMediaType)
+	}
+	id, want := keep(source), keep(source.SubImage(window))
+	out := keep(image.NewNRGBA(window))
+	editor := testutil.ArtifactID(t, artifact.KindRecipe, "still-window")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/generation/capabilities":
+			fmt.Fprintf(w, `[{"task":"image-gen","recipe":%q,"controls":[{"name":"width","bounds":{"default":8,"step":1}},{"name":"height","bounds":{"default":6,"step":1}},{"name":"reference_1","media":"image"}]}]`, editor)
+		case "/v1/images/generations":
+			var q pictureRequest
+			if err := json.NewDecoder(r.Body).Decode(&q); err != nil || len(q.From) != 1 || q.From[0].SHA256 != want.DigestHex() {
+				t.Errorf("editor saw the wrong window %v: %v", q.From, err)
+			}
+			fmt.Fprintf(w, `{"data":[{"url":"/artifacts/content?id=%s"}]}`, out)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	m.Server = server.URL
+	f := river()
+	f.Production.Still = id
+	f.Production.Selections = []TrackedSelection{{Still: true, Source: id, To: 1, Label: "corner", Keys: []MaskKeyframe{{Strokes: []MaskStroke{{Tool: "box", Points: []MaskPoint{{X: .5, Y: .5}, {X: 1, Y: 1}}}}}}}}
+	film := m.create(f)
+	op := testcheck.Must(OperationNamed("alternate"))(t)
+	body := fmt.Sprintf(`{"film":%q,"revision":%d,"source":%q,"object":{"recipe":%q,"instruction":"edit","detail":2}}`, film.ID, film.Revision, id, editor)
+	if _, err := op.Do(t.Context(), m.Studio, []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStillRepaintRequestCarriesStrength(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	ctx := t.Context()
+	source := image.NewNRGBA(image.Rect(0, 0, 38, 26))
+	for i := range source.Pix {
+		source.Pix[i] = byte(i)
+	}
+	window := image.Rect(22, 18, 38, 26)
+	keep := func(pic image.Image) artifact.ID {
+		return m.keep(testcheck.Must(pngPicture(pic))(t), media.PNGMediaType)
+	}
+	id, want := keep(source), keep(source.SubImage(window))
+	white := image.NewNRGBA(window)
+	draw.Draw(white, window, image.White, image.Point{}, draw.Src)
+	out := keep(white)
+	editor := testutil.ArtifactID(t, artifact.KindRecipe, "repaint")
+	var draws atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/generation/capabilities":
+			fmt.Fprintf(w, `[{"task":"image-gen","recipe":%q,"controls":[
+				{"name":"width","bounds":{"step":4}},{"name":"height","bounds":{"step":4}},
+				{"name":"image","type":"artifact","media":"image"},{"name":"denoise","type":"number"},{"name":"sharpen","type":"object"},
+				{"name":"preset","choices":["paint","text"],"shows":{"paint":["image","denoise"],"text":[]},
+				"canvas_multiples":{"paint":8,"text":8},"settings":{"paint":{"sharpen":{"radius":1,"sigma":0.6,"alpha":0.7}}}}]}]`, editor)
+		case "/v1/images/generations":
+			draws.Add(1)
+			var q struct {
+				Model, Preset, Prompt string
+				Seed, Width, Height   int
+				Image                 artifact.ID
+				From                  []reference `json:"reference_images"`
+				Denoise               float64
+				Sharpen               *media.Sharpening
+			}
+			if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Model != editor.String() || q.Preset != "paint" || q.Prompt != "snow" || q.Seed != 9 ||
+				q.Image != want || q.Width != 16 || q.Height != 8 || len(q.From) != 0 || q.Denoise != .37 || q.Sharpen == nil || *q.Sharpen != (media.Sharpening{Radius: 1, Sigma: .6}) {
+				t.Errorf("unexpected repaint %+v: %v", q, err)
+			}
+			fmt.Fprintf(w, `{"data":[{"url":"/artifacts/content?id=%s"}]}`, out)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	m.Server = server.URL
+	f := river()
+	f.Production.Still = id
+	f.Production.Selections = []TrackedSelection{{Still: true, Source: id, To: 1, Label: "corner", Keys: []MaskKeyframe{{Strokes: selectionBox(.75, .25, 1)(.75)}}}}
+	film := m.create(f)
+	op := testcheck.Must(OperationNamed("alternate"))(t)
+	try := func(preset string, strength float64, detail int) (any, error) {
+		body := fmt.Sprintf(`{"film":%q,"revision":%d,"source":%q,"object":{"recipe":%q,"preset":%q,"strength":%g,"detail":%d,"instruction":"snow","seed":9}}`, film.ID, film.Revision, id, editor, preset, strength, detail)
+		return op.Do(ctx, m.Studio, []byte(body))
+	}
+	for _, strength := range []float64{0, -1, 1.1} {
+		if _, err := try("paint", strength, 2); err == nil {
+			t.Errorf("accepted strength %g", strength)
+		}
+	}
+	if _, err := try("text", .37, 2); err == nil {
+		t.Error("accepted text section")
+	}
+	if _, err := try("paint", .37, 3); err == nil {
+		t.Error("rounded window cropped the selection")
+	}
+	result := testcheck.Must(try("paint", .37, 2))(t)
+	data, _, err := m.file(ctx, result.(artifact.ID))
+	testcheck.NoError(t, err)
+	pic := testcheck.Must(editImage(data))(t)
+	if pic.Bounds() != source.Bounds() || pic.At(37, 25) != white.At(37, 25) || pic.At(22, 18) != source.At(22, 18) || draws.Load() != 1 {
+		t.Fatalf("repaint moved or drew outside the selection: %v %v %v in %d draws", pic.Bounds(), pic.At(37, 25), pic.At(22, 18), draws.Load())
+	}
+}
+
+func TestStillFrameVersionCarriesItsSelection(t *testing.T) {
+	t.Parallel()
+	for _, left := range []int{-1, -4} {
+		m := newServed(t)
+		ctx := t.Context()
+		src := image.NewNRGBA(image.Rect(0, 0, 12, 8))
+		for i := range src.Pix {
+			src.Pix[i] = byte(i)
+		}
+		id := m.keep(testcheck.Must(pngPicture(src))(t), media.PNGMediaType)
+		f := river()
+		f.Production.Still = id
+		mask := TrackedSelection{Still: true, Label: "Sign", Source: id, To: 1, Feather: 1, Keys: []MaskKeyframe{{Strokes: selectionBox(.25, .25, .75)(.25)}}}
+		f.Production.Selections = []TrackedSelection{mask}
+		film := m.create(f)
+		ask := askAlternate{Film: film.ID, Revision: film.Revision, Source: id, Object: &objectEdit{Extend: &media.CanvasExtension{Left: left, Bottom: -1}}}
+		result := testcheck.Must(m.alternate(ctx, ask))(t)
+		next := film.Production
+		next.Still = result
+		next.Alternates = []Alternate{{Source: id, Picture: result, Kind: "still", Name: "Crop", Inputs: &alternateInputs{Request: ask}}}
+		now := testcheck.Must(m.Edit(ctx, Edit{Film: film.ID, At: []string{"production"}, Was: testcheck.Must(json.Marshal(film.Production))(t), To: testcheck.Must(json.Marshal(next))(t)}))(t)
+		if now.Production.Still != result || now.Production.Selections[0].Source != id {
+			t.Fatal("original selection lost")
+		}
+		if left == -1 {
+			if len(now.Production.Selections) != 2 || now.Production.Selections[1].Source != result {
+				t.Fatal("missing translated mask")
+			}
+			old := mask.MaskAt(0, 12, 8)
+			got := testcheck.Must(m.selectionMask(ctx, now.Production.Selections[1], 0, 11, 7))(t)
+			for y := range 7 {
+				for x := range 11 {
+					if got.AlphaAt(x, y) != old.AlphaAt(x+1, y) {
+						t.Fatalf("moved feather at %d,%d", x, y)
+					}
+				}
+			}
+		} else if len(now.Production.Selections) != 1 {
+			t.Fatal("copied a clipped mask")
+		}
+		back := testcheck.Must(m.history(ctx, askHistory{Film: film.ID}))(t)
+		if back.Production.Still != id || len(back.Production.Selections) != 1 || len(back.Production.Alternates) != 0 {
+			t.Fatal("undo did not restore the original")
 		}
 	}
 }

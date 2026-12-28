@@ -188,3 +188,32 @@ export function finishPictures(overgo, panel, sources) {
   });
   panel.append(probe, form, el("div", { class: "row" }, run, cancel), status, view);
 }
+
+export function regionSummary({ changed, box: { Min, Max } }) {
+  return changed ? changed.toLocaleString() + (changed === 1 ? " pixel changed" : " pixels changed") +
+    " · " + (Max.X - Min.X) + " × " + (Max.Y - Min.Y) + " px at (" + Min.X + ", " + Min.Y + ")" :
+    "No pixels changed inside the selection.";
+}
+
+// One upload, revision and mask for the whole sequence. Each tile keeps
+// the exact request it can accept, independent of the current controls.
+export async function previewCandidates(overgo, { tiles, status, signal }, ask, count, choose) {
+  const { api, el, action, contentURL } = overgo;
+  for (let i = 0; i < count && tiles.isConnected && !signal.aborted; i++) {
+    const seed = ask.object.seed + i;
+    const item = { ...ask, object: { ...ask.object, seed } };
+    status.textContent = "Editing candidate " + (i + 1) + " of " + count + " · Seed " + seed;
+    const start = performance.now();
+    const result = await api.post("/bookstudio/alternate", { ...item, changes: true }, { signal });
+    if (!tiles.isConnected || signal.aborted) return;
+    const seconds = (performance.now() - start) / 1000;
+    const label = "Seed " + seed;
+    const tile = action("plain", { disabled: true, "aria-label": "Compare " + label, onclick: () => choose(item, result) },
+      el("img", { class: "workbench-output", src: contentURL(result.picture), alt: label }),
+      el("strong", { text: label + " · " + seconds.toFixed(2) + " s" }),
+      el("span", { class: "note", text: regionSummary(result.changes) }));
+    tiles.append(tile);
+    tiles.hidden = false;
+  }
+  if (!signal.aborted) status.textContent = "Choose a candidate to compare with the original.";
+}

@@ -493,6 +493,7 @@ func (o *serverCommand) modelBuilder(ctx context.Context) error {
 
 // generation enables store-backed generation, exports and merges.
 func (o *serverCommand) generation(roots dataroot.Roots, rootsErr error) {
+	o.config.StillDepth = mediacapability.StillDepth
 	o.config.FinishStill = mediacapability.FinishStill
 	o.config.FinishClip = mediacapability.FinishClip
 	o.workflows = append(o.workflows, llamaserver.NewStoreGenerationWorkspace(o.config.Repository,

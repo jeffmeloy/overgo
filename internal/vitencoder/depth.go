@@ -266,24 +266,37 @@ func (m *DepthModel) Depth(pixels []float32, height, width int) ([]float32, erro
 	return finite(out.values)
 }
 
-// DepthMap is the depth map ComfyUI's DepthAnythingV2Preprocessor (comfyui_controlnet_aux, Depth Anything V2 -
-// Relative) makes of a picture at a detect resolution, white for near: of the picture, height by width RGB values in
-// the unit range as ComfyUI holds an image, a row's pixels after another's. As the node runs it: the picture read as
-// 8-bit levels, 255 x truncated; its levels over 255 in float64 resized bicubically (OpenCV) to a multiple of the patch
-// side whose shorter side is at least the model's input size, normalized and read by the model; the depth resized back
-// bilinearly with corners aligned, stretched to 0..255 in float32 and truncated; then resized so its shorter side is
-// the resolution, bicubically (OpenCV, 8-bit) where that enlarges it and by area where it shrinks it. It returns the
-// map's levels and its height and width.
-func (m *DepthModel) DepthMap(unit []float32, height, width, resolution int) ([]uint8, int, int, error) {
-	return m.depthMap(unit, height, width, resolution, m.Depth)
+// RawDepth reads one RGB picture or a contiguous clip of equal-sized pictures
+// in the unit range. Each result plane is at source size, with larger values
+// nearer the camera. Keep the model's scale until the caller chooses a range.
+func (m *DepthModel) RawDepth(unit []float32, height, width int) ([]float32, error) {
+	return m.rawDepth(unit, height, width, m.Depth)
 }
 
-// depthMap is DepthMap with the model's depth of its normalized input given by depth, the host's (Depth) or the
-// card's (DepthCard).
-func (m *DepthModel) depthMap(unit []float32, height, width, resolution int, depth func(pixels []float32, height, width int) ([]float32, error)) ([]uint8, int, int, error) {
-	if height <= 0 || width <= 0 || resolution <= 0 || len(unit) != height*width*channels {
-		return nil, 0, 0, fmt.Errorf("vitencoder: %d values are not a %d x %d RGB picture", len(unit), width, height)
+func (m *DepthModel) rawDepth(unit []float32, height, width int, depth func([]float32, int, int) ([]float32, error)) ([]float32, error) {
+	frame, ok := checked.ProductInt(height, width, channels)
+	if !ok || height <= 0 || width <= 0 || len(unit) == 0 || len(unit)%frame != 0 {
+		return nil, fmt.Errorf("vitencoder: %d values do not form whole %d x %d RGB frames", len(unit), width, height)
 	}
+	var clip []float32
+	if len(unit) > frame {
+		clip = make([]float32, 0, len(unit)/channels)
+	}
+	for len(unit) > 0 {
+		full, err := m.frameDepth(unit[:frame], height, width, depth)
+		if err != nil {
+			return nil, err
+		}
+		if clip == nil {
+			return full, nil
+		}
+		clip = append(clip, full...)
+		unit = unit[frame:]
+	}
+	return clip, nil
+}
+
+func (m *DepthModel) frameDepth(unit []float32, height, width int, depth func([]float32, int, int) ([]float32, error)) ([]float32, error) {
 	values := make([]float64, len(unit))
 	for index, value := range unit {
 		values[index] = float64(uint8(min(max(value*255, 0), 255))) / 255
@@ -291,7 +304,7 @@ func (m *DepthModel) depthMap(unit []float32, height, width, resolution int, dep
 	inputHeight, inputWidth := m.inputSize(height, width)
 	resized, err := media.CubicResizeFloat64(values, height, width, channels, inputHeight, inputWidth)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, err
 	}
 	area := inputHeight * inputWidth
 	pixels := make([]float32, len(resized))
@@ -302,9 +315,32 @@ func (m *DepthModel) depthMap(unit []float32, height, width, resolution int, dep
 	}
 	estimate, err := depth(pixels, inputHeight, inputWidth)
 	if err != nil {
+		return nil, err
+	}
+	return onePlane(estimate, inputHeight, inputWidth).resized(height, width).values, nil
+}
+
+// DepthMap is the depth map ComfyUI's DepthAnythingV2Preprocessor (comfyui_controlnet_aux, Depth Anything V2 -
+// Relative) makes of a picture at a detect resolution, white for near: of the picture, height by width RGB values in
+// the unit range as ComfyUI holds an image, a row's pixels after another's. As the node runs it: the picture read as
+// 8-bit levels, 255 x truncated; its levels over 255 in float64 resized bicubically (OpenCV) to a multiple of the patch
+// side whose shorter side is at least the model's input size, normalized and read by the model; the depth resized back
+// bilinearly with corners aligned, stretched to 0..255 in float32 and truncated; then resized so its shorter side is
+// the resolution, bicubically (OpenCV, 8-bit) where that enlarges it and by area where it shrinks it. It returns the
+// map's levels and its height and width.
+func (m *DepthModel) DepthMap(unit []float32, height, width, resolution int) ([]uint8, int, int, error) {
+	return depthMap(unit, height, width, resolution, m.RawDepth)
+}
+
+func depthMap(unit []float32, height, width, resolution int, read func([]float32, int, int) ([]float32, error)) ([]uint8, int, int, error) {
+	frame, ok := checked.ProductInt(height, width, channels)
+	if !ok || height <= 0 || width <= 0 || resolution <= 0 || len(unit) != frame {
+		return nil, 0, 0, fmt.Errorf("vitencoder: %d values are not a %d x %d RGB picture", len(unit), width, height)
+	}
+	full, err := read(unit, height, width)
+	if err != nil {
 		return nil, 0, 0, err
 	}
-	full := onePlane(estimate, inputHeight, inputWidth).resized(height, width).values
 	lowest, highest := full[0], full[0]
 	for _, value := range full {
 		lowest, highest = min(lowest, value), max(highest, value)

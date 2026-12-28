@@ -74,7 +74,7 @@ func TestStudioMaskedComposite(t *testing.T) {
 	if _, err := media.MaskedComposite(src, mask, nil, generate); err == nil {
 		t.Fatal("accepted an empty mask")
 	}
-	for _, e := range []media.CanvasExtension{{}, {Left: -1}, {Top: math.MaxInt}, {Right: 1 << 25}} {
+	for _, e := range []media.CanvasExtension{{}, {Left: -src.Rect.Dx()}, {Top: math.MaxInt}, {Right: 1 << 25}} {
 		if _, err := media.MaskedComposite(src, nil, &e, generate); err == nil {
 			t.Fatal("accepted extension", e)
 		}

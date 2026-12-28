@@ -426,8 +426,20 @@ var Operations = sync.OnceValue(func() []Operation {
 		operation("finish-clip", "Preview a silent frame range or export a separate RTX or Kandinsky VSR MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
 			return st.finishClip(ctx, asked)
 		}),
+		operation("depth-mask", "Select the connected area under a drag by inverse depth, with optional far and near limits.", false, func(ctx context.Context, st *Studio, asked askDepthMask) (any, error) {
+			return st.depthMask(ctx, asked)
+		}),
+		operation("difference-mask", "Select local changes in a whole-picture edit above its resize floor or a chosen threshold.", false, func(ctx context.Context, st *Studio, asked askDifferenceMask) (any, error) {
+			return st.differenceMask(ctx, asked)
+		}),
 		operation("alternate", "Fits a garment, transfers a character performance, edits an object or background, or previews an aligned take through the saved mask, keeping the original soundtrack.", false, func(ctx context.Context, st *Studio, asked askAlternate) (any, error) {
-			return st.alternate(ctx, asked)
+			if !asked.Changes {
+				return st.alternate(ctx, asked)
+			}
+			var preview alternatePreview
+			var err error
+			preview.Picture, err = st.previewAlternate(ctx, asked, &preview)
+			return preview, err
 		}),
 		operation("edit", "Changes one part of a film: a shot, a look, a model, the take that is kept, a picture, a recording or a clip of your own. It is refused when the part is no longer what it was. What depends on it is made again by the next run.", false, func(ctx context.Context, st *Studio, asked Edit) (any, error) {
 			return saved(st.Edit(ctx, asked))

@@ -24,6 +24,7 @@ import (
 // garment or prop that guided it. Only pixels inside the saved mask enter
 // the alternate. The decision to use the result is a separate project edit.
 type askAlternate struct {
+	Changes    bool                    `json:"changes,omitzero" says:"Include change counts for a masked still or the selection outcome for a framed still."`
 	Film       string                  `json:"film"`
 	Revision   int                     `json:"revision"`
 	Source     artifact.ID             `json:"source"`
@@ -56,6 +57,14 @@ func (ask askAlternate) selection(p Production) (*TrackedSelection, error) {
 	}
 	if choices != 1 || ask.Candidate == ask.Source || (s == nil && !whole) {
 		return nil, errors.New("choose a saved selection and one edit or aligned take")
+	}
+	if e := ask.Object; e != nil && (e.Preset != "" || e.Strength != nil) {
+		if whole || !s.Still || e.Remove || e.Replacement.Valid() || e.Preset == "" || e.Strength == nil || !(*e.Strength > 0 && *e.Strength <= 1) {
+			return nil, errors.New("choose a repaint preset and strength above 0 through 1 for a still selection without a replacement")
+		}
+	}
+	if e := ask.Object; e != nil && e.Detail != nil && (whole || !s.Still || *e.Detail < 1) {
+		return nil, errors.New("choose a positive whole detail for a still selection")
 	}
 	if whole {
 		e := ask.Object
@@ -181,6 +190,16 @@ func (st *Studio) enhancedPicture(ctx context.Context, original []byte, e *media
 }
 
 func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID, error) {
+	return st.previewAlternate(ctx, ask, nil)
+}
+
+type alternatePreview struct {
+	Picture   artifact.ID        `json:"picture"`
+	Changes   *media.RegionStats `json:"changes,omitzero"`
+	Selection string             `json:"selection,omitzero"`
+}
+
+func (st *Studio) previewAlternate(ctx context.Context, ask askAlternate, preview *alternatePreview) (artifact.ID, error) {
 	f, err := st.Film(ctx, ask.Film)
 	if err != nil {
 		return artifact.ID{}, err
@@ -191,6 +210,9 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 	s, err := ask.selection(f.Production)
 	if err != nil {
 		return artifact.ID{}, err
+	}
+	if preview != nil && (ask.Object == nil || ask.Object.Extend == nil) && (ask.Enhance != nil || ask.Object.wholeImage() || !s.Still) {
+		return artifact.ID{}, errors.New("change details require a masked or framed still")
 	}
 	if ask.Background {
 		// Keep the saved selection and the edit's input snapshot in subject
@@ -215,7 +237,7 @@ func (st *Studio) alternate(ctx context.Context, ask askAlternate) (artifact.ID,
 		}
 	}
 	if ask.Object.wholeImage() || s.Still {
-		return st.stillAlternate(ctx, original, edited, s, ask)
+		return st.stillAlternate(ctx, original, edited, s, ask, preview)
 	}
 	shape, err := media.MP4FrameGrid(original)
 	if err != nil {
@@ -468,9 +490,10 @@ type Alternate struct {
 }
 
 type alternateInputs struct {
-	Request  askAlternate     `json:"request"`
-	Mask     TrackedSelection `json:"mask,omitzero"`
-	Portrait artifact.ID      `json:"portrait,omitzero"`
+	Changes  *media.RegionStats `json:"changes,omitzero"`
+	Request  askAlternate       `json:"request"`
+	Mask     TrackedSelection   `json:"mask,omitzero"`
+	Portrait artifact.ID        `json:"portrait,omitzero"`
 }
 
 type pictureUse struct {
@@ -558,9 +581,24 @@ func (st *Studio) checkAlternates(ctx context.Context, f *Film, prior Production
 			if err != nil {
 				return err
 			}
+			if e := ask.Object; e != nil && e.Extend != nil {
+				if _, err := st.frameSelection(ctx, mask, *e.Extend, a.Source, a.Picture, &f.Production); err != nil {
+					return err
+				}
+			}
 			inputs.Mask = TrackedSelection{}
+			inputs.Changes = nil
 			if mask != nil {
 				inputs.Mask = *mask
+				if mask.Still && !ask.Object.wholeImage() && ask.Enhance == nil {
+					// Measure the accepted files. A client cannot supply
+					// a different count or a different selection.
+					stats, err := st.savedRegionChange(ctx, a, *mask)
+					if err != nil {
+						return err
+					}
+					inputs.Changes = &stats
+				}
 			}
 			if ask.Character != nil {
 				portrait, err := f.characterPortrait(*ask.Character)

@@ -70,11 +70,12 @@ export function trackedSelection(overgo, controls) {
         };
         if (!source.isConnected) return;
         if (key === still) alternate.append(finishStill(overgo, controls, id, production, characters));
+        const { still: mask, jumpToStart } = maskEditor(s, source, display, editor, status, save, alternate, pin, reviewed);
         const canvas = s.still && key === still;
         if (s.keys || canvas) {
           preview = alternateTakes(overgo, controls, {
             selection: s, canvas, picture: source, options, shots: uses.filter(u => u.sources.includes(key)).map(u => u.shot),
-            production, film: id, revision: reviewed, portraits, save, pin,
+            production, film: id, revision: reviewed, portraits, save, pin, useLayer: mask?.useLayer, point: mask?.point,
             paintMask: (canvas, at) => drawMask(canvas, maskAt(s.keys, at), .4)
           });
           alternate.append(preview.host);
@@ -83,7 +84,9 @@ export function trackedSelection(overgo, controls) {
             if (a.source === key && a.inputs?.mask) alternate.append(button("Restore mask from " + a.name, () => save(a.inputs.mask)));
           }
         }
-        maskEditor(s, source, display, editor, status, save, alternate, pin);
+        // Both editors read the clip's original presentation time before
+        // the mask scrubber seeks to the first saved key.
+        jumpToStart();
       }, { once: true });
     }
     open = key => { choose(key); menu.scrollIntoView({ block: "start" }); };
@@ -137,7 +140,7 @@ export function trackedSelection(overgo, controls) {
     }
   };
 
-  function maskEditor(s, source, display, editor, status, save, alternate, pin) {
+  function maskEditor(s, source, display, editor, status, save, alternate, pin, reviewed) {
     const width = source.naturalWidth || source.videoWidth, height = source.naturalHeight || source.videoHeight;
     const origin = source.currentTime;
     const duration = s.still ? 1 : Math.round(source.duration * 1000);
@@ -153,18 +156,20 @@ export function trackedSelection(overgo, controls) {
     const start = () => Math.round(from.valueAsNumber * 1000), end = () => Math.round(to.valueAsNumber * 1000);
     const seek = input("Scrub selection", "range", 0, duration - 1, start());
     const time = el("output", { "aria-label": "Selection time" });
-    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase", ...(s.still ? ["Pan"] : ["Protect", "Move foreground"])]) });
+    const tool = controlInput({ label: "Mask tool", ...pick(["Box", "Move", "Paint", "Erase", ...(s.still ?
+      ["Ellipse", "Polygon", "Lasso", "Depth", "Pan"] : ["Protect", "Move foreground"])]) });
+    const subtract = s.still && controlInput({ label: "Subtract shape", attrs: { type: "checkbox" } });
     const size = input("Brush size", "range", 1, 100, 5);
     const markers = el("div", { class: "row my-s2" });
     const row = (...items) => el("div", { class: "row my-s2" }, ...items);
-    let at = start(), drag, pan;
+    let at = start(), drag, pan, polygon;
     const still = s.still && stillMask(overgo, controls, { s, source, display, canvas, editor, status, keys, draw, dirty, input, row, pin });
     const inside = () => at >= start() && at < end();
     const clear = !still && button("Clear protection", () => change({ at, strokes: layers(maskAt(keys, at))[0] }));
     const highlight = !still && controlInput({ label: "Show foreground", attrs: { type: "checkbox" } });
     function draw(strokes = maskAt(keys, at)) {
       time.textContent = seconds(at) + " s" + (inside() ? "" : " · Outside range");
-      drawMask(canvas, inside() ? strokes : [], 1, highlight.checked && source.paused);
+      drawMask(canvas, inside() ? strokes : [], 1, highlight.checked && source.paused, still?.layer);
       if (still) still.finish(!!drag);
       else clear.disabled = !inside() || strokes.at(-1)?.tool !== "protect";
     }
@@ -180,6 +185,7 @@ export function trackedSelection(overgo, controls) {
         (k.occluded ? " · Hidden" : k.strokes.at(-1).tool === "protect" ? " · Protected" : ""), () => jump(k.at), "chip")));
     }
     function dirty() {
+      polygon = null;
       reset();
       if (!still) pin();
       alternate.hidden = true;
@@ -201,13 +207,36 @@ export function trackedSelection(overgo, controls) {
       const x = clamp((e.clientX - b.left) / b.width), y = clamp((e.clientY - b.top) / b.height);
       return still ? still.point(x, y) : { x, y };
     };
+    const close = still && button("Close polygon", () => {
+      if (!polygon || polygon.points.length < 3) { status.textContent = "Place at least three vertices."; return; }
+      const strokes = [...maskAt(keys, at), polygon];
+      polygon = null;
+      change({ at, strokes });
+    });
+    if (still) {
+      const shapes = row(field("Subtract shape", subtract), close);
+      tool.onchange = () => {
+        if (polygon) status.textContent = "Polygon cancelled.";
+        polygon = null;
+        shapes.hidden = !["Ellipse", "Polygon", "Lasso"].includes(tool.value);
+        close.hidden = tool.value !== "Polygon";
+        draw();
+      };
+      subtract.onchange = tool.onchange;
+      shapes.hidden = true;
+      editor.append(shapes);
+    }
     canvas.onpointerdown = e => {
       if (drag || pan || e.button !== 0) return;
       source.pause?.();
       if (!inside()) { status.textContent = "Move inside the selection range first."; return; }
       let mode = tool.value.toLowerCase();
       const [base, foreground] = layers(maskAt(keys, at));
-      if (!base.length && !["paint", "box", "pan"].includes(mode)) { status.textContent = "Draw a box or paint a mask first."; return; }
+      const shape = ["polygon", "ellipse", "lasso"].includes(mode);
+      if (!base.length && !["paint", "box", "pan", "depth"].includes(mode) && !(still?.layer && mode === "erase") &&
+          !(shape && (!subtract.checked || still.layer))) {
+        status.textContent = "Draw a box or paint a mask first."; return;
+      }
       if (mode === "move foreground" && !foreground.length) { status.textContent = "Use Protect to mark the foreground first."; return; }
       if (e.isPrimary) canvas.setPointerCapture(e.pointerId);
       if (mode === "pan") { pan = still.pan(e); return; }
@@ -215,9 +244,28 @@ export function trackedSelection(overgo, controls) {
         if (mode === "paint") mode = "erase";
         else if (mode === "erase") mode = "paint";
       }
-      const p = point(e), stroke = { tool: mode, width: size.valueAsNumber / 100, points: [p] };
-      drag = event => {
+      const p = point(e);
+      if (mode === "polygon") {
+        polygon ??= { tool: "polygon", points: [], subtract: subtract.checked !== still.state.inverted };
+        polygon.points.push(p);
+        draw([...base, polygon]);
+        status.textContent = polygon.points.length + " vertices · Click to add a vertex, then close the polygon.";
+        return;
+      }
+      const stroke = shape ? { tool: "polygon", points: [p], subtract: subtract.checked !== still.state.inverted } :
+        { tool: mode, width: size.valueAsNumber / 100, points: [p] };
+      drag = (event, release) => {
         const q = point(event);
+        if (mode === "depth") {
+          if (release) {
+            still.depth(p, q);
+            return null;
+          }
+          return [...base, { tool: "paint", points: [p, q], width: 2 / Math.min(width, height) }];
+        }
+        if (mode === "ellipse") return [...base, { tool: mode, subtract: stroke.subtract, points: [
+          { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) },
+          { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) }] }];
         if (mode === "box") return [{ tool: mode, points: [
           { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) },
           { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) }] }, ...foreground];
@@ -233,10 +281,14 @@ export function trackedSelection(overgo, controls) {
     canvas.onpointerup = e => {
       if (pan) { pan(e); pan = null; return; }
       if (!drag) return;
-      const strokes = drag(e);
+      const strokes = drag(e, true);
       drag = null;
-      const [p, q] = strokes[0].points;
-      if (strokes[0].tool === "box" && (p.x === q.x || p.y === q.y)) {
+      if (!strokes) { draw(); return; }
+      const flat = ({ points: [p, q] }) => p.x === q.x || p.y === q.y;
+      if (strokes.some(s => s.tool === "polygon" && s.points.length < 3 || s.tool === "ellipse" && flat(s))) {
+        status.textContent = "Drag across the area of the shape.";
+        draw();
+      } else if (strokes[0].tool === "box" && flat(strokes[0])) {
         status.textContent = "Drag across the subject, or use Paint for a single dab.";
         draw();
       } else change({ at, strokes });
@@ -285,47 +337,69 @@ export function trackedSelection(overgo, controls) {
     }
     const commit = button("Save selection", async () => {
       source.pause?.();
+      if (polygon) { status.textContent = "Close the polygon or choose another tool first."; return; }
       if (!(start() >= 0 && start() < end() && end() <= duration) || keys.some(k => k.at < start() || k.at >= end())) {
         status.textContent = "Choose a range within the source containing every keyframe."; return;
       }
-      if (!keys.some(k => k.strokes)) { status.textContent = "Draw a visible mask first."; return; }
-      if (still?.pending) { status.textContent = "Wait for the reference to open."; return; }
+      if (!still?.layer && !keys.some(k => k.strokes)) { status.textContent = "Draw a visible mask first."; return; }
+      if (still?.pending) { status.textContent = "Wait for the mask or reference to open."; return; }
       commit.disabled = true;
-      if (await save({ source: s.source, label: s.label, still: s.still, from: start() / duration, to: end() / duration,
-        ...still?.state, keys: keys.map(k => ({ ...k, at: k.at / duration })) })) {
-        alternate.hidden = false;
-        status.textContent = "Selection saved.";
+      const saved = await save({ source: s.source, label: s.label, still: s.still, from: start() / duration, to: end() / duration,
+        ...still?.state, keys: keys.map(k => ({ ...k, at: k.at / duration })) });
+      if (saved && saved.revision !== reviewed) {
+        // Only the refreshed editor knows the new revision and mask.
+        alternate.hidden = true;
+        status.textContent = "Opening saved selection…";
+        return;
       }
+      if (saved) { alternate.hidden = false; status.textContent = "Selection saved."; }
       commit.disabled = false;
     }, "primary");
     editor.append(el("p", { class: "note", text: "Drag a box or paint the subject. Paint adds to the mask and Erase removes from it." +
-      (s.still ? "" : " Scrub and move or redraw to add keyframes. Mark hidden until the subject reappears. Review pauses on abrupt changes.") }),
+      (s.still ? " Drag a line across the subject with Depth to replace the mask with a connected depth range." :
+        " Scrub and move or redraw to add keyframes. Mark hidden until the subject reappears. Review pauses on abrupt changes.") }),
       !s.still && el("p", { class: "note", text: "Manual tracking · Studio interpolates between keyframes. Assisted tracking requires a verified local model." }),
       grid(field("Mask tool", tool), field("Brush size (%)", size)),
       !s.still && row(field("Show foreground", highlight), clear,
         el("span", { class: "note", text: "Protect keeps pixels unchanged even under paint. Show them in amber while paused, or use Move foreground to follow them." })),
       row(!s.still && button("Mark hidden", () => { if (inside()) change({ at, occluded: true }); }),
-        button(s.still ? "Clear mask" : "Remove keyframe", () => change(null)), commit,
+        button(s.still ? "Clear mask" : "Remove keyframe", () => { polygon = null; change(null); }), commit,
         s.keys && button("Delete selection", () => save(null), "danger")));
     if (s.keys) status.textContent = "Selection saved.";
-    list();
-    jump(at);
+    if (!still) list();
+    return { still, jumpToStart: () => jump(at) };
   }
 }
 
-function drawMask(canvas, strokes, opacity = 1, highlight = false) {
+function drawMask(canvas, strokes, opacity = 1, highlight = false, layer) {
   const { width, height } = canvas, brush = canvas.getContext("2d");
   brush.clearRect(0, 0, width, height);
+  if (layer) brush.putImageData(layer, 0, 0);
   brush.fillStyle = brush.strokeStyle = "#00e0cf";
   brush.lineCap = brush.lineJoin = "round";
   for (const stroke of strokes) {
     const [p, q] = stroke.points;
-    const remove = stroke.tool === "erase" || stroke.tool === "protect" && !highlight;
+    const remove = stroke.subtract || stroke.tool === "erase" || stroke.tool === "protect" && !highlight;
     if (stroke.tool === "protect" && highlight) brush.fillStyle = brush.strokeStyle = "#ffa800";
     brush.globalAlpha = remove ? 1 : opacity;
     brush.globalCompositeOperation = remove ? "destination-out" : "source-over";
     if (stroke.tool === "box") {
       brush.fillRect(p.x * width, p.y * height, (q.x - p.x) * width, (q.y - p.y) * height);
+    } else if (stroke.tool === "ellipse") {
+      brush.beginPath();
+      brush.ellipse((p.x + q.x) * width / 2, (p.y + q.y) * height / 2, (q.x - p.x) * width / 2,
+        (q.y - p.y) * height / 2, 0, 0, 2 * Math.PI);
+      brush.fill();
+    } else if (stroke.tool === "polygon") {
+      brush.beginPath();
+      brush.moveTo(p.x * width, p.y * height);
+      for (const v of stroke.points) brush.lineTo(v.x * width, v.y * height);
+      if (stroke.points.length >= 3) brush.fill("evenodd");
+      else {
+        brush.lineWidth = 2;
+        brush.lineTo(p.x * width, p.y * height);
+        brush.stroke();
+      }
     } else {
       brush.lineWidth = stroke.width * Math.min(width, height);
       brush.beginPath();

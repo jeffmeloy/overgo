@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -257,6 +258,7 @@ type Config struct {
 	// FilmModels answers what films ask of models: the model swapper, which runs whichever model is named. Nil is this
 	// server itself.
 	FilmModels  http.Handler
+	StillDepth  func(image.Image) ([]float32, error)
 	FinishStill media.StillFinisher
 	FinishClip  media.ClipFinisher
 	// HubEndpoint and HubToken configure Hugging Face intake; an empty

@@ -343,118 +343,6 @@
       ]
     },
     {
-      "id": "still-edit-tools",
-      "title": "Region edits on stills gain a window, change counts, candidates, cropping, a repaint strength and more mask sources.",
-      "steps": [
-        {
-          "id": "window",
-          "title": "Give a still edit the editor's canvas on a window around the selection and composite back through the saved mask.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStillEditWindowFollowsTheSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^detail$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "internal/server"
-          ],
-          "rationale": "editPicture resizes the whole picture to the editor's pixel area and back (object_edit.go:155,185,219), so a small selection gets few editor pixels. As guideView does for clips (:300), less its 2-pixel chroma inset (:318): the window is the picture's sides divided by a whole-number Detail, rounded down, centred on the box of mask alpha above 0 and kept inside the picture. Detail runs from 1, today's behaviour, to the largest value whose window holds the box. Only the window is edited and composited."
-        },
-        {
-          "id": "change-counts",
-          "title": "Report on the card what a still alternate changed inside its selection, with one function the drift record also reads.",
-          "verify": "go test -count=1 ./internal/media -run '^TestRegionChangeInsideAndOutsideTheMask$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^counts$'",
-          "files": [
-            "internal/media",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "No stored number says what a region edit changed; the card compares artifact identities (alternate_takes.js:180). Add media.RegionChange(source, picture, mask): where mask alpha is above 0, the count of pixels that differ at the stored depth and their bounding box; where it is 0, per channel the mean and deviation of picture minus source. The composite leaves alpha-0 pixels unchanged (region.go:90), so the card prints the first two; the drift record applies it to an editor's picture before compositing."
-        },
-        {
-          "id": "candidates",
-          "title": "Preview several seeds of one region edit as tiles and accept one.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^candidates$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "The card holds one comparison and one abort (alternate_takes.js:128,137). A Candidates count runs that many requests in turn on the same film revision, selection, editor and text; seeds count up from the user's seed. Each tile shows seed, seconds and the change counts and opens the existing comparison; abort stops the rest. Tiles live in the page only: a preview leaves the film record unchanged (webui_browser_studio_region_test.go:103). Page-only: its check is a case of the item's one new browser test.",
-          "depends_on": [
-            "still-edit-tools/change-counts"
-          ]
-        },
-        {
-          "id": "frame",
-          "title": "Crop and extend the project image by signed edge margins, with the rectangle drawn on the picture.",
-          "verify": "go test -count=1 ./internal/media -run '^TestCanvasFrameCropsAndExtendsWithoutResampling$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestStillFrameVersionCarriesItsSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^frame$'",
-          "files": [
-            "internal/media",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "CanvasExtension refuses negative margins (region.go:42), so the project image cannot be cropped. Admit them: a negative margin removes pixels, copied without resampling; margins all at most 0 call no editor; mixed margins crop, then extend as now. The result is a still version with undo. A saved selection wholly inside the new picture is copied to it; otherwise the card says it stays with the original. The page reuses the portrait rectangle control (studio_canvas.js:3) and the ratios of forms.js:495."
-        },
-        {
-          "id": "repaint",
-          "title": "Offer MOSS image to image on the window as a repaint editor with a strength.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStillRepaintRequestCarriesStrength$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioImageRegion$/^strength$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Region edits have no strength. MOSS takes image and denoise and starts from sigma0 x noise + (1 - sigma0) x picture latent (runtime_cuda.go:70-85). editPicture admits a recipe that declares both. The window's sides are rounded down to the canvas's multiple around the mask's box, so MOSS neither scales nor crops it; a box no such window holds is refused. Repaint it, composite through the mask. Strength starts at 0.72 on Turbo (profiles.json:78); elsewhere the user enters one. Sharpening: alpha 0.",
-          "depends_on": [
-            "still-edit-tools/window"
-          ]
-        },
-        {
-          "id": "raster-mask",
-          "title": "Let a still selection hold a raster layer, made from what a whole-picture edit changed or from an imported mask.",
-          "verify": "go test -count=1 ./internal/media -run '^TestDifferenceMaskAboveResizeControl$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestSelectionRasterLayer$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^raster$'",
-          "files": [
-            "internal/media",
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "A still selection is made from strokes only (selection.go:132-170). Add a mask artifact, one byte per pixel at the source's size (bound :118), in the film's artifact list (film.go:664); strokes and Invert apply over it. First source: edit the whole picture, take per pixel the largest channel difference from the source after removing each channel's median difference, keep pixels above a threshold the user sets, starting at the largest difference of a resize-only round trip. Second: a grey PNG upload.",
-          "depends_on": [
-            "still-edit-tools/change-counts"
-          ]
-        },
-        {
-          "id": "mask-shapes",
-          "title": "Add polygon and ellipse mask strokes and exact grow and shrink of the still mask.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestSelectionPolygonEllipseGrowAndShrink$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^shapes$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Still mask tools are box and brush (selection.go:153-163). Add polygon and ellipse strokes in adding and removing forms on stills, stored as points in fractions; a lasso is a polygon of the pointer's points. Go fills by the even-odd rule at pixel centres (media.RasterSampleCenter); the page fills the same path with the canvas even-odd rule. Grow and shrink take source pixels as a sliding maximum and minimum over a square; featherMask rounds each pass (selection.go:206) and loses thin parts."
-        },
-        {
-          "id": "raw-depth",
-          "title": "Give one read of raw inverse depth for a frame or a clip, on host and card, that every depth user calls.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/vitencoder -run '^TestClipDepthKeepsRawValuesAcrossFrames$'",
-          "card_work": true,
-          "files": [
-            "internal/vitencoder"
-          ],
-          "rationale": "DepthMap stretches each frame to its own 0..255 (depth.go:308-315), so frames cannot share a range, and the card's raw read is unexported (depth_card.go:48); the host's is Depth (depth.go:197). Export one read of raw float32 inverse depth at the picture's size, for one frame or many, on host and card. DepthMap calls it, so Wan's control frames, the MOSS preview and cmd/depth are unchanged and their maps stay bit-identical. Every test of this package runs under modeltest. No smoothing."
-        },
-        {
-          "id": "depth-select",
-          "title": "Select by depth: the range of depth under a drag, limited to the connected area.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestDepthBandSelection$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioStillTools$/^depth$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server"
-          ],
-          "rationale": "Overgo serves no segmentation model. Read the still's raw depth on the host, as cmd/depth does, from the checkpoint in the MOSS Ultra root (source_latent_gpu.go:84); MOSS's preview crops to its canvas (:89-94) and is not used. The user drags across the object: the band is the range of depth under the drag, and the mask is the 4-connected area in that band that holds the drag, each source pixel taking the depth sample its centre falls in. Saved as the raster layer. Two sliders adjust the band.",
-          "depends_on": [
-            "still-edit-tools/raster-mask",
-            "still-edit-tools/raw-depth"
-          ]
-        }
-      ]
-    },
-    {
       "id": "still-edit-measures",
       "title": "One card record of what the still editors and the MOSS repaint change on protected pixels.",
       "steps": [
@@ -468,12 +356,7 @@
             "internal/bookstudio",
             "internal/media"
           ],
-          "rationale": "Unmeasured: whether an editor on a window matches worse at the mask edge, whether editors shift tone on kept pixels, how the repaint depends on strength. cmd/evaluate edits the frozen Studio stills, each with its saved selection and instruction, with each listed editor, whole and window, and repaints at 0.72 (profiles.json:78) and 1. It records media.RegionChange's per-channel mean and deviation on protected pixels before compositing, a resize-only control, seconds and SignPower's bound.",
-          "depends_on": [
-            "still-edit-tools/change-counts",
-            "still-edit-tools/window",
-            "still-edit-tools/repaint"
-          ]
+          "rationale": "Unmeasured: whether an editor on a window matches worse at the mask edge, whether editors shift tone on kept pixels, how the repaint depends on strength. cmd/evaluate edits the frozen Studio stills, each with its saved selection and instruction, with each listed editor, whole and window, and repaints at 0.72 (profiles.json:78) and 1. It records media.RegionChange's per-channel mean and deviation on protected pixels before compositing, a resize-only control, seconds and SignPower's bound."
         }
       ]
     },
@@ -1026,8 +909,7 @@
           ],
           "rationale": "Expose stereo through finish-clip wherever available, including Video, Gallery, BookStudio and the agent tool. Use a single depth range per clip, pixel shifts, a convergence control and default maximum disparity of 32 px. Preview a frame range with the export scale. Check dimensions per layout, preserve sound, link the derived MP4 to its source and leave ordinary finishing unchanged.",
           "depends_on": [
-            "stereo-views/shift-and-pack",
-            "still-edit-tools/raw-depth"
+            "stereo-views/shift-and-pack"
           ]
         },
         {
@@ -1040,8 +922,7 @@
           ],
           "rationale": "Depth Anything V2 Small reads each frame alone, with its own scale and offset. One cmd/evaluate option commits, for each pinned v14 clip, each frame's lowest, median and highest raw value, and the share of VAEStride cells whose shift at the publisher's 32 px changes between consecutive frames. Control: windows sliding by whole cells over one still; after the known slide is undone no cell's shift should change, so its share is the reading's own instability. Any result commits.",
           "depends_on": [
-            "stereo-views/shift-and-pack",
-            "still-edit-tools/raw-depth"
+            "stereo-views/shift-and-pack"
           ]
         }
       ]

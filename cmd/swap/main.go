@@ -125,6 +125,6 @@ func idleWorkbench(repository *overgodb.Store, store string, intake server.Libra
 	generation := server.NewStoreGenerationWorkspace(repository, server.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), catalogLimit)
 	return server.New(server.Config{
 		RuntimePolicy: policy, Repository: repository, OvergoDBPath: store, LibraryIntake: intake, Workflows: generation,
-		HubToken: os.Getenv("OVERGO_HF_TOKEN"), FilmModels: models,
+		HubToken: os.Getenv("OVERGO_HF_TOKEN"), FilmModels: models, StillDepth: mediacapability.StillDepth,
 	}, server.GenerationRefused{Reason: "Choose a chat model to send a conversation."})
 }

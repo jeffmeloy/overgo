@@ -466,7 +466,7 @@ export const studio = (function () {
       } });
       const output = readerOutput(overgo, { part, card, grid, pick, button, ask });
       const rehearsal = rehearsals(overgo, act);
-      const editors = { still: [], clip: [], frames: [] };
+      const editors = { still: [], repaint: [], clip: [], frames: [] };
       const selection = trackedSelection(overgo, { part, card, grid, pick, button, edit, editors, outfitKey });
       const direct = performanceEditor(overgo, { grid, pick, button, supported: id =>
         Array.isArray(media) && media.some(r => r.recipe === id && !r.refusal && r.controls?.some(c => c.name === "prompt")) });
@@ -1495,6 +1495,19 @@ export const studio = (function () {
             if (has("reference_1")) offer("redraw");
             if (!each.controls.some(c => c.required && c.type === "artifact")) offer(each.task);
             const w = controls.width.bounds, h = controls.height.bounds;
+            if (accepts("prompt", "width", "height", "seed", "preset", "image", "denoise", "sharpen") &&
+                slot("image", "image") && controls.denoise.type === "number" && controls.sharpen.type === "object" &&
+                w?.step > 0 && h?.step === w.step) {
+              const sections = controls.preset;
+              for (const preset of sections.choices || []) {
+                const shows = sections.shows?.[preset], settings = sections.settings?.[preset];
+                const multiple = sections.canvas_multiples?.[preset];
+                if (shows?.includes("image") && shows.includes("denoise") && settings?.sharpen && multiple > 0 && multiple % w.step === 0) {
+                  editors.repaint.push({ recipe: each.recipe, preset, strength: settings.denoise,
+                    choice: [each.recipe + "/" + preset, "Repaint · " + choice[1] + " · " + (sections.names?.[preset] || preset)] });
+                }
+              }
+            }
             if (accepts("prompt", "width", "height", "seed", "reference_1") && slot("reference_1", "image") &&
                 w?.default > 0 && h?.default > 0 && w.step > 0 && w.step === h.step) {
               editors.still.push({ choice, replacement: slot("reference_2", "image"), pixels: w.default * h.default, step: w.step });

@@ -492,7 +492,7 @@
 
   // Presets derived from declared bounds alone: aspect ratios keep the default's pixel area over the
   // width and height strides; durations take whole seconds at the frame count's declared rate.
-  const aspectPresets = [["1:1", 1, 1], ["4:3", 4, 3], ["3:2", 3, 2], ["16:9", 16, 9], ["9:16", 9, 16]];
+  const aspectPresets = window.overgo.aspectPresets = [["1:1", 1, 1], ["4:3", 4, 3], ["3:2", 3, 2], ["16:9", 16, 9], ["9:16", 9, 16]];
   const durationPresets = [1, 2, 3, 5];
   function presetChips(fields) {
     const el = window.overgo.el;

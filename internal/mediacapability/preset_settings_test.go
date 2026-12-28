@@ -51,6 +51,11 @@ func TestAPresetChoiceCarriesItsSettings(t *testing.T) {
 			}
 		}
 	}
+	for _, name := range []string{"ultra-image-to-image", "ultra-image-to-image-turbo"} {
+		if preset.CanvasMultiples[name] != 32 {
+			t.Errorf("%s loses its 32-pixel canvas alignment: %v", name, preset.CanvasMultiples)
+		}
+	}
 	turbo := settings("ultra-image-to-image-turbo")
 	var section struct {
 		Steps    int     `json:"steps"`

@@ -83,6 +83,9 @@ type Control struct {
 	// Shows are, for each of a choice control's choices, the controls it shows: a control a choice names is shown and
 	// sent only while a choice naming it is chosen (a MOSS prompt mode's fields, moss-prompt-mode).
 	Shows map[string][]string `json:"shows,omitempty"`
+	// CanvasMultiples gives the alignment of each section's canvas before
+	// preset settings resolve its aspect ratio to a width and height.
+	CanvasMultiples map[string]int `json:"canvas_multiples,omitempty"`
 	// Whole says the control's value is the whole request (a forecast's series): a page sends it among its controls as
 	// any other, and the request the executor is given is the value alone.
 	Whole bool `json:"whole,omitzero"`

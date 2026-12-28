@@ -8,6 +8,35 @@
   },
   "items": [
     {
+      "id": "verification",
+      "title": "Keep training comparisons finite and isolate optional CUDA timing from ordinary test selection.",
+      "steps": [
+        {
+          "id": "finite-state",
+          "title": "Reject non-finite training state and trajectory comparisons.",
+          "verify": "go test -count=1 ./internal/testcheck -run '^TestEveryComparisonRefusesAValueThatIsNotANumber$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/scratchtrain ./internal/optimizer -run '^Test(ScratchResidentTrajectoryParity|ScratchResidentStateParity|DeviceMuonMatrixStepMatchesHost|DeviceMuonPlanResidentMatchesShared|DeviceMuonStepPlanMatchesHost)$'",
+          "files": [
+            "internal/testcheck",
+            "internal/scratchtrain/resident_cuda_test.go",
+            "internal/adaptiveparity/scratch_training_leadership_cuda_test.go",
+            "internal/optimizer/muon_step_cuda_test.go"
+          ],
+          "rationale": "A planted NaN gradient passed the resident parity comparison. Use the shared maximum absolute difference. Preserve finite bounds and reject non-finite references too. Keep the platform-specific performance comparison restricted to its measured host."
+        },
+        {
+          "id": "profile-reach",
+          "title": "Keep changes in CUDA timing storage local to profiled launches.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestLaunchProfileReach$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^Test(ProfiledAttentionKeepsOutputAndScope|ProfiledLibraryCallsKeepTheirOperation|ProfiledFusedCrossAttentionKeepsBothBranches)$'",
+          "files": [
+            "internal/landing/what_reruns_test.go",
+            "internal/cuda/device",
+            "internal/cuda/executor"
+          ],
+          "rationale": "A planted timing field invalidated 866 covered results. Check the actual worker, graph and submission paths, require active recorders to rerun, and plant a worker layout change that still reaches ordinary users. Keep the evidence rules unchanged. Exercise both library and kernel recording on the card."
+        }
+      ]
+    },
+    {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [

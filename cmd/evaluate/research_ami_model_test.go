@@ -37,6 +37,21 @@ func TestResearchTasksFromPinnedAMI(t *testing.T) {
 	if counts != wanted {
 		t.Errorf("coverage %+v, want %+v", counts, wanted)
 	}
+	short, subset := researchtest.MeetingAudio(t, roots, policy.Inspection, 8, func(doc dataset.SearchDocument, wave []byte) {
+		if doc.Samples > 1499*1280 {
+			t.Fatal("speaker budget exceeded")
+		}
+	})
+	if subset != counts || len(short.Cases) != len(suite.Cases) {
+		t.Fatalf("speaker parts changed task coverage: %+v", subset)
+	}
+	for i, q := range short.Cases {
+		original := suite.Cases[i]
+		if q.Name != original.Name || q.Group != original.Group || q.Answers[0] != original.Answers[0] {
+			t.Fatalf("speaker parts changed task %s", q.Name)
+		}
+	}
+	t.Logf("speaker parts %d", len(short.Research))
 	byMeeting := map[string]int{}
 	var queries []string
 	for _, doc := range suite.Research {

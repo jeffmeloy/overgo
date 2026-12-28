@@ -113,6 +113,24 @@ type ArmReading struct {
 }
 
 func CompareArms(source, exposure string, tasks []PairedTask) (ArmReading, error) {
+	return CompareModelArms(source, exposure, tasks, 1)
+}
+
+// ModelSignPower reports whether even unanimous wins could clear the
+// family-wise threshold before the judged runs are started.
+func ModelSignPower(groups, models int) AuditPower {
+	if models < 1 {
+		return AuditPower{Reason: "missing model count"}
+	}
+	return signPower(groups, falseGain/float64(models))
+}
+
+// CompareModelArms tests one of models prespecified comparisons, dividing
+// the false-gain budget across them even when some yield no improvement.
+func CompareModelArms(source, exposure string, tasks []PairedTask, models int) (ArmReading, error) {
+	if models < 1 {
+		return ArmReading{}, errors.New("evaluation: missing model count")
+	}
 	if strings.TrimSpace(source) == "" || strings.TrimSpace(exposure) == "" || strings.EqualFold(strings.TrimSpace(exposure), "sealed") || len(tasks) == 0 {
 		return ArmReading{}, errors.New("evaluation: expected nonempty unsealed task stratum")
 	}
@@ -137,17 +155,20 @@ func CompareArms(source, exposure string, tasks []PairedTask) (ArmReading, error
 	r.Reference.finish()
 	r.Candidate.finish()
 	r.Wins, r.Losses, r.Ties = counts.wins, counts.losses, counts.ties
-	r.Power, r.GainTail, r.Verdict = counts.compare(source)
+	r.Power, r.GainTail, r.Verdict = counts.compareAt(source, ModelSignPower(len(counts.nets), models))
 	return r, nil
 }
 
 func (counts pairedCount) compare(source string) (AuditPower, float64, string) {
-	power := SignPower(len(counts.nets))
+	return counts.compareAt(source, SignPower(len(counts.nets)))
+}
+
+func (counts pairedCount) compareAt(source string, power AuditPower) (AuditPower, float64, string) {
 	test := counts.verdict(source)
 	switch {
 	case power.Wins == 0:
 		return power, test.Tail, "inapplicable"
-	case test.Gained():
+	case test.Tail <= power.Alpha:
 		return power, test.Tail, "gain"
 	case !test.Admitted:
 		return power, test.Tail, "loss"

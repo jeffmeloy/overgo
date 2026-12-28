@@ -12,17 +12,6 @@
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
         {
-          "id": "baseline",
-          "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings."
-        },
-        {
           "id": "vectors",
           "title": "Measure a vector stage against held lexical search.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchVectorRetrievalAgainstBM25$'",
@@ -33,10 +22,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available.",
-          "depends_on": [
-            "research-agent/baseline"
-          ]
+          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available."
         },
         {
           "id": "rerank",
@@ -48,10 +34,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
-          "depends_on": [
-            "research-agent/baseline"
-          ]
+          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses."
         }
       ]
     },
@@ -974,10 +957,7 @@
             "internal/evaluation",
             "internal/dataset"
           ],
-          "rationale": "Add image tasks from MathNet and Monet-SFT-125K in the data root as a subtest of the research-task test. Distractors are items the corpus's own search ranks beside the target for the question's query, confirmed from the label to differ on the graded fact. Grade image items only; video stays in the corpus to search and open, out of graded scope with a counted reason unless a label is true by construction. Controls: media tools off, no tools, and whether search was needed at all.",
-          "depends_on": [
-            "research-agent/baseline"
-          ]
+          "rationale": "Add image tasks from MathNet and Monet-SFT-125K in the data root as a subtest of the research-task test. Distractors are items the corpus's own search ranks beside the target for the question's query, confirmed from the label to differ on the graded fact. Grade image items only; video stays in the corpus to search and open, out of graded scope with a counted reason unless a label is true by construction. Controls: media tools off, no tools, and whether search was needed at all."
         },
         {
           "id": "research-long-audio",
@@ -988,10 +968,7 @@
             "internal/evaluation",
             "internal/dataset"
           ],
-          "rationale": "Add long-recording tasks from LibriSpeech and Marco LongSpeech, digest-pinned, as a subtest, on listen's speaker-attributed words. Grade where a passage is read by equality of the dataset's utterance and speaker ids; how it is read is asked only where LongSpeechQA's emotionQA labels it. Listen calls covering a recording once: its duration over the transcription window, rounded up. Drop questions a no-tools run answers; r clean runs bound a kept question's no-tools pass rate at 1 - falseGain^(1/r), reported.",
-          "depends_on": [
-            "research-agent/baseline"
-          ]
+          "rationale": "Add long-recording tasks from LibriSpeech and Marco LongSpeech, digest-pinned, as a subtest, on listen's speaker-attributed words. Grade where a passage is read by equality of the dataset's utterance and speaker ids; how it is read is asked only where LongSpeechQA's emotionQA labels it. Listen calls covering a recording once: its duration over the transcription window, rounded up. Drop questions a no-tools run answers; r clean runs bound a kept question's no-tools pass rate at 1 - falseGain^(1/r), reported."
         },
         {
           "id": "research-bookstudio",
@@ -1074,7 +1051,6 @@
           ],
           "rationale": "GRPO reads the order of rewards, so the count of rubric items passed is the reward. Rollout length is the baseline's measured lengths; group size is the largest that fits the card at that length. Report the share of groups whose rewards are not all equal. One pass over training questions. Hold out one whole source, named in the frozen protocol. Win: exact grouped test on its questions against the untrained model, the media-off and no-tools controls kept; a claim about the method needs 5 of 5 paired seeds.",
           "depends_on": [
-            "research-agent/baseline",
             "after-wins/research-vision",
             "after-wins/research-long-audio"
           ]

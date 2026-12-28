@@ -83,6 +83,18 @@ func (c corpus) read(name string, target any) {
 // protocol's generation and recording budgets. The visitor gets one WAV at
 // a time. Only the search documents and individual prompts go to the agent.
 func AMI(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolicy, maxTokens int, visit func(dataset.SearchDocument, []byte)) (evaluation.GeneratedAnswerSuite, Counts) {
+	return ami(t, roots, policy, maxTokens, false, visit)
+}
+
+// MeetingAudio keeps the original ten-minute eligibility boundaries but
+// supplies shorter recordings to listen. The speaker model admits 1500
+// frames at 1280 samples each. Reserve one frame for frontend padding,
+// and overlap by 59.92s, covering the longest segment (59.358s).
+func MeetingAudio(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolicy, maxTokens int, visit func(dataset.SearchDocument, []byte)) (evaluation.GeneratedAnswerSuite, Counts) {
+	return ami(t, roots, policy, maxTokens, true, visit)
+}
+
+func ami(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolicy, maxTokens int, speakers bool, visit func(dataset.SearchDocument, []byte)) (evaluation.GeneratedAnswerSuite, Counts) {
 	t.Helper()
 	testcheck.NoError(t, policy.Validate())
 	if policy.MaximumEncodedBytes <= wavHeader {
@@ -94,6 +106,10 @@ func AMI(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolic
 	}
 	if window == 0 {
 		t.Fatal("AMI policy cannot hold a sample")
+	}
+	length, stride := window, window
+	if speakers && window > 1499*1280 {
+		length, stride = 1499*1280, 60*sampleRate
 	}
 	data := testcheck.Must(artifact.ReadContentFile(roots.Dataset("ami-annotations", "ami_public_manual_1.6.2.zip")))(t)
 	if fmt.Sprintf("%x", sha256.Sum256(data)) != annotations {
@@ -159,10 +175,10 @@ func AMI(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolic
 			t.Fatalf("AMI headset mix differs for %s", id)
 		}
 		counts.Selected++
-		parts := recordings(t, id, audio, window, names, abstracts, visit)
+		parts := recordings(t, id, audio, length, stride, names, abstracts, visit)
 		suite.Research = append(suite.Research, parts...)
 		for _, speaker := range meeting.Speakers {
-			suite.Cases = append(suite.Cases, c.questions(id, speaker.Agent, parts, maxTokens, &counts)...)
+			suite.Cases = append(suite.Cases, c.questions(id, speaker.Agent, parts, window, stride, maxTokens, &counts)...)
 		}
 	}
 	if counts.Selected != len(headset) {
@@ -218,7 +234,7 @@ type span struct {
 	Child link   `xml:"child"`
 }
 
-func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, maxTokens int, counts *Counts) []evaluation.GeneratedAnswerCase {
+func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, window, stride uint64, maxTokens int, counts *Counts) []evaluation.GeneratedAnswerCase {
 	stem := id + "." + agent
 	var stream struct {
 		Words []struct {
@@ -305,15 +321,18 @@ func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, maxT
 			continue
 		}
 		start, end := sample(seg.Start), sample(seg.End)
-		window := parts[0].Samples
-		if end <= start || start/window >= uint64(len(parts)) {
+		if end <= start || len(parts) == 0 {
 			c.Fatalf("invalid annotated span %s", seg.ID)
 		}
-		part := parts[start/window]
-		base := start - start%window
-		if end > base+part.Samples {
+		partIndex := min(start/stride, uint64(len(parts)-1))
+		part := parts[partIndex]
+		base := partIndex * stride
+		if end-start+start%window > window {
 			counts.CrossPart++
 			continue
+		}
+		if end > base+part.Samples {
+			c.Fatalf("recording does not cover %s", seg.ID)
 		}
 		prompt := fmt.Sprintf("Listen to %s from sample %d to %d (exclusive). What words fill the blank in %q? Reply with only the missing words, spelling out numbers.", part.Name, start-base, end-base, strings.Join(cue, " "))
 		out = append(out, evaluation.GeneratedAnswerCase{Name: entity.ID, Group: id, Prompt: prompt, Answers: []string{strings.Join(answer, " ")}, MaxTokens: maxTokens})
@@ -326,11 +345,11 @@ func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, maxT
 // Take exactly the declared data, preserving every PCM byte and the originals.
 const wavHeader = 44
 
-func recordings(t testing.TB, id string, audio []byte, window uint64, topics, abstracts []string, visit func(dataset.SearchDocument, []byte)) []dataset.SearchDocument {
+func recordings(t testing.TB, id string, audio []byte, window, stride uint64, topics, abstracts []string, visit func(dataset.SearchDocument, []byte)) []dataset.SearchDocument {
 	le := binary.LittleEndian
 	pcm := audio[wavHeader : wavHeader+le.Uint32(audio[40:])]
 	var docs []dataset.SearchDocument
-	for start := uint64(0); start < uint64(len(pcm)/2); start += window {
+	for start := uint64(0); start < uint64(len(pcm)/2); start += stride {
 		samples := min(window, uint64(len(pcm)/2)-start)
 		wave := make([]byte, wavHeader+2*samples)
 		copy(wave, audio[:wavHeader])
@@ -347,6 +366,9 @@ func recordings(t testing.TB, id string, audio []byte, window uint64, topics, ab
 		doc.Passages = append(doc.Passages, dataset.Passage{Label: "topics", Text: strings.Join(topics, "; "), End: samples})
 		visit(doc, wave)
 		docs = append(docs, doc)
+		if start+samples == uint64(len(pcm)/2) {
+			break
+		}
 	}
 	return docs
 }

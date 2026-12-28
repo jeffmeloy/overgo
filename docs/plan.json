@@ -734,16 +734,6 @@
           ]
         },
         {
-          "id": "busy-switch",
-          "title": "Prevent the swap proxy from replacing a model under an active job.",
-          "verify": "go test -count=1 ./internal/modelswap -run '^TestSwitchProtectsRunningJobs$'",
-          "files": [
-            "cmd/swap",
-            "internal/modelswap"
-          ],
-          "rationale": "Route model changes through existing job admission. Return a clear busy result or wait with cancellation. Exercise streaming, queued work, failures and the last release. Never kill an active child to serve an unrelated request."
-        },
-        {
           "id": "restore-cost",
           "title": "Compare parked restore phases with a warm page cache.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
@@ -753,10 +743,7 @@
             "internal/processmeasure",
             "cmd/evaluate"
           ],
-          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output.",
-          "depends_on": [
-            "later-integration/busy-switch"
-          ]
+          "rationale": "Record cmd/swap child stop, start, load, transfer and first output against the same weights in the page cache. Keep in-server parking distinct. Interleave five rounds and report spread, transfer limit and host and device peaks. Only try bounded pinned staging when the measured transfer gap exceeds noise. Admit it only after a separate paired win with identical output."
         },
         {
           "id": "gemma",

@@ -9,8 +9,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
+
+	"overgo/internal/processcontrol"
 )
 
 // Servable names one launchable model: the display name requests
@@ -39,9 +42,10 @@ type Launcher interface {
 }
 
 type upstream struct {
-	servable Servable
-	process  Process
-	refs     int
+	servable   Servable
+	process    Process
+	refs       int
+	admissions uint64
 	// held counts the refs that are subscriptions a page holds open for its own life: they keep the child
 	// resident, but a swap does not wait for them.
 	held     int
@@ -175,9 +179,16 @@ func (s *Supervisor) Acquire(ctx context.Context, servable Servable) (*Lease, er
 			s.drained.Wait()
 			continue
 		}
+		idle, err := s.checkIdleLocked(ctx, s.current)
+		if err != nil {
+			return nil, err
+		}
+		if !idle {
+			continue
+		}
 		swap.Drain = time.Since(draining)
 		stopping := time.Now()
-		err := s.stopCurrentLocked()
+		err = s.stopCurrentLocked()
 		swap.Stop = time.Since(stopping)
 		if err != nil {
 			return nil, err
@@ -279,6 +290,7 @@ func (s *Supervisor) Close() error {
 }
 
 func (s *Supervisor) retainLocked() string {
+	s.current.admissions++
 	s.current.refs++
 	if s.current.idleStop != nil {
 		s.current.idleStop.Stop()
@@ -335,6 +347,27 @@ func (s *Supervisor) holdFunc(owner *upstream, lease *Lease) func() {
 	}
 }
 
+// Check outside the lock so other requests can inspect or cancel a job.
+// A request that started and finished during the check may itself have
+// submitted work. Discard the result even when the ref count is unchanged.
+func (s *Supervisor) checkIdleLocked(ctx context.Context, owner *upstream) (bool, error) {
+	checker, ok := owner.process.(interface{ CheckIdle(context.Context) error })
+	if !ok {
+		return true, nil
+	}
+	generation := owner.admissions
+	s.mu.Unlock()
+	err := checker.CheckIdle(ctx)
+	s.mu.Lock()
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	if s.current != owner || owner.admissions != generation {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // stopIfIdle stops the upstream only when it is still current and
 // still unreferenced: an acquire between the timer firing and the lock
 // keeps the child alive.
@@ -342,6 +375,17 @@ func (s *Supervisor) stopIfIdle(owner *upstream) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.current != owner || owner.refs > 0 {
+		return
+	}
+	idle, err := s.checkIdleLocked(context.Background(), owner)
+	if err != nil {
+		if !errors.Is(err, processcontrol.ErrResourceBusy) {
+			log.Printf("model swap: retaining %q after idle check: %v", owner.servable.Name, err)
+		}
+		owner.idleStop = time.AfterFunc(s.idle, func() { s.stopIfIdle(owner) })
+		return
+	}
+	if !idle {
 		return
 	}
 	// A child that refuses to stop is kept, and the next acquire or Close stops it again.

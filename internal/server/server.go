@@ -472,6 +472,7 @@ type Handler struct {
 	started            time.Time
 	requestsTotal      atomic.Uint64
 	requestsActive     atomic.Int64
+	subscriptions      atomic.Int64
 	generationRequests atomic.Uint64
 	generationErrors   atomic.Uint64
 	repository         *overgodb.Store
@@ -869,6 +870,8 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 		}
 	}
 	if routed && route.HeldOpen {
+		h.subscriptions.Add(counterStep)
+		defer h.subscriptions.Add(-counterStep)
 		response.Header().Set(apimanifest.HeldOpenHeader, "1")
 	}
 	if routed && route.Authentication == routeBearer && !h.authorized(request) {

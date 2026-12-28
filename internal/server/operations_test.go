@@ -30,6 +30,19 @@ func TestOperationRuntimeLifecycle(t *testing.T) {
 		}
 	}))(t)
 
+	checkSwap := func(want bool) {
+		t.Helper()
+		response := serveTestRequest(handler, http.MethodGet, "/runtime/sessions", "")
+		requireStatus(t, response, http.StatusOK)
+		var state struct {
+			Ready *bool `json:"swap_ready"`
+		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &state))
+		if state.Ready == nil || *state.Ready != want {
+			t.Fatalf("want swap ready %t: %s", want, response.Body)
+		}
+	}
+	checkSwap(false)
 	statusResponse := serveTestRequest(handler, http.MethodGet, "/operations?id="+id.String(), "")
 	requireStatus(t, statusResponse, http.StatusOK)
 	var status operation.Status
@@ -46,4 +59,17 @@ func TestOperationRuntimeLifecycle(t *testing.T) {
 		t.Fatalf("cancelled status = %+v", status)
 	}
 	close(release)
+	checkSwap(true)
+	turn := handler.inflight.begin("detached", handler.config.MaxStoredResponses, func() {})
+	turn.stop()
+	checkSwap(false)
+	turn.finish(responsesResponse{Status: "cancelled"}, "")
+	checkSwap(true)
+	job := &downloadJob{ID: 1, State: downloadStateRunning}
+	testcheck.NoError(t, handler.downloads.admit(job, func() {}))
+	defer handler.downloads.transfers.Done()
+	handler.downloads.cancel(job.ID)
+	checkSwap(false)
+	handler.downloads.unwound(job)
+	checkSwap(true)
 }

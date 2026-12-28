@@ -401,6 +401,17 @@ func (r *inflightRegistry) begin(responseID string, bound int, cancel context.Ca
 	return turn
 }
 
+func (r *inflightRegistry) busy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, turn := range r.turns {
+		if _, done, _, _, _ := turn.snapshot(); !done {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *inflightRegistry) lookup(responseID string) (*inflightTurn, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

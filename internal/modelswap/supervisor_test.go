@@ -4,13 +4,18 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -396,5 +401,114 @@ func acquirer(t *testing.T, supervisor *Supervisor, model Servable, acquired cha
 			lease.Release()
 		}
 		acquired <- err
+	}
+}
+
+type jobLauncher struct {
+	child *jobChild
+	fakeLauncher
+}
+
+type jobChild struct {
+	serverProcess
+	stopped atomic.Bool
+}
+
+func (c *jobChild) Ready(ctx context.Context) error { return ctx.Err() }
+func (c *jobChild) Stop() error                     { c.stopped.Store(true); return nil }
+func (l *jobLauncher) Launch(ctx context.Context, s Servable) (Process, error) {
+	if s.Name == "alpha" {
+		return l.child, nil
+	}
+	return l.fakeLauncher.Launch(ctx, s)
+}
+
+func TestSwitchProtectsRunningJobs(t *testing.T) {
+	t.Parallel()
+	var reply atomic.Value
+	reply.Store(`{"swap_ready":false}`)
+	probe, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	var delay atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/runtime/sessions" {
+			http.NotFound(w, r)
+			return
+		}
+		result := reply.Load().(string)
+		if delay.Swap(false) {
+			close(probe)
+			<-resume
+		}
+		io.WriteString(w, result)
+	}))
+	defer server.Close()
+	defer release()
+	child := &jobChild{serverProcess: serverProcess{url: server.URL}}
+	s := testcheck.Must(New(&jobLauncher{child: child}, time.Hour))(t)
+	defer s.Close()
+	a, b := Servable{Name: "alpha"}, Servable{Name: "beta"}
+	stream := testcheck.Must(s.Acquire(t.Context(), a))(t)
+	subscription := testcheck.Must(s.Acquire(t.Context(), a))(t)
+	subscription.HoldOpen()
+	defer subscription.Release()
+	// A queued switch can be cancelled while an ordinary stream drains.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	switchModel := func(ctx context.Context) {
+		lease, err := s.Acquire(ctx, b)
+		if lease != nil {
+			lease.Release()
+		}
+		done <- err
+	}
+	go switchModel(ctx)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("queued switch: %v", err)
+	}
+	stream.Release()
+	proxy := &Proxy{Supervisor: s, Resolver: mapResolver{"beta": b}}
+	response := httptest.NewRecorder()
+	proxy.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://localhost/health?swap=beta", nil))
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "resource_busy") || child.stopped.Load() {
+		t.Fatalf("running job lost its model: %d %s", response.Code, response.Body)
+	}
+	for _, bad := range []string{"{}", "invalid", `{"swap_ready":true} broken`} {
+		reply.Store(bad)
+		if _, err := s.Acquire(t.Context(), b); err == nil || child.stopped.Load() {
+			t.Fatalf("swapped on unreadable status %q", bad)
+		}
+	}
+	// A job starts and its submitter leaves before an old ready answer arrives.
+	reply.Store(`{"swap_ready":true}`)
+	delay.Store(true)
+	go switchModel(t.Context())
+	select {
+	case <-probe:
+	case err := <-done:
+		t.Fatalf("swapped without checking: %v", err)
+	}
+	job := testcheck.Must(s.Acquire(t.Context(), a))(t)
+	reply.Store(`{"swap_ready":false}`)
+	job.Release()
+	release()
+	if err := <-done; !errors.Is(err, processcontrol.ErrResourceBusy) || child.stopped.Load() {
+		t.Fatalf("stale answer accepted: %v", err)
+	}
+	subscription.Release()
+	s.mu.Lock()
+	owner := s.current
+	owner.idleStop.Stop()
+	s.mu.Unlock()
+	s.stopIfIdle(owner)
+	if child.stopped.Load() {
+		t.Fatal("idle timer stopped an active job")
+	}
+	reply.Store(`{"swap_ready":true}`)
+	lease := testcheck.Must(s.Acquire(t.Context(), b))(t)
+	defer lease.Release()
+	if !lease.Swap.Launched || !child.stopped.Load() {
+		t.Fatal("last release did not allow replacement")
 	}
 }

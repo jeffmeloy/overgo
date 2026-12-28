@@ -403,6 +403,22 @@ func (manager *Manager) Status(id artifact.ID) (Status, bool) {
 	return cloneStatus(current.status), true
 }
 
+// Busy includes queued work and publication. Cancellation is only a request
+// until the executor unwinds and records its terminal state.
+func (manager *Manager) Busy() bool {
+	if manager == nil {
+		return false
+	}
+	manager.mu.RLock()
+	defer manager.mu.RUnlock()
+	for _, current := range manager.entries {
+		if !terminal(current.status.State) {
+			return true
+		}
+	}
+	return false
+}
+
 func (manager *Manager) List() []Status {
 	if manager == nil {
 		return nil

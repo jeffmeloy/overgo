@@ -367,13 +367,7 @@ func (r *downloadRegistry) admit(job *downloadJob, cancel context.CancelFunc) er
 	if r.closed {
 		return errDownloadsShutDown
 	}
-	running := 0
-	for _, existing := range r.jobs {
-		if existing.transferring {
-			running++
-		}
-	}
-	if running >= r.maxRunning {
+	if running := r.runningLocked(); running >= r.maxRunning {
 		return fmt.Errorf("download backlog is full: %d transfer(s) already running", running)
 	}
 	if r.jobs == nil {
@@ -449,6 +443,16 @@ func (r *downloadRegistry) cancel(id uint64) (string, bool) {
 		r.changedLocked()
 	}
 	return job.State, true
+}
+
+func (r *downloadRegistry) runningLocked() int {
+	running := 0
+	for _, existing := range r.jobs {
+		if existing.transferring {
+			running++
+		}
+	}
+	return running
 }
 
 func (r *downloadRegistry) snapshot() []downloadJob {

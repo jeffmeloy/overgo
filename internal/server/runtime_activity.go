@@ -21,6 +21,8 @@ import (
 )
 
 type runtimeSessionsResponse struct {
+	// Only a direct probe checks for jobs that outlive the requesting handler.
+	SwapReady *bool                             `json:"swap_ready,omitempty"`
 	Session   capabilityruntime.SessionSnapshot `json:"session"`
 	Authority *runtimeAuthority                 `json:"authority,omitempty"`
 	// AuthorityUnread is why the served inference recipe's description could not be read, which then names no authority.
@@ -61,7 +63,18 @@ type runtimeActivityResponse struct {
 }
 
 func (h *Handler) runtimeSessions(response http.ResponseWriter, request *http.Request) {
-	writeJSON(response, http.StatusOK, h.runtimeSessionsSnapshot())
+	// The swap proxy has drained ordinary requests, but a disconnected
+	// handler may still be submitting a job. Inspect handlers first, then
+	// work that can outlive them. Exclude this probe and page subscriptions.
+	ready := h.requestsActive.Load() == h.subscriptions.Load()+counterStep && !h.inflight.busy() && !h.operations.Busy()
+	h.downloads.mu.Lock()
+	ready = ready && h.downloads.runningLocked() == 0
+	h.downloads.mu.Unlock()
+	snapshot := h.runtimeSessionsSnapshot()
+	session := snapshot.Session
+	ready = ready && session.Active == 0 && session.Waiting == 0 && session.Parked == ""
+	snapshot.SwapReady = &ready
+	writeJSON(response, http.StatusOK, snapshot)
 }
 
 // A parked session holds the shared card. Count ordinary serving work

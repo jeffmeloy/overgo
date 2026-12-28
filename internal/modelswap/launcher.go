@@ -3,6 +3,7 @@ package modelswap
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -178,6 +179,40 @@ func (p *serverProcess) Ready(ctx context.Context) error {
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("child server health answered status %d", response.StatusCode)
+	}
+	return nil
+}
+
+// CheckIdle requires an affirmative answer from this child. A missing
+// field, failed request or older server cannot establish that it is idle.
+func (p *serverProcess) CheckIdle(ctx context.Context) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url+"/runtime/sessions", nil)
+	if err != nil {
+		return err
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return fmt.Errorf("model swap: checking child jobs: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("model swap: checking child jobs returned %s", response.Status)
+	}
+	var state struct {
+		Ready *bool `json:"swap_ready"`
+	}
+	decoder := json.NewDecoder(response.Body)
+	if err := decoder.Decode(&state); err != nil {
+		return fmt.Errorf("model swap: reading child jobs: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("model swap: unexpected content after child job status")
+	}
+	if state.Ready == nil {
+		return errors.New("model swap: child did not report job readiness")
+	}
+	if !*state.Ready {
+		return fmt.Errorf("model swap: wait for active or queued work to finish: %w", processcontrol.ErrResourceBusy)
 	}
 	return nil
 }

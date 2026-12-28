@@ -12,18 +12,6 @@
       "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
       "steps": [
         {
-          "id": "voice-speaking-rates",
-          "title": "Predict line duration from the selected voice and expanded spoken text in the writer budget.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestVoiceSpeakingDurationMatchesStoredRecordings$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestALineIsWhatTheActorSays$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechsynth",
-            "internal/media",
-            "cmd/bookstudio"
-          ],
-          "rationale": "Decode the 133 recording candidates, separate padding and silence and expand times and figures as spoken. Fit an offset and speaking rate per voice on disjoint lines. Compare held overrun counts and duration errors against the current budget. Keep a fallback for sparse voices. Pin extracted measurements and provenance as small fixtures. Apply only supported gains. Never alter the source dialogue to make the check pass."
-        },
-        {
           "id": "clip-jump-invariants",
           "title": "Distinguish jumps inside shots from joins, deliberate cuts and unlabelled stills using stored clips.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestStoredClipJumpSeparationAndSeamFixtures$'",

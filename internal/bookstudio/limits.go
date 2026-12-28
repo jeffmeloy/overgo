@@ -77,6 +77,8 @@ type limits struct {
 	LoudestPeak            limit `json:"loudest_peak"`
 	EdgeSeconds            limit `json:"edge_seconds"`
 	SubtitleSeconds        limit `json:"subtitle_seconds"`
+
+	RecordedVoices []recordedVoice `json:"recorded_voices"`
 }
 
 var limitsNow = sync.OnceValue(func() limits {
@@ -111,16 +113,8 @@ func (l limits) talkSeconds() float64 {
 	return l.room(true) - l.SecondsBeforeLine.Value - l.SecondsAfterLines.Value
 }
 
-// lineSeconds is how long a shot's lines take, with the quiet around them.
-func (l limits) lineSeconds(spoken, narrated int) float64 {
-	if spoken+narrated == 0 {
-		return 0
-	}
-	return float64(spoken)/l.SpokenWordsPerSecond.Value + float64(narrated)/l.NarratedWordsPerSecond.Value + l.SecondsBeforeLine.Value + l.SecondsAfterLines.Value
-}
-
 // planned is how long to make a shot with these events and lines, in half seconds.
-func (l limits) planned(events, spoken, narrated int, continues bool) float64 {
-	seconds := max(l.PlannedSeconds.Value, float64(events)*l.SecondsPerEvent.Value, l.lineSeconds(spoken, narrated))
+func (l limits) planned(events int, lines float64, continues bool) float64 {
+	seconds := max(l.PlannedSeconds.Value, float64(events)*l.SecondsPerEvent.Value, lines)
 	return min(math.Ceil(seconds*2)/2, l.room(continues))
 }

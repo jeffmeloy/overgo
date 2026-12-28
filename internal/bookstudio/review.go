@@ -128,7 +128,7 @@ func (s *Script) reviewShot(sc *Scene, n int) []Finding {
 	if shot.Opens == InTake && n == 0 {
 		shot.reporter(&found)("continues_nothing", true, "Open it with a cut or a dissolve.", "It continues a take and is the first shot of its scene")
 	}
-	if runs := shot.runs(); float64(len(shot.Events))*now.SecondsPerEvent.Value > runs {
+	if runs, _, _ := s.timeLines(shot); float64(len(shot.Events))*now.SecondsPerEvent.Value > runs {
 		found = append(found, Finding{Shot: shot.ID, Code: "too_much_happens", Fix: "Divide it: a shot has one main action.",
 			Detail: fmt.Sprintf("%d things happen in %.1f seconds, and each needs about %.0f", len(shot.Events), runs, now.SecondsPerEvent.Value)})
 	}
@@ -390,8 +390,8 @@ func (s *Script) reviewLines(sc *Scene, n int, report reporter) {
 	if len(heard) > lines && len(shot.Talk) == 0 {
 		report("point_not_heard", false, "Give each a line, in the words of the paragraphs.", "%d points have to be heard, and %d beats have a line: %s", len(heard), lines, strings.Join(heard, " "))
 	}
-	spoken, narrated := shot.words()
-	runs, room := shot.runs(), now.room(sc.continues(n))
+	runs, spoken, narrated := s.timeLines(shot)
+	room := now.room(sc.continues(n))
 	if runs > room {
 		report("longer_than_a_clip", true, "Shorten the lines, or divide the shot.", "It runs %.1f seconds with its %d words, and H3 draws %.1f at most", runs, spoken+narrated, room)
 	}

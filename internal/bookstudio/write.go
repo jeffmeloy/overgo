@@ -181,7 +181,11 @@ func (s *Script) assignment(scene *Scene, n int) string {
 		return out.String()
 	}
 	now := limitsNow()
-	say("LINES: nobody speaks aloud. What the voice that tells the story tells here has at most %d words", int(now.WordsAskedFor.Value*now.talkSeconds()*now.NarratedWordsPerSecond.Value))
+	rate := now.NarratedWordsPerSecond.Value
+	if teller := s.teller(); teller != nil {
+		rate = s.speakingRate(teller.ID)
+	}
+	say("LINES: nobody speaks aloud. What the voice that tells the story tells here has at most %d words", int(now.WordsAskedFor.Value*now.talkSeconds()*rate))
 	return out.String()
 }
 
@@ -239,12 +243,12 @@ func (s *Script) apply(shot Shot, answer *clipAnswer, wished, continues bool) Sh
 			shot.Places = append(shot.Places, Position(p))
 		}
 	}
-	spoken, narrated := shot.words()
+	lines, _, narrated := s.timeLines(&shot)
 	if narrated > 0 && !mouth.MatchString(shot.Action) && len(shot.Cast) > 0 {
 		shot.Action += " Everyone's lips stay closed."
 	}
 	if shot.Seconds == 0 {
-		shot.Seconds = limitsNow().planned(len(shot.Events), spoken, narrated, shot.Opens == InTake)
+		shot.Seconds = limitsNow().planned(len(shot.Events), lines, shot.Opens == InTake)
 	}
 	return shot
 }

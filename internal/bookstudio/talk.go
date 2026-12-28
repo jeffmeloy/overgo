@@ -176,25 +176,32 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 }
 
 // sentencesUpTo cuts a text into its sentences, and one of more words than that after a comma.
-func sentencesUpTo(most int, text string) []string {
+func sentencesUpTo(most int, text string, speech bool) []string {
 	var found []string
 	words := strings.Fields(text)
-	from := 0
-	for i, word := range words {
-		if i+1 < len(words) && (!sentenceEnd.MatchString(word) || titleEnd.MatchString(word)) {
-			continue
-		}
-		for i+1-from > most {
-			to := from + most
-			for n := to; n > from+most/3; n-- {
-				if strings.HasSuffix(words[n-1], ",") || strings.HasSuffix(words[n-1], ";") || strings.HasSuffix(words[n-1], ":") {
-					to = n
-					break
-				}
+	for len(words) > 0 {
+		to, used, pause := 0, 0, 0
+		for to < len(words) {
+			cost, width := 1, 1
+			if speech {
+				cost, width = wordCost(words[to:])
 			}
-			found, from = append(found, strings.Join(words[from:to], " ")), to
+			if used+cost > most && to > 0 {
+				if pause > 0 {
+					to = pause
+				}
+				break
+			}
+			to, used = to+width, used+cost
+			word := words[to-1]
+			if sentenceEnd.MatchString(word) && !titleEnd.MatchString(word) {
+				break
+			}
+			if used > most/3 && strings.ContainsAny(word[len(word)-1:], ",;:") {
+				pause = to
+			}
 		}
-		found, from = append(found, strings.Join(words[from:i+1], " ")), i+1
+		found, words = append(found, strings.Join(words[:to], " ")), words[to:]
 	}
 	return found
 }
@@ -221,18 +228,16 @@ func (o *outliner) pieces(each stretch) []piece {
 		}
 		first, told := len(all), float64(len(strings.Fields(p.Text)))
 		for i, t := range o.talk[p.Number] {
-			perSecond := now.SpokenWordsPerSecond.Value
-			if t.Voice != "" {
-				perSecond = now.NarratedWordsPerSecond.Value
-			}
+			perSecond := o.script.speakingRate(t.Voice)
 			lines := []string{t.Line}
-			if most := int(now.talkSeconds() * perSecond); len(strings.Fields(t.Line)) > most {
-				lines = sentencesUpTo(most, t.Line)
+			if most := int(now.talkSeconds() * perSecond); spokenWords(strings.Fields(t.Line)) > most {
+				lines = sentencesUpTo(most, t.Line, true)
 			}
 			for n, line := range lines {
-				words := float64(len(strings.Fields(line)))
+				fields := strings.Fields(line)
+				words := float64(spokenWords(fields))
 				all = append(all, piece{Paragraph: p, talk: Talk{t.Who, t.Voice, line}, seconds: words / perSecond, weight: words * now.WordsPerSpokenWord.Value, worn: worn.String(), joined: i > 0 || n > 0 || asked})
-				told -= words
+				told -= float64(len(fields))
 			}
 			asked = strings.HasSuffix(t.Line, "?")
 		}
@@ -242,7 +247,7 @@ func (o *outliner) pieces(each stretch) []piece {
 		}
 		texts := []string{p.Text}
 		if told > now.WordsPerShot.Value {
-			texts = sentencesUpTo(now.WordsPerShot.count(), p.Text)
+			texts = sentencesUpTo(now.WordsPerShot.count(), p.Text, false)
 		}
 		for n, text := range texts {
 			all = append(all, piece{Paragraph: Paragraph{p.Number, text}, weight: float64(len(strings.Fields(text))), worn: worn.String(), joined: n > 0})
@@ -312,6 +317,9 @@ func cut(pieces []piece, shots int) []share {
 		for reach[i] = i; reach[i] < n; reach[i]++ {
 			p := pieces[reach[i]]
 			if seconds += p.seconds; p.talk.Voice != "" {
+				if heard {
+					seconds += now.SecondsBeforeLine.Value
+				}
 				heard = true
 			} else if p.talk.Who != "" && !slices.Contains(speak, p.talk.Who) {
 				speak = append(speak, p.talk.Who)

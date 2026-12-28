@@ -15,6 +15,13 @@
   "seconds_per_event": {"value": 3, "why": "How long one visible event needs. A clip of the first film was given nine in 10 seconds, and none of three renders of it showed them all."},
   "spoken_words_per_second": {"value": 2.65, "why": "The fastest a line said on screen may be, decided for the first film."},
   "narrated_words_per_second": {"value": 1.85, "why": "The narration voice was measured at 120 words a minute; this leaves room for its pauses."},
+  "recorded_voices": [
+    {
+      "profile": "Overly enthusiastic booming male game-show host announcer, slick and mockingly cheerful",
+      "sample": "Welcome, Crawler! Welcome to Level One!",
+      "rate": {"value": 1.627769, "why": "Same reference on 13 v10 and v11 stems. Least squares with nonnegative offset reached zero offset. On five disjoint v14 lines, mean absolute error fell from 2.795 to 1.487 seconds and overruns at the writer allowance from three to one."}
+    }
+  ],
   "words_asked_for": {"value": 0.85, "why": "How much of the words a clip has time for a shot is asked for. Asked for all, at most 26, a language model wrote 27 to 33 in every third shot of a plan and was asked again."},
   "seconds_before_line": {"value": 0.35, "why": "The quiet before a narrated line, decided for the first film: a cut takes no syllable with it."},
   "seconds_after_lines": {"value": 0.65, "why": "The quiet after a shot's last line, decided for the first film."},

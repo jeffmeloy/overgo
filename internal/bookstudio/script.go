@@ -180,24 +180,6 @@ func (s *Shot) says() []string {
 	return lines
 }
 
-// words counts a shot's words, said on screen and narrated.
-func (s *Shot) words() (spoken, narrated int) {
-	for _, beat := range s.Beats {
-		if n := len(strings.Fields(beat.Line)); beat.narrated() {
-			narrated += n
-		} else {
-			spoken += n
-		}
-	}
-	return spoken, narrated
-}
-
-// runs is how many seconds of new picture a shot has: those it was given, or the time its lines take.
-func (s *Shot) runs() float64 {
-	spoken, narrated := s.words()
-	return max(s.Seconds, limitsNow().lineSeconds(spoken, narrated))
-}
-
 // Framing is what the camera shows at one end of a shot.
 type Framing struct {
 	Size    string `json:"size"`    // how much is in view: a key of framingSizes

@@ -198,7 +198,7 @@ func (f *Film) clipFrames(scene *Scene, n int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	needed := shot.runs()
+	needed, _, _ := f.Script.timeLines(shot)
 	if len(lines) > 0 {
 		heard := now.SecondsAfterLines.Value
 		for _, line := range lines {

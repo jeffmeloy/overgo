@@ -84,9 +84,20 @@ func TestAVoiceIsDescribedWithoutWhatItSays(t *testing.T) {
 func TestEveryLimitSaysWhatItComesFrom(t *testing.T) {
 	t.Parallel()
 	numbers := reflect.ValueOf(productionLimits)
+	check := func(name string, l limit) {
+		if l.Value == 0 || l.Why == "" {
+			t.Errorf("%s: %+v", name, l)
+		}
+	}
 	for i := range numbers.NumField() {
-		if l := numbers.Field(i).Interface().(limit); l.Value == 0 || l.Why == "" {
-			t.Errorf("%s: %+v", numbers.Type().Field(i).Name, l)
+		field := numbers.Field(i)
+		if field.Kind() == reflect.Slice {
+			for j := range field.Len() {
+				v := field.Index(j)
+				check(v.FieldByName("Profile").String(), v.FieldByName("Rate").Interface().(limit))
+			}
+		} else {
+			check(numbers.Type().Field(i).Name, field.Interface().(limit))
 		}
 	}
 	for _, look := range looksNow() {

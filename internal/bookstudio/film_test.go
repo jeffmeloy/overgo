@@ -1054,6 +1054,12 @@ func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
 			takes := now.Takes[shots[n].ID]
 			take, parts := &takes[len(takes)-1], testcheck.Must(now.timeline())(t)
 			placed := parts[0].shots[n]
+			// Only the second shot has a recorded line, six words with quiet on both sides.
+			minimum := shots[n].Seconds
+			if n == 1 {
+				l := limitsNow()
+				minimum = max(minimum, 6/l.NarratedWordsPerSecond.Value+l.SecondsBeforeLine.Value+l.SecondsAfterLines.Value)
+			}
 			if !asked.PlatosKey || asked.SaveTail != (n+1 < len(shots)) || take.Tail.Valid() != asked.SaveTail || asked.SaveTail && !slices.Contains(now.files(), take.Tail) || !reflect.DeepEqual(take.Drift, drift(m.filmed[0].Seed)) && asked.SaveTail {
 				t.Errorf("shot %d is asked as %+v, and its take keeps %+v", n+1, asked, take)
 			}
@@ -1064,7 +1070,7 @@ func TestAShotGoesOnFromTheTakeBeforeIt(t *testing.T) {
 				}
 			case asked.Mode != "continue" || asked.Tail != before.Tail || asked.Overlap != held || !reflect.DeepEqual(asked.Drift, before.Drift):
 				t.Errorf("shot %d is asked as %+v after %+v", n+1, asked, before)
-			case placed.clip != take.Clip || placed.from != held || placed.runs != asked.Frames-held || float64(placed.runs) < shots[n].runs()*limitsNow().FramesPerSecond.Value:
+			case placed.clip != take.Clip || placed.from != held || placed.runs != asked.Frames-held || float64(placed.runs) < minimum*limitsNow().FramesPerSecond.Value:
 				t.Errorf("shot %d of %d frames is shown from %d for %d", n+1, asked.Frames, placed.from, placed.runs)
 			}
 			before = take

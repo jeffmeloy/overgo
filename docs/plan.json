@@ -1196,18 +1196,6 @@
           "rationale": "Probe variable-length host batches first. Use already encoded lengths, keep complete conversations and the 512-token limit and count skipped long examples. Check loss masks, boundaries, padding, token totals and exact replay across resume. Compare coverage and host cost at fixed tokens. Keep the existing default until matched evidence supports a change."
         },
         {
-          "id": "membership-permutation-check",
-          "title": "Verify seeded run identities before testing whether training membership predicts held-out gain.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestSeededTrainingMembershipPermutation$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/trainingdata",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Start with a read-only lookup for the alleged 24 runs. Cite record IDs and verify comparable gains, seeds, membership and order. If unavailable, report the missing evidence and stop the study with no selector or new runs. Otherwise predeclare features and multiplicity control, reconstruct windows and run the exact rank permutation on host with shuffled controls. Require independent confirmation before selection. Vary article count separately from window position."
-        },
-        {
           "id": "reward-group-report",
           "title": "Share a pre-run report of informative reward groups across all reward routes.",
           "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRewardPoolReportSeparatesTiedGroups$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestRewardSessionPassesATiedGroupAcrossACheckpoint$'",

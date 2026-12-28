@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "commit-pace",
-      "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
-      "steps": [
-        {
-          "id": "browser",
-          "title": "Wait for enabled controls and lead browser assertions with the error.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserPressWaitsForEnabled$'",
-          "files": [
-            "internal/server"
-          ],
-          "rationale": "Use one Go press helper for delayed controls. Preserve timeout failures. Report the error before multiline predicate source."
-        }
-      ]
-    },
-    {
       "id": "tool-turns",
       "title": "A tool call that fails, is cut off or starts inside reasoning is handled by its cause.",
       "steps": [

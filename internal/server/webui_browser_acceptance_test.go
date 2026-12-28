@@ -304,8 +304,11 @@ func waitBrowserOperationState(t *testing.T, handler *Handler, id artifact.ID, s
 func assertBrowserPredicate(t *testing.T, ctx context.Context, browser *webuilane.Browser, expression string) {
 	t.Helper()
 	var accepted bool
-	if err := browser.Evaluate(ctx, expression, &accepted); err != nil || !accepted {
-		t.Fatalf("browser predicate refused: %s: %v", strings.TrimSpace(expression), err)
+	if err := browser.Evaluate(ctx, expression, &accepted); err != nil {
+		t.Fatalf("browser predicate failed: %v\n%s", err, strings.TrimSpace(expression))
+	}
+	if !accepted {
+		t.Fatalf("browser predicate returned false: %s", strings.TrimSpace(expression))
 	}
 }
 
@@ -427,11 +430,39 @@ func TestWebUIBrowserFrontPage(t *testing.T) {
 // keyModifierAlt is the DevTools key event modifier bit for Alt.
 const keyModifierAlt = 1
 
+func TestWebUIBrowserPressWaitsForEnabled(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "check keyboard activation after a control becomes available")
+	ctx, browser, check, _ := openBrowserLeg(t, "about:blank")
+	defer browser.Close()
+	check(`(() => {
+		document.body.innerHTML = "<fieldset disabled><button>Apply</button></fieldset>";
+		const field = document.querySelector("fieldset");
+		window.activations = 0;
+		const button = field.querySelector("button");
+		button.onclick = () => activations++;
+		window.applyButton = () => {
+			if (field.disabled) requestAnimationFrame(() => field.disabled = false);
+			return button;
+		};
+		return button.matches(":disabled");
+	})()`)
+	pressOn(t, ctx, browser, "applyButton()")
+	check(`activations === 1 && document.activeElement === applyButton()`)
+}
+
 // pressOn gives the element a page expression names the focus and presses Enter on it, as a person at the keyboard
 // does.
 func pressOn(t *testing.T, ctx context.Context, browser *webuilane.Browser, target string) {
 	t.Helper()
-	assertBrowserPredicate(t, ctx, browser, `(() => { `+target+`.focus(); return document.activeElement === `+target+`; })()`)
+	if err := browser.Eventually(ctx, `(() => {
+		const control = (`+target+`);
+		if (!control || control.matches(':disabled, [aria-disabled="true"]')) return false;
+		control.focus();
+		return document.activeElement === control;
+	})()`); err != nil {
+		t.Fatalf("cannot press control: %v\n%s", err, target)
+	}
 	pressKey(t, ctx, browser, "Enter", 13)
 }
 
@@ -474,7 +505,7 @@ func browserSettle(t *testing.T, ctx context.Context, browser *webuilane.Browser
 	return func(expression string) {
 		t.Helper()
 		if err := browser.Eventually(ctx, expression); err != nil {
-			t.Fatalf("%s: %v", expression, err)
+			t.Fatalf("%v\n%s", err, expression)
 		}
 	}
 }
@@ -484,8 +515,7 @@ func browserSettle(t *testing.T, ctx context.Context, browser *webuilane.Browser
 func captureDialogActivate(t *testing.T, ctx context.Context, browser *webuilane.Browser) func(text string) {
 	return func(text string) {
 		t.Helper()
-		assertBrowserPredicate(t, ctx, browser, `(() => {const button=[...document.querySelectorAll('.capture-dialog button')].find(node=>node.textContent===`+strconv.Quote(text)+`&&!node.hidden);if(!button||button.disabled)return false;button.focus();return document.activeElement===button;})()`)
-		pressKey(t, ctx, browser, "Enter", 13)
+		pressOn(t, ctx, browser, `[...document.querySelectorAll('.capture-dialog button')].find(node => node.textContent === `+strconv.Quote(text)+` && !node.hidden)`)
 	}
 }
 

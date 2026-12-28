@@ -84,7 +84,7 @@ func openRepairPanel(t *testing.T) (*sequencePanel, *inference.Runner) {
 		lengths[i] = len(ids)
 	}
 	t.Logf("batch-sequences greedy continue-after-eog prompt_tokens=%v output_per_row=%d decode_appends_per_row=%d", lengths, solverLimit, solverLimit-1)
-	return &sequencePanel{prompts: prompts, tokens: solverLimit, free: free, usable: r.UsableContext,
+	return &sequencePanel{environment: env.ID, prompts: prompts, tokens: solverLimit, free: free, usable: r.UsableContext,
 		open: func(width int, arm panelArm) (sequencebatch.Batch, error) {
 			return sequencebatch.Open(r, inference.ContinuousBatchOptions{MaxSequences: width, PackCellRows: arm.packed}, true, 0)
 		},
@@ -95,9 +95,10 @@ func openRepairPanel(t *testing.T) (*sequencePanel, *inference.Runner) {
 func TestConcurrentSequencesAgainstSequential(t *testing.T) {
 	panel, r := openRepairPanel(t)
 	width := panel.screen(t)
-	if panel.compare(t, panelArm{name: "sequential", width: 1}, panelArm{name: "concurrent", width: width}) {
+	if panel.compare(t, panelArm{name: "sequential", width: 1}, panelArm{name: "concurrent", width: width, packed: true}) {
 		id := testcheck.Must(r.RecipeRuntimeDescription(recipe.TaskInference))(t).Identity
-		t.Logf("proposed width=%d model=%s recipe=%s", width, id.Model, id.Recipe)
+		qualified := testcheck.Must(r.RuntimePolicy().RepairPanelWidth(id, panel.environment))(t)
+		t.Logf("proposed width=%d recorded=%d model=%s recipe=%s", width, qualified, id.Model, id.Recipe)
 	} else {
 		t.Log("no win over sequential")
 	}

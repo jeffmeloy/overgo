@@ -148,6 +148,7 @@ type benchmarkResult struct {
 	RequestedRuns          int                     `json:"requested_runs"`
 	CachePrompt            bool                    `json:"cache_prompt"`
 	BatchSequences         int                     `json:"batch_sequences"`
+	RepairPanelWidth       int                     `json:"qualified_repair_panel_width,omitempty"`
 	Speculative            bool                    `json:"speculative"`
 	ContextShift           bool                    `json:"context_shift"`
 	Temperature            float64                 `json:"temperature"`
@@ -531,8 +532,21 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
+	// Report the recipe's repair panel qualification separately from the
+	// batch size just measured. It does not qualify an adapted model.
+	var panelWidth int
+	if len(adapters) == 0 {
+		width, err := runner.RuntimePolicy().RepairPanelWidth(description.Identity, environment.ID)
+		if err != nil {
+			return benchmarkResult{}, nil, nil, err
+		}
+		if width > 1 {
+			panelWidth = width
+		}
+	}
 	properties := runner.ModelProperties()
 	result := benchmarkResult{
+		RepairPanelWidth:       panelWidth,
 		ModelID:                runner.ModelID(),
 		RecipeID:               description.Identity.Recipe,
 		TokenizerContainer:     runner.ModelID(),

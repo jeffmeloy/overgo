@@ -12,19 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "concurrent-panel",
-          "title": "Measure concurrent sequences against one at a time.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestConcurrentSequencesAgainstSequential$'",
-          "requires_win": true,
-          "files": [
-            "cmd/benchmark",
-            "internal/benchmarkrecord",
-            "cmd/evaluate",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Run Qwen3.5-9B through the shared benchmark batch path on the twelve spent development repair prompts. Try widths two through the panel size that fit the longest input. Finish surviving peers and disqualify failed or token-divergent arms. Interleave the fastest exact width with sequential for five rounds. Require every gain to exceed consecutive sequential spread. Record only a winning width in the matching recipe. Rerun after a material change to batching."
-        },
-        {
           "id": "fork-combine",
           "title": "Start a second sequence from a held past without copying it, and continue one state with another's tokens.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestForkedStateMatchesAFreshPrefill$'",
@@ -48,7 +35,6 @@
           ],
           "rationale": "ContinuousGenerator refuses CachePrompt (continuous_generation.go:133-143) and the repair worker sets it, so no panel runs concurrently today. Admit the prompt cache there and let requests share one read of a common prefix, matched by token lists, never by hash alone. A waiter whose reader fails or is cancelled reads the prefix itself. Hermetic: greedy outputs equal the sequential run's. Win: at concurrent-panel's width, each of five interleaved rounds beats separate reads past their consecutive spread.",
           "depends_on": [
-            "saved-state-and-prefix/concurrent-panel",
             "saved-state-and-prefix/fork-combine"
           ]
         },

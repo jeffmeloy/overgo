@@ -93,6 +93,44 @@ var runtimePolicyCodec = sync.OnceValue(func() artifact.DocumentCodec[RuntimePol
 	}
 })
 
+// These measurements select packed greedy repair panels only. Keep them
+// outside the shared task defaults so a new width changes no serving policy
+// or frozen worker identity.
+//
+//go:embed repair_panel_widths.json
+var repairPanelWidthsJSON []byte
+
+type repairPanelWidth struct {
+	Model       artifact.ID `json:"model"`
+	Recipe      artifact.ID `json:"recipe"`
+	Policy      artifact.ID `json:"policy"`
+	Environment artifact.ID `json:"environment"`
+	Width       int         `json:"width"`
+}
+
+// RepairPanelWidth defaults to sequential unless this exact worker and
+// environment won the development comparison against sequential execution.
+func (p RuntimePolicy) RepairPanelWidth(worker ProgramIdentity, environment artifact.ID) (int, error) {
+	var entries []repairPanelWidth
+	if err := strictjson.DecodeBytes(repairPanelWidthsJSON, &entries); err != nil {
+		return 0, fmt.Errorf("model recipe: decode repair panel widths: %w", err)
+	}
+	width := 1
+	for _, entry := range entries {
+		if entry.Width < 2 || entry.Model.Kind() != artifact.KindModel || entry.Recipe.Kind() != artifact.KindRecipe ||
+			entry.Policy.Kind() != artifact.KindProfile || entry.Environment.Kind() != artifact.KindEvidence {
+			return 0, errors.New("model recipe: invalid repair panel measurement")
+		}
+		if worker.Model == entry.Model && worker.Recipe == entry.Recipe && entry.Policy == p.ID && entry.Environment == environment {
+			if width != 1 {
+				return 0, errors.New("model recipe: ambiguous repair panel width")
+			}
+			width = entry.Width
+		}
+	}
+	return width, nil
+}
+
 // CatalogRuntimePolicy returns the shared policy for a recipe task.
 func CatalogRuntimePolicy(task recipe.Task) (RuntimePolicy, bool, error) {
 	var catalog []RuntimePolicy

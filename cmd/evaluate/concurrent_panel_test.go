@@ -23,6 +23,7 @@ const panelRounds = 5
 // comparisons. A packed-row comparison switches the implementation before the
 // arm, outside the measurement, and gives both arms the width the search found.
 type sequencePanel struct {
+	environment     artifact.ID
 	prompts, forced [][]tokenizer.TokenID
 	tokens          int
 	free            uint64
@@ -47,6 +48,9 @@ func (m panelTime) total() uint64 { return m.prefill + m.decode }
 // the first tokens. Every subsequent step appends one token per live row,
 // continuing even after EOG. Keep the actual picks beside the forced feedback.
 func (p *sequencePanel) group(t *testing.T, arm panelArm, first int, rows [][]tokenizer.TokenID, elapsed *panelTime) (err error) {
+	// A final singleton has no peer to pack. Failed groups can also
+	// shrink to one survivor. Keep its picks even as the arm loses.
+	arm.packed = arm.packed && len(rows) > 1
 	b, err := p.open(len(rows), arm)
 	if err != nil {
 		return err
@@ -55,11 +59,12 @@ func (p *sequencePanel) group(t *testing.T, arm panelArm, first int, rows [][]to
 	if !b.DeviceGreedy {
 		return errors.New("panel requires the benchmark's device greedy path")
 	}
+	var wrongPath error
 	clock := p.start()
 	err = sequencebatch.Run(t.Context(), p.prompts[first:first+len(rows)], p.tokens, b.Step,
 		func(step int, out inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
-			if step > 0 && out.PackedCells != arm.packed {
-				return 0, fmt.Errorf("row %d step %d used packed=%v for %s", out.ID, step, out.PackedCells, arm.name)
+			if step > 0 && out.PackedCells != arm.packed && wrongPath == nil {
+				wrongPath = fmt.Errorf("row %d step %d used packed=%v for %s", out.ID, step, out.PackedCells, arm.name)
 			}
 			slot := int(out.ID) - 1
 			i := first + slot
@@ -73,6 +78,7 @@ func (p *sequencePanel) group(t *testing.T, arm panelArm, first int, rows [][]to
 			return out.Token, nil
 		}, clock.Token)
 	wall, prefill, decode, counterErr := clock.Finish()
+	err = errors.Join(err, wrongPath)
 	if counterErr != nil || wall <= 0 {
 		return errors.Join(err, counterErr, errors.New("invalid panel interval"))
 	}
@@ -118,8 +124,8 @@ func (p *sequencePanel) measure(t *testing.T, arm panelArm, round int) (panelTim
 	if failure == nil && p.forced == nil {
 		p.forced = rows
 	}
-	t.Logf("arm=%s width=%d round=%d completed=%d/%d picked=%d output=%s prefill_ns=%d decode_ns=%d total_ns=%d error=%v",
-		arm.name, arm.width, round, complete, len(rows), picked, testcheck.Must(artifact.JSONID(artifact.KindEvidence, rows))(t),
+	t.Logf("arm=%s width=%d packed=%t round=%d completed=%d/%d picked=%d output=%s prefill_ns=%d decode_ns=%d total_ns=%d error=%v",
+		arm.name, arm.width, arm.packed, round, complete, len(rows), picked, testcheck.Must(artifact.JSONID(artifact.KindEvidence, rows))(t),
 		elapsed.prefill, elapsed.decode, elapsed.total(), failure)
 	return elapsed, failure
 }
@@ -144,7 +150,7 @@ func (p *sequencePanel) screen(t *testing.T) int {
 			t.Logf("excluded width=%d usable=%d need=%d", width, usable, longest+p.tokens)
 			continue
 		}
-		m, err := p.measure(t, panelArm{name: "screen", width: width}, 0)
+		m, err := p.measure(t, panelArm{name: "screen", width: width, packed: width > 1}, 0)
 		if width == 1 {
 			testcheck.NoError(t, err)
 		} else if err == nil && (fastest == 0 || m.total() < best) {
@@ -188,9 +194,8 @@ func (p *sequencePanel) compare(t *testing.T, control, candidate panelArm) bool 
 	return wins == panelRounds
 }
 
-// The fastest apparent widths lose a peer, change a pick or skip input.
-// Sequential beats every exact width. Packing still needs the best concurrent
-// one, including the time of its short final group.
+// The fastest apparent widths lose a peer, change a pick, skip input or
+// fall back to branches. Include the time of each short final group.
 func TestConcurrentPanelControls(t *testing.T) {
 	p := sequencePanel{
 		prompts: [][]tokenizer.TokenID{{1, 1, 1, 1}, {2}, {3}, {4}, {5}, {6}, {7}},
@@ -212,8 +217,11 @@ func TestConcurrentPanelControls(t *testing.T) {
 	}
 	var batches []int
 	var survived, forced, closed int
-	groupTimes := []uint64{0, 1, 2, 2, 14, 2, 16}
+	groupTimes := []uint64{0, 1, 2, 2, 14, 2, 2}
 	p.open = func(width int, arm panelArm) (sequencebatch.Batch, error) {
+		if arm.packed != (width > 1) {
+			t.Fatalf("width %d requested packing %t", width, arm.packed)
+		}
 		batches = append(batches, width)
 		if groupTimes != nil {
 			wall = groupTimes[width]
@@ -243,7 +251,7 @@ func TestConcurrentPanelControls(t *testing.T) {
 					}
 				}
 				past[j] += len(row.Tokens)
-				out[i] = inference.SequenceBatchOutput{ID: row.ID, Token: next, Tokens: uint32(past[j])}
+				out[i] = inference.SequenceBatchOutput{ID: row.ID, Token: next, Tokens: uint32(past[j]), PackedCells: len(in) > 1 && width != 6}
 				if width == 5 && row.ID == 1 {
 					out[i].Tokens--
 				}

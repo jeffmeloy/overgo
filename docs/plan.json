@@ -412,16 +412,6 @@
           "rationale": "Use the Dory pin or the compatible Muse capture. Resolve the four awaitingPin switches from verified artifacts and execute every affected comparison, including split and hash. Record exercised cases and planted mismatches. A skip gives no credit. Retire a redundant check only with equivalent coverage and an explicit count. Keep third-party binaries offline, never on a serving path."
         },
         {
-          "id": "reference-capture",
-          "title": "Capture the pinned dory2 reference build at every declared loop count.",
-          "verify": "go test -count=1 ./internal/parity -run '^TestReferenceRecordsCompareByStage$/^dory2$'",
-          "card_work": true,
-          "files": [
-            "internal/parity"
-          ],
-          "rationale": "Run capture-command with the build dory/weights pinned. Prompts: shorter than the convolution width, longer than one prefill chunk, a second turn. Per declared count: token ids, rendering, each pass's conditioning vector, one Gated DeltaProduct layer's input and output, each pass's state, the input block's output, the greedy continuation, every count's logits along it with and without last-loop KV caching, a greedy self-speculative decode with acceptance counts. Index committed, blobs in the data root."
-        },
-        {
           "id": "q8",
           "title": "Make the Q8_0 file from the BF16 GGUF with Overgo's quantizer.",
           "verify": "go test -count=1 ./internal/gguf -run '^TestQuantizeSelectsLoopedBlockTensorsByItsRule$'",
@@ -476,7 +466,6 @@
           ],
           "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count.",
           "depends_on": [
-            "dory/reference-capture",
             "dory/deltaproduct",
             "dory/loop-block",
             "dory/q8"

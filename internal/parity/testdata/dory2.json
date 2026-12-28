@@ -1,0 +1,1989 @@
+{
+  "build": {
+    "llama-debug": "e833c474c0e01ff6b93e39bd35823f923f25b2a0b2b5e7fd5d446e6ffdf1fab4"
+  },
+  "chunk": 32,
+  "context": 4096,
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+  "draft_loops": 1,
+  "max_tokens": 4,
+  "model_sha256": "9cbc59e3100d768affe4372fb0cc5cbc2ed28c3e19529171aadd254f344ccd17",
+  "observer_sha256": "e51b577e22c2c30a99fbc00e12084110debe9c197a63b4ced94bc8505fd6fb25",
+  "prompts": [
+    {
+      "name": "short",
+      "prompt": "Hello",
+      "runs": [
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "debug_record": "3a1b0c7ffd7201e70617f43680a7f9a511ccb67b02140d4d1b6806647dbabf1b",
+          "forced": [
+            {
+              "argmax": [
+                1073,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "1130cc0dd79cd7f00a47ff07374b41a0cc74f73754848cd071839a43484ae994"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "4e64d3941577e244f01920addc42c70f77328df70e945f0a392b0c8ea130aca6"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "4e64d3941577e244f01920addc42c70f77328df70e945f0a392b0c8ea130aca6"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "24a287bf52b820ee755c8cabb93e0c085ece72c20b817266c925e93575224d98"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1073,
+            1736,
+            1261,
+            4127
+          ],
+          "greedy_logits": "1130cc0dd79cd7f00a47ff07374b41a0cc74f73754848cd071839a43484ae994",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 1,
+          "state": [
+            "a4827457d03346c998a9c2bf03231b3fc0e420b97a6c04cb5a1197ba71f1a85f"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "debug_record": "9ed4a7583d316f4191286765163dee631e2d47cb24ca08a9abcc5c3dadb70805",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "7b75cc1493f3f86564863ae699c17bbab6e90b7e039d0c4f75b576dcac6d372e"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "e36c53d7afb9de9da2e4232d87e520680639994f0b512c2fc30afe62750cf1da"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "e36c53d7afb9de9da2e4232d87e520680639994f0b512c2fc30afe62750cf1da"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "afddd5801c1d4b2b18d7e637cd936ef6e9ba218395cc30166942bbdf7cce22fa"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1044,
+            1032
+          ],
+          "greedy_logits": "e36c53d7afb9de9da2e4232d87e520680639994f0b512c2fc30afe62750cf1da",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 2,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1032
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1044,
+              1032
+            ]
+          },
+          "state": [
+            "fc3f8d3b787ce7cfe137a8460d118ef2f64b20f426e01b467f1e3020ae7c9b0b",
+            "5724d3a7573e8772d10fb266b3ff758003c30553f8172312f13bdadc5f206a92"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "debug_record": "52226bf21f41975106ccb3e62d5bb291e2ea4b253d5d89f4a31d314b1b4fc0e3",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "5b1b7d525652be9edb1c14657dc8d889f438922204437f1b6d4c216b68e4c535"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "19388cc9bd2539f0430e83904f117fce7538b54242bc90ff1359f3491f810389"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "19388cc9bd2539f0430e83904f117fce7538b54242bc90ff1359f3491f810389"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "6757f833a62ccb9e24136913addeedc9cb83c7e6696b1d50332cd9cd62d7761b"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1044,
+            1032
+          ],
+          "greedy_logits": "19388cc9bd2539f0430e83904f117fce7538b54242bc90ff1359f3491f810389",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 3,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1032
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1044,
+              1032
+            ]
+          },
+          "state": [
+            "c7167262c11965249a194f4006aa0ae02d4e26a30ba981b8da4e530b443eba7a",
+            "fc944114ee2ca83d449b7b40bce44b5d0abd93f87c99ff9bf919aceb239c30ee",
+            "7f1401f20f66cd468ae62cf2b0ea8edbf58e70680e80d258ddfa3b0b33354796"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "debug_record": "ccb9c67d9bb51e2786048b1d65dbeb41f351558c918ce37c91359979d3b8deb8",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "6c3721255a6761386705d7807ecfd43e03f98aa1cd84383022dabd23dec6e737"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "967cad874d8db43267ae49630467b197efa383113c5ae12bb9197427f90601ef"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "967cad874d8db43267ae49630467b197efa383113c5ae12bb9197427f90601ef"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "cc800db1208411b180a2a4a8e7af0ce07d0edfb2eced6a7b6eb4a60e33d33660"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1365,
+            1917
+          ],
+          "greedy_logits": "cc800db1208411b180a2a4a8e7af0ce07d0edfb2eced6a7b6eb4a60e33d33660",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 4,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1917
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1365,
+              1917
+            ]
+          },
+          "state": [
+            "76cde7044e0da13894606ba22f9eeba0675d732b81fb3209e523bc4139c3c6a2",
+            "fcb475ba47a753853a0b5aaa79ad568ec00802497c67149999427b3fd83071b9",
+            "47c439b63d41325cfe61e358d086922c96b16609afcdf6342d8a57770648936e",
+            "21625b68629ee49f091882db45ca564292a4f494481709e0839fb9353366d68a"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "debug_record": "1c834d46563caeffd6c66925e3322cb6794eac883ee6652042e717694cd67eb4",
+          "forced": [
+            {
+              "argmax": [
+                1073,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "1130cc0dd79cd7f00a47ff07374b41a0cc74f73754848cd071839a43484ae994"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "4e64d3941577e244f01920addc42c70f77328df70e945f0a392b0c8ea130aca6"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "4e64d3941577e244f01920addc42c70f77328df70e945f0a392b0c8ea130aca6"
+            },
+            {
+              "argmax": [
+                1073,
+                1923,
+                1267,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "24a287bf52b820ee755c8cabb93e0c085ece72c20b817266c925e93575224d98"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1073,
+            1736,
+            1261,
+            4127
+          ],
+          "greedy_logits": "1130cc0dd79cd7f00a47ff07374b41a0cc74f73754848cd071839a43484ae994",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 1,
+          "state": [
+            "a4827457d03346c998a9c2bf03231b3fc0e420b97a6c04cb5a1197ba71f1a85f"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "debug_record": "98505d46c857f4ae883a8aec682841678fb854e5bbe955123cfcf21d1487f581",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4127
+              ],
+              "path_loops": 1,
+              "sha256": "073116282c60ba611353d3312ebde1857442b700af5fa77899acf022a3ecbb31"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "4bcd269a59f7234930c6df9b76bfc7932038ccfb52b8a38832a7d11010fd593f"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "4bcd269a59f7234930c6df9b76bfc7932038ccfb52b8a38832a7d11010fd593f"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "f8428863452218cc509d53476b8f5ac031fc2eae36c70787384f8699361c116b"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1044,
+            1032
+          ],
+          "greedy_logits": "4bcd269a59f7234930c6df9b76bfc7932038ccfb52b8a38832a7d11010fd593f",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 2,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1032
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1044,
+              1032
+            ]
+          },
+          "state": [
+            "fc3f8d3b787ce7cfe137a8460d118ef2f64b20f426e01b467f1e3020ae7c9b0b",
+            "5724d3a7573e8772d10fb266b3ff758003c30553f8172312f13bdadc5f206a92"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "debug_record": "7c458f8afd17e112d995deb4a8fc84b4a3e292415b7c40ec5d5dbf5b1affdf1f",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4098
+              ],
+              "path_loops": 1,
+              "sha256": "ef13972844c62354d37bec393cd62af741d2396db842b44d90d1984e4e74e0cf"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "a845c78fd7c5529f3f86a1e6b904fca165adb43226b95f45acc6c1b62ed795e5"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "a845c78fd7c5529f3f86a1e6b904fca165adb43226b95f45acc6c1b62ed795e5"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1044,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "7be877129668b5c8733d5a33727d099773f27fde30fa3b7be3d3ad62b1f2388a"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1044,
+            1032
+          ],
+          "greedy_logits": "a845c78fd7c5529f3f86a1e6b904fca165adb43226b95f45acc6c1b62ed795e5",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 3,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1032
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1044,
+              1032
+            ]
+          },
+          "state": [
+            "c7167262c11965249a194f4006aa0ae02d4e26a30ba981b8da4e530b443eba7a",
+            "fc944114ee2ca83d449b7b40bce44b5d0abd93f87c99ff9bf919aceb239c30ee",
+            "7f1401f20f66cd468ae62cf2b0ea8edbf58e70680e80d258ddfa3b0b33354796"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "debug_record": "735df2c5ffc51cf679e65001b04eff12308176952bdd9aa58de16e887a7b348f",
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                1736,
+                1261,
+                4098
+              ],
+              "path_loops": 1,
+              "sha256": "fef4ee563446a1bfd4089f348b2d097f073ae1f212b8bd8314faccc1a08e5a63"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "56243d14fd5772290969e3387caa53f5f065870df9356bdec633555ce62365d3"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "56243d14fd5772290969e3387caa53f5f065870df9356bdec633555ce62365d3"
+            },
+            {
+              "argmax": [
+                1784,
+                1923,
+                1365,
+                1917
+              ],
+              "path_loops": 4,
+              "sha256": "5d7bb7819293533317988284b7bcae05010bf91b71fa05044a4c0b7416704689"
+            }
+          ],
+          "gdp_input": "c2385fb94001ab3523fa40fbbd9765baab9b3675f9adfd2cdb8899f26aac937c",
+          "gdp_output": "3fb077f2281f4388fd8018b197438fb3e85bd5966766d6050b21259cbb49552e",
+          "greedy": [
+            1784,
+            1923,
+            1365,
+            1917
+          ],
+          "greedy_logits": "5d7bb7819293533317988284b7bcae05010bf91b71fa05044a4c0b7416704689",
+          "input_block": "3a5c26ae4bf6e76f112b7331cf80326320495569c6c218d93bfd1d65211d1418",
+          "loops": 4,
+          "speculation": {
+            "accepted": 2,
+            "draft": [
+              1073,
+              1923,
+              1267,
+              1917
+            ],
+            "emitted": [
+              1784,
+              1923,
+              1365,
+              1917
+            ]
+          },
+          "state": [
+            "76cde7044e0da13894606ba22f9eeba0675d732b81fb3209e523bc4139c3c6a2",
+            "fcb475ba47a753853a0b5aaa79ad568ec00802497c67149999427b3fd83071b9",
+            "47c439b63d41325cfe61e358d086922c96b16609afcdf6342d8a57770648936e",
+            "21625b68629ee49f091882db45ca564292a4f494481709e0839fb9353366d68a"
+          ]
+        }
+      ],
+      "token_ids": [
+        22177
+      ]
+    },
+    {
+      "name": "multi_chunk",
+      "prompt": "A train left the station at dawn and reached the harbor at noon. The crew unloaded six boxes of apples, three boxes of pears, and five boxes of plums. How many boxes did they unload in total?",
+      "runs": [
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "debug_record": "1bae93f5766e4d474a7b42167859ee64c43244610f2639aed630b9e4766e3dbc",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 1,
+          "state": [
+            "226d8ebd6037382492187437516b2e75dc86c14323091e2d51fd495619376fe5"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "debug_record": "d9c1b41eea654847e679c4abccd9576cf09dcb9accef8354e2f35f64b126e997",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "d0a085519d3bea46385c1609bff29aa0608ef7d5eca3fb55b869f3d6c83494e5"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "d0a085519d3bea46385c1609bff29aa0608ef7d5eca3fb55b869f3d6c83494e5"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "d0a085519d3bea46385c1609bff29aa0608ef7d5eca3fb55b869f3d6c83494e5"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "d0a085519d3bea46385c1609bff29aa0608ef7d5eca3fb55b869f3d6c83494e5"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "d0a085519d3bea46385c1609bff29aa0608ef7d5eca3fb55b869f3d6c83494e5",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 2,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "4608ccdaecacee5a4b1c3009d90b97b1b61a8f4def80a50cb7ade2488f9a6159",
+            "c7aa2391c2ab59a7597791bf919c509468263e250bfa7a3a29443e5a74b859db"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "debug_record": "009e44d334aa1d01fa4de3deb3c44112b310ed1f8d515696c46494ad9c96a316",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "a3035fa184b708326ddb5829fced86b317e2b154982560f95d5baae1de4dcba6"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "a3035fa184b708326ddb5829fced86b317e2b154982560f95d5baae1de4dcba6"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "a3035fa184b708326ddb5829fced86b317e2b154982560f95d5baae1de4dcba6"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "a3035fa184b708326ddb5829fced86b317e2b154982560f95d5baae1de4dcba6"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "a3035fa184b708326ddb5829fced86b317e2b154982560f95d5baae1de4dcba6",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 3,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "3e239e9f5c572ee51560be580087b245f227bceca0ab50a3c1344543ef63c3b3",
+            "055c9d9bdfa18c39f51c93afe48c9921ffbb6731184c035029b299ea59cd4b8e",
+            "43375d25215035cadca4b1d8c0a87eb523c8dab27885272830b39b78bc7efaeb"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "debug_record": "cdc86100fd68a606296ea280f99ccc30dc30449c331ccf002c4171b32bff3620",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "fe55e1f2a81b5446124b517a38ba295d78d99b8741a5eb42f02f0dce2e57289f"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "fe55e1f2a81b5446124b517a38ba295d78d99b8741a5eb42f02f0dce2e57289f"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "fe55e1f2a81b5446124b517a38ba295d78d99b8741a5eb42f02f0dce2e57289f"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "fe55e1f2a81b5446124b517a38ba295d78d99b8741a5eb42f02f0dce2e57289f"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "fe55e1f2a81b5446124b517a38ba295d78d99b8741a5eb42f02f0dce2e57289f",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 4,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "74d4557c0db91f808733c85d62c3c1e3369f1e7bf8e15e9ffc32305935ea1149",
+            "056015b4da56adc0aef358c15f7266735d0f419ed6ea652baaf7c3a30fecd646",
+            "8ce2d79b4db9450e29ae29b219f3e185b94177dd95ace8cb0d2e08560837d59a",
+            "858b1df10eb2fad604d1494567e2a3754950d9d9e26235046d3cf79e454651a2"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "debug_record": "a5812ca30b4431761d42042fe17deb1b5f81da29f8551b22f624d4679970e436",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "0f4baf95e48df1f505688964202f767e80bef610870774b4283c4a785992bd7c",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 1,
+          "state": [
+            "226d8ebd6037382492187437516b2e75dc86c14323091e2d51fd495619376fe5"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "debug_record": "1e560994348b69a1705cfd3b21238eea446d8657031ac046a6846da2f151c0ab",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "f9cd282691ec25d42584f22b82936e3d12826c58d15952c6bcdf60f3aee968e4"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "f9cd282691ec25d42584f22b82936e3d12826c58d15952c6bcdf60f3aee968e4"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "f9cd282691ec25d42584f22b82936e3d12826c58d15952c6bcdf60f3aee968e4"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "f9cd282691ec25d42584f22b82936e3d12826c58d15952c6bcdf60f3aee968e4"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "f9cd282691ec25d42584f22b82936e3d12826c58d15952c6bcdf60f3aee968e4",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 2,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "2fd0cbd54da2def9625340f64ed4ecf847590a3af666782b98f0331af3b2d8ea",
+            "7af1a7799e86c5d90b00769c223395ffb926fdb5e58e6b4732cfd4188b383cf4"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "debug_record": "302607cc0dd210826e3deacc3ac8097e1219531f8d346f91ec78cc90f84e5f40",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "cc31b2d8319f70440afbf34e1fdcd3b1a0c81b344e57002366cdd674d9aded71"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "cc31b2d8319f70440afbf34e1fdcd3b1a0c81b344e57002366cdd674d9aded71"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "cc31b2d8319f70440afbf34e1fdcd3b1a0c81b344e57002366cdd674d9aded71"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "cc31b2d8319f70440afbf34e1fdcd3b1a0c81b344e57002366cdd674d9aded71"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "cc31b2d8319f70440afbf34e1fdcd3b1a0c81b344e57002366cdd674d9aded71",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 3,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "dcb8b49fc29df5cd08111daf504cc37b0789aadb7fda7d82fb6935953f53a7f0",
+            "e8fc06f5d9a68bedb5b15bf5c82fc152a7b06179df38bb1cf3add89731cb4151",
+            "dbdd1624a6da0915924733c04fb192c4ed64c10b387a34e8dbe20fdda663f380"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "debug_record": "574a13a80cb0b41e4250ba4701b615517babf59e3f74f00d98fca6fe8b17e39c",
+          "forced": [
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 1,
+              "sha256": "6edd5cc72aedfd7d87a69bc1a7d57edf45b1ac174dd239f411b9cd5d49170389"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 2,
+              "sha256": "6edd5cc72aedfd7d87a69bc1a7d57edf45b1ac174dd239f411b9cd5d49170389"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 3,
+              "sha256": "6edd5cc72aedfd7d87a69bc1a7d57edf45b1ac174dd239f411b9cd5d49170389"
+            },
+            {
+              "argmax": [
+                1032,
+                1054,
+                1867,
+                1032
+              ],
+              "path_loops": 4,
+              "sha256": "6edd5cc72aedfd7d87a69bc1a7d57edf45b1ac174dd239f411b9cd5d49170389"
+            }
+          ],
+          "gdp_input": "599882c68e6044977e9a7598a04201375525d407f2ffbc91a28bd70878bf60f1",
+          "gdp_output": "a5d3d17f27a3a9aee4a69ed045c853bc1e5872b42e3642571cf318e9fbe72d84",
+          "greedy": [
+            1032,
+            1054,
+            1867,
+            1032
+          ],
+          "greedy_logits": "6edd5cc72aedfd7d87a69bc1a7d57edf45b1ac174dd239f411b9cd5d49170389",
+          "input_block": "deaa1a6cc980e53086813da61e0ba3017763653163965d2814d57096c553aa1e",
+          "loops": 4,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1032,
+              1054,
+              1867,
+              1032
+            ],
+            "emitted": [
+              1032,
+              1054,
+              1867,
+              1032
+            ]
+          },
+          "state": [
+            "dfaf7d433762b70e3a9d7170c303c7bbf6adcb3c400ef463ad2249f333e564dc",
+            "d9cc3804e8213fa8e761a6c0f3f9df5d27ac8fbe1604feacc9307e027f99080b",
+            "c3fb89e7ee9109028d7b29e2866c54f7529139f2fa4027a49d2ff6af040296be",
+            "53b66dd87e906e675125f0e61a0006f40b778b01cc666c5961ee315a8c7db7e2"
+          ]
+        }
+      ],
+      "token_ids": [
+        1065,
+        10018,
+        3979,
+        1278,
+        7566,
+        1513,
+        54507,
+        1321,
+        9174,
+        1278,
+        59441,
+        1513,
+        77116,
+        1046,
+        1531,
+        20590,
+        1457,
+        32364,
+        5946,
+        29553,
+        1307,
+        90767,
+        1044,
+        3300,
+        29553,
+        1307,
+        1274,
+        17210,
+        1044,
+        1321,
+        6184,
+        29553,
+        1307,
+        1615,
+        11558,
+        1046,
+        3075,
+        3325,
+        29553,
+        2697,
+        2127,
+        1457,
+        3970,
+        1294,
+        3788,
+        1063
+      ]
+    },
+    {
+      "name": "second_turn",
+      "prompt": "\u003c|im_start|\u003esystem\n\u003c|im_end|\u003e\n\u003c|im_start|\u003euser\nRemember the code word amber.\u003c|im_end|\u003e\n\u003c|im_start|\u003eassistant\n\u003cthink\u003e\u003c/think\u003eI will remember amber.\u003c|im_end|\u003e\n\u003c|im_start|\u003euser\nWhat was the code word?\u003c|im_end|\u003e\n\u003c|im_start|\u003eassistant\n\u003cthink\u003e\n",
+      "runs": [
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 1,
+          "state": [
+            "abb2b746d57e216771f8155d141192420f3c72c8b339d2a90e42ef423fc94194"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "5abf9363d1563f14a4f109fc0c93d753c7e4ae9604d3b2bb7d6abae4127631fe"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "5abf9363d1563f14a4f109fc0c93d753c7e4ae9604d3b2bb7d6abae4127631fe"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "5abf9363d1563f14a4f109fc0c93d753c7e4ae9604d3b2bb7d6abae4127631fe"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "5abf9363d1563f14a4f109fc0c93d753c7e4ae9604d3b2bb7d6abae4127631fe"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "5abf9363d1563f14a4f109fc0c93d753c7e4ae9604d3b2bb7d6abae4127631fe",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 2,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "219546ca5cc53f3d4f5fb29889cbfe5c5aeaeb5337ee4e402a3372625b8a2904",
+            "5e8b526fa8407ed71bb000796408452021b8bed2cb45f7b7220431a9a2074fad"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "2e647d811a4d785e95e00fa8e110220ab0189c4db4df203bf1d8f0d952746492"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "2e647d811a4d785e95e00fa8e110220ab0189c4db4df203bf1d8f0d952746492"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "2e647d811a4d785e95e00fa8e110220ab0189c4db4df203bf1d8f0d952746492"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "2e647d811a4d785e95e00fa8e110220ab0189c4db4df203bf1d8f0d952746492"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "2e647d811a4d785e95e00fa8e110220ab0189c4db4df203bf1d8f0d952746492",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 3,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "16164599c9b6bc9042357b096d3a4b5af938f3b92a893d2fbbfefa6acc59dde2",
+            "4c461ae82879d32473cc7b9685c8e542d530c08e6e2f3da02339475cf2bca4f7",
+            "6c837769069f5202fffb0d470247a68b938c06f5fc551ebfc5489ead4e4cf188"
+          ]
+        },
+        {
+          "cache": "per_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "21acaaff05a0d6186d513772dd5c9e17156fb602e810cdd8005e2851bcf1681f"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "21acaaff05a0d6186d513772dd5c9e17156fb602e810cdd8005e2851bcf1681f"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "21acaaff05a0d6186d513772dd5c9e17156fb602e810cdd8005e2851bcf1681f"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "21acaaff05a0d6186d513772dd5c9e17156fb602e810cdd8005e2851bcf1681f"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "21acaaff05a0d6186d513772dd5c9e17156fb602e810cdd8005e2851bcf1681f",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 4,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "f1ef27d52f47e0841771956ac5b3069eb3ca6bb6fa90e36742f92ca611cad787",
+            "3b65976d302271e5082de8a682b0a29f4972545e608eb7b8ee24b7b249f2b72d",
+            "489cd1542ff84b414d529d0a5278a71d31cc90775b28f27a5ebba3d5c0de5297",
+            "0ed6a04e93fcd57f01c4d697205957eceebd67bf0fe6fcdaa369600175ac35ef"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "013adb6a9bb9b58042e1479dd8e6aeb84f0c7b0572d70704cc35643f016336f3"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "51a8d3a18ebce1d2f94f2439a657c2f9bc1775a9ce44a005714891d5bb4dc831",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 1,
+          "state": [
+            "abb2b746d57e216771f8155d141192420f3c72c8b339d2a90e42ef423fc94194"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "76dad72a94d861904b1ae8d2cf30bd94810647b1f8b474c38f043c49befc565c",
+            "84f9e6f0ef2247fa7e9c07c7f1b28a5ce7ce80c6ad7e0c904cde9355529f8b82"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "54c3dab5d2578b59ed20bd7d9317fee97675e015aa57f2c09d465889dd689fb0"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "54c3dab5d2578b59ed20bd7d9317fee97675e015aa57f2c09d465889dd689fb0"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "54c3dab5d2578b59ed20bd7d9317fee97675e015aa57f2c09d465889dd689fb0"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "54c3dab5d2578b59ed20bd7d9317fee97675e015aa57f2c09d465889dd689fb0"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "54c3dab5d2578b59ed20bd7d9317fee97675e015aa57f2c09d465889dd689fb0",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 2,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "5bfaa3c51d4ea905c8078b7d7544333cdd4d4c6b8ff2cc4016acb0d41ab50271",
+            "48fb16237760c53efdb36c8a563750c0f593902570be433307f73c8eb1011ee6"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "5098a1f53e9da2a96c3219f94e559fcf9adf135fdf59b333caa7ffef02dcfac9",
+            "6d7e45c342e00a068a0028081cc8ddbe4194764bdbc00bb957f648fad081b488",
+            "bdada978553d901bb7b1eaeee518dddbdbeabdf690275e72d79d70ff2f086ff4"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "33afe7b5f294cd08311a121f7a5c67ad5597906c374b14d3b3a3ac5b59e048f2"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "33afe7b5f294cd08311a121f7a5c67ad5597906c374b14d3b3a3ac5b59e048f2"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "33afe7b5f294cd08311a121f7a5c67ad5597906c374b14d3b3a3ac5b59e048f2"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "33afe7b5f294cd08311a121f7a5c67ad5597906c374b14d3b3a3ac5b59e048f2"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "33afe7b5f294cd08311a121f7a5c67ad5597906c374b14d3b3a3ac5b59e048f2",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 3,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "9c89a390a227f8ebe9d9182c762f6ea68d39394fad9a0c176f78cfde20235c83",
+            "8ade4c19626f771aeee4c23adec6b48bdaf5260e337691fbab88bb43f91c4853",
+            "ba54485259b96e63ecf4ba4d83bd2079ca9fece28062c6bf64d7efe83fb670f0"
+          ]
+        },
+        {
+          "cache": "last_loop",
+          "conditioning": [
+            "efb3f25d91c5596e4c964198ea7126e10ca6ad6a35c966e2b724172c1bb8db40",
+            "e21528cff46fae4c3a89631933ba282a13fdfc800b3d264bd1a5c7dc380a5fc9",
+            "ec01f08e87d63e0cf5c4b04df285cae8f5fa577fdcae8c2b2db5af3f912740ac",
+            "55038a10a3734b5a8c4e67862ca2b5cf37fedc689f82218d4df3263553876c4a"
+          ],
+          "forced": [
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 1,
+              "sha256": "660f91193d55c3cc2d9fbdb0bb642d48a1c1ce9726076b7705d940411aa29b19"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 2,
+              "sha256": "660f91193d55c3cc2d9fbdb0bb642d48a1c1ce9726076b7705d940411aa29b19"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 3,
+              "sha256": "660f91193d55c3cc2d9fbdb0bb642d48a1c1ce9726076b7705d940411aa29b19"
+            },
+            {
+              "argmax": [
+                1784,
+                3330,
+                1395,
+                16798
+              ],
+              "path_loops": 4,
+              "sha256": "660f91193d55c3cc2d9fbdb0bb642d48a1c1ce9726076b7705d940411aa29b19"
+            }
+          ],
+          "gdp_input": "f4d1be693b83e7d0c4193631b0de9b63a7390dd162d7271d7ba7d39c1b8128df",
+          "gdp_output": "7503100eae782416659e766353420a95e196509d80eaad9ed7aeca715bddb26e",
+          "greedy": [
+            1784,
+            3330,
+            1395,
+            16798
+          ],
+          "greedy_logits": "660f91193d55c3cc2d9fbdb0bb642d48a1c1ce9726076b7705d940411aa29b19",
+          "input_block": "3c2d257cc2040bc08747d7da3dea853e041faef5db03eb3ea12536afe1557f95",
+          "loops": 4,
+          "speculation": {
+            "accepted": 4,
+            "draft": [
+              1784,
+              3330,
+              1395,
+              16798
+            ],
+            "emitted": [
+              1784,
+              3330,
+              1395,
+              16798
+            ]
+          },
+          "state": [
+            "36f99e16d085fc2075d549454f55bfeb42ecdeeafd828b084cc51c748bf923d7",
+            "37a6c7d9d897b0a88a56845829c5cdf75923b49ea358124402051d85dd20f5a2",
+            "f39d5cb53081776b65cff73110349121c9730df615313e5afa5fd9bd80a63cc0",
+            "698748e7e9d525cb0d973bd7869df4baa6b326f40e2bffc2f5b749641b0c2c44"
+          ]
+        }
+      ],
+      "token_ids": [
+        10,
+        25708,
+        1010,
+        11,
+        1010,
+        10,
+        3263,
+        1010,
+        68552,
+        1278,
+        3475,
+        3541,
+        128630,
+        1046,
+        11,
+        1010,
+        10,
+        1503,
+        19464,
+        1010,
+        12,
+        13,
+        1073,
+        2084,
+        10532,
+        128630,
+        1046,
+        11,
+        1010,
+        10,
+        3263,
+        1010,
+        7493,
+        1486,
+        1278,
+        3475,
+        3541,
+        1063,
+        11,
+        1010,
+        10,
+        1503,
+        19464,
+        1010,
+        12,
+        1010
+      ]
+    }
+  ],
+  "recorder": {
+    "all.sh": "3e9caa1280be9597c5de5a1a28170a96c0dd4c13694ce2a4b442f8bf3a76b7b3",
+    "build.sh": "1c8fe3f687d360ca2c8a65534ea0b6bc55a750f3ae6b735f3f5bdbef62b6bdcf",
+    "host_test.go": "f7d624fb9dc01605b45466a9dc9283bbe6a047636f76621e1f6c5bf2dd27d0c5",
+    "index.go": "e4f2b5864690c49300e835a92ad2290c2d77504e16879196f00cf566fc2c2c3d",
+    "libraries.sha256": "ac3c92f63dc55460e9fc1cd4af8c24f773233cff5da1e88cba5462e32d5876a0",
+    "observe.cpp": "3587183486005a3f07999a7220c3d2f34f22489dbf333bdb682843f69f7e4176",
+    "run.sh": "6080d5b4ee0a1ad4bb422f3437e45eb6a30ef70823c8b3676b4a9c170f5de0f6"
+  },
+  "revision": "c7a2009584dce855eb7dece379010e89f1ceb521",
+  "template_date": "2026-12-27",
+  "threads": 2
+}

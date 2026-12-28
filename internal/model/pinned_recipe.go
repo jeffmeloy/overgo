@@ -112,6 +112,27 @@ func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
 	return selected, nil
 }
 
+// PinnedWeightDigests returns only the ordered trunk shards of the named
+// release. An adapter bound to a different upstream revision cannot use it.
+func PinnedWeightDigests(name, target string) ([]string, error) {
+	pin, err := lookupPinnedRecipe(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := pin.validateFiles(); err != nil {
+		return nil, err
+	}
+	base, revision, ok := strings.Cut(target, "@")
+	if !ok || pin.HeaderOnly || pin.Reference.Source != "https://huggingface.co/"+base+".git" || pin.Reference.Revision != revision {
+		return nil, fmt.Errorf("model: recipe %q does not reference %q: %w", name, target, artifact.ErrContentMismatch)
+	}
+	digests := make([]string, len(pin.Shards))
+	for i, shard := range pin.Shards {
+		digests[i] = shard.SHA256
+	}
+	return digests, nil
+}
+
 func (p pinnedRecipe) files() []pinnedFile {
 	files := slices.Clone(p.Shards)
 	for _, part := range []*pinnedFile{p.Projector, p.Drafter} {

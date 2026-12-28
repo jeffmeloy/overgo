@@ -36,7 +36,7 @@ func (r heldRunner) generateCachedHost(
 			if err != nil {
 				return ids, hidden, cache, err
 			}
-			nextHidden, next, err := r.forwardCachedLocked(
+			nextHidden, next, err := r.consuming(generatedIndex).forwardCachedLocked(
 				ctx, []tokenizer.TokenID{ids[len(ids)-1]}, appendable,
 			)
 			if err != nil {

@@ -8,6 +8,34 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
+// RecurrentStateEdit adds factor * (bias + gain * RMSNorm(state)) to
+// one GatedDeltaNet state. Each head and key has its own RMS over values.
+// The state keeps keys contiguous for the following recurrent step.
+func (b *Builder) RecurrentStateEdit(state, bias, gain *Tensor, factor, epsilon float32) *Tensor {
+	if b.err != nil {
+		return nil
+	}
+	if state == nil || state.Type != dtype.F32 || state.Shape.Rank != 4 || state.Shape.Dims[3] != 1 {
+		b.setError(errors.New("state edit requires one F32 recurrent state"))
+		return nil
+	}
+	if factor == 0 {
+		return state
+	}
+	keys, values, heads := state.Shape.Dims[0], state.Shape.Dims[1], state.Shape.Dims[2]
+	if bias == nil || gain == nil || bias.Type != dtype.F32 || gain.Type != dtype.F32 ||
+		!bias.Shape.Equal(state.Shape) || !gain.Shape.Equal(MustShape(keys, 1, heads, 1)) ||
+		!(epsilon > 0 && epsilon <= math.MaxFloat32) || !(math.Abs(float64(factor)) <= math.MaxFloat32) {
+		b.setError(errors.New("invalid state edit bias, gain, scale or epsilon"))
+		return nil
+	}
+	rows := b.Transpose2D(b.Reshape(state, keys, values*heads))
+	unit := b.RMSNorm(b.Reshape(rows, values, heads*keys), epsilon)
+	columns := b.Transpose2D(b.Reshape(unit, values*heads, keys))
+	delta := b.Add(bias, b.Multiply(gain, b.Reshape(columns, keys, values, heads, 1)))
+	return b.Add(state, b.Scale(delta, factor))
+}
+
 // SSMConv: applies channel-wise sliding convolution used by recurrent SSM
 // blocks; Input is [kernel-1+tokens, channels, sequences] and weights are
 // [kernel, channels]; output is [channels, tokens, sequences]

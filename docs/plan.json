@@ -319,22 +319,6 @@
       "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
       "steps": [
         {
-          "id": "recurrent-edit",
-          "title": "Apply a recurrent-state edit once per request, as request state.",
-          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestRecurrentStateEditMatchesItsFormula$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorRecurrentStateEditMatchesReference$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestRequestStateEntersTheCacheSignature$/^state-edit$'",
-          "files": [
-            "internal/tensor",
-            "internal/tensor/reference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/inference",
-            "internal/modelapi"
-          ],
-          "rationale": "Apply an LPTune edit to recurrent state as request state, on the schedule its config names (once, before the first generated token is consumed), no other. Scale, epsilon and strength are read from that config. Strength zero skips the edit, so identity is exact; the edit is computed in F32 and cast to the state's type. Host against CUDA under the counted rounding bound, on states with zero-RMS rows and the largest magnitude recorded from a served model. An edited state never matches an unedited cache."
-        },
-        {
           "id": "muse-glimmer-standing",
           "title": "Measure Muse Glimmer against the local models on the development repair panel.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMuseGlimmerOnTheRepairPanel$'",
@@ -364,10 +348,7 @@
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win.",
-          "depends_on": [
-            "claims/recurrent-edit"
-          ]
+          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win."
         },
         {
           "id": "compaction-vs-caches",

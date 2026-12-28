@@ -218,6 +218,7 @@ type GenerateOptions struct {
 	LoopCache string
 	// Control is one request's residual map, resolved before generation.
 	Control      *controlvector.Program
+	StateEdit    *StateEdit `json:"-"`
 	MaxNewTokens int
 	// ReasoningBudget limits tokens before the template's closing marker.
 	// Zero leaves generation unchanged. The marker and answer share MaxNewTokens.

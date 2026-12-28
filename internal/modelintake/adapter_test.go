@@ -49,6 +49,18 @@ func TestAdapterCandidateBindsItsBase(t *testing.T) {
 	if len(real.Releases) != 13 {
 		t.Fatalf("release count %d", len(real.Releases))
 	}
+	const split = "Qwen/Qwen4-35B-A3B@c93e56b88723044caa5fb44d752795e41f7a0cc8"
+	recipeName := real.Bases[split].SplitRecipe
+	shards := testcheck.Must(model.PinnedWeightDigests(recipeName, split))(t)
+	if !slices.Equal(shards, []string{
+		"6c05843b3969dfe5cddd363859390cbd3c945442feee71928c03a15ac539ba04",
+		"537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e",
+	}) {
+		t.Fatal("adapter base lost the ordered Q8_0 release shards")
+	}
+	if _, err := model.PinnedWeightDigests(recipeName, "Qwen/Qwen4-35B-A3B@849378c8db0d4537b7c6731738147378729d8920"); !errors.Is(err, artifact.ErrContentMismatch) {
+		t.Fatalf("different upstream revision: %v", err)
+	}
 	for name, pin := range real.Releases {
 		_, rev, _ := strings.Cut(name, "@")
 		if !gitauthority.ValidObjectID(rev) || pin.License != "apache-2.0" || len(pin.Files) < 2 {
@@ -85,12 +97,17 @@ func TestAdapterCandidateBindsItsBase(t *testing.T) {
 	testcheck.NoError(t, os.Mkdir(dir, 0700))
 	config := filepath.Join(dir, "config.json")
 	weight := filepath.Join(dir, "lptune.safetensors")
-	testcheck.NoError(t, os.WriteFile(config, []byte(`{"scale":1}`), 0600))
 	bias := []float32{1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24, 31, 32, 33, 34}
 	testcheck.NoError(t, safetensors.Save(weight, map[string][]float32{"B": slices.Repeat(bias, 3), "G": make([]float32, 24)}, map[string][]int{"B": {3, 4, 2, 2}, "G": {3, 4, 2, 1}}, nil))
 	digest := func(path string) string {
 		return testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex()
 	}
+	cfg := map[string]any{
+		"operator": "latentport.lptune.v1", "schema": 1, "base": "base", "schedule": "once_before_consuming_first_generated_token",
+		"dtype": "F32", "axes": []string{"layer", "v_head_grouped", "key", "value"}, "layers": testcheck.Must(adapterAxes(target.Resolved.Spec))(t).Layers,
+		"scale": 0.07, "strength": 1, "epsilon": 1e-12, "filename": "lptune.safetensors", "sha256": digest(weight),
+	}
+	testcheck.NoError(t, os.WriteFile(config, testcheck.Must(json.Marshal(cfg))(t), 0600))
 	basePin := func(path string) adapterBase {
 		shards := map[string]string{"model.safetensors": digest(filepath.Join(path, "model.safetensors"))}
 		return adapterBase{Config: digest(filepath.Join(path, "config.json")), Shards: testcheck.Must(artifact.JSONID(artifact.KindTensorSet, shards))(t).DigestHex()}
@@ -179,6 +196,11 @@ func TestAdapterCandidateBindsItsBase(t *testing.T) {
 	}
 
 	request(edit, link)
+	adapters := testcheck.Must(prepareAdapters(ctx, target, pins))(t)
+	axes := testcheck.Must(adapterAxes(target.Resolved.Spec))(t)
+	if len(adapters) != 2 || adapters[0].edit == nil || !adapters[0].edit.Fits(target.Inventory.Manifest.ID, axes.KeyStride, uint32(len(axes.GroupedHead)), axes.Layers) {
+		t.Fatal("admitted edit does not bind the target's recurrent state")
+	}
 	ggufRequest(adapterRequest{Release: compact, Directory: "adapter"})
 	testcheck.NoError(t, registerCandidate(ctx, store, converted, pins))
 	testcheck.NoError(t, registerCandidate(ctx, store, target, pins))

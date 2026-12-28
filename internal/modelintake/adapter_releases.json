@@ -57,6 +57,7 @@
       ]
     },
     "Qwen/Qwen4-35B-A3B@c93e56b88723044caa5fb44d752795e41f7a0cc8": {
+      "split_recipe": "Qwen4-35B-A3B",
       "config": "14f1a7430d1af641c545ad54bff3c0541994dc5a8061cd58245ff6f484a0b1ba",
       "shards": "800c689172f8e85ecd2800c9695527c3b5bc126bc48c0fdb89a1463babb5598e"
     },

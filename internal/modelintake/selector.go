@@ -3,18 +3,15 @@ package modelintake
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/hostmath"
 	"overgo/internal/recipe"
-	"overgo/internal/safetensors"
 )
 
 type compactConfig struct {
@@ -73,16 +70,8 @@ func OpenCacheSelector(ctx context.Context, path string, expected artifact.ID, r
 }
 
 func (a adapterCandidate) openSelector(ratio int) (*CacheSelector, error) {
-	raw, err := artifact.ReadContentFile(filepath.Join(a.directory, "config.json"))
-	if err != nil {
-		return nil, err
-	}
-	if artifact.SHA256Hex(raw) != a.pin.Files["config.json"] {
-		return nil, artifact.ErrContentMismatch
-	}
-	// Digest-bound release configs also carry backend-specific metadata.
 	var c compactConfig
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := a.readConfig(&c); err != nil {
 		return nil, err
 	}
 	base, revision, _ := strings.Cut(a.pin.Target, "@")
@@ -98,20 +87,7 @@ func (a adapterCandidate) openSelector(ratio int) (*CacheSelector, error) {
 	if c.Policy != "positive_spans_gap4_pad2_mean_descending" || c.Normalization != "x / sqrt(mean(x*x) + 1e-6)" || len(c.Features) == 0 || c.Prefix < 0 || c.Suffix < 0 || c.MinimumBudget < c.Prefix+c.Suffix || c.MinimumContext < c.MinimumBudget {
 		return nil, fmt.Errorf("unsupported LPCompact configuration for %s", base)
 	}
-	src, err := safetensors.OpenFile(filepath.Join(a.directory, "model.safetensors"))
-	if err != nil {
-		return nil, err
-	}
-	defer src.Close()
-	id, err := artifact.ParseID("file:sha256:" + c.Weights)
-	if err != nil {
-		return nil, err
-	}
-	ok, err := (*safetensors.FileCheck)(nil).Matches(src, id.Digest())
-	if err != nil || !ok {
-		return nil, errors.Join(artifact.ErrContentMismatch, err)
-	}
-	tensors, err := src.MaterializeF32(safetensors.F32Selection{RetainShapes: true})
+	tensors, err := a.readWeights("model.safetensors")
 	if err != nil {
 		return nil, err
 	}

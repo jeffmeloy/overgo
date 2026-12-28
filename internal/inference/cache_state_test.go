@@ -122,7 +122,7 @@ func TestDeepSeek32NamedStateGraphBinding(t *testing.T) {
 	runner, cache := deepSeek32CacheFixture()
 	builder := tensor.NewBuilder()
 	hostFeeds := make(map[*tensor.Tensor]reference.Value)
-	host := testcheck.Must(runner.hostLayerCacheInputs(builder, 0, &cache.Layers[0], hostFeeds))(t)
+	host := testcheck.Must(heldForTest(runner).hostLayerCacheInputs(builder, 0, &cache.Layers[0], hostFeeds))(t)
 	hostIndexer := host.states[model.CacheStateIndexerKey]
 	if hostIndexer.Mode != model.CacheStateToken ||
 		!reflect.DeepEqual(hostFeeds[hostIndexer.Value], cache.Layers[0].States[model.CacheStateIndexerKey].Value) {

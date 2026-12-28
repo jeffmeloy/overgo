@@ -356,6 +356,62 @@ func TestExecuteSSMScan(t *testing.T) {
 	testcheck.RequireRounded(t, "SSMScan", results[output].Data, want, 1+1+3+2+3, 2, 2+3*math.Ln2)
 }
 
+func TestRecurrentStateEditMatchesItsFormula(t *testing.T) {
+	t.Parallel()
+	// Different extents make a key/value transpose or head permutation visible.
+	const keys, values, heads = 3, 5, 2
+	const epsilon, factor = float32(1e-12), float32(0.07)
+	b := tensor.NewBuilder()
+	shape := tensor.MustShape(keys, values, heads, 1)
+	x := b.Input("state", dtype.F32, shape)
+	bias := b.Input("B", dtype.F32, shape)
+	gain := b.Input("G", dtype.F32, tensor.MustShape(keys, 1, heads, 1))
+	state := Value{Shape: shape, Data: make([]float32, keys*values*heads)}
+	offset := Value{Shape: shape, Data: make([]float32, len(state.Data))}
+	slope := Value{Shape: gain.Shape, Data: make([]float32, keys*heads)}
+	for i := range state.Data {
+		if i%keys != 0 {
+			state.Data[i] = float32(i-13) / 8
+		}
+		offset.Data[i] = float32(i+1) / 16
+	}
+	for i := range slope.Data {
+		slope.Data[i] = float32(i-2) / 4
+	}
+	if b.RecurrentStateEdit(x, nil, nil, 0, epsilon) != x {
+		t.Fatal("zero strength added graph work")
+	}
+	y := b.RecurrentStateEdit(x, bias, gain, factor, epsilon)
+	testcheck.NoError(t, b.Err())
+	got := testcheck.Must(Execute([]*tensor.Tensor{y}, map[*tensor.Tensor]Value{x: state, bias: offset, gain: slope}))(t)[y]
+	want := make([]float64, len(state.Data))
+	var magnitude float64
+	for h := range heads {
+		for k := range keys {
+			var squares float64
+			for v := range values {
+				a := float64(state.Data[(h*values+v)*keys+k])
+				squares += a * a
+			}
+			rms := math.Sqrt(squares/values + float64(epsilon))
+			for v := range values {
+				i := (h*values+v)*keys + k
+				a := float64(state.Data[i])
+				g := float64(slope.Data[h*keys+k]) * a / rms
+				want[i] = a + float64(factor)*(float64(offset.Data[i])+g)
+				magnitude = max(magnitude, math.Abs(a)+float64(factor)*(math.Abs(float64(offset.Data[i]))+math.Abs(g)))
+			}
+		}
+	}
+	// The reference rounds the inverse, normalized value, gain product,
+	// bias sum, scale and residual. Both RMS reductions accumulate in F64.
+	testcheck.RequireRounded(t, "edited state", got.Data, want, 6, 2*(2*values+8), magnitude)
+	b.RecurrentStateEdit(x, bias, bias, factor, epsilon)
+	if b.Err() == nil {
+		t.Fatal("accepted a gain per value")
+	}
+}
+
 func TestExecuteGatedDeltaNet(t *testing.T) {
 	builder := tensor.NewBuilder()
 	q := builder.Input("q", dtype.F32, tensor.MustShape(2, 1, 2, 1))

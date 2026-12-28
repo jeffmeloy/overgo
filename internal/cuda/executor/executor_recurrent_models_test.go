@@ -19,6 +19,35 @@ import (
 	"testing"
 )
 
+func TestExecutorRecurrentStateEditMatchesReference(t *testing.T) {
+	// Peak across all 30 Qwen4-35B-A3B Q8_0 recurrent layers (layer 33)
+	// after "The clock reads 10:15. What time will it be in 25 minutes?".
+	const peak, width, heads = 2.7679808139801025, 128, 32
+	b := tensor.NewBuilder()
+	x := floatInput(b, "state", width, width, heads, 1)
+	bias := floatInput(b, "bias", width, width, heads, 1)
+	gain := floatInput(b, "gain", width, 1, heads, 1)
+	feeds := map[*tensor.Tensor]reference.Value{}
+	feedPatterns(feeds, 1, 0.03125, 0, x, bias, gain)
+	for i := range feeds[x].Data {
+		switch i % width {
+		case 0:
+			feeds[x].Data[i] = 0
+		case 1:
+			feeds[x].Data[i] *= 1e-6
+		}
+	}
+	feeds[x].Data[2] = peak
+	y := b.RecurrentStateEdit(x, bias, gain, 0.07, 1e-12)
+	testcheck.NoError(t, b.Err())
+	// CUDA squares and sums across 128 values, takes the mean, adds
+	// epsilon and takes rsqrt. The host uses a double reduction. Both
+	// round the normalized value, gain, bias, scale and residual in F32.
+	// The unit row is bounded by sqrt(128), the pattern terms by one.
+	bound := testcheck.MixedRoundingBound(width+4+5+6, 2*width+4, peak+0.07*(1+12))
+	checkCUDAGraph(t, feeds, graphOutputCheck{output: y, tolerance: bound}, bitExactGraphCheck(b.RecurrentStateEdit(x, bias, gain, 0, 1e-12)))
+}
+
 func TestExecutorSSMScanMatchesReference(t *testing.T) {
 	builder := tensor.NewBuilder()
 	state := floatInput(builder, "state", 4, 1, 4, 2)

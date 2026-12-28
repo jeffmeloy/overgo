@@ -3,16 +3,19 @@ package modelintake
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"overgo/internal/artifact"
 	"overgo/internal/hfconvert"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -35,9 +38,10 @@ type adapterCatalog struct {
 }
 
 type adapterBase struct {
-	Config string   `json:"config"`
-	Shards string   `json:"shards"`
-	GGUF   []string `json:"gguf,omitempty"`
+	SplitRecipe string   `json:"split_recipe,omitempty"`
+	Config      string   `json:"config"`
+	Shards      string   `json:"shards"`
+	GGUF        []string `json:"gguf,omitempty"`
 }
 
 type adapterRelease struct {
@@ -54,10 +58,63 @@ type adapterRequest struct {
 }
 
 type adapterCandidate struct {
+	edit       *modelapi.StateEdit
 	directory  string
 	pin        adapterRelease
 	batch      artifact.Batch
 	definition recipe.Definition
+}
+
+func (a adapterCandidate) readConfig(config any) error {
+	raw, err := artifact.ReadContentFile(filepath.Join(a.directory, "config.json"))
+	if err != nil {
+		return err
+	}
+	if artifact.SHA256Hex(raw) != a.pin.Files["config.json"] {
+		return artifact.ErrContentMismatch
+	}
+	// Digest-bound release configs also carry backend-specific metadata.
+	return json.Unmarshal(raw, config)
+}
+
+func (a adapterCandidate) readWeights(name string) (safetensors.F32Catalog, error) {
+	src, err := safetensors.OpenFile(filepath.Join(a.directory, name))
+	if err != nil {
+		return safetensors.F32Catalog{}, err
+	}
+	defer src.Close()
+	id, err := artifact.ParseID("file:sha256:" + a.pin.Files[name])
+	if err != nil {
+		return safetensors.F32Catalog{}, err
+	}
+	ok, err := (*safetensors.FileCheck)(nil).Matches(src, id.Digest())
+	if err != nil || !ok {
+		return safetensors.F32Catalog{}, errors.Join(artifact.ErrContentMismatch, err)
+	}
+	return src.MaterializeF32(safetensors.F32Selection{RetainShapes: true})
+}
+
+func (a adapterCandidate) openEdit(target artifact.ID, axes *recurrentAxes) (*modelapi.StateEdit, error) {
+	var c struct {
+		modelapi.StateEditConfig
+		Schema                                  int
+		Base, Revision, Filename, SHA256, DType string
+		Axes                                    []string
+	}
+	if err := a.readConfig(&c); err != nil {
+		return nil, err
+	}
+	base, revision, _ := strings.Cut(a.pin.Target, "@")
+	if c.Schema != 1 || c.Base != base || c.Revision != revision || c.Filename != "lptune.safetensors" ||
+		c.SHA256 != a.pin.Files[c.Filename] || c.DType != "F32" || !slices.Equal(axes.Layers, c.Layers) ||
+		!slices.Equal(c.Axes, []string{"layer", "v_head_grouped", "key", "value"}) {
+		return nil, errors.New("state edit metadata disagrees with the pinned release or target")
+	}
+	data, err := a.readWeights(c.Filename)
+	if err != nil {
+		return nil, err
+	}
+	return modelapi.PrepareStateEdit(target, c.StateEditConfig, axes.KeyStride, axes.GroupedHead, data.Values["B"], data.Values["G"])
 }
 
 // A model opts in with <model path>.adapters.json, an array of release
@@ -105,7 +162,7 @@ func prepareAdapters(ctx context.Context, target Candidate, pins []byte) ([]adap
 		}
 		if _, ok := checked[pin.Target]; !ok {
 			base := catalog.Bases[pin.Target]
-			if err := base.verify(ctx, target); err != nil {
+			if err := base.verify(ctx, target, pin.Target); err != nil {
 				return nil, fmt.Errorf("model intake: adapter target %s: %w", pin.Target, err)
 			}
 			checked[pin.Target] = base
@@ -119,7 +176,7 @@ func prepareAdapters(ctx context.Context, target Candidate, pins []byte) ([]adap
 				return nil, err
 			}
 			base := catalog.Bases[pin.Source]
-			if err := base.verify(ctx, source); err != nil {
+			if err := base.verify(ctx, source, pin.Source); err != nil {
 				return nil, fmt.Errorf("model intake: adapter source %s: %w", pin.Source, err)
 			}
 			profile.SourceDigest = &base
@@ -136,8 +193,29 @@ func prepareAdapters(ctx context.Context, target Candidate, pins []byte) ([]adap
 // The GGUF view of a directory has a different digest from the original
 // shards. Verify the files that feed that view, and bind the recipe to the
 // served manifest. A converted file needs its own explicit release digest.
-func (pin *adapterBase) verify(ctx context.Context, candidate Candidate) error {
+func (pin *adapterBase) verify(ctx context.Context, candidate Candidate, target string) error {
 	inv := candidate.Inventory
+	if len(inv.Claims) > 1 && pin.SplitRecipe != "" {
+		expected, err := model.PinnedWeightDigests(pin.SplitRecipe, target)
+		if err != nil {
+			return err
+		}
+		if len(inv.Claims) != len(expected) || len(inv.Manifest.Components) != len(expected) {
+			return artifact.ErrContentMismatch
+		}
+		for i, claim := range inv.Claims {
+			id, _, err := modelartifact.ReadIdentity(ctx, claim.Path, artifact.KindTensorSet)
+			if err != nil {
+				return err
+			}
+			current, _, ok := inv.Claim(claim.Path)
+			if !ok || id != current || id != inv.Manifest.Components[i].Artifact || id.DigestHex() != expected[i] {
+				return fmt.Errorf("GGUF shard %d: %w", i, artifact.ErrContentMismatch)
+			}
+		}
+		*pin = adapterBase{SplitRecipe: pin.SplitRecipe, GGUF: expected}
+		return inv.Manifest.Validate()
+	}
 	if len(inv.Claims) != 1 || len(inv.Manifest.Components) != 1 {
 		return errors.New("no pinned single model or directory")
 	}
@@ -190,6 +268,7 @@ func (pin *adapterBase) verify(ctx context.Context, candidate Candidate) error {
 			}
 		}
 		pin.GGUF = nil
+		pin.SplitRecipe = ""
 	} else {
 		id, _, err := modelartifact.ReadIdentity(ctx, path, artifact.KindTensorSet)
 		if err != nil {
@@ -320,5 +399,12 @@ func (profile adapterProfile) prepare(ctx context.Context, directory string, tar
 	}
 	batch.Contents = append(batch.Contents, content)
 	definition, err := modelrecipe.AdapterDefinition(target.Inventory.Manifest.ID, source.Inventory.Manifest.ID, inv.Manifest.ID, content.Descriptor.ID)
-	return adapterCandidate{batch: batch, definition: definition, directory: directory, pin: pin}, err
+	if err != nil {
+		return adapterCandidate{}, err
+	}
+	candidate := adapterCandidate{batch: batch, definition: definition, directory: directory, pin: pin}
+	if tune {
+		candidate.edit, err = candidate.openEdit(target.Inventory.Manifest.ID, profile.TargetAxes)
+	}
+	return candidate, err
 }

@@ -235,6 +235,7 @@ func TestRequestControlIsolation(t *testing.T) {
 
 func TestRequestStateEntersTheCacheSignature(t *testing.T) {
 	t.Parallel()
+	t.Run("state-edit", checkRecurrentEdit)
 	path := testutil.HermeticLlamaGGUF(t, 16)
 	r := testcheck.Must(openFixtureRunnerWithResidency(t, path, OpenOptions{PromptCacheEntries: 2}, recipe.ResidencyHostReference))(t)
 	t.Cleanup(func() { testcheck.NoError(t, r.Close()) })
@@ -304,4 +305,87 @@ func TestRequestStateEntersTheCacheSignature(t *testing.T) {
 			t.Fatalf("invalid scales changed state: %v", err)
 		}
 	})
+}
+
+func checkRecurrentEdit(t *testing.T) {
+	r := testcheck.Must(openFixtureRunnerWithResidency(t, writeHermeticQwen35GGUF(t), OpenOptions{PromptCacheEntries: 4}, recipe.ResidencyHostReference))(t)
+	t.Cleanup(func() { testcheck.NoError(t, r.Close()) })
+	const width, heads = 4, 2
+	c := modelapi.StateEditConfig{Operator: "latentport.lptune.v1", Schedule: "once_before_consuming_first_generated_token", Scale: 0.25, Epsilon: 1e-12, Layers: []uint32{0, 1, 2}}
+	bias, gain := make([]float32, 3*heads*width*width), make([]float32, 3*heads*width)
+	for i := range bias {
+		bias[i] = float32(i%13-6) / 8
+	}
+	prepare := func(strength float32) *modelapi.StateEdit {
+		c.Strength = strength
+		return testcheck.Must(modelapi.PrepareStateEdit(r.ModelID(), c, width, []uint32{1, 0}, bias, gain))(t)
+	}
+	ids := []tokenizer.TokenID{1, 4}
+	run := func(edit *modelapi.StateEdit, hit bool) (string, []modelapi.TokenEvent) {
+		t.Helper()
+		var metric modelapi.PromptEvaluation
+		var events []modelapi.TokenEvent
+		_, _, err := r.Generate(t.Context(), "", modelapi.GenerateOptions{StateEdit: edit, PromptTokenIDs: ids, CachePrompt: true, MaxNewTokens: 3, ContinueAfterEOG: true, PlainDecode: true,
+			OnPromptEvaluated: func(m modelapi.PromptEvaluation) { metric = m },
+			OnToken: func(e modelapi.TokenEvent) error {
+				e.Logits = slices.Clone(e.Logits)
+				events = append(events, e)
+				return nil
+			}})
+		testcheck.NoError(t, err)
+		if len(events) != 3 || len(events[0].Logits) == 0 || (metric.Cached > 0) != hit {
+			t.Fatalf("events=%d, expected hit=%v, prompt=%+v", len(events), hit, metric)
+		}
+		return metric.RequestState, events
+	}
+	stock, plain := run(nil, false)
+	zero, unchanged := run(prepare(0), true)
+	if stock != zero || !reflect.DeepEqual(plain, unchanged) {
+		t.Fatal("zero edit changed plain generation")
+	}
+	edit := prepare(1)
+	key, got := run(edit, false)
+	other, _ := run(prepare(2), false)
+	bias[0]++
+	changed, _ := run(prepare(1), false)
+	again, repeated := run(edit, true)
+	bias[0]--
+	if key == stock || key == other || key == changed || key != again || !reflect.DeepEqual(got, repeated) || !reflect.DeepEqual(plain[0], got[0]) || slices.Equal(plain[1].Logits, got[1].Logits) {
+		t.Fatal("edit changed the prompt, missed its boundary or contaminated reuse")
+	}
+	// Hand-edit the host cache once, then take two plain steps. No gain
+	// here, so the only arithmetic is the scaled bias in runtime order.
+	_, cache, err := r.ForwardCached(t.Context(), ids, nil)
+	testcheck.NoError(t, err)
+	for layer := range c.Layers {
+		state := cache.Layers[layer].Value.Data
+		for i := range state {
+			head, key, value := i/(width*width), i%width, (i/width)%width
+			state[i] += c.Scale * bias[((layer*heads+1-head)*width+key)*width+value]
+		}
+	}
+	for i := 1; i < len(got); i++ {
+		hidden, next, err := r.ForwardCached(t.Context(), []tokenizer.TokenID{got[i-1].ID}, cache)
+		testcheck.NoError(t, err)
+		cache = next
+		logits := testcheck.Must(heldForTest(r).logits(t.Context(), r.outputTensor(), hidden.LastRowView().Data))(t)
+		if !slices.Equal(logits, got[i].Logits) {
+			t.Fatalf("step %d differs from one manual edit", i)
+		}
+	}
+	c.Strength = 0
+	c.Layers[1] = 0
+	if _, err := modelapi.PrepareStateEdit(r.ModelID(), c, width, []uint32{1, 0}, bias, gain); err == nil {
+		t.Fatal("accepted duplicate edit layers at zero strength")
+	}
+	c.Layers[1] = 1
+	gain[0] = float32(math.NaN())
+	if _, err := modelapi.PrepareStateEdit(r.ModelID(), c, width, []uint32{1, 0}, bias, gain); err == nil {
+		t.Fatal("accepted a non-finite edit")
+	}
+	gain[0] = 0
+	c.Schedule = "each_token"
+	if _, err := modelapi.PrepareStateEdit(r.ModelID(), c, width, []uint32{1, 0}, bias, gain); err == nil {
+		t.Fatal("accepted a repeated edit")
+	}
 }

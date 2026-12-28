@@ -46,7 +46,7 @@ func (r heldRunner) executionPlan() *model.ModelPlan {
 
 func (r heldRunner) currentAdapterSignature() [32]byte {
 	if r.loops == nil {
-		return r.Runner.currentAdapterSignature()
+		return r.edit.Signature(r.Runner.currentAdapterSignature())
 	}
 	return r.scheduleSignature(r.loops.count, r.loops.cache)
 }

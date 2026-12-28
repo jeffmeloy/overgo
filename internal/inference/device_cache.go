@@ -1157,7 +1157,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	// A kept session replays a step's token rows and positions, or the row its one token brings, not a projected prompt's
 	// media inputs.
 	ownRow := len(appends) == 1 && appends[0].ownRow() != nil
-	capacity, source, parameterized := appendPlan.CapacityTokens, appendPlan.SourceCapacityTokens, appendPlan.replay && (appends[0].Projected == nil || ownRow) && !plan.streams
+	capacity, source, parameterized := appendPlan.CapacityTokens, appendPlan.SourceCapacityTokens, appendPlan.replay && (appends[0].Projected == nil || ownRow) && !plan.streams && !r.editing
 	tokenCount := uint32(1)
 	var identity decodeSessionIdentity
 	if parameterized {
@@ -2261,7 +2261,7 @@ func (r heldRunner) deviceBatchLayerCacheInputs(
 			states:  states,
 		}
 	}
-	return bindLayerGraphCacheInputs(schema, source, inputDevice, inputZero), nil
+	return r.editedInputs(builder, layerIndex, bindLayerGraphCacheInputs(schema, source, inputDevice, inputZero)), nil
 }
 
 // rebuildDeviceCachePages cuts the cache's keys and values, stored as stored, into the session's pages.

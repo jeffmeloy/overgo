@@ -80,6 +80,22 @@ func (r *Runner) generate(
 	if options.Control != nil && !r.SupportsControlVectors() {
 		return nil, "", errors.New("inference: this runner cannot bind a request control")
 	}
+	if options.StateEdit != nil {
+		if r.spec.Loop != nil || selection != nil || options.SpeculativeDecode ||
+			r.forwardProgram().Session == model.ForwardSessionEncoderDecoder {
+			return nil, "", errors.New("inference: a recurrent state edit requires plain decoding")
+		}
+		var layers []uint32
+		for layer := range r.spec.BlockCount {
+			if r.spec.IsRecurrentLayer(layer) {
+				layers = append(layers, layer)
+			}
+		}
+		if !options.StateEdit.Fits(r.ModelID(), r.spec.SSMStateSize, r.spec.SSMTimeStepRank, layers) {
+			return nil, "", errors.New("inference: recurrent edit does not fit this model")
+		}
+		options.PlainDecode = true
+	}
 	if r.forwardProgram().Operation == model.ForwardOperationEncoder {
 		return nil, "", errors.New("inference: encoder-only models do not generate tokens")
 	}
@@ -132,6 +148,10 @@ func (r heldRunner) generateHeld(
 	if r.card.strataRound && !r.strataTestOvergo {
 		options.StrataRound = true
 	}
+	if options.StateEdit != nil && (options.StrataRound || r.windowsPlainDecode()) {
+		return nil, "", errors.New("inference: a recurrent state edit requires plain decoding")
+	}
+	r.edit = options.StateEdit
 	// A request that decodes through Strata's round reads its prompt into a sequence sized as Strata's session is.
 	r.qsaStreamed = options.StrataRound && r.strataRoundModel()
 	defer func() { r.qsaStreamed = false }()
@@ -397,8 +417,9 @@ func (r heldRunner) generateHeld(
 				return nil, "", storeErr
 			}
 		}
-		// A decoded continuation of media must never enter the text pool.
-		if options.ProjectedInputs != nil {
+		// An edited continuation cannot be reused as an unedited prompt,
+		// even if the next request asks for the same edit.
+		if options.ProjectedInputs != nil || r.edit != nil {
 			options.CachePrompt = false
 		}
 		promptEvaluated = func() error {
@@ -563,7 +584,7 @@ func (r heldRunner) generateHeld(
 			default:
 				var next []*deviceKVCache
 				appended := deviceBatchAppend{Tokens: step, Past: deviceCache}
-				if next, err = r.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{appended}, plan); err == nil {
+				if next, err = r.consuming(generatedIndex).forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{appended}, plan); err == nil {
 					nextDeviceCache = next[0]
 				}
 			}

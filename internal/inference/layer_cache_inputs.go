@@ -55,7 +55,21 @@ func bindLayerGraphCacheInputs[T any](
 	return result
 }
 
-func (r *Runner) hostLayerCacheInputs(
+// Index zero samples from the prompt. Only the next forward consumes that
+// first generated token. Both host and card build its cache read here.
+func (r heldRunner) consuming(index int) heldRunner {
+	r.editing = r.edit != nil && index == 1
+	return r
+}
+
+func (r heldRunner) editedInputs(b *tensor.Builder, layer int, inputs layerGraphCacheInputs) layerGraphCacheInputs {
+	if r.editing {
+		inputs.value = r.edit.Apply(b, layer, inputs.value)
+	}
+	return inputs
+}
+
+func (r heldRunner) hostLayerCacheInputs(
 	builder *tensor.Builder,
 	layer int,
 	past *LayerCache,
@@ -80,5 +94,5 @@ func (r *Runner) hostLayerCacheInputs(
 			primary: model.NewCachePair(past.Key, past.Value), states: past.States,
 		}
 	}
-	return bindLayerGraphCacheInputs(schema, source, input, zero), nil
+	return r.editedInputs(builder, layer, bindLayerGraphCacheInputs(schema, source, input, zero)), nil
 }

@@ -62,6 +62,7 @@ const (
 	// childOfAnotherBuild ends well and hands back no steps, as a training
 	// command built before it handed its steps back does.
 	childOfAnotherBuild = "another build"
+	childStepsOnly      = "steps without trace"
 	// childLeavesNoCheckpoint hands back steps, none of them, and ends well
 	// with nothing published. rewardStepsVariable is the variable a starter
 	// names the file for the steps by, spelled out here because a starter and
@@ -86,8 +87,12 @@ func TestMain(m *testing.M) {
 		os.Exit(childFailureStatus)
 	case childOfAnotherBuild:
 		os.Exit(0)
-	case childLeavesNoCheckpoint:
-		if err := os.WriteFile(os.Getenv(rewardStepsVariable), []byte("[]"), clioptions.PrivateFileMode); err != nil {
+	case childStepsOnly, childLeavesNoCheckpoint:
+		handoff := `{"Steps":[],"Trace":{}}`
+		if os.Getenv(commandChildEnvironment) == childStepsOnly {
+			handoff = "[]"
+		}
+		if err := os.WriteFile(os.Getenv(rewardStepsVariable), []byte(handoff), clioptions.PrivateFileMode); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

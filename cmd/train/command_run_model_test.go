@@ -118,6 +118,11 @@ func TestTrainingCommandRunsAWorkbenchRewardRun(t *testing.T) {
 		t.Fatalf("a child that ended well and handed back no steps = %v; want it named a training command of another build", err)
 	}
 
+	t.Setenv(commandChildEnvironment, childStepsOnly)
+	if _, err := trainingworkflow.ExecuteInCommand(ctx, os.Args[0], fixture.storePath, fixture.request("old-handoff")); err == nil || !strings.Contains(err.Error(), "training command of another build") {
+		t.Fatalf("a child that returned the old steps array without its reward trace = %v", err)
+	}
+
 	t.Setenv(commandChildEnvironment, childLeavesNoCheckpoint)
 	if _, err := trainingworkflow.ExecuteInCommand(ctx, os.Args[0], fixture.storePath, fixture.request("unpublished-output")); !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), "another build") {
 		t.Fatalf("a child that handed back steps and published no checkpoint = %v; want the checkpoint that is not there", err)

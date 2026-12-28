@@ -44,3 +44,17 @@ func newGateFinalization(preparation gateLifecycle, codeCommit string, result ar
 		Preparation: &preparationID, CodeCommit: codeCommit, Result: &resultID, Outcome: outcome,
 	})
 }
+
+func (l gateLifecycle) Content() (artifact.Content, error) {
+	return gateLifecycleCodec().Content(l)
+}
+
+func (l gateLifecycle) Lineage() []artifact.Lineage {
+	if l.State == gatePrepared {
+		return []artifact.Lineage{{Child: l.ID, Parent: l.Environment, Relation: artifact.RelationDependsOn}}
+	}
+	return []artifact.Lineage{
+		{Child: l.ID, Parent: *l.Preparation, Relation: artifact.RelationDerivedFrom},
+		{Child: l.ID, Parent: *l.Result, Relation: artifact.RelationDependsOn},
+	}
+}

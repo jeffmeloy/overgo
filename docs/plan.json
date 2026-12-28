@@ -1033,21 +1033,6 @@
       "title": "Retire proven dead loop paths/unwritten schemas and fold single-owner packages only where replay proves net gain.",
       "steps": [
         {
-          "id": "unwritten",
-          "title": "Remove unused write paths and shrink the five unwritten schema exceptions after a reader and history audit.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestEveryProcessRecordSchemaHasAProductionWriter$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/trainingworkflow",
-            "internal/runrecord",
-            "internal/overgodb",
-            "cmd/seam-align",
-            "cmd/overgodb",
-            "cmd/loop"
-          ],
-          "rationale": "Audit improvement_loop.go, seam-align -drive, AdmissionBinding and each shrink-only exception against production reach, CLI contracts and stored records. Delete only proven unused paths with their tests. Keep historical decoding and budgeted partitions. Verify old data and active routes still round-trip. Report remaining cases with readers and costs. No blanket removal of schemas or training routes."
-        },
-        {
           "id": "build-width",
           "title": "Reduce server and export rebuild width only where replay demonstrates a net gain.",
           "verify": "go test -count=1 ./internal/landing -run '^TestBuildWidthReplayPreservesCoverage$'",

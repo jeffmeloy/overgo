@@ -15,6 +15,10 @@ import (
 )
 
 const (
+	// MaximumAttemptPopulation bounds one deterministic in-memory population
+	// of attempt records or per-attempt evidence reads.
+	MaximumAttemptPopulation = 4096
+
 	// resourceFitnessComparisonMediaType identifies an immutable multi-lane
 	// resource comparison.
 	resourceFitnessComparisonMediaType = "application/vnd.overgo.resource-fitness-comparison+json"

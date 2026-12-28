@@ -55,20 +55,6 @@ type gateLifecycle struct {
 	ID          artifact.ID        `json:"-"`
 }
 
-func (l gateLifecycle) Content() (artifact.Content, error) {
-	return gateLifecycleCodec().Content(l)
-}
-
-func (l gateLifecycle) Lineage() []artifact.Lineage {
-	if l.State == gatePrepared {
-		return []artifact.Lineage{{Child: l.ID, Parent: l.Environment, Relation: artifact.RelationDependsOn}}
-	}
-	return []artifact.Lineage{
-		{Child: l.ID, Parent: *l.Preparation, Relation: artifact.RelationDerivedFrom},
-		{Child: l.ID, Parent: *l.Result, Relation: artifact.RelationDependsOn},
-	}
-}
-
 func canonicalizeGateLifecycle(lifecycle *gateLifecycle) error {
 	if lifecycle == nil || lifecycle.Version != artifact.InitialDocumentVersion ||
 		!validLowerHexDigest(lifecycle.TreeKey, sha256.Size) ||

@@ -1,5 +1,4 @@
 prototype internal/speechactivity/profile.go overgo/speech-activity-profile/v1
 shadowed internal/evaluation/replay.go overgo/evaluation-replay/v1
-shadowed internal/runrecord/attempt.go overgo/gate-attempt/v1
 shadowed internal/runrecord/lifecycle.go overgo/gate-lifecycle/v1
 shadowed internal/runrecord/stage_receipt.go overgo/stage-receipt/v1

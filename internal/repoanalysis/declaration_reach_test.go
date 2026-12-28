@@ -741,7 +741,7 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 		}
 	}
 
-	snapshot, outside := checkoutSource(t)
+	_, outside := checkoutSource(t)
 	found, universe, err := unreachedDeclarations(t.Context(), checkoutRoot, outside)
 	testcheck.NoError(t, err)
 	if universe == 0 || len(outside) == 0 {
@@ -758,30 +758,7 @@ func TestEveryProcessDeclarationIsReachedByACommand(t *testing.T) {
 	for _, key := range slices.Compact(keys) {
 		t.Errorf("no command reaches %s, so wire it to a command, move it beside its tests or delete it", key)
 	}
-	t.Run("record schema writers", func(t *testing.T) {
-		found, named, records, err := unwrittenRecordSchemas(snapshot, outside)
-		testcheck.NoError(t, err)
-		if records == 0 || records == len(found) {
-			t.Fatalf("the reading found %d record schemas and a writer for %d, want some of each", records, records-len(found))
-		}
-		kept, classOf, err := sortedEntries(keptList(t, schemaList))
-		if err != nil {
-			t.Fatalf("%s: %v", schemaList, err)
-		}
-		missing, stale := listDrift(found, kept)
-		t.Logf("%sunwritten_schemas=%d", testevidence.ShapeCountPrefix, len(found))
-		t.Logf("schemas=%d records=%d unwritten=%d", named, records, len(found))
-		for _, key := range missing {
-			t.Errorf("no command reaches a writer of %s, so reach its writer from a command or delete its type, validator and codec, because %s only shrinks", key, schemaList)
-		}
-		for _, key := range stale {
-			t.Errorf("%s lists %s, which a command writes or production code no longer binds, so delete its line and take it out of its group in %s", schemaList, key, sortRecord)
-		}
-		_, differs := heldEntries(recordGroups(t), func(group sortGroup) []string { return group.schemas }, kept, classOf)
-		for _, differ := range differs {
-			t.Errorf("%s: %s", sortRecord, differ)
-		}
-	})
+
 }
 
 // surfaceDirectories returns the package directories of the inference surface, as inferencesurface.Packages lists them.

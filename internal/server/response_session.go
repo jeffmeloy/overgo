@@ -38,6 +38,7 @@ type turnSession struct {
 // turnRecord: what an interaction stores beside its messages: the token
 // context of a turn that can be continued, and the stopped turn it continues.
 type turnRecord struct {
+	tools     []artifact.ID
 	context   *runrecord.InteractionContext
 	continues artifact.ID
 }

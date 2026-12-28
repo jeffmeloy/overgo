@@ -206,9 +206,10 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 		&samplingParams,
 		toolSelection.active,
 		toolSelection.required,
-		false,
+		normalizedPrompt.Thinking != nil && *normalizedPrompt.Thinking,
 		!toolSelection.named &&
 			(body.ParallelTools == nil || *body.ParallelTools),
+		normalizedPrompt,
 	) {
 		return
 	}
@@ -321,6 +322,7 @@ func (h *Handler) runResponseTurn(
 		} else {
 			message, err = parser(result.pump.text(), tools)
 		}
+		message, err = result.parsed(plan.maxTokens, message, err)
 		if err != nil {
 			writeGenerationError(response, err)
 			return
@@ -645,6 +647,7 @@ func (h *Handler) streamResponses(
 	var parsedMessage modelapi.ChatMessage
 	if channel != nil || len(tools) != 0 || reasoningSummary {
 		parsedMessage, err = toolStream.parse(parser, tools)
+		parsedMessage, err = result.parsed(plan.maxTokens, parsedMessage, err)
 		if err != nil {
 			fail(err)
 			return
@@ -711,6 +714,20 @@ func (h *Handler) streamResponses(
 		completionStatus,
 		nil,
 	)
+	// Close every item already started on the wire. An incomplete
+	// batch cannot authorize a call or enter the stored tool history.
+	if completionStatus == "incomplete" && !reasoningSummary {
+		for i, name := range toolStream.names {
+			if !toolStream.streamed(i) {
+				continue
+			}
+			callItems = append(callItems, responseOutputItem{
+				ID: fmt.Sprintf("fc_%s_%d", idSuffix, i), CallID: responseCallIdentity(idSuffix)(i),
+				Type: "function_call", Name: name, Status: completionStatus,
+				Arguments: toolStream.argumentText(i),
+			})
+		}
+	}
 	for _, item := range callItems {
 		outputIndex := len(outputItems)
 		callIndex := outputIndex

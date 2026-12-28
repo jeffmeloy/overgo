@@ -56,6 +56,9 @@ type Session struct {
 
 // Coordinator admits and records agent tool steps.
 type Coordinator struct {
+	// OpenTurn loads the named conversation under the turn lock. Standalone
+	// coordinators that only run steps have no chat transcript.
+	OpenTurn func(context.Context, string) (TurnHistory, error)
 	store    artifact.Repository
 	executor *agenttool.Executor
 	identity Identity
@@ -90,7 +93,7 @@ func (c *Coordinator) Propose(
 	name string,
 	arguments json.RawMessage,
 ) (json.RawMessage, error) {
-	return c.propose(ctx, session, name, arguments, artifact.ID{}, nil)
+	return c.propose(ctx, session, name, arguments, artifact.ID{}, nil, nil)
 }
 
 // ProposeWithManuals admits a step only when the active agent binds the exact manual.
@@ -106,7 +109,7 @@ func (c *Coordinator) ProposeWithManuals(
 	if len(manuals) == 0 {
 		return nil, errors.New("agent loop: active agent has no tool authority")
 	}
-	return c.propose(ctx, session, name, arguments, ceiling, manuals)
+	return c.propose(ctx, session, name, arguments, ceiling, manuals, nil)
 }
 
 // authorize holds a step to the active agent under the session's lock. A tool outside its manuals is refused before anything
@@ -129,6 +132,7 @@ func (c *Coordinator) propose(
 	arguments json.RawMessage,
 	ceiling artifact.ID,
 	manuals []artifact.ID,
+	steps *[]artifact.ID,
 ) (json.RawMessage, error) {
 	if ctx == nil || session == nil || session.ID == "" {
 		return nil, errors.New("agent loop: nil context or session")
@@ -210,6 +214,9 @@ func (c *Coordinator) propose(
 	interaction, err := c.recordStep(settled, session, manual, arguments, result, receipt, stimulus.ID)
 	if err != nil {
 		return nil, fmt.Errorf("agent loop: step executed but did not persist: %w", err)
+	}
+	if steps != nil {
+		*steps = append(*steps, interaction)
 	}
 	session.Steps++
 	if manual.Effect == agenttool.EffectInspection {

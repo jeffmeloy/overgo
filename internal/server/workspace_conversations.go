@@ -526,10 +526,10 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 		stream := newSSEEmitter(request.Context(), response, flusher)
 		final := responsesProgress{ID: responseID, Object: "response", Status: status, IncompleteDetails: responseLimitDetails(interaction.TerminalReason)}
 		stream.named("response.created", responsesStreamEvent{Type: "response.created", Response: final})
-		// Only this turn's assistant text is output; an interrupted initial
-		// record holds the user's prompt and must never replay it as an answer.
-		for _, message := range transcript.Messages {
-			if message.Role == string(modelapi.ChatRoleAssistant) {
+		// Match the live stream. Prior replies and intermediate calls
+		// belong to the prompt, and a stopped turn can end in a user message.
+		if n := len(transcript.Messages); n > 0 {
+			if message := transcript.Messages[n-1]; message.Role == string(modelapi.ChatRoleAssistant) {
 				stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: message.Content})
 			}
 		}

@@ -15,11 +15,19 @@ import (
 // GenerateTurn returns the parsed assistant message for one model invocation.
 type GenerateTurn func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error)
 
+// TurnHistory separates trusted server history from the client message.
+// A stored turn runs under its own cancellation and closes before unlock.
+type TurnHistory struct {
+	Previous  []modelapi.ChatMessage
+	Execution context.Context
+	Finish    func([]modelapi.ChatMessage, []artifact.ID, modelapi.ChatMessage, error) error
+}
+
 // Turn checks the active definition's exact manuals even for a plain chat
 // model. Only tools offered to the generator can be called.
 // A sessionless chat has no tool history or mutation gate and gets no tools.
 // An undecided write returns to the operator without running or granting it.
-func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, history []modelapi.ChatMessage, supportsTools bool, generate GenerateTurn) (modelapi.ChatMessage, error) {
+func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, history []modelapi.ChatMessage, supportsTools bool, generate GenerateTurn) (result modelapi.ChatMessage, turnErr error) {
 	var none modelapi.ChatMessage
 	if ctx == nil || generate == nil || len(history) == 0 || history[len(history)-1].Role != modelapi.ChatRoleUser {
 		return none, errors.New("agent loop: missing user turn or generator")
@@ -42,7 +50,9 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 	if err != nil || !found {
 		return none, errors.Join(errors.New("agent loop: missing prompt"), err)
 	}
-	messages := append([]modelapi.ChatMessage{{Role: modelapi.ChatRoleSystem, Content: string(prompt.Data)}}, history...)
+	var stored TurnHistory
+	var steps []artifact.ID
+	remaining := 0
 	var tools []modelapi.ChatTool
 	bound := map[string]agenttool.Manual{}
 	if session != nil {
@@ -50,6 +60,11 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 			return none, errors.New("agent loop: another chat turn is in progress")
 		}
 		defer session.turn.Unlock()
+		// Failed calls do not advance Steps. Charge each proposed call
+		// against this turn, allowing a final answer after the last.
+		session.mu.Lock()
+		remaining = c.maxSteps - session.Steps
+		session.mu.Unlock()
 		for _, id := range def.ToolManuals {
 			manual, err := agenttool.RequireManual(ctx, c.store, id)
 			if err != nil {
@@ -69,6 +84,29 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 			bound[manual.Name] = manual
 			tools = append(tools, tool)
 		}
+		if c.OpenTurn != nil {
+			stored, err = c.OpenTurn(ctx, session.ID)
+			if err != nil {
+				return none, err
+			}
+			// The page resends a text-only projection of earlier turns.
+			// Only the final user message extends the recorded branch.
+			if stored.Previous != nil {
+				history = history[len(history)-1:]
+			}
+		}
+	}
+	messages := append([]modelapi.ChatMessage{{Role: modelapi.ChatRoleSystem, Content: string(prompt.Data)}}, stored.Previous...)
+	start := len(messages)
+	messages = append(messages, history...)
+	if stored.Finish != nil {
+		ctx = stored.Execution
+		defer func() {
+			if err := stored.Finish(messages[start:], steps, result, turnErr); err != nil {
+				result = none
+				turnErr = errors.Join(turnErr, err)
+			}
+		}()
 	}
 	check := func() error {
 		if err := ctx.Err(); err != nil {
@@ -97,6 +135,11 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 		if len(answer.ToolCalls) == 0 {
 			return answer, nil
 		}
+		if session != nil && len(answer.ToolCalls) > remaining {
+			return none, fmt.Errorf("agent loop: session %q reached its step bound", session.ID)
+		}
+		remaining -= len(answer.ToolCalls)
+		var refused string
 		// Validate the complete batch before admitting even its first call.
 		seen := make(map[string]bool, len(answer.ToolCalls))
 		for _, call := range answer.ToolCalls {
@@ -108,8 +151,11 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 				return none, fmt.Errorf("agent loop: unbound or ambiguous tool call %q", call.Function.Name)
 			}
 			seen[call.ID] = true
+			if refused != "" {
+				continue
+			}
 			if _, err := agenttool.CanonicalArguments(m, json.RawMessage(call.Function.Arguments)); err != nil {
-				return none, err
+				refused = fmt.Sprintf("batch refused at %s: %v", call.ID, err)
 			}
 		}
 		messages = append(messages, answer)
@@ -119,15 +165,31 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 					return none, err
 				}
 			}
-			result, err := c.ProposeWithManuals(ctx, session, call.Function.Name, json.RawMessage(call.Function.Arguments), def.ID, def.ToolManuals)
+			reply := modelapi.ChatMessage{Role: modelapi.ChatRoleTool, ToolCallID: call.ID}
+			if refused != "" {
+				reply.Content, reply.ToolResultError = refused, true
+				messages = append(messages, reply)
+				continue
+			}
+			result, err := c.propose(ctx, session, call.Function.Name, json.RawMessage(call.Function.Arguments), def.ID, def.ToolManuals, &steps)
 			if errors.Is(err, errUndecided) {
 				answer.ToolCalls = []modelapi.ChatToolCall{call}
 				return answer, nil
 			}
 			if err != nil {
-				return none, err
+				// A joined receipt failure must stop the turn even when
+				// one of its causes is an invocation error.
+				if _, ok := err.(*agenttool.InvocationError); !ok || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return none, err
+				}
+				if err := check(); err != nil {
+					return none, err
+				}
+				reply.Content, reply.ToolResultError = err.Error(), true
+			} else {
+				reply.Content = string(result)
 			}
-			messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleTool, ToolCallID: call.ID, Content: string(result)})
+			messages = append(messages, reply)
 		}
 	}
 }

@@ -111,7 +111,7 @@ func (h *Handler) publishResponseInteraction(
 	}
 	_, err := runrecord.PublishInteractionWithContext(ctx, h.repository, runrecord.Interaction{
 		Response: responseID, Recipe: description.Identity.Recipe, Model: description.Identity.Model,
-		Node: description.Interaction.Node, Parent: parent, TerminalReason: reason, Continues: record.continues,
+		Node: description.Interaction.Node, Parent: parent, TerminalReason: reason, Continues: record.continues, Tools: record.tools,
 	}, interactionMessages(messages), terminal, record.context)
 	if err != nil {
 		h.observationErrors.Add(counterStep)
@@ -142,8 +142,12 @@ func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string
 	if err != nil {
 		return nil, runrecord.Interaction{}, false, fmt.Errorf("server: response %q's messages: %w", responseID, err)
 	}
-	h.observeResponseID(responseID)
 	restored := responseMessages(messages)
+	if !h.observeResponseID(responseID) {
+		// Agent steps and turns have their own authority. Reading one
+		// must never grant its calls to a Responses client.
+		return restored, interaction, true, nil
+	}
 	// Durably replayed tool calls were model-produced when recorded;
 	// they re-enter the issued set so a resumed conversation executes.
 	for _, message := range restored {
@@ -181,17 +185,18 @@ func (h *Handler) seedResponseIdentifiers(ctx context.Context) error {
 // observeResponseID advances the identifier counter past a recorded response it could issue again. One not named
 // resp_ and a counter value (another writer's, such as an agent step) is no identifier the counter issues, so it
 // holds the counter at nothing.
-func (h *Handler) observeResponseID(responseID string) {
+func (h *Handler) observeResponseID(responseID string) bool {
 	suffix, found := strings.CutPrefix(responseID, "resp_")
 	if !found {
-		return
+		return false
 	}
 	value, err := strconv.ParseUint(suffix, identifierRadix, identifierBits)
 	if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
-		return
+		return false
 	}
 	for current := h.nextID.Load(); current < value && !h.nextID.CompareAndSwap(current, value); current = h.nextID.Load() {
 	}
+	return true
 }
 
 // responseTerminal projects the existing durable trace into Responses states.

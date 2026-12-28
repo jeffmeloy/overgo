@@ -46,6 +46,14 @@ func declaresHermes(template string) bool {
 	}
 }
 
+// IncompleteToolCall retains only the text before an unfinished batch.
+// The caller must know that generation hit its token limit to use it.
+type IncompleteToolCall struct{ Prefix ChatMessage }
+
+func (*IncompleteToolCall) Error() string {
+	return "inference: tool-call output has an unterminated block"
+}
+
 // ParseChatOutput separates generated output into reasoning, visible content and tool calls by the syntax the chat
 // template declares.
 func ParseChatOutput(
@@ -60,15 +68,23 @@ func ParseChatOutput(
 	if err != nil {
 		return ChatMessage{}, err
 	}
+	message, err := finishToolOutput(template, body, tools, reasoning, closed)
+	if len(message.ToolCalls) != 0 {
+		message.Content = strings.TrimSpace(message.Content)
+	}
+	return message, err
+}
+
+func finishToolOutput(template, body string, tools []ChatTool, reasoning string, closed bool) (ChatMessage, error) {
 	message, err := parseChatToolOutput(template, body, tools)
+	if cut, ok := err.(*IncompleteToolCall); ok {
+		cut.Prefix.ReasoningContent, cut.Prefix.ReasoningClosed = reasoning, closed
+	}
 	if err != nil {
 		return ChatMessage{}, err
 	}
 	message.ReasoningContent = reasoning
 	message.ReasoningClosed = closed
-	if len(message.ToolCalls) != 0 {
-		message.Content = strings.TrimSpace(message.Content)
-	}
 	return message, nil
 }
 
@@ -99,9 +115,8 @@ func parseChatToolOutput(template, body string, tools []ChatTool) (ChatMessage, 
 		}
 		end := strings.Index(remainder, toolCallClose)
 		if end < 0 {
-			return ChatMessage{}, errors.New(
-				"inference: tool-call output has an unterminated block",
-			)
+			message.ToolCalls = nil
+			return ChatMessage{}, &IncompleteToolCall{Prefix: message}
 		}
 		payload := strings.TrimSpace(remainder[len(toolCallOpen):end])
 		var call ChatToolCall

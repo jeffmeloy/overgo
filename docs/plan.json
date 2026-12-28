@@ -8,66 +8,6 @@
   },
   "items": [
     {
-      "id": "tool-turns",
-      "title": "A tool call that fails, is cut off or starts inside reasoning is handled by its cause.",
-      "steps": [
-        {
-          "id": "failure-to-model",
-          "title": "Return a failed tool call to the model with its cause, bounded by the session's steps left, and report a call cut at the output limit as that limit.",
-          "verify": "go test -count=1 ./internal/agentloop -run '^TestTurnReturnsAToolFailureToTheModel$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAToolCallCutAtTheOutputLimitSaysSo$'",
-          "files": [
-            "internal/agentloop",
-            "internal/server"
-          ],
-          "rationale": "Turn ends on any tool error (turn.go:127), so the model never reads the causes research.go words for it. Return a tool's own failure and refused arguments as an is_error tool result; agenttool/repair.go stays byte-equal: it is the repair worker's policy (:43). Still end on cancellation, authority change, store faults and an undecided write. A failed call takes no step (coordinator.go:207), so bound a turn's generations by the session's steps left (:138). A call cut at the output limit answers as that limit."
-        },
-        {
-          "id": "grammar-after-reasoning",
-          "title": "Hold the lazy tool grammar until the reasoning block ends, with the template's own markers, on Chat and Responses.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestToolTriggerWaitsForReasoningEnd$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestToolGrammarFollowsReasoningOnChatAndResponses$'",
-          "files": [
-            "internal/modelapi",
-            "internal/sampling",
-            "internal/inference",
-            "internal/server"
-          ],
-          "rationale": "The lazy trigger is the first \u003ctool_call\u003e anywhere (chat_tool_grammar.go:89, gbnf.go:1061): one inside an open reasoning block starts the grammar there and the parser returns the call as reasoning (chat_reasoning_stream.go:61). The required form writes \u003cthink\u003e (:83) where templates declare one of three marker pairs (chat_parse.go:137). Responses passes thinking false (protocol_responses.go:209) after rendering it on (:844). Match the trigger from the block's end; the test asserts the block is scanned once."
-        }
-      ]
-    },
-    {
-      "id": "agent-session",
-      "title": "The server holds an agent session's history and its running turn.",
-      "steps": [
-        {
-          "id": "history",
-          "title": "Rebuild an agent session's history from its recorded turns and steps, so each turn's prompt extends the last.",
-          "verify": "go test -count=1 ./internal/server -run '^TestAgentChatNextTurnExtendsTheLastPrompt$'",
-          "files": [
-            "internal/server",
-            "internal/agentloop"
-          ],
-          "rationale": "Across turns the page resends user and assistant text only (chat.js:1109) and the turn record keeps the user message and final answer (agent_session_recovery.go:70-81); a step record keeps one call under the server's own call id (coordinator.go:766-781), not the model's message. Store each generation's assistant message and rebuild a named session's history from turns and steps (:146-214). A client's tool message stays refused; a history over the served context answers context_length_exceeded.",
-          "depends_on": [
-            "tool-turns/failure-to-model"
-          ]
-        },
-        {
-          "id": "outlives-request",
-          "title": "Let an agent chat turn finish after its request's connection closes, under the stored-turn registry.",
-          "verify": "go test -count=1 ./internal/server -run '^TestAgentTurnOutlivesItsRequest$'",
-          "files": [
-            "internal/server",
-            "internal/agentloop"
-          ],
-          "rationale": "Stored Responses turns already run apart from their first connection, are cancelled by /interactions/cancel and replayed by /interactions/follow, also after a restart (workspace_conversations.go:328, :469, :500). An agent chat turn runs on its request's context (agent_control.go:134): a closed tab ends it between tool steps. Run it under the same registry. One turn per session stays (turn.go:49); an undecided write still returns to the operator (turn.go:123). No event log, no new route.",
-          "depends_on": [
-            "agent-session/history"
-          ]
-        }
-      ]
-    },
-    {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [

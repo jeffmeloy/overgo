@@ -22,6 +22,7 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
 
@@ -289,10 +290,17 @@ func TestTheAgentThreadAnswersWhileATurnCommits(t *testing.T) {
 func BenchmarkTheAgentThreadPage(b *testing.B) {
 	h := newTestHandlerForRepository(b, overgodbtest.Open(b, b.TempDir()), responseRecipeGenerator(b, &fakeGenerator{}))
 	sessionID := agentSessionID("research-agent", "s1")
+	var parent artifact.ID
 	for turn := range h.config.MaxStoredResponses {
 		said := "turn " + strconv.Itoa(turn)
-		testcheck.NoError(b, h.recordAgentTurn(b.Context(), sessionID,
-			modelapi.ChatMessage{Role: modelapi.ChatRoleUser, Content: said}, modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "answer to " + said}))
+		id := sessionID + "-turn-" + strconv.Itoa(turn+1)
+		messages := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: said}, {Role: modelapi.ChatRoleAssistant, Content: "answer to " + said}}
+		testcheck.NoError(b, h.publishResponseInteraction(b.Context(), id, parent, messages, runrecord.OutcomeSucceeded, "", turnRecord{}))
+		entry, found, err := runrecord.ResolveInteraction(b.Context(), h.repository, id)
+		if err != nil || !found {
+			b.Fatalf("turn %d missing: %v", turn, err)
+		}
+		parent = entry.ID
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -301,5 +309,66 @@ func BenchmarkTheAgentThreadPage(b *testing.B) {
 		if err := json.Unmarshal(response.Body.Bytes(), &thread); response.Code != http.StatusOK || err != nil || len(thread.Entries) != h.config.MaxStoredResponses {
 			b.Fatalf("/agents/thread status=%d entries=%d err=%v", response.Code, len(thread.Entries), err)
 		}
+	}
+}
+
+func TestAgentTurnOutlivesItsRequest(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"completed", "cancelled"} {
+		t.Run(status, func(t *testing.T) {
+			f := newAgentWorkspaceFixture(t, overgodbtest.Open(t, t.TempDir()))
+			activateAgentFromAPI(t, f.handler, publishAgentFromAPI(t, f))
+			g := f.generator
+			g.started, g.release = make(chan struct{}), make(chan struct{})
+			release := sync.OnceFunc(func() { close(g.release) })
+			defer release()
+			calls := scriptAgentCall(t, f, modelapi.ChatToolCall{ID: "read", Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "store.head", Arguments: "{}"}})
+			const body = `{"agent":"research-agent","session":"durable","messages":[{"role":"user","content":"prior"},{"role":"assistant","content":"previous reply"},{"role":"user","content":"inspect"}]}`
+			ctx, disconnect := context.WithCancel(t.Context())
+			defer disconnect()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				f.handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodPost, "/agents/chat", strings.NewReader(body)))
+			}()
+			select {
+			case <-g.started:
+			case <-done:
+				t.Fatal("agent never started")
+			case <-t.Context().Done():
+				t.Fatal("no generation")
+			}
+			disconnect()
+			const id = "research-agent:durable-turn-1"
+			read := serveTestRequest(f.handler, http.MethodGet, "/agents/thread?agent=research-agent&session=durable", "")
+			if !strings.Contains(read.Body.String(), `"running":"`+id+`"`) {
+				t.Errorf("lost running turn: %s", read.Body)
+			}
+			if status == "cancelled" {
+				res := serveTestRequest(f.handler, http.MethodPost, "/interactions/cancel", `{"model":"test-model","response":"`+id+`"}`)
+				if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "cancelling") {
+					release()
+					t.Errorf("cancel: %d %s", res.Code, res.Body)
+				}
+			} else {
+				if res := serveTestRequest(f.handler, http.MethodPost, "/agents/chat", body); res.Code == http.StatusOK {
+					t.Error("overlapping turn admitted")
+				}
+				release()
+			}
+			<-done
+			check := func(h *Handler) {
+				follow := serveTestRequest(h, http.MethodGet, "/interactions/follow?response="+id, "")
+				if follow.Code != http.StatusOK || !strings.Contains(follow.Body.String(), "event: response."+status) || strings.Contains(follow.Body.String(), "answered") != (status == "completed") || strings.Contains(follow.Body.String(), "previous reply") {
+					t.Fatalf("follow: %d %s", follow.Code, follow.Body)
+				}
+			}
+			check(f.handler)
+			testcheck.NoError(t, f.handler.Close())
+			check(newAgentWorkspaceFixture(t, f.store).handler)
+			if status == "completed" && calls() != 2 || status == "cancelled" && calls() != 0 {
+				t.Fatalf("generated %d times", calls())
+			}
+		})
 	}
 }

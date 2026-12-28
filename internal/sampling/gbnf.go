@@ -66,6 +66,7 @@ type GBNFGrammar struct {
 	lazy            bool
 	triggerTokens   map[int]struct{}
 	triggerPatterns []gbnfTriggerPattern
+	prefix          triggerPrefix
 }
 
 // GBNFVocabulary owns immutable decoded pieces, terminal flags and token names.
@@ -111,6 +112,8 @@ type gbnfState struct {
 	partial          []byte
 	terminated       bool
 	awaitingTrigger  bool
+	prefix           triggerPrefix
+	matched          int
 	triggerBuffer    []byte
 	triggerPositions []gbnfTriggerPosition
 }
@@ -210,7 +213,11 @@ func (v *GBNFVocabulary) Compile(source, root string, lazy GBNFLazyOptions) (*GB
 	}
 	grammar.triggerPatterns = make([]gbnfTriggerPattern, len(lazy.Patterns))
 	for index, pattern := range lazy.Patterns {
-		compiled, compileErr := compileGBNFTriggerRegex(pattern)
+		expr := pattern
+		if len(lazy.Patterns) == 1 && len(lazy.Tokens) == 0 && len(pattern) <= maxGBNFTriggerPatternBytes {
+			grammar.prefix, expr = splitTriggerPrefix(pattern)
+		}
+		compiled, compileErr := compileGBNFTriggerRegex(expr)
 		if compileErr != nil {
 			return nil, fmt.Errorf(
 				"GBNF trigger pattern %d: %w",
@@ -1021,7 +1028,7 @@ func (g *GBNFGrammar) initialState() (gbnfState, error) {
 	if err != nil {
 		return gbnfState{}, err
 	}
-	return gbnfState{stacks: stacks, awaitingTrigger: g.lazy}, nil
+	return gbnfState{stacks: stacks, awaitingTrigger: g.lazy, prefix: g.prefix}, nil
 }
 
 // advanceToken advances state by token, reporting false for a token the grammar refuses. A grammar that cannot say,
@@ -1046,18 +1053,39 @@ func (g *GBNFGrammar) advanceAwaitingTrigger(
 		state.triggerPositions = nil
 		return g.advanceConstrainedToken(state, token, g.tokenPieces[token])
 	}
+	piece := g.tokenPieces[token]
+	if state.prefix.end != "" && state.prefix.open == "" {
+		piece = state.prefix.skip(&state.matched, piece)
+		if len(piece) == 0 {
+			return state, true, nil
+		}
+	}
 	buffer := slices.Clone(state.triggerBuffer)
 	positions := slices.Clone(state.triggerPositions)
-	if len(buffer)+len(g.tokenPieces[token]) > maxGBNFSourceBytes {
+	if len(buffer)+len(piece) > maxGBNFSourceBytes {
 		return gbnfState{}, false, nil
 	}
 	start := len(buffer)
-	buffer = append(buffer, g.tokenPieces[token]...)
+	buffer = append(buffer, piece...)
 	positions = append(positions, gbnfTriggerPosition{
 		token: token,
 		start: start,
 		end:   len(buffer),
 	})
+	if state.prefix.open != "" {
+		if !state.prefix.opening(buffer) {
+			state.triggerBuffer, state.triggerPositions = buffer, positions
+			return state, true, nil
+		}
+		if state.prefix.end != "" {
+			state.triggerBuffer, state.triggerPositions = nil, nil
+			buffer = state.prefix.skip(&state.matched, piece)
+			if len(buffer) == 0 {
+				return state, true, nil
+			}
+			positions = []gbnfTriggerPosition{{token: token, end: len(buffer)}}
+		}
+	}
 	for _, trigger := range g.triggerPatterns {
 		matchStart, matched, err := trigger.regex.findStart(buffer)
 		if err != nil {

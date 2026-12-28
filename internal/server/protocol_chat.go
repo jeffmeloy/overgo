@@ -501,6 +501,7 @@ func (h *Handler) generateChat(response http.ResponseWriter, request *http.Reque
 			enableThinking,
 			!toolSelection.named &&
 				(body.ParallelTools == nil || *body.ParallelTools),
+			normalizedPrompt,
 		) {
 			return
 		}
@@ -722,6 +723,7 @@ func (h *Handler) completeChat(
 			} else {
 				message, err = parser(pump.text(), tools)
 			}
+			message, err = result.parsed(plan.maxTokens, message, err)
 			if err != nil {
 				writeGenerationError(response, err)
 				return
@@ -911,6 +913,7 @@ func (h *Handler) streamChatCompletion(
 		var finished modelapi.ChatMessage
 		if toolStream.promptAware || len(tools) != 0 {
 			message, parseErr := toolStream.parse(parser, tools)
+			message, parseErr = result.parsed(plan.maxTokens, message, parseErr)
 			if parseErr != nil {
 				emitGenerationError(stream.write, parseErr)
 				break

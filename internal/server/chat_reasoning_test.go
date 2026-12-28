@@ -402,3 +402,28 @@ func TestChatSchemaAfterThinking(t *testing.T) {
 		}
 	}
 }
+
+func TestToolGrammarFollowsReasoningOnChatAndResponses(t *testing.T) {
+	t.Parallel()
+	const open = "<|channel>thought"
+	const close = "<channel|>"
+	for _, route := range []struct{ path, body, off string }{
+		{"/v1/chat/completions", `{"max_tokens":2,"messages":[{"role":"user","content":"weather?"}],"tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}]`, `,"chat_template_kwargs":{"enable_thinking":false}`},
+		{"/v1/responses", `{"max_output_tokens":2,"input":"weather?","store":false,"tools":[{"type":"function","name":"weather","parameters":{"type":"object"}}]`, `,"reasoning":{"effort":"none"}`},
+	} {
+		for _, tc := range []struct {
+			prompt, option string
+			guarded        bool
+		}{
+			{"assistant" + open, "", true}, {"assistant", "", true}, {"assistant" + close, "", false}, {"assistant", route.off, false},
+		} {
+			g := &declaredReasoningGenerator{fakeGenerator: &fakeGenerator{pieces: []string{"ok"}}, template: open + close + "<tool_call>", prompt: tc.prompt}
+			h := newTestHandler(t, g)
+			res := serveTestRequest(h, http.MethodPost, route.path, route.body+tc.option+"}")
+			requireStatus(t, res, http.StatusOK)
+			if len(g.gbnfPatterns) != 1 || strings.Contains(g.gbnfPatterns[0], `<channel\|>`) != tc.guarded || !strings.Contains(g.gbnfPatterns[0], "<tool_call>") {
+				t.Fatalf("%s %q %s: trigger %q", route.path, tc.prompt, tc.option, g.gbnfPatterns)
+			}
+		}
+	}
+}

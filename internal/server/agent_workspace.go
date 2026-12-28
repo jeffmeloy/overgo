@@ -26,8 +26,6 @@ import (
 type agentSessions struct {
 	mu       sync.Mutex
 	sessions map[string]*agentloop.Session
-	// turns serializes a session's chat turn numbering with its publication.
-	turns sync.Mutex
 }
 
 // get returns the live session, restoring it from the durable
@@ -418,5 +416,6 @@ func (h *Handler) buildAgentRuntime() {
 		h.agentUnavailable = fmt.Errorf("its coordinator cannot be made: %w", err)
 		return
 	}
+	coordinator.OpenTurn = h.openAgentTurn
 	h.agentCoordinator = coordinator
 }

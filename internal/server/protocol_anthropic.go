@@ -112,6 +112,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		toolSelection.required,
 		false,
 		toolSelection.parallel,
+		normalized,
 	) {
 		return
 	}
@@ -161,6 +162,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 			pump.text(),
 			toolSelection.active,
 		)
+		message, err = result.parsed(plan.maxTokens, message, err)
 		if err != nil {
 			writeGenerationError(response, err)
 			return
@@ -386,6 +388,7 @@ func (h *Handler) streamAnthropicMessages(
 		textStopped = true
 	} else if len(tools) != 0 {
 		message, parseErr := toolStream.parse(parser, tools)
+		message, parseErr = result.parsed(plan.maxTokens, message, parseErr)
 		if parseErr != nil {
 			emitNamedGenerationError(writeEvent, "error", parseErr)
 			return
@@ -396,21 +399,21 @@ func (h *Handler) streamAnthropicMessages(
 			emitNamedGenerationError(writeEvent, "error", blockErr)
 			return
 		}
-		for index, block := range blocks {
-			if toolStream.started {
-				if block.Type == "tool_use" {
-					streamIndex := index
-					if textStarted {
-						streamIndex--
-					}
-					if toolStream.streamed(streamIndex) {
-						writeEvent("content_block_stop", anthropicStreamEvent{
-							Type: "content_block_stop", Index: new(index),
-						})
-					}
+		// A truncated call already opened a block, but was never issued.
+		if toolStream.started {
+			for i := range toolStream.names {
+				if !toolStream.streamed(i) {
+					continue
 				}
-				continue
+				index := i
+				if textStarted {
+					index++
+				}
+				writeEvent("content_block_stop", anthropicStreamEvent{Type: "content_block_stop", Index: new(index)})
 			}
+			blocks = nil
+		}
+		for index, block := range blocks {
 			startBlock := anthropicContentBlockStart{Type: block.Type}
 			if block.Type == "text" {
 				startBlock.Text = new("")

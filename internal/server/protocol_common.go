@@ -121,6 +121,16 @@ func (result protocolGenerationResult) end(maxTokens int, message modelapi.ChatM
 	return turnEnded
 }
 
+// parsed accepts a truncated tool batch only when the output allowance
+// ended generation. The prefix carries no executable calls or arguments.
+func (result protocolGenerationResult) parsed(maxTokens int, message modelapi.ChatMessage, err error) (modelapi.ChatMessage, error) {
+	var cut *modelapi.IncompleteToolCall
+	if errors.As(err, &cut) && result.end(maxTokens, modelapi.ChatMessage{}) == turnLimited {
+		return cut.Prefix, nil
+	}
+	return message, err
+}
+
 // chatFinish names a turn's end as chat and text completions report it.
 func chatFinish(end turnEnd) string {
 	switch end {
@@ -660,6 +670,7 @@ func (h *Handler) configureChatToolGrammar(
 	parameters *samplingParameters,
 	tools []modelapi.ChatTool,
 	required, thinking, parallel bool,
+	prompt nativePrompt,
 ) bool {
 	if len(tools) == 0 {
 		return true
@@ -673,12 +684,19 @@ func (h *Handler) configureChatToolGrammar(
 		)
 		return false
 	}
-	source, root, patterns, err := h.host.chatToolGrammar(
-		tools, required, thinking, parallel,
-	)
+	usePrompt := thinking && h.host.newPromptChatOutputStream != nil
+	source, root, patterns, err := h.host.chatToolGrammar(tools, required, thinking && !usePrompt, parallel)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return false
+	}
+	if usePrompt {
+		output, err := h.host.newPromptChatOutputStream(prompt.Text, prompt.TokenIDs, tools)
+		if err != nil {
+			writeInvalidRequest(response, err)
+			return false
+		}
+		source, root, patterns = modelapi.PromptToolGrammar(output, source, root, patterns)
 	}
 	parameters.Grammar = source
 	parameters.GrammarRoot = root

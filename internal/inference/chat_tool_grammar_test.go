@@ -185,3 +185,62 @@ func TestToolGrammarRejectsUnsupportedTemplatesAndUnsafeNames(t *testing.T) {
 		t.Fatal("unsafe tool name was accepted")
 	}
 }
+
+func TestToolTriggerWaitsForReasoningEnd(t *testing.T) {
+	t.Parallel()
+	tools := []modelapi.ChatTool{toolWeatherDefinition()}
+	for _, markers := range [][2]string{{"<think>", "</think>"}, {"<|channel>thought", "<channel|>"}, {"<|content_thinking|>", "<|content_text|>"}} {
+		open, close := markers[0], markers[1]
+		for _, hermes := range []bool{true, false} {
+			template := open + close + "<tool_call>"
+			if hermes {
+				template += "<function=example_function_name>"
+			}
+			runner := jinjaChatTestRunner(t, template)
+			source, root, patterns, err := runner.ChatToolGrammar(tools, false, true, false)
+			testcheck.NoError(t, err)
+			// More than the general regex buffer. Only an unfinished marker
+			// may cross pieces while the trigger waits for the end of reasoning.
+			pieces := [][]byte{[]byte(" \n" + open[:2]), []byte(open[2:]), []byte("example <tool_call>"), []byte(strings.Repeat("x", 65536)), []byte(close[:3]), []byte(close[3:] + " visible <tool_"), []byte("call>"), []byte("!"), []byte("<tool_call>")}
+			vocab := testcheck.Must(sampling.NewGBNFVocabulary(pieces, nil, nil))(t)
+			grammar := testcheck.Must(vocab.Compile(source, root, sampling.GBNFLazyOptions{Enabled: true, Patterns: patterns}))(t)
+			s := testcheck.Must(sampling.New(sampling.Config{GBNF: grammar}))(t)
+			if !hermes {
+				testcheck.NoError(t, s.AcceptToken(0))
+				testcheck.NoError(t, s.AcceptToken(1))
+			}
+			testcheck.NoError(t, s.AcceptToken(2))
+			if !s.AwaitsTrigger() {
+				t.Fatalf("trigger in %q", open)
+			}
+			for range 17 {
+				testcheck.NoError(t, s.AcceptToken(3))
+			}
+			testcheck.NoError(t, s.AcceptToken(4))
+			saved := testcheck.Must(s.SaveState())(t)
+			s.Reset()
+			testcheck.NoError(t, s.LoadState(saved))
+			testcheck.NoError(t, s.AcceptToken(5))
+			if !s.AwaitsTrigger() {
+				t.Fatal("matched incomplete delimiter")
+			}
+			testcheck.NoError(t, s.AcceptToken(6))
+			if s.AwaitsTrigger() || s.AcceptToken(7) == nil {
+				t.Fatal("missed visible call")
+			}
+			if !hermes {
+				s.Reset()
+				testcheck.NoError(t, s.AcceptToken(8))
+				if s.AwaitsTrigger() {
+					t.Fatal("missed direct answer")
+				}
+			}
+			required, entry, _, err := runner.ChatToolGrammar(tools, true, true, false)
+			testcheck.NoError(t, err)
+			if !strings.Contains(required, close) || strings.Contains(required, "</think>") && close != "</think>" {
+				t.Fatalf("wrong required channel for %q", close)
+			}
+			testcheck.Must(vocab.Compile(required, entry, sampling.GBNFLazyOptions{}))(t)
+		}
+	}
+}

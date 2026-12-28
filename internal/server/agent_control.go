@@ -176,9 +176,6 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 		failed.relay(response)
 		return
 	}
-	if err == nil && session != nil && len(answer.ToolCalls) == 0 {
-		err = h.recordAgentTurn(ctx, session.ID, body.Messages[len(body.Messages)-1], answer)
-	}
 	if err != nil {
 		writeAgentResult(response, http.StatusOK, nil, err)
 		return

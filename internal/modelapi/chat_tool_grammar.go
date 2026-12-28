@@ -64,6 +64,15 @@ func SupportsChatTools(template string) bool {
 // ChatToolGrammar is the lazy GBNF grammar of tools under the chat template: it activates when the model begins the
 // tool-call delimiter the template advertises.
 func ChatToolGrammar(template string, tools []ChatTool, required, enableThinking, parallelToolCalls bool) (source, root string, triggerPatterns []string, err error) {
+	channel, err := newReasoningChannelStream(template, "")
+	if err != nil {
+		return "", "", nil, err
+	}
+	// Without a prepared prompt the parameter-form template has already
+	// opened its thought. A native stream knows the actual starting channel.
+	if channel.atStart && declaresHermes(template) {
+		channel.atStart, channel.thinking = false, true
+	}
 	if len(tools) == 0 {
 		return "", "", nil, errors.New("inference: tool list is empty")
 	}
@@ -79,14 +88,40 @@ func ChatToolGrammar(template string, tools []ChatTool, required, enableThinking
 	if err != nil {
 		return "", "", nil, err
 	}
-	if required && enableThinking {
-		source, root = reasoningMarkers{"<think>", "</think>"}.grammar(source, "tool-root", hermes)
-		return source, root, nil, nil
+	root = "tool-root"
+	if !required {
+		triggerPatterns = []string{"(" + toolCallOpen + ")"}
 	}
-	if required {
-		return source, "tool-root", nil, nil
+	if enableThinking {
+		source, root, triggerPatterns = channel.toolGrammar(source, root, triggerPatterns)
 	}
-	return source, "tool-root", []string{`(<tool_call>)`}, nil
+	return source, root, triggerPatterns, nil
+}
+
+// PromptToolGrammar applies the prepared prompt's starting channel to the
+// provider's plain tool grammar, just as ChatSchemaGrammar does for JSON.
+func PromptToolGrammar(output ChatOutputStream, source, root string, patterns []string) (string, string, []string) {
+	if stream, ok := output.(*chatOutputStream); ok && stream.channel != nil {
+		return stream.channel.toolGrammar(source, root, patterns)
+	}
+	return source, root, patterns
+}
+
+func (channel *reasoningChannelStream) toolGrammar(source, root string, patterns []string) (string, string, []string) {
+	if !channel.thinking && !channel.atStart {
+		return source, root, patterns
+	}
+	m := channel.markers
+	if len(patterns) == 0 {
+		source, root = m.grammar(source, root, channel.thinking)
+		return source, root, nil
+	}
+	// Capture only the delimiter. A prompt already inside reasoning
+	// has no visible text until the first closing marker.
+	if len(patterns) == 1 && patterns[0] == "("+toolCallOpen+")" {
+		patterns = []string{sampling.TriggerAfterBlock(m.open, m.close, channel.atStart, patterns[0])}
+	}
+	return source, root, patterns
 }
 
 func jsonToolGrammar(tools []ChatTool, parallelToolCalls bool) (string, error) {

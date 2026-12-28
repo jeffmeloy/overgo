@@ -235,17 +235,10 @@ func (s *chatOutputStream) Finish() (ChatMessage, error) {
 		reasoning, content := s.channel.accept("", true)
 		s.reasoning.WriteString(reasoning)
 		s.body.WriteString(content)
-		message := ChatMessage{Role: ChatRoleAssistant, Content: s.body.String()}
 		if len(s.tools) != 0 {
-			var err error
-			message, err = parseChatToolOutput(s.template, s.body.String(), s.tools)
-			if err != nil {
-				return ChatMessage{}, err
-			}
+			return finishToolOutput(s.template, s.body.String(), s.tools, s.reasoning.String(), s.channel.closed)
 		}
-		message.ReasoningContent = s.reasoning.String()
-		message.ReasoningClosed = s.channel.closed
-		return message, nil
+		return ChatMessage{Role: ChatRoleAssistant, Content: s.body.String(), ReasoningContent: s.reasoning.String(), ReasoningClosed: s.channel.closed}, nil
 	}
 	return ParseChatOutput(s.template, s.output.String(), s.tools)
 }

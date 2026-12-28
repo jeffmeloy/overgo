@@ -126,6 +126,18 @@ func (e *Executor) Invoke(ctx context.Context, manual Manual, arguments json.Raw
 	return result, err
 }
 
+// InvocationError is a failure reported by the selected transport after
+// admission. Policy, argument and persistence failures remain distinct.
+type InvocationError struct {
+	name  string
+	cause error
+}
+
+func (e *InvocationError) Error() string {
+	return fmt.Sprintf("agent tool: %q failed: %v", e.name, e.cause)
+}
+func (e *InvocationError) Unwrap() error { return e.cause }
+
 // InvokeWithEffect returns the executed result and the exact canonical effect.
 func (e *Executor) InvokeWithEffect(ctx context.Context, manual Manual, arguments json.RawMessage) (json.RawMessage, InvocationEffect, error) {
 	if e.allowed != nil && (manual.Transport.Kind != TransportBuiltin || e.allowed[manual.Name] != manual.ID) {
@@ -153,7 +165,7 @@ func (e *Executor) InvokeWithEffect(ctx context.Context, manual Manual, argument
 	}
 	result, err := adapter.invoke(ctx, manual, arguments)
 	if err != nil {
-		return nil, InvocationEffect{}, fmt.Errorf("agent tool: %q failed: %w", manual.Name, err)
+		return nil, InvocationEffect{}, &InvocationError{manual.Name, err}
 	}
 	result, err = boundedResult(manual.Name, result)
 	if err != nil {

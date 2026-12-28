@@ -265,21 +265,8 @@ func TestTurnUsesOnlyBoundManuals(t *testing.T) {
 	c, store := coordinatorFixture(t)
 	read := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "probe.read"))(t)
 	write := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "probe.write"))(t)
-	prompt := []byte("use only these tools")
-	pid := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, prompt))(t)
-	policy := testutil.ArtifactID(t, artifact.KindProfile, "policy")
-	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "turn/inputs", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: pid, Size: uint64(len(prompt)), MediaType: "text/plain"}, Data: prompt}}, Artifacts: []artifact.Descriptor{{ID: policy}}}))(t)
+	activate, decision := turnActivation(t, c, store)
 	authority := runrecord.AgentAuthority{Repository: store}
-	decision := func(name string) artifact.ID {
-		id := testutil.ArtifactID(t, artifact.KindEvidence, name)
-		testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "decision/" + name, Artifacts: []artifact.Descriptor{{ID: id}}}))(t)
-		return id
-	}
-	activate := func(name string, tools ...artifact.ID) artifact.ID {
-		def := testcheck.Must(recipe.NewAgentDefinition(recipe.AgentDefinition{Name: name, Prompt: pid, ModelRecipe: c.identity.Recipe, ToolManuals: tools, Policies: []artifact.ID{policy}}))(t)
-		testcheck.Must(authority.Activate(ctx, "activate/"+name, def, decision(name)))(t)
-		return def.ID
-	}
 	ceiling := activate("reader", read.ID)
 	activate("writer", read.ID, write.ID)
 	activate("plain")
@@ -323,7 +310,7 @@ func TestTurnUsesOnlyBoundManuals(t *testing.T) {
 	round := 0
 	answer := testcheck.Must(c.Turn(ctx, s, "reader", history, true, func(_ context.Context, messages []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		round++
-		if len(tools) != 1 || tools[0].Function.Name != "probe.read" || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != string(prompt) {
+		if len(tools) != 1 || tools[0].Function.Name != "probe.read" || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != "use only these tools" {
 			t.Fatalf("wrong generator input: %v %v", messages, tools)
 		}
 		if round == 1 {
@@ -364,5 +351,81 @@ func TestTurnUsesOnlyBoundManuals(t *testing.T) {
 	testcheck.Must(agenttool.PublishManualCatalog(ctx, store, []agenttool.Manual{read}))(t)
 	if _, err := c.Turn(ctx, s, "reader", history, false, fixed()); err == nil || !strings.Contains(err.Error(), "stale manual") {
 		t.Fatalf("plain chat with a replaced manual: %v", err)
+	}
+}
+
+func turnActivation(t *testing.T, c *Coordinator, store *overgodb.Store) (func(string, ...artifact.ID) artifact.ID, func(string) artifact.ID) {
+	t.Helper()
+	ctx := t.Context()
+	prompt := []byte("use only these tools")
+	pid := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, prompt))(t)
+	policy := testutil.ArtifactID(t, artifact.KindProfile, "policy")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "turn/inputs", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: pid, Size: uint64(len(prompt)), MediaType: "text/plain"}, Data: prompt}}, Artifacts: []artifact.Descriptor{{ID: policy}}}))(t)
+	authority := runrecord.AgentAuthority{Repository: store}
+	decision := func(name string) artifact.ID {
+		id := testutil.ArtifactID(t, artifact.KindEvidence, name)
+		testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "decision/" + name, Artifacts: []artifact.Descriptor{{ID: id}}}))(t)
+		return id
+	}
+	return func(name string, tools ...artifact.ID) artifact.ID {
+		def := testcheck.Must(recipe.NewAgentDefinition(recipe.AgentDefinition{Name: name, Prompt: pid, ModelRecipe: c.identity.Recipe, ToolManuals: tools, Policies: []artifact.ID{policy}}))(t)
+		testcheck.Must(authority.Activate(ctx, "activate/"+name, def, decision(name)))(t)
+		return def.ID
+	}, decision
+}
+
+func TestTurnReturnsAToolFailureToTheModel(t *testing.T) {
+	t.Parallel()
+	c, store := coordinatorFixture(t)
+	ctx := t.Context()
+	attemptTools(t, store, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "broken", http.StatusServiceUnavailable) })
+	look := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "attempt.look"))(t)
+	read := testcheck.Must(agenttool.ResolveRegisteredManual(ctx, store, "probe.read"))(t)
+	activate, _ := turnActivation(t, c, store)
+	activate("reader", look.ID, read.ID)
+	history := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "inspect"}}
+	call := func(id, name, args string) modelapi.ChatToolCall {
+		return modelapi.ChatToolCall{ID: id, Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: name, Arguments: args}}
+	}
+	for _, tc := range []struct {
+		name, why string
+		calls     []modelapi.ChatToolCall
+	}{
+		{"transport", "503", []modelapi.ChatToolCall{call("failed", "attempt.look", "{}")}},
+		{"arguments", "step", []modelapi.ChatToolCall{call("skipped", "probe.read", "{}"), call("invalid", "probe.read", `{"step":"wrong"}`)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &Session{ID: "reader:" + tc.name}
+			rounds := 0
+			answer := testcheck.Must(c.Turn(ctx, session, "reader", history, true, func(_ context.Context, messages []modelapi.ChatMessage, _ []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+				rounds++
+				if rounds == 1 {
+					return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: tc.calls}, nil
+				}
+				if len(messages) != 3+len(tc.calls) {
+					t.Fatalf("history lost a call: %v", messages)
+				}
+				for i, reply := range messages[3:] {
+					if !reply.ToolResultError || reply.Role != modelapi.ChatRoleTool || reply.ToolCallID != tc.calls[i].ID || !strings.Contains(reply.Content, tc.why) {
+						t.Fatalf("wrong failure: %+v", reply)
+					}
+				}
+				return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "recovered"}, nil
+			}))(t)
+			if answer.Content != "recovered" || session.Steps != 0 || rounds != 2 {
+				t.Fatalf("wrong recovery: %v steps %d rounds %d", answer, session.Steps, rounds)
+			}
+		})
+	}
+	rounds := 0
+	_, err := c.Turn(ctx, &Session{ID: "reader:bounded"}, "reader", history, true, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+		rounds++
+		if rounds > c.maxSteps+1 {
+			t.Fatal("unbounded failed generations")
+		}
+		return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{call("bad", "attempt.look", "{}")}}, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "step bound") {
+		t.Fatalf("repeated failures: %v", err)
 	}
 }

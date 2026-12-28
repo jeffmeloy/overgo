@@ -7,10 +7,12 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"overgo/internal/agentloop"
 	"overgo/internal/artifact"
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
@@ -65,24 +67,132 @@ func writtenStatus(status int) int {
 	return status
 }
 
-// recordAgentTurn stores one answered chat turn of a session as its next
-// turn entry, its parent the session's previous turn.
-func (h *Handler) recordAgentTurn(ctx context.Context, sessionID string, user, assistant modelapi.ChatMessage) error {
-	h.agentSessions.turns.Lock()
-	defer h.agentSessions.turns.Unlock()
+// openAgentTurn reads one branch at one store head. The coordinator holds
+// the session lock through publication. The step records keep execution
+// receipts, while the turn keeps the model's own call IDs and batch order.
+func (h *Handler) openAgentTurn(ctx context.Context, sessionID string) (agentloop.TurnHistory, error) {
+	var turn agentloop.TurnHistory
+	description, ok := h.interactionDescription()
+	if !ok {
+		return turn, errors.New("server: missing agent interaction identity")
+	}
+	read := h.repository.ReadAtHead()
 	var parent artifact.ID
-	for turn := 1; turn <= h.config.MaxStoredResponses; turn++ {
-		responseID := sessionID + "-" + agentTurnEntry + "-" + strconv.Itoa(turn)
-		previous, found, err := runrecord.ResolveInteraction(ctx, h.repository, responseID)
+	for n := 1; n <= h.config.MaxStoredResponses; n++ {
+		id := sessionID + "-" + agentTurnEntry + "-" + strconv.Itoa(n)
+		interaction, found, err := runrecord.ResolveInteraction(ctx, read, id)
 		if err != nil {
-			return err
+			return turn, err
 		}
 		if !found {
-			return h.publishResponseInteraction(ctx, responseID, parent, []modelapi.ChatMessage{user, assistant}, runrecord.OutcomeSucceeded, "", turnRecord{})
+			return h.beginAgentTurn(ctx, id, parent, turn.Previous)
 		}
-		parent = previous.ID
+		if interaction.Response != id || interaction.Parent != parent || interaction.Recipe != description.Identity.Recipe || interaction.Model != description.Identity.Model || interaction.Node != description.Interaction.Node {
+			return turn, errors.New("server: agent turn differs from the session or served recipe")
+		}
+		transcript, err := runrecord.RequireInteractionTranscript(ctx, read, interaction.Message)
+		if err != nil {
+			return turn, err
+		}
+		status, failure := responseTerminal(ctx, read, interaction)
+		if status == "cancelled" {
+			// A cancelled prompt is for follow only. Ignore client history
+			// even when the first turn was cancelled.
+			if turn.Previous == nil {
+				turn.Previous = []modelapi.ChatMessage{}
+			}
+			parent = interaction.ID
+			continue
+		}
+		if status != "completed" || len(transcript.Messages) == 0 || transcript.Messages[len(transcript.Messages)-1].Role != string(modelapi.ChatRoleAssistant) {
+			return turn, errors.New("server: unconfirmed agent turn: " + failure)
+		}
+		steps := interaction.Tools
+		for _, reply := range transcript.Messages {
+			if reply.Role != string(modelapi.ChatRoleTool) || reply.ToolResultError {
+				continue
+			}
+			if len(steps) == 0 {
+				return turn, errors.New("server: recorded tool result has no execution")
+			}
+			step, err := runrecord.RequireInteraction(ctx, read, steps[0])
+			if err != nil {
+				return turn, err
+			}
+			steps = steps[1:]
+			number, ok := strings.CutPrefix(step.Response, sessionID+"-step-")
+			if !ok || !numbered(number) || step.Recipe != interaction.Recipe || step.Model != interaction.Model || step.Node != interaction.Node {
+				return turn, errors.New("server: tool step outside agent session")
+			}
+			executed, err := runrecord.RequireInteractionTranscript(ctx, read, step.Message)
+			if err != nil {
+				return turn, err
+			}
+			if len(executed.Messages) != 2 || executed.Messages[1].ToolCallID != step.Response || executed.Messages[1].Content != reply.Content {
+				return turn, errors.New("server: agent result differs from step")
+			}
+		}
+		if len(steps) != 0 {
+			return turn, errors.New("server: agent turn has unmatched steps")
+		}
+		turn.Previous = append(turn.Previous, responseMessages(transcript.Messages)...)
+		parent = interaction.ID
 	}
-	return errors.New("server: the agent session holds its bound of turns")
+	return turn, errors.New("server: the agent session holds its bound of turns")
+}
+
+// beginAgentTurn uses the stored Responses registry. An HTTP disconnect
+// ends the first reader. Stop and shutdown still cancel the execution.
+func (h *Handler) beginAgentTurn(ctx context.Context, id string, parent artifact.ID, previous []modelapi.ChatMessage) (agentloop.TurnHistory, error) {
+	if err := ctx.Err(); err != nil {
+		return agentloop.TurnHistory{}, err
+	}
+	durable := context.WithoutCancel(ctx)
+	execution, cancel := context.WithCancel(durable)
+	live := h.inflight.begin(id, h.config.MaxStoredResponses, cancel)
+	if live == nil {
+		cancel()
+		return agentloop.TurnHistory{}, errors.New("server: stored response capacity is unavailable")
+	}
+	finish := func(messages []modelapi.ChatMessage, steps []artifact.ID, answer modelapi.ChatMessage, cause error) error {
+		defer cancel()
+		final := responsesResponse{ID: id, Object: "response", Model: h.config.ModelID, Status: "completed"}
+		var err error
+		switch {
+		case cause == nil && answer.Role == modelapi.ChatRoleAssistant:
+			// An undecided write has no result and must return to its operator.
+			if len(answer.ToolCalls) == 0 {
+				err = h.publishResponseInteraction(durable, id, parent, append(messages, answer), runrecord.OutcomeSucceeded, "", turnRecord{tools: steps})
+				if err == nil {
+					live.append(answer.Content)
+				}
+			}
+		case execution.Err() != nil:
+			final.Status = "cancelled"
+			// Keep only the user's prompt. A partial tool batch cannot
+			// masquerade as a completed exchange on the next request.
+			for _, message := range slices.Backward(messages) {
+				if message.Role == modelapi.ChatRoleUser {
+					err = h.publishResponseInteraction(durable, id, parent, []modelapi.ChatMessage{message}, runrecord.OutcomeCancelled, "", turnRecord{})
+					break
+				}
+			}
+		default:
+			final.Status = "failed"
+		}
+		var failure string
+		if err != nil {
+			final.Status = "failed"
+			failure = err.Error()
+		} else if final.Status == "cancelled" {
+			failure = "Stopped"
+		} else if cause != nil {
+			failure = cause.Error()
+		}
+		live.finish(final, failure)
+		return err
+	}
+	return agentloop.TurnHistory{Previous: previous, Execution: execution, Finish: finish}, nil
 }
 
 // hubAgentOutput names a running agent tool's output pieces on the event hub.
@@ -136,6 +246,7 @@ type agentThreadEntry struct {
 }
 
 type agentThreadResponse struct {
+	Running   string             `json:"running,omitzero"`
 	Session   string             `json:"session"`
 	Steps     int                `json:"steps"`
 	Bound     int                `json:"bound"`
@@ -152,7 +263,7 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 		return
 	}
 	sessionID := agentSessionID(values.Get("agent"), values.Get("session"))
-	thread := agentThreadResponse{Session: sessionID, Bound: h.config.MaxStoredResponses, Entries: []agentThreadEntry{}}
+	thread := agentThreadResponse{Running: h.inflight.runningAgentTurn(sessionID), Session: sessionID, Bound: h.config.MaxStoredResponses, Entries: []agentThreadEntry{}}
 	// The prefix also names sessions whose names extend this one's: pages are read until the bound's worth of this
 	// session's own entries, and one more shows the thread is truncated.
 	query := overgodb.DocumentQuery{
@@ -179,9 +290,9 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 		entry := agentThreadEntry{Kind: kind, Call: interaction.Response, Interaction: idText(interaction.ID)}
 		for _, message := range transcript.Messages {
 			switch {
-			case message.ToolCallID != "":
+			case kind == agentStepEntry && message.ToolCallID != "":
 				entry.Result, entry.Error = message.Content, message.ToolResultError
-			case len(message.ToolCalls) != 0:
+			case kind == agentStepEntry && len(message.ToolCalls) != 0:
 				entry.Tool = message.ToolCalls[0].Name
 				if message.ToolCalls[0].Arguments != "" {
 					entry.Arguments = json.RawMessage(message.ToolCalls[0].Arguments)
@@ -220,4 +331,20 @@ var errAgentThreadFull = errors.New("agent thread holds more entries than its bo
 func numbered(text string) bool {
 	_, err := strconv.Atoi(text)
 	return err == nil
+}
+
+// runningAgentTurn finds a live turn even when the stored thread was
+// truncated. The session lock permits only one such turn at a time.
+func (r *inflightRegistry) runningAgentTurn(sessionID string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, turn := range r.turns {
+		n, found := strings.CutPrefix(id, sessionID+"-"+agentTurnEntry+"-")
+		if found && numbered(n) {
+			if _, done, _, _, _ := turn.snapshot(); !done {
+				return id
+			}
+		}
+	}
+	return ""
 }

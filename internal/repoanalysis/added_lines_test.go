@@ -10,22 +10,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func (s addedLineSet) hasAny(rel string, startLine, endLine int) bool {
-	entry, ok := s[rel]
-	if !ok {
-		return false
-	}
-	if entry.all {
-		return true
-	}
-	for line := startLine; line <= endLine; line++ {
-		if entry.lines[line] {
-			return true
-		}
-	}
-	return false
-}
-
 // readAddedLines returns every line added by the working tree (tracked diffs
 // against HEAD plus untracked files) in the git repository at root. A line
 // whose only change is its whitespace is not added: gofmt re-indents the whole

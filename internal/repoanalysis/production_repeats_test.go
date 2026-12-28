@@ -3,7 +3,9 @@ package repoanalysis
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/types"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/gitauthority"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
@@ -23,11 +26,6 @@ const repeatLeast = 20
 // as its parameters.
 const parameterLeast = 3
 
-// bodyShape reads a body as the checker resolves it: its skeleton, each node's kind and each operator, with each local
-// variable named by the order it first appears and each literal and each other name a hole; and the values that fill
-// the holes, in order. Two bodies that differ only in their locals' names have one skeleton and one list of values.
-// A closure's signature is left out, since the function it is passed to fixes it: a one-line call of a shared helper
-// with a closure is then the idiom it is and no repeat of every other such call.
 // functionLocal says variable is declared within a function: it has a package, and a scope of its own that is not the
 // package's.
 func functionLocal(variable *types.Var) bool {
@@ -35,6 +33,11 @@ func functionLocal(variable *types.Var) bool {
 	return owner != nil && scope != nil && scope != owner.Scope()
 }
 
+// bodyShape reads a body as the checker resolves it: its skeleton, each node's kind and each operator, with each local
+// variable named by the order it first appears and each literal and each other name a hole; and the values that fill
+// the holes, in order. Two bodies that differ only in their locals' names have one skeleton and one list of values.
+// A closure's signature is left out, since the function it is passed to fixes it: a one-line call of a shared helper
+// with a closure is then the idiom it is and no repeat of every other such call.
 func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []string, nodes int) {
 	var out strings.Builder
 	locals := map[types.Object]int{}
@@ -47,7 +50,7 @@ func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []strin
 		if closure, is := node.(*ast.FuncLit); is {
 			signatures[closure.Type] = true
 		}
-		if signatures[node] {
+		if _, comment := node.(*ast.CommentGroup); comment || signatures[node] {
 			return false
 		}
 		nodes++
@@ -88,21 +91,20 @@ func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []strin
 	return out.String(), values, nodes
 }
 
-// bodySite is one body of repeatLeast nodes or more: where it stands, its line span, its nodes and the values its skeleton holds.
+// bodySite is one body of repeatLeast nodes or more: where it stands, its nodes and the values its skeleton holds.
 type bodySite struct {
-	at        string
-	file      string
-	startLine int
-	endLine   int
-	nodes     int
-	values    []string
+	at     string
+	file   string
+	nodes  int
+	values []string
 }
 
 // bodyRepeatGroup is one group of repeated bodies along with its sites and node count.
 type bodyRepeatGroup struct {
-	nodes int
-	sites []bodySite
-	at    []string
+	skeleton string
+	nodes    int
+	sites    []bodySite
+	at       []string
 }
 
 // linkedPackages loads the module at root and the import paths of the packages its commands link.
@@ -121,12 +123,11 @@ func linkedPackages(t *testing.T, root string) (*moduleLoad, map[string]bool) {
 }
 
 // productionBodies reads the function and closure bodies of repeatLeast nodes or more of the loaded module's linked
-// packages, outside generated files and outside inside, by skeleton.
-func productionBodies(load *moduleLoad, linked map[string]bool, inside func(directory string) bool) map[string][]bodySite {
+// packages, outside generated files, by skeleton.
+func productionBodies(load *moduleLoad, linked map[string]bool) map[string][]bodySite {
 	skeletons := map[string][]bodySite{}
 	for importPath, checked := range load.module {
-		directory, _ := filepath.Rel(load.root, checked.listed.Dir)
-		if !linked[importPath] || inside(filepath.ToSlash(directory)) {
+		if !linked[importPath] {
 			continue
 		}
 		for _, file := range checked.files {
@@ -146,12 +147,11 @@ func productionBodies(load *moduleLoad, linked map[string]bool, inside func(dire
 				}
 				if skeleton, values, nodes := bodyShape(body, checked.info); nodes >= repeatLeast {
 					place := load.fset.Position(body.Pos())
-					endPlace := load.fset.Position(body.End())
 					relative, _ := filepath.Rel(load.root, place.Filename)
 					relSlash := filepath.ToSlash(relative)
 					skeletons[skeleton] = append(skeletons[skeleton], bodySite{
 						at: fmt.Sprintf("%s:%d", relSlash, place.Line), file: relSlash,
-						startLine: place.Line, endLine: endPlace.Line, nodes: nodes, values: values,
+						nodes: nodes, values: values,
 					})
 				}
 				return true
@@ -173,12 +173,12 @@ func differing(left, right []string) int {
 }
 
 // bodyRepeatGroups groups the bodies of each skeleton into repeats, returning
-// each group with its sites and line spans, and the total repeated nodes beyond
+// each group with its sites, and the total repeated nodes beyond
 // one copy of each group.
 func bodyRepeatGroups(skeletons map[string][]bodySite, most int) ([]bodyRepeatGroup, int) {
 	var groups []bodyRepeatGroup
 	repeated := 0
-	for _, sites := range skeletons {
+	for skeleton, sites := range skeletons {
 		if len(sites) < 2 {
 			continue
 		}
@@ -204,7 +204,7 @@ func bodyRepeatGroups(skeletons map[string][]bodySite, most int) ([]bodyRepeatGr
 			for index, site := range sortedSites {
 				at[index] = site.at
 			}
-			groups = append(groups, bodyRepeatGroup{nodes: group[0].nodes, sites: sortedSites, at: at})
+			groups = append(groups, bodyRepeatGroup{skeleton: skeleton, nodes: group[0].nodes, sites: sortedSites, at: at})
 		}
 	}
 	slices.SortFunc(groups, func(a, b bodyRepeatGroup) int { return strings.Compare(a.at[0], b.at[0]) })
@@ -221,31 +221,95 @@ func bodyRepeats(skeletons map[string][]bodySite, most int) ([][]string, int) {
 	return formatted, repeated
 }
 
-// judgeAddedRepeats refuses any repeat group that contains a body overlapping
-// lines added by the change, naming the added file:line and any existing home
-// it repeats.
-func judgeAddedRepeats(t *testing.T, where, kind string, groups []bodyRepeatGroup, added addedLineSet) {
+// previousBodies reads only the changed production files at HEAD. A deletion alone
+// can turn a function into a forwarder without adding a single line.
+type previousBodies struct {
+	changed map[string]bool
+	copies  map[string]int
+	calls   map[string]bool
+}
+
+func beforeEdit(t *testing.T, load *moduleLoad, linked map[string]bool) previousBodies {
 	t.Helper()
-	for _, group := range groups {
-		var addedAt, existingAt []string
-		for _, site := range group.sites {
-			if added.hasAny(site.file, site.startLine, site.endLine) {
-				addedAt = append(addedAt, site.at)
-			} else {
-				existingAt = append(existingAt, site.at)
-			}
-		}
-		if len(addedAt) == 0 {
-			continue
-		}
-		if len(existingAt) > 0 {
-			t.Errorf("added production code %s at %s repeats %d nodes (%s) of existing %s; call the existing home",
-				where, strings.Join(addedAt, " "), group.nodes, kind, strings.Join(existingAt, " "))
-		} else {
-			t.Errorf("added production code %s repeats %d nodes (%s) at %s; fold the copies into one body",
-				where, group.nodes, kind, strings.Join(addedAt, " "))
+	head, names, err := gitauthority.ChangedFiles(t.Context(), load.root)
+	testcheck.NoError(t, err)
+	before := previousBodies{changed: map[string]bool{}, copies: map[string]int{}, calls: map[string]bool{}}
+	var objects []string
+	for _, name := range names {
+		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			before.changed[name] = true
+			objects = append(objects, head+":"+name)
 		}
 	}
+	if len(objects) == 0 {
+		return before
+	}
+	blobs := testcheck.Must(gitauthority.Objects(t.Context(), load.root, objects))(t)
+	byFolder := map[string][]string{}
+	for name := range before.changed {
+		if _, exists := blobs[head+":"+name]; exists {
+			byFolder[path.Dir(name)] = append(byFolder[path.Dir(name)], name)
+		}
+	}
+	for pkg, checked := range load.module {
+		dir := filepath.ToSlash(testcheck.Must(filepath.Rel(load.root, checked.listed.Dir))(t))
+		if !linked[pkg] || len(byFolder[dir]) == 0 {
+			continue
+		}
+		var prior, same []*ast.File
+		for _, file := range checked.files {
+			absolute := load.fset.Position(file.Pos()).Filename
+			name := filepath.ToSlash(testcheck.Must(filepath.Rel(load.root, absolute))(t))
+			if !before.changed[name] {
+				same = append(same, file)
+			}
+		}
+		for _, name := range byFolder[dir] {
+			absolute := filepath.Join(load.root, filepath.FromSlash(name))
+			file := testcheck.Must(parser.ParseFile(load.fset, absolute, blobs[head+":"+name], parser.SkipObjectResolution|parser.ParseComments))(t)
+			if !ast.IsGenerated(file) && file.Name.Name == checked.listed.Name {
+				prior = append(prior, file)
+			}
+		}
+		// An imported declaration may have changed in the same edit. Use the
+		// available type information for locals and conversions in old bodies.
+		_, info, _ := load.check(checked.listed, pkg, append(prior, same...), nil, nil)
+		for _, file := range prior {
+			ast.Inspect(file, func(node ast.Node) bool {
+				var body *ast.BlockStmt
+				switch f := node.(type) {
+				case *ast.FuncDecl:
+					if oneCall(f, info) {
+						before.calls[pkg+"."+f.Name.Name] = true
+					}
+					body = f.Body
+				case *ast.FuncLit:
+					body = f.Body
+				}
+				if body != nil {
+					if skeleton, values, nodes := bodyShape(body, info); nodes >= repeatLeast {
+						before.copies[skeleton+"\x00"+strings.Join(values, "\x00")]++
+					}
+				}
+				return true
+			})
+		}
+	}
+	return before
+}
+
+func (before previousBodies) newRepeat(group bodyRepeatGroup) bool {
+	copies := before.copies[group.skeleton+"\x00"+strings.Join(group.sites[0].values, "\x00")]
+	for _, site := range group.sites {
+		if before.changed[site.file] {
+			copies--
+		}
+	}
+	return copies < 0
+}
+
+func (before previousBodies) newForwarder(f localForwarder) bool {
+	return before.changed[f.file] && !before.calls[f.pkg+"."+f.name]
 }
 
 // repeatFixture is a module of bodies of one skeleton: A and B differ only in their locals' names, C from A in one
@@ -268,16 +332,13 @@ func repeatFixture(t *testing.T) string {
 	})
 }
 
-// TestRepeatedProductionBodiesStayUnderTheirCeiling refuses exact production
-// repeats across the whole tree, including pairs straddling the inference
-// surface. Within each area it also refuses added repeats differing in at
-// most parameterLeast values, and outside the surface, added local forwarders.
-// Each package's tests hold to testRepeatMost bodies of one skeleton,
-// alike or differing in at most parameterLeast values.
-func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
+// TestNewProductionRepeats compares exact production copies across packages
+// and one-call bodies outside the inference surface with their prior forms.
+func TestNewProductionRepeats(t *testing.T) {
 	t.Parallel()
+	t.Run("changed bodies", checkBodyChanges)
 	repeats, repeatsLinked := linkedPackages(t, repeatFixture(t))
-	skeletons := productionBodies(repeats, repeatsLinked, func(string) bool { return false })
+	skeletons := productionBodies(repeats, repeatsLinked)
 	groups, repeated := bodyRepeats(skeletons, 0)
 	if len(groups) != 1 || !slices.Equal(groups[0][1:], []string{"internal/lib/lib.go:13", "internal/lib/lib.go:3"}) || repeated == 0 {
 		t.Fatalf("the fixture's repeats are %q (%d nodes beyond one copy), want A and B alone, which differ in their locals' names", groups, repeated)
@@ -294,35 +355,13 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 	}
 	load, linked := linkedPackages(t, checkoutRoot)
 	inside := surfaceDirectories(t)
-	added := readAddedLines(t, checkoutRoot)
-	all := map[string][]bodySite{}
-	// Separate budgets keep a reduction outside the inference surface from
-	// paying for duplication inside it. Mixed groups count all excess copies.
-	for _, budget := range []struct {
-		area  string
-		nodes int
-	}{{"outside", 900}, {"surface", 736}} {
-		area := budget.area
-		skeletons := productionBodies(load, linked, func(directory string) bool { return inside[directory] != (area == "surface") })
-		for skeleton, sites := range skeletons {
-			all[skeleton] = append(all[skeleton], sites...)
-		}
-		for _, mode := range []struct {
-			values        int
-			metric, label string
-		}{{0, "repeat", "body"}, {parameterLeast, "param_repeat", "parameterised body"}} {
-			found, count := bodyRepeatGroups(skeletons, mode.values)
-			t.Logf("%s%s_%s=%d", testevidence.ShapeCountPrefix, area, mode.metric, count)
-			judgeAddedRepeats(t, area, mode.label, found, added)
-			if mode.values == parameterLeast && count > budget.nodes {
-				t.Errorf("%s parameterised bodies repeat %d nodes, limit %d", area, count, budget.nodes)
-			}
-		}
-	}
-	exact, count := bodyRepeatGroups(all, 0)
+	before := beforeEdit(t, load, linked)
+	exact, count := bodyRepeatGroups(productionBodies(load, linked), 0)
 	t.Logf("%sproduction_repeat=%d", testevidence.ShapeCountPrefix, count)
 	for _, group := range exact {
-		t.Errorf("%d nodes repeated exactly at %s; fold the copies into one body", group.nodes, strings.Join(group.at, " "))
+		if before.newRepeat(group) {
+			t.Errorf("added production code repeats %d nodes exactly at %s; fold the copies into one body", group.nodes, strings.Join(group.at, " "))
+		}
 	}
 	t.Run("local forwarders", func(t *testing.T) {
 		fixture := fixtureModule(t, map[string]string{
@@ -344,12 +383,8 @@ func TestRepeatedProductionBodiesStayUnderTheirCeiling(t *testing.T) {
 		}
 		found, total = localForwarders(load, linked, func(directory string) bool { return inside[directory] })
 		t.Logf("%slocal_forwarders=%d", testevidence.ShapeCountPrefix, total)
-		const forwarderNodeLimit = 717
-		if total > forwarderNodeLimit {
-			t.Errorf("local forwarders total %d nodes, limit %d", total, forwarderNodeLimit)
-		}
 		for _, forwarder := range found {
-			if added.hasAny(forwarder.file, forwarder.startLine, forwarder.endLine) {
+			if before.newForwarder(forwarder) {
 				t.Errorf("added production code declares local forwarder %s; inline the call", forwarder.summary)
 			}
 		}

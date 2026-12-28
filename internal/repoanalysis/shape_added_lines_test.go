@@ -3,7 +3,6 @@ package repoanalysis
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -127,22 +126,49 @@ func TestAdded(t *testing.T) {
 		t.Fatalf("added three_line_store = (%d total, %d added), want (2, 1)", total, len(hit))
 	}
 
-	// Production repeat and local-forwarder checks: pre-existing bodies pass with
-	// empty added lines, and a group overlapping added lines is caught.
-	repeats, repeatsLinked := linkedPackages(t, repeatFixture(t))
-	skeletons := productionBodies(repeats, repeatsLinked, func(string) bool { return false })
-	groups, _ := bodyRepeatGroups(skeletons, 0)
-	if len(groups) != 1 {
-		t.Fatalf("repeat fixture groups = %d, want 1", len(groups))
-	}
-	empty := addedLineSet{}
-	if slices.ContainsFunc(groups[0].sites, func(site bodySite) bool { return empty.hasAny(site.file, site.startLine, site.endLine) }) {
-		t.Fatal("empty addedLineSet falsely flagged pre-existing repeat group")
-	}
-	onlySecond := addedLineSet{
-		filepath.ToSlash(groups[0].sites[1].file): {lines: map[int]bool{groups[0].sites[1].startLine: true}},
-	}
-	if !slices.ContainsFunc(groups[0].sites, func(site bodySite) bool { return onlySecond.hasAny(site.file, site.startLine, site.endLine) }) {
-		t.Fatal("added repeat body was not flagged by addedLineSet")
+}
+
+// checkBodyChanges compares a real diff with HEAD. The old duplicate pair
+// survives a comment edit. A third copy, a new forwarder and a deletion
+// turning a two-statement body into a forwarder are new.
+func checkBodyChanges(t *testing.T) {
+	t.Helper()
+	repo := repeatFixture(t)
+	const file = "internal/lib/lib.go"
+	name := filepath.Join(repo, file)
+	original := string(testcheck.Must(os.ReadFile(name))(t)) + `
+func use() int { return old(1) + reduced(1) }
+func old(i int) int { return len([]int{i}) }
+func reduced(i int) int {
+	i++
+	return old(i)
+}
+`
+	testcheck.WriteTextFile(t, repo, file, original)
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "prior bodies")
+	edited := strings.NewReplacer("i++\n", "", "[]int{i}", "[]int{i, i}", "return old(1)", "return fresh(1)", "var sum int", "var sum int // old").Replace(original)
+	edited += "\nfunc fresh(i int) int { return old(i) }\n"
+	for _, extra := range []bool{false, true} {
+		if extra {
+			edited = strings.Replace(edited, "each > 2 && each < 9", "each > 1 && each < 9", 1)
+		}
+		testcheck.WriteTextFile(t, repo, file, edited)
+		load, linked := linkedPackages(t, repo)
+		before := beforeEdit(t, load, linked)
+		groups, _ := bodyRepeatGroups(productionBodies(load, linked), 0)
+		if len(groups) != 1 || before.newRepeat(groups[0]) != extra {
+			t.Fatalf("extra copy %t: groups %+v", extra, groups)
+		}
+		forwarders, _ := localForwarders(load, linked, func(string) bool { return false })
+		found := map[string]bool{}
+		for _, f := range forwarders {
+			found[f.name] = before.newForwarder(f)
+		}
+		if old, seen := found["old"]; !seen || old || !found["fresh"] || !found["reduced"] {
+			t.Fatalf("wrong forwarder changes: %v", found)
+		}
 	}
 }

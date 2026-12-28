@@ -82,14 +82,13 @@ func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 						}
 						if skeleton, values, nodes := bodyShape(body, info); nodes >= repeatLeast {
 							place := load.fset.Position(body.Pos())
-							endPlace := load.fset.Position(body.End())
 							relative, _ := filepath.Rel(load.root, place.Filename)
 							relSlash := filepath.ToSlash(relative)
 							guard.Lock()
 							skeleton = filepath.ToSlash(filepath.Dir(relSlash)) + "\x00" + skeleton
 							skeletons[skeleton] = append(skeletons[skeleton], bodySite{
 								at: fmt.Sprintf("%s:%d", relSlash, place.Line), file: relSlash,
-								startLine: place.Line, endLine: endPlace.Line, nodes: nodes, values: values,
+								nodes: nodes, values: values,
 							})
 							guard.Unlock()
 						}

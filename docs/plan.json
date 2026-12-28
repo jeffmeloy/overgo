@@ -12,15 +12,6 @@
       "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
       "steps": [
         {
-          "id": "repeats",
-          "title": "Check newly repeated bodies and newly introduced forwarders only.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNewProductionRepeats$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Remove the 900, 736 and 717 ceilings. Compare both trees so an edit inside a prior forwarder passes and a new function or body converted into a forwarder is caught."
-        },
-        {
           "id": "cause",
           "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
           "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",

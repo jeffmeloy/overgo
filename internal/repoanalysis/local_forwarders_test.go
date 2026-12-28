@@ -12,13 +12,12 @@ import (
 // forwarderMost is the most calls a local forwarder may have: past it a name stands for enough code to keep.
 const forwarderMost = 3
 
-// localForwarder records one local one-call forwarder function, its source line
-// span, and its summary line.
+// localForwarder records one local one-call forwarder function, its name and location.
 type localForwarder struct {
-	file      string
-	startLine int
-	endLine   int
-	summary   string
+	file    string
+	name    string
+	pkg     string
+	summary string
 }
 
 // localForwarders reads the local forwarders of the loaded module's linked packages outside generated files and outside
@@ -75,20 +74,11 @@ func localForwarders(load *moduleLoad, linked map[string]bool, inside func(direc
 			}
 			for _, declaration := range file.Decls {
 				function, isFunction := declaration.(*ast.FuncDecl)
-				if !isFunction || function.Recv != nil || function.Body == nil || len(function.Body.List) != 1 {
+				if !isFunction || !oneCall(function, checked.info) {
 					continue
 				}
 				object := checked.info.Defs[function.Name]
 				if calls[object] == 0 || calls[object] > forwarderMost || values[object] || len(callers[object]) != 1 || !callers[object][checked.pkg] {
-					continue
-				}
-				var statement ast.Node = function.Body.List[0]
-				if returned, isReturn := statement.(*ast.ReturnStmt); isReturn && len(returned.Results) == 1 {
-					statement = returned.Results[0]
-				} else if expression, isExpression := statement.(*ast.ExprStmt); isExpression {
-					statement = expression.X
-				}
-				if _, isCall := statement.(*ast.CallExpr); !isCall || madeCalls(function.Body, checked.info) != 1 {
 					continue
 				}
 				nodes := 0
@@ -101,14 +91,13 @@ func localForwarders(load *moduleLoad, linked map[string]bool, inside func(direc
 					})
 				}
 				place := load.fset.Position(function.Pos())
-				endPlace := load.fset.Position(function.End())
 				relative, _ := filepath.Rel(load.root, place.Filename)
 				relSlash := filepath.ToSlash(relative)
 				found = append(found, localForwarder{
-					file:      relSlash,
-					startLine: place.Line,
-					endLine:   endPlace.Line,
-					summary:   fmt.Sprintf("%s:%d %s %d nodes, %d calls", relSlash, place.Line, function.Name.Name, nodes, calls[object]),
+					file:    relSlash,
+					name:    function.Name.Name,
+					pkg:     importPath,
+					summary: fmt.Sprintf("%s:%d %s %d nodes, %d calls", relSlash, place.Line, function.Name.Name, nodes, calls[object]),
 				})
 				total += nodes
 			}
@@ -116,6 +105,27 @@ func localForwarders(load *moduleLoad, linked map[string]bool, inside func(direc
 	}
 	slices.SortFunc(found, func(a, b localForwarder) int { return cmp.Compare(a.summary, b.summary) })
 	return found, total
+}
+
+// oneCall describes the body independently of who still calls the function.
+func oneCall(function *ast.FuncDecl, info *types.Info) bool {
+	if function.Recv != nil || function.Body == nil || len(function.Body.List) != 1 {
+		return false
+	}
+	var expression ast.Expr
+	switch statement := function.Body.List[0].(type) {
+	case *ast.ReturnStmt:
+		if len(statement.Results) != 1 {
+			return false
+		}
+		expression = statement.Results[0]
+	case *ast.ExprStmt:
+		expression = statement.X
+	default:
+		return false
+	}
+	_, call := ast.Unparen(expression).(*ast.CallExpr)
+	return call && madeCalls(function.Body, info) == 1
 }
 
 // madeCalls counts the calls node makes, conversions aside, and a function literal as two, since its body is code of

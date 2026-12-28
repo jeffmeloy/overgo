@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"overgo/internal/artifact"
 	"overgo/internal/curation"
@@ -19,9 +20,11 @@ import (
 	"overgo/internal/embedding"
 	"overgo/internal/evaluation"
 	"overgo/internal/evaluation/researchtest"
+	"overgo/internal/hostmath"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
@@ -110,6 +113,12 @@ func TestResearchTasksFromPinnedAMI(t *testing.T) {
 // if either page contains any human-linked act. Flip whole meetings, testing
 // both comparisons at half the false-gain budget. No training or tuning.
 func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
+	// Run serially, releasing the smaller encoder before opening the reader.
+	t.Run("pooled", pooledRetrieval)
+	t.Run("tokens", tokenRetrieval)
+}
+
+func pooledRetrieval(t *testing.T) {
 	// Serial. One resident encoder serves all twelve meetings.
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)
@@ -137,7 +146,7 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 		}
 		return out.Vectors[0]
 	}
-	readings := measureRetrieval(t, r, sets, 429, 74, func(docs []dataset.SearchDocument) pageRanker {
+	readings := measureRetrieval(t, r, sets, 12, 429, 74, func(docs []dataset.SearchDocument) pageRanker {
 		var vectors [][]float32
 		for _, doc := range docs {
 			vectors = append(vectors, encode(pageText(doc)))
@@ -158,6 +167,90 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 }
 
 type pageRanker func(string, []curation.LexicalHit) []curation.LexicalHit
+
+// tokenRetrieval uses one fixed residual tap, a
+// quarter of the way through the reader's 32 layers. Compare MaxSim at
+// two pages against BM25 and rotated bindings on seven untouched teams.
+// Fit moments to each meeting's pages only. No tuning or stored states.
+// Concept: bigattichouse/Platonic-Context at 5b5672ab.
+func tokenRetrieval(t *testing.T) {
+	// Serial. Hold one reader while scoring each meeting in isolation.
+	sets := researchtest.TokenMeetings(t, testcheck.Must(dataroot.Resolve())(t))
+	r := openSolverFixture(t, modeltest.Directory(t, "Qwen3.5-4B"), solverBaseID)
+	const width = 2560
+	encode := func(text string) []float32 {
+		t.Helper()
+		ids := testcheck.Must(r.TokenizeText(text, false, false))(t)
+		tap := testcheck.Must(r.ExtractLayerInputs(t.Context(), ids, []int32{8}))(t)
+		if w, rows, ok := tap.MatrixExtents(); !ok || w != width || rows != len(ids) {
+			t.Fatal("incomplete reader token states")
+		}
+		out := tap.Data[:0]
+		for i, id := range ids {
+			piece := testcheck.Must(r.TokenPiece(id))(t)
+			if strings.IndexFunc(piece, func(c rune) bool { return unicode.IsLetter(c) || unicode.IsNumber(c) }) >= 0 {
+				out = append(out, tap.Data[i*width:(i+1)*width]...)
+			}
+		}
+		if len(out) == 0 {
+			t.Fatal("no word tokens")
+		}
+		return out
+	}
+	readings := measureRetrieval(t, r, sets, 7, 262, 50, func(docs []dataset.SearchDocument) pageRanker {
+		var pages [][]float32
+		var mean, variance [width]float64
+		var n int
+		for _, doc := range docs {
+			page := encode(strings.TrimPrefix(pageText(doc), doc.Title+"\n"))
+			pages = append(pages, page)
+			for row := range slices.Chunk(page, width) {
+				n++
+				for j, v := range row {
+					delta := float64(v) - mean[j]
+					mean[j] += delta / float64(n)
+					variance[j] += delta * (float64(v) - mean[j])
+				}
+			}
+		}
+		var scale [width]float64
+		for j, sum := range variance {
+			if sum > 0 {
+				scale[j] = math.Sqrt(float64(n) / sum)
+			}
+		}
+		unit := func(states []float32) []float32 {
+			for row := range slices.Chunk(states, width) {
+				for j, v := range row {
+					row[j] = float32((float64(v) - mean[j]) * scale[j])
+				}
+			}
+			return hostmath.L2NormForward(states, len(states)/width, width, 0)
+		}
+		for i, page := range pages {
+			pages[i] = unit(page)
+		}
+		return func(q string, _ []curation.LexicalHit) []curation.LexicalHit {
+			query := unit(encode(q))
+			rows := len(query) / width
+			ranked := make([]curation.LexicalHit, len(pages))
+			for j, page := range pages {
+				cols := len(page) / width
+				scores := make([]float32, rows*cols)
+				hostmath.Linear(scores, query, page, rows, width, cols)
+				var sum float64
+				for row := range slices.Chunk(scores, cols) {
+					sum += float64(slices.Max(row))
+				}
+				ranked[j] = curation.LexicalHit{Name: docs[j].Name, Score: sum / float64(rows)}
+			}
+			return ranked
+		}
+	})
+	if readings[0].Reference.Solved != 34 || readings[1].Verdict != "gain" {
+		t.Fatal("changed lexical reference or no signal over permuted tokens", readings)
+	}
+}
 
 func pageText(doc dataset.SearchDocument) string {
 	parts := []string{doc.Title}
@@ -215,7 +308,7 @@ func TestResearchRerankerAgainstBM25(t *testing.T) {
 		t.Fatal("reversed or inert classifier")
 	}
 	var calls int
-	readings := measureRetrieval(t, r, researchtest.RerankMeetings(t, roots), 439, 73, func(docs []dataset.SearchDocument) pageRanker {
+	readings := measureRetrieval(t, r, researchtest.RerankMeetings(t, roots), 12, 439, 73, func(docs []dataset.SearchDocument) pageRanker {
 		text := map[string]string{}
 		for _, doc := range docs {
 			text[doc.Name] = pageText(doc)
@@ -235,7 +328,7 @@ func TestResearchRerankerAgainstBM25(t *testing.T) {
 	t.Log("query/page pairs scored", calls)
 }
 
-func measureRetrieval(t *testing.T, r *inference.Runner, sets []researchtest.RetrievalSet, wantPages, wantQueries int, index func([]dataset.SearchDocument) pageRanker) [2]evaluation.ArmReading {
+func measureRetrieval(t *testing.T, r *inference.Runner, sets []researchtest.RetrievalSet, wantGroups, wantPages, wantQueries int, index func([]dataset.SearchDocument) pageRanker) [2]evaluation.ArmReading {
 	var readings [2]evaluation.ArmReading
 	t.Helper()
 	ctx := t.Context()
@@ -308,7 +401,7 @@ func measureRetrieval(t *testing.T, r *inference.Runner, sets []researchtest.Ret
 		}
 		t.Logf("%s corpus=%s hits BM25/permuted/candidate=%v of %d", set.Group, report.Corpus, totals, len(set.Queries))
 	}
-	if len(sets) != 12 || pages != wantPages || len(pairs[0]) != wantQueries {
+	if len(sets) != wantGroups || pages != wantPages || len(pairs[0]) != wantQueries {
 		t.Fatalf("changed coverage %d %d %d", len(sets), pages, len(pairs[0]))
 	}
 	qualifies := true

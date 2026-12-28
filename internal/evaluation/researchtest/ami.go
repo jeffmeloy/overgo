@@ -410,6 +410,12 @@ func RerankMeetings(t testing.TB, roots dataroot.Roots) []RetrievalSet {
 	return openAMI(t, roots).teams("ES2007a", "ES2008a", "ES2009a", "ES2010a", "IS1005a", "IS1006a", "IS1007a", "IS1008a", "TS3007a", "TS3008a", "TS3009a", "TS3010a")
 }
 
+// TokenMeetings uses the remaining phase-a teams with manual summary
+// links, excluding the listening panel and both earlier retrieval trials.
+func TokenMeetings(t testing.TB, roots dataroot.Roots) []RetrievalSet {
+	return openAMI(t, roots).teams("ES2011a", "ES2012a", "ES2013a", "ES2015a", "ES2016a", "TS3011a", "TS3012a")
+}
+
 func (c corpus) teams(ids ...string) []RetrievalSet {
 	var sets []RetrievalSet
 	for _, id := range ids {

@@ -8,6 +8,22 @@
   },
   "items": [
     {
+      "id": "bookstudio-data-checks",
+      "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
+      "steps": [
+        {
+          "id": "look-exchange-rates",
+          "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
+          "files": [
+            "internal/bookstudio",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
+        }
+      ]
+    },
+    {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
@@ -95,22 +111,6 @@
           "depends_on": [
             "research-agent/baseline"
           ]
-        }
-      ]
-    },
-    {
-      "id": "bookstudio-data-checks",
-      "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
-      "steps": [
-        {
-          "id": "look-exchange-rates",
-          "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
-          "files": [
-            "internal/bookstudio",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
         }
       ]
     },

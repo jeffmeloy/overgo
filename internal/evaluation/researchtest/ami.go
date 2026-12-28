@@ -401,9 +401,18 @@ type RetrievalSet struct {
 // RetrievalMeetings fixes the first four independent phase-a teams per
 // site outside the listening panel. Never split a team between arms.
 func RetrievalMeetings(t testing.TB, roots dataroot.Roots) []RetrievalSet {
-	c := openAMI(t, roots)
+	return openAMI(t, roots).teams("ES2002a", "ES2003a", "ES2005a", "ES2006a", "IS1000a", "IS1001a", "IS1003a", "IS1004a", "TS3003a", "TS3004a", "TS3005a", "TS3006a")
+}
+
+// RerankMeetings reserves the next four phase-a teams per site for a
+// separate comparison with the active first stage.
+func RerankMeetings(t testing.TB, roots dataroot.Roots) []RetrievalSet {
+	return openAMI(t, roots).teams("ES2007a", "ES2008a", "ES2009a", "ES2010a", "IS1005a", "IS1006a", "IS1007a", "IS1008a", "TS3007a", "TS3008a", "TS3009a", "TS3010a")
+}
+
+func (c corpus) teams(ids ...string) []RetrievalSet {
 	var sets []RetrievalSet
-	for _, id := range []string{"ES2002a", "ES2003a", "ES2005a", "ES2006a", "IS1000a", "IS1001a", "IS1003a", "IS1004a", "TS3003a", "TS3004a", "TS3005a", "TS3006a"} {
+	for _, id := range ids {
 		sets = append(sets, c.retrieval(id))
 	}
 	return sets

@@ -3,8 +3,10 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
+	"overgo/internal/roundoff"
 	"overgo/internal/server"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
@@ -111,7 +114,6 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 	ctx := t.Context()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	sets := researchtest.RetrievalMeetings(t, roots)
-	store := overgodbtest.Open(t, t.TempDir())
 	start := time.Now()
 	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, roots.References("Qwen3-VL-Embedding-2B"), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
 	defer loaded.Close()
@@ -135,6 +137,110 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 		}
 		return out.Vectors[0]
 	}
+	readings := measureRetrieval(t, r, sets, 429, 74, func(docs []dataset.SearchDocument) pageRanker {
+		var vectors [][]float32
+		for _, doc := range docs {
+			vectors = append(vectors, encode(pageText(doc)))
+		}
+
+		return func(q string, _ []curation.LexicalHit) []curation.LexicalHit {
+			query := encode(q)
+			ranked := make([]curation.LexicalHit, len(vectors))
+			for j, v := range vectors {
+				ranked[j] = curation.LexicalHit{Name: docs[j].Name, Score: evaluation.Cosine(query, v)}
+			}
+			return ranked
+		}
+	})
+	if readings[0].Reference.Solved != 57 || readings[1].Verdict != "gain" {
+		t.Fatal("changed lexical reference or no signal over permuted vectors", readings)
+	}
+}
+
+type pageRanker func(string, []curation.LexicalHit) []curation.LexicalHit
+
+func pageText(doc dataset.SearchDocument) string {
+	parts := []string{doc.Title}
+	for _, p := range doc.Passages {
+		parts = append(parts, p.Text)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// BM25 is still the active first stage. Rank at most eight of its
+// matches per query. Return two pages per query in every arm.
+// Rotation stays inside that shortlist and never moves a score to itself.
+func TestResearchRerankerAgainstBM25(t *testing.T) {
+	// Serial. One resident model scores the full panel.
+	ctx := t.Context()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	const folder = "Qwen3-Reranker-0.6B-Q8_0"
+	path := roots.References(folder, "qwen3-reranker-0.6b-q8_0.gguf")
+	var source struct {
+		ID, SHA  string
+		CardData struct{ License string }
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(roots.References(folder, "source.json")))(t), &source))
+	if source.ID != "ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF" || source.SHA != "a02f48bb4f057028298c21fa033da2b30d7742d5" || source.CardData.License != "apache-2.0" {
+		t.Fatal("reranker source or licence changed")
+	}
+	memo := testcheck.Must(servingtest.ModelMemo())(t)
+	id, _, err := memo.Identify(ctx, path, artifact.KindFile)
+	testcheck.NoError(t, err)
+	if id.DigestHex() != "22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48" {
+		t.Fatal("changed reranker", id)
+	}
+	start := time.Now()
+	loaded := testcheck.Must(servingtest.ResolveActiveGGUFWithPolicy(t, path, recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
+	defer loaded.Close()
+	r := testcheck.Must(inference.OpenWithProgram(ctx, &loaded, inference.OpenOptions{}))(t)
+	defer r.Close()
+	if !r.SupportsRank() {
+		t.Fatal("missing classifier")
+	}
+	t.Logf("reranker %s load %v", r.ModelID(), time.Since(start))
+	score := func(q, doc string) float64 {
+		result := testcheck.Must(r.RankPair(ctx, q, doc))(t)
+		// softmaxScores rounds each exponential, the shared reciprocal
+		// and each product to float32. Sum in float64 and allow four
+		// unit roundoffs for the three rounding steps and their products.
+		if len(result.Scores) != 2 || !slices.Equal(result.Labels, []string{"yes", "no"}) ||
+			!(math.Abs(float64(result.Scores[0])+float64(result.Scores[1])-1) <= 4*roundoff.F32) {
+			t.Fatal("unexpected relevance head", result)
+		}
+		return float64(result.Scores[0])
+	}
+	const probe = "What city is the capital of France?"
+	if !(score(probe, "The capital of France is Paris.") > score(probe, "Copper is used in electrical wiring.")) {
+		t.Fatal("reversed or inert classifier")
+	}
+	var calls int
+	readings := measureRetrieval(t, r, researchtest.RerankMeetings(t, roots), 439, 73, func(docs []dataset.SearchDocument) pageRanker {
+		text := map[string]string{}
+		for _, doc := range docs {
+			text[doc.Name] = pageText(doc)
+		}
+		return func(q string, hits []curation.LexicalHit) []curation.LexicalHit {
+			ranked := slices.Clone(hits[:min(8, len(hits))])
+			for i, h := range ranked {
+				ranked[i].Score = score(q, text[h.Name])
+				calls++
+			}
+			return ranked
+		}
+	})
+	if calls != 584 || readings[0].Reference.Solved != 56 || readings[1].Verdict != "gain" {
+		t.Fatal("changed shortlist, lexical reference or no signal over shuffled ranker", calls, readings)
+	}
+	t.Log("query/page pairs scored", calls)
+}
+
+func measureRetrieval(t *testing.T, r *inference.Runner, sets []researchtest.RetrievalSet, wantPages, wantQueries int, index func([]dataset.SearchDocument) pageRanker) [2]evaluation.ArmReading {
+	var readings [2]evaluation.ArmReading
+	t.Helper()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	var start time.Time
 	var pairs [2][]evaluation.PairedTask
 	var misses [3][]string
 	var pages int
@@ -155,36 +261,26 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 			}
 		}
 		start = time.Now()
-		var vectors [][]float32
-		for _, doc := range set.Documents {
-			parts := []string{doc.Title}
-			for _, p := range doc.Passages {
-				parts = append(parts, p.Text)
-			}
-			vectors = append(vectors, encode(strings.Join(parts, "\n")))
-		}
+		rank := index(set.Documents)
 		indexing += time.Since(start)
-		pages += len(vectors)
+		pages += len(set.Documents)
 		var totals [3]int
 		for i, q := range set.Queries {
 			start = time.Now()
-			query := encode(q)
-			ranked := make([]curation.LexicalHit, len(vectors))
-			for j, v := range vectors {
-				score := evaluation.Cosine(query, v)
-				if math.IsNaN(score) || math.IsInf(score, 0) {
-					t.Fatal("non-finite score")
+			ranked := rank(q, report.Ranks[i].Hits)
+			for _, hit := range ranked {
+				if math.IsNaN(hit.Score) || math.IsInf(hit.Score, 0) {
+					t.Fatal("invalid score")
 				}
-				ranked[j] = curation.LexicalHit{Name: set.Documents[j].Name, Score: score}
 			}
 			order := func(a, b curation.LexicalHit) int { return embedding.RankScores(a.Score, b.Score, a.Name, b.Name) }
 			// Rotate the binding before sorting. Apply the same tie rule.
 			permuted := slices.Clone(ranked)
+			for j := range permuted {
+				permuted[j].Name = ranked[(j+len(ranked)/2)%len(ranked)].Name
+			}
 			slices.SortFunc(ranked, order)
 			search += time.Since(start)
-			for j := range permuted {
-				permuted[j].Name = set.Documents[(j+len(vectors)/2)%len(vectors)].Name
-			}
 			slices.SortFunc(permuted, order)
 			var attempts [3]evaluation.ArmAttempt
 			for arm, hits := range [][]curation.LexicalHit{report.Ranks[i].Hits, permuted, ranked} {
@@ -210,9 +306,9 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 				pairs[j] = append(pairs[j], evaluation.PairedTask{ID: set.IDs[i], Group: set.Group, Reference: attempts[j : j+1], Candidate: attempts[2:]})
 			}
 		}
-		t.Logf("%s corpus=%s hits BM25/permuted/vector=%v of %d", set.Group, report.Corpus, totals, len(set.Queries))
+		t.Logf("%s corpus=%s hits BM25/permuted/candidate=%v of %d", set.Group, report.Corpus, totals, len(set.Queries))
 	}
-	if len(sets) != 12 || pages != 429 || len(pairs[0]) != 74 {
+	if len(sets) != 12 || pages != wantPages || len(pairs[0]) != wantQueries {
 		t.Fatalf("changed coverage %d %d %d", len(sets), pages, len(pairs[0]))
 	}
 	qualifies := true
@@ -221,11 +317,10 @@ func TestResearchVectorRetrievalAgainstBM25(t *testing.T) {
 		if reading.Power.Pairs != len(sets) || reading.Power.Alpha != evaluation.SignPower(len(sets)).Alpha/float64(len(pairs)) {
 			t.Fatal("wrong family or grouping")
 		}
-		if j == 0 && reading.Reference.Solved != 57 || j == 1 && reading.Verdict != "gain" {
-			t.Fatal("changed lexical reference or no signal over permuted vectors", reading)
-		}
+		readings[j] = reading
 		qualifies = qualifies && reading.Verdict == "gain"
 		t.Logf("vs %s hit counts %d -> %d wins %d losses %d ties %d p=%g", control, reading.Reference.Solved, reading.Candidate.Solved, reading.Wins, reading.Losses, reading.Ties, reading.GainTail)
 	}
-	t.Logf("qualified %t lexical build+search %s vector index %s query+rank %s peak device %d host RSS %d misses BM25/permuted/vector %v", qualifies, lexical, indexing, search, testcheck.Must(r.DeviceMemoryStats())(t).PeakBytes, testcheck.Must(processmeasure.SelfPeakWorkingSet())(t), misses)
+	t.Logf("qualified %t lexical build+search %s candidate index %s query+rank %s peak device %d host RSS %d misses BM25/permuted/candidate %v", qualifies, lexical, indexing, search, testcheck.Must(r.DeviceMemoryStats())(t).PeakBytes, testcheck.Must(processmeasure.SelfPeakWorkingSet())(t), misses)
+	return readings
 }

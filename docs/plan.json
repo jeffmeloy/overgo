@@ -24,16 +24,6 @@
           "rationale": "Skip shape count diagnostics in saidFirst, remove the three trailing logs and preserve cancelled tests as unfinished in evidence. Exercise mixed package failures."
         },
         {
-          "id": "counts",
-          "title": "Allow fewer tolerances and idempotent commit sites.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestEveryToleranceSaysWhereItComesFrom|TestIdempotentCommitHasOneOwner)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing"
-          ],
-          "rationale": "Remove falling-count refusals and stale commentary. Keep growth and ownership checks. Cover shrinking server imports with the server boundary change."
-        },
-        {
           "id": "reads",
           "title": "Check suite file ownership during step verification.",
           "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",

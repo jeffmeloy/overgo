@@ -34,8 +34,10 @@ func TestIdempotentCommitHasOneOwner(t *testing.T) {
 		slices.Sort(reading)
 		return slices.Compact(reading)
 	}
-	if reading := survey(snapshot); !slices.Equal(reading, readers) {
-		t.Fatalf("ErrNoChange is read in %v, want %v: use artifact.Publish, and take a file that stopped reading it off the list", reading, readers)
+	for _, file := range survey(snapshot) {
+		if !slices.Contains(readers, file) {
+			t.Errorf("%s reads ErrNoChange outside its owners: use artifact.Publish", file)
+		}
 	}
 
 	const rogue = `package rogue

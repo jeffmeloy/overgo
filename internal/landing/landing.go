@@ -1258,8 +1258,8 @@ var invariantPackages = []string{analysisPackage, "./internal/commanddoc", "./in
 
 // invariants runs the whole-tree tests (WholeTreeRun), which the test stage's ./... does not build, in a tree that has
 // the invariant packages: a tree without them, a fixture's, has no invariant to hold. A preflight, which has no test
-// stage, runs the invariant packages' suites with them, and a ceiling they say a count fell under is lowered
-// (lowerCeilings). A landing runs those suites in its test stage alone: run here too, the test stage ran them again,
+// stage, runs the invariant packages' suites with them.
+// A landing runs those suites in its test stage alone: run here too, the test stage ran them again,
 // internal/landing 252 s here and 292 s there at ff47d11d6, the dispatch refusal test 47 s and 41 s at 6862d5287
 // (SQA-516).
 func (l *landing) invariants(ctx context.Context) error {

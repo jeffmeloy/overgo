@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "layer-reading",
-      "title": "Read what each layer holds, inside Overgo's own process.",
-      "steps": [
-        {
-          "id": "indexer-mass",
-          "title": "Test whether the sparse-attention indexer's chosen blocks change the next-token distribution less than blocks chosen by recency.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestIndexerSelectionAgainstDenseAttention$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/model",
-            "internal/inference"
-          ],
-          "rationale": "live-weights reports the indexer's chosen blocks hold 0.583 of dense attention mass on Qwen4-35B-A3B. Test it with the model's budget, Spec.IndexerTopK, on contexts longer than it. ExactAttentionReplay refuses block-sparse layers (layer_plan.go:284), so first admit a dense replay of them. Mass is not effect: report next-token KL and top-1 agreement, dense against selected, beside as many blocks chosen by recency and another position's query. Wins minus losses per document family, exact grouped sign test."
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [

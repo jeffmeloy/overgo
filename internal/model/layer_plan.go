@@ -282,9 +282,16 @@ type LayerPlan struct {
 // ExactAttentionReplay reports whether captured Q/K tensors fully determine
 // this layer's attention result without additional position-dependent policy.
 func (p LayerPlan) ExactAttentionReplay() bool {
+	return p.AttentionGraph.BlockSize == 0 && p.DenseAttentionReplay()
+}
+
+// DenseAttentionReplay admits a counterfactual that attends to every causal
+// key. For a block-sparse layer this removes the selector, so it cannot
+// stand in for an exact capture of the layer as served.
+func (p LayerPlan) DenseAttentionReplay() bool {
 	attention := p.AttentionGraph
 	return p.HasKV && attention.Causal && !attention.UseSinks && !attention.ChunkedWindow &&
-		attention.Window == 0 && attention.Softcap == 0 && attention.MaxALiBiBias == 0 && attention.BlockSize == 0
+		attention.Window == 0 && attention.Softcap == 0 && attention.MaxALiBiBias == 0
 }
 
 func (s Spec) planLayer(profile ArchitectureProfile, layer uint32, recurrent bool) (LayerPlan, error) {

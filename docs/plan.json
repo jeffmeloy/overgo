@@ -12,17 +12,6 @@
       "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
       "steps": [
         {
-          "id": "reads",
-          "title": "Check suite file ownership during step verification.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",
-          "files": [
-            "internal/landing",
-            "internal/suitetest",
-            "internal/testevidence"
-          ],
-          "rationale": "Supply a per-process test log even with -count=1. Cover multi-package checks, cleanup, allowed reads and a foreign read with an actionable correction."
-        },
-        {
           "id": "contracts",
           "title": "Inline JSON document contracts at every call site and remove the constructor.",
           "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$' \u0026\u0026 awk '/^func JSONContract[(]/ { exit 1 }' internal/artifact/*.go",

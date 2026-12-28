@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -154,7 +155,19 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	if !structuredGoTest && v.Began != nil {
 		v.Began()
 	}
-	executable := parsed.RunCommand(command)
+	// -count=1 disables Go's cache log. One shared -test.testlogfile would
+	// let parallel packages truncate one another's evidence. Go passes the
+	// binary and arguments to -exec, so sh sees them as $0 and "$@".
+	executable, logReads := parsed.RunCommand(command)
+	if logReads {
+		dir, err := os.MkdirTemp("", "overgo-verify-reads-*")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(dir)
+		environment = append(environment, "OVERGO_VERIFY_READS="+dir,
+			verifycmd.TestExecEnvironment+`=sh -c 'exec "$0" -test.testlogfile="$OVERGO_VERIFY_READS/$$" "$@"'`)
+	}
 	first, err := executeShell(ctx, shell, directory, executable, environment, v.Shown, v.Began)
 	if err != nil {
 		detail, failed := clioptions.Tail(first, clioptions.DiagnosticTailBytes), ErrFailed

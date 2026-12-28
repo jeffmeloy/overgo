@@ -25,7 +25,7 @@ import (
 // other packages' files, or starts go on the module's packages and with it reads the identity every commit changes,
 // runs again after every edit there: an edit anywhere ran 18 to 20 suites again, cmd/validate's for 54 to 84 s
 // (SQA-721); and one that reads the turns a landing holds runs again at every landing (SQA-750). A failed end keeps no
-// pass, so the next run is read again. A run with no log (-count=1, a binary run by hand) is not read, nor a whole-tree
+// pass, so the next run is read again. A run with no log (a binary run by hand) is not read, nor a whole-tree
 // build's (wholeTreeBuild), whose tests read the tree by design. dependencies are the files the suite's tests read
 // because their results depend on them, from the module's root with forward slashes, one ending in "/" naming
 // everything under that folder.
@@ -62,7 +62,13 @@ func OwnReads(code int, dependencies ...string) int {
 func held(code int, reads testlog.Reads, root, directory string, dependencies []string, said io.Writer) int {
 	outside := outside(reads, root, directory, dependencies)
 	for _, read := range outside {
-		fmt.Fprintf(said, "suitetest: the tests in %s read %s, outside their package: go test runs the suite again whenever it changes\n", directory, read)
+		edit := "use a package fixture or declare the dependency in TestMain"
+		for _, setting := range perLanding {
+			if read == setting.said+" "+setting.name {
+				edit = "avoid reading per-landing settings in a cached suite"
+			}
+		}
+		fmt.Fprintf(said, "suitetest: the tests in %s read %s, outside their package: %s\n", directory, read, edit)
 	}
 	if len(outside) > 0 && code == 0 {
 		return 1

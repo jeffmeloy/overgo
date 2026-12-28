@@ -214,12 +214,19 @@ func (c VerifyCommand) Short() bool {
 	return slices.ContainsFunc(c.Segments, func(segment VerifySegment) bool { return segment.Short })
 }
 
+// TestExecEnvironment supplies an uncached go test with a launcher that
+// assigns each package process its own read log.
+const TestExecEnvironment = "OVERGO_VERIFY_TEST_EXEC"
+
 // RunCommand returns command with -json added to every go test invocation
 // that lacks it, and -timeout=0 to every one that names no timeout, inserted
 // where the parse found each `go test`, so text a segment merely quotes is
 // never rewritten. A go test given no timeout ends at Go's ten minutes, and
 // inside the machine no clock ends work (no-clocks/own-budgets).
-func (c VerifyCommand) RunCommand(command string) string {
+// The second result requests TestExecEnvironment for uncached tests without
+// their own launcher.
+func (c VerifyCommand) RunCommand(command string) (string, bool) {
+	logReads := false
 	for _, test := range slices.Backward(c.GoTests()) {
 		added := ""
 		if !slices.Contains(test.Flags, "-json") {
@@ -228,9 +235,13 @@ func (c VerifyCommand) RunCommand(command string) string {
 		if !slices.ContainsFunc(test.Flags, func(flag string) bool { return strings.HasPrefix(flag, "-timeout") }) {
 			added += " -timeout=0"
 		}
+		if slices.Contains(test.Flags, "-count=1") && !slices.ContainsFunc(test.Flags, func(flag string) bool { return strings.HasPrefix(flag, "-exec=") }) {
+			logReads = true
+			added += " -exec=\"$" + TestExecEnvironment + "\""
+		}
 		command = command[:test.testEnd] + added + command[test.testEnd:]
 	}
-	return command
+	return command, logReads
 }
 
 type verifyWord struct {

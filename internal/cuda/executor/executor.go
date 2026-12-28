@@ -479,8 +479,9 @@ func (e *Executor) CopyDeviceValues(
 				offset += segment.Bytes
 			}
 			values[index] = DeviceValue{
-				Pointer: pointer,
-				Shape:   copySpec.Shape,
+				Pointer:       pointer,
+				Shape:         copySpec.Shape,
+				CapacityBytes: expected,
 			}
 		}
 		return nil
@@ -831,10 +832,10 @@ func (c *CompiledGraph) validateRuntimeAttributes(index int, attributes tensor.A
 		}
 	case tensor.OpCellAttention:
 		// A replayed cell attention step takes the next tokens' cells over the same state: the token count, the
-		// capacity, the window and the scale are compiled, the cells consecutive and inside the state.
+		// capacity, row boundaries, window and scale are compiled.
 		initial, next := node.Attrs.(tensor.CellAttentionAttributes), attributes.(tensor.CellAttentionAttributes)
 		if len(next.Cells) != len(initial.Cells) || next.Capacity != initial.Capacity || next.Window != initial.Window ||
-			next.Scale != initial.Scale || next.FreshPrompt != initial.FreshPrompt {
+			next.Scale != initial.Scale || next.FreshPrompt != initial.FreshPrompt || !slices.Equal(next.Bases, initial.Bases) {
 			return errors.New("CUDA runtime cell attention override changes compiled policy")
 		}
 		if err := next.ValidateCells(); err != nil {
@@ -844,8 +845,8 @@ func (c *CompiledGraph) validateRuntimeAttributes(index int, attributes tensor.A
 			// A short prefix can read ahead within the same partials.
 			// Only the actual range must fit the captured grid.
 			chunks := cellChunks(cellReadCapacity(initial))
-			for _, cell := range next.Cells {
-				if _, count := next.Reads(cell); cellChunks(int64(count)) > chunks {
+			for i := range next.Cells {
+				if _, count := next.ReadsAt(i); cellChunks(int64(count)) > chunks {
 					return errors.New("CUDA runtime cell reach exceeds the compiled decode span")
 				}
 			}

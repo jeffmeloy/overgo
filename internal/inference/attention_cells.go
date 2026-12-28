@@ -95,6 +95,10 @@ func (r *Runner) cellRingWindow() (window uint32, pages uint64) {
 
 // attentionCells is one sequence's attention cells at a capacity, in one card buffer.
 type attentionCells struct {
+	// A row owns a reference to the combined pools and exposes its own
+	// shifted pointers for a subsequent independent branch.
+	parent   *deviceCacheStorage
+	base     uint32
 	buffer   *executor.DeviceBuffer
 	capacity uint32
 	layers   []attentionLayerCells
@@ -242,8 +246,14 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 		return cells, err
 	}
 	cells.written = count
+	if err := r.cuda.CopyDeviceRanges(ctx, r.cellPageCopies(nil, cells, source, count)); err != nil {
+		return nil, errors.Join(err, cells.release())
+	}
+	return cells, nil
+}
+
+func (r *Runner) cellPageCopies(copies []executor.DeviceRangeCopy, cells, source *attentionCells, count uint32) []executor.DeviceRangeCopy {
 	pages := uint64(count+tensor.CellPageCells-tensor.SingletonExtent) / tensor.CellPageCells
-	var copies []executor.DeviceRangeCopy
 	for layer, holds := range r.cellLayers {
 		if !holds {
 			continue
@@ -279,10 +289,7 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 			left -= run
 		}
 	}
-	if err := r.cuda.CopyDeviceRanges(ctx, copies); err != nil {
-		return nil, errors.Join(err, cells.release())
-	}
-	return cells, nil
+	return copies
 }
 
 // poolPages is the pages a layer's pools hold.
@@ -295,6 +302,12 @@ func (c *attentionCells) poolPages(layer int) uint64 {
 
 // release frees the cells' buffer.
 func (c *attentionCells) release() error {
+	if c != nil && c.parent != nil {
+		if err := c.parent.release(); err != nil {
+			return err
+		}
+		c.parent = nil
+	}
 	if c == nil || c.buffer == nil {
 		return nil
 	}

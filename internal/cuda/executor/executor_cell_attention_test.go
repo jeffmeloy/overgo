@@ -33,6 +33,7 @@ import (
 func TestCellAttentionMatchesReference(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
+	t.Run("packed-rows", func(t *testing.T) { packedCellParity(t, cuda) })
 	t.Run("block beyond a full window", func(t *testing.T) {
 		node, feeds := cellBlockBoundary(t)
 		state := newStrataDevice(t, cuda)
@@ -193,4 +194,95 @@ func cellAttentionParity(t *testing.T, cuda *Executor, width, heads, kvHeads, wi
 			}
 		}
 	}
+}
+
+// A packed prefill and decode must read just their own rows, including
+// across a page boundary. The two independent branches have separate
+// pools and local cell numbers. The packed table interleaves their pages.
+func packedCellParity(t *testing.T, cuda *Executor) {
+	const width, heads, kvHeads = 256, 4, 1
+	draws := rand.New(rand.NewPCG(width, heads))
+	buffers := newStrataDevice(t, cuda)
+	defer buffers.release(t)
+	type state struct {
+		table  []int32
+		host   []reference.Value
+		device []driver.DevicePtr
+	}
+	packed := state{table: []int32{2, 0, 1}}
+	left, right := state{table: []int32{1, 0}}, state{table: []int32{0}}
+	run := func(s *state, cells, bases []uint32, inputs [3][]float32) []float32 {
+		t.Helper()
+		a := tensor.CellAttentionAttributes{Capacity: uint32(len(s.table)) * tensor.CellPageCells, Cells: cells, Bases: bases, Scale: 1.0 / 16}
+		node := buildTestCellAttention(t, tensor.NewBuilder(), width, heads, kvHeads, a)
+		feeds := map[*tensor.Tensor]reference.Value{}
+		for i, values := range inputs {
+			n := node.Inputs[i]
+			feeds[n] = reference.Value{Shape: n.Shape, Data: values}
+		}
+		pools := node.Inputs[cellInputKeyCodes:]
+		if s.host == nil {
+			for _, n := range pools {
+				s.host = append(s.host, reference.Value{Shape: n.Shape, Data: make([]float32, testcheck.Must(n.Shape.Elements())(t))})
+				s.device = append(s.device, buffers.zeros(t, int(testcheck.Must(n.Shape.Bytes(n.Type))(t))))
+			}
+			for i, page := range s.table {
+				s.host[4].Data[i] = float32(page)
+			}
+			buffers.write(t, s.device[4], int32Bytes(s.table))
+		}
+		device := map[*tensor.Tensor]driver.DevicePtr{}
+		for i, n := range pools {
+			device[n] = s.device[i]
+		}
+		got := testcheck.Must(cuda.executeWithDeviceFeeds(t.Context(), []*tensor.Tensor{node}, feeds, device))(t)[node].Data
+		for i, n := range pools {
+			feeds[n] = s.host[i]
+		}
+		want := testcheck.Must(reference.Execute([]*tensor.Tensor{node}, feeds))(t)[node].Data
+		var peak, delta float64
+		for i, v := range want {
+			peak = max(peak, math.Abs(float64(v)))
+			delta = max(delta, math.Abs(float64(v-got[i])))
+		}
+		if !(delta <= 1e-3*peak) {
+			t.Fatalf("cells %v differ from reference by %g at scale %g", cells, delta, peak)
+		}
+		return got
+	}
+	step := func(first, count, second, other int) {
+		t.Helper()
+		var l, r, bases []uint32
+		for i := range count {
+			l = append(l, uint32(first+i))
+			bases = append(bases, 0)
+		}
+		for i := range other {
+			r = append(r, uint32(second+i))
+			bases = append(bases, 128)
+		}
+		cells := slices.Clone(l)
+		for _, cell := range r {
+			cells = append(cells, cell+128)
+		}
+		var inputs, a, b [3][]float32
+		for i, n := range []int{heads, kvHeads, kvHeads} {
+			inputs[i] = make([]float32, (count+other)*width*n)
+			for j := range inputs[i] {
+				inputs[i][j] = float32(draws.NormFloat64())
+			}
+			a[i], b[i] = inputs[i][:count*width*n], inputs[i][count*width*n:]
+		}
+		got := run(&packed, cells, bases, inputs)
+		want := append(run(&left, l, nil, a), run(&right, r, nil, b)...)
+		if !slices.Equal(got, want) {
+			t.Fatalf("packed cells %v differ from independent branches", cells)
+		}
+	}
+	step(0, 4, 0, 2)
+	for i := range 10 {
+		step(4+6*i, 6, 2+i, 1)
+	}
+	step(64, 1, 12, 1)
+	step(65, 1, 13, 1)
 }

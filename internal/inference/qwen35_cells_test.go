@@ -149,3 +149,46 @@ func TestUnequalCellBranchesReplay(t *testing.T) {
 		}
 	}
 }
+
+// A short ragged prefill and unequal decode share one graph. Dropping
+// the first row leaves the other addressable by the ordinary branch.
+func TestPackedCellRowsReplay(t *testing.T) {
+	path := writeHermeticQwen35GGUFShaped(t, "d", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)
+	r := cacheRunnerOpener(t, path)(false)
+	batch := func(pack bool) *ContinuousBatch {
+		b := testcheck.Must(r.NewContinuousBatch(ContinuousBatchOptions{MaxSequences: 2, Device: true, PackCellRows: pack}))(t)
+		t.Cleanup(func() { testcheck.NoError(t, b.Close()) })
+		return b
+	}
+	for _, long := range []bool{false, true} {
+		b, control := batch(true), batch(false)
+		inputs := []SequenceBatchInput{{ID: 1, Tokens: []tokenizer.TokenID{1, 3, 4}}, {ID: 2, Tokens: []tokenizer.TokenID{5, 6}}}
+		if long {
+			inputs[0].Tokens = slices.Repeat(inputs[0].Tokens, 4)
+		}
+		var session *deviceDecodeSession
+		var pools *deviceCacheStorage
+		for step := range 6 {
+			if step == 5 {
+				for _, arm := range []*ContinuousBatch{b, control} {
+					testcheck.NoError(t, arm.Remove(t.Context(), 1))
+				}
+				inputs = inputs[1:]
+			}
+			got := testcheck.Must(b.Step(t.Context(), inputs))(t)
+			want := testcheck.Must(control.Step(t.Context(), inputs))(t)
+			for i, v := range got {
+				if v.PackedCells != (step < 5 && (!long || step > 0)) || want[i].PackedCells || len(v.Logits) == 0 || !slices.Equal(v.Logits, want[i].Logits) || v.Position != want[i].Position {
+					t.Fatalf("long=%t step %d sequence %d packed=%t logits=%v, want %v", long, step, v.ID, v.PackedCells, v.Logits, want[i].Logits)
+				}
+				inputs[i].Tokens = []tokenizer.TokenID{tokenizer.TokenID(3 + (step+i)%5)}
+			}
+			if step == 1 {
+				session, pools = b.cellSession, b.sequences[1].device.storage.cells.parent
+			}
+			if step >= 1 && step < 5 && (pools == nil || session == nil || b.cellSession != session || b.sequences[1].device.storage.cells.parent != pools || b.sequences[2].device.storage.cells.parent != pools) {
+				t.Fatalf("step %d did not reuse the graph and shared pools", step)
+			}
+		}
+	}
+}

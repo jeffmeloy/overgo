@@ -22,7 +22,6 @@ import (
 	"overgo/internal/devicestats"
 	"overgo/internal/inference"
 	"overgo/internal/landing"
-	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/processmeasure"
@@ -442,7 +441,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		if statsErr != nil {
 			return runMetrics{}, statsErr
 		}
-		timing := startGenerationTiming()
+		timing := benchmarkrecord.StartGenerationTiming()
 		promptEvaluation := modelapi.PromptEvaluation{}
 		outputTokens := 0
 		outputDigest := newTokenDigest()
@@ -456,10 +455,10 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 			} else {
 				hostLogitTokens++
 			}
-			return timing.token()
+			return timing.Token()
 		}
 		_, _, generationErr := runner.Generate(ctx, prompt, generation)
-		total, ttft, decode, timingErr := timing.finish()
+		total, ttft, decode, timingErr := timing.Finish()
 		if generationErr != nil {
 			return runMetrics{}, generationErr
 		}
@@ -645,12 +644,11 @@ func executeContinuousBatch(
 	promptDigest string,
 	index int,
 ) (metrics runMetrics, err error) {
-	device := runner.DeviceResident()
-	batch, err := runner.NewContinuousBatch(inference.ContinuousBatchOptions{
-		MaxSequences: options.BatchSequences,
-		Device:       device,
-		ContextShift: options.ContextShift,
-	})
+	var deviceTopK int
+	if options.DeviceTopK {
+		deviceTopK = options.TopK
+	}
+	batch, err := sequencebatch.Open(runner, inference.ContinuousBatchOptions{MaxSequences: options.BatchSequences, ContextShift: options.ContextShift}, options.Temperature == 0, deviceTopK)
 	if err != nil {
 		return runMetrics{}, err
 	}
@@ -659,22 +657,13 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	timing := startGenerationTiming()
-	deviceGreedy := device && options.Temperature == 0 && runner.Spec().Profile().Attention == model.AttentionGatedDelta
-	step := batch.Step
-	if deviceGreedy {
-		step = batch.StepGreedy
-	} else if options.DeviceTopK {
-		step = func(ctx context.Context, inputs []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error) {
-			return batch.StepTopK(ctx, inputs, uint32(options.TopK))
-		}
-	}
+	timing := benchmarkrecord.StartGenerationTiming()
 	sampler, err := benchmarkSampler(options)
 	if err != nil {
 		return runMetrics{}, err
 	}
 	selected := func(output inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
-		if deviceGreedy {
+		if batch.DeviceGreedy {
 			return output.Token, nil
 		}
 		if options.DeviceTopK {
@@ -694,18 +683,18 @@ func executeContinuousBatch(
 	for index := range outputDigests {
 		outputDigests[index] = newTokenDigest()
 	}
-	err = sequencebatch.Run(ctx, prompts, options.Tokens, step, func(_ int, output inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
+	err = sequencebatch.Run(ctx, prompts, options.Tokens, batch.Step, func(_ int, output inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
 		token, selectErr := selected(output)
 		if selectErr == nil {
 			outputDigests[output.ID-1].add(token)
 			outputTokens++
 		}
 		return token, selectErr
-	}, timing.token)
+	}, timing.Token)
 	if err != nil {
 		return runMetrics{}, err
 	}
-	total, ttft, decode, err := timing.finish()
+	total, ttft, decode, err := timing.Finish()
 	if err != nil {
 		return runMetrics{}, err
 	}
@@ -726,7 +715,7 @@ func executeContinuousBatch(
 		PromptTokens: promptTokens, OutputTokens: outputTokens,
 	}
 	switch {
-	case deviceGreedy:
+	case batch.DeviceGreedy:
 		metrics.DeviceSelectedTokens = outputTokens
 	case options.DeviceTopK:
 		metrics.DeviceTopKTokens = outputTokens

@@ -7,8 +7,34 @@ import (
 	"fmt"
 
 	"overgo/internal/inference"
+	"overgo/internal/model"
 	"overgo/internal/tokenizer"
 )
+
+// Batch holds the step selected by -batch-sequences and its cache lifetime.
+type Batch struct {
+	Step         func(context.Context, []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error)
+	Close        func() error
+	DeviceGreedy bool
+}
+
+// Open uses the same output path for a single sequence and for its concurrent peers.
+func Open(r *inference.Runner, options inference.ContinuousBatchOptions, greedy bool, deviceTopK int) (Batch, error) {
+	options.Device = r.DeviceResident()
+	b, err := r.NewContinuousBatch(options)
+	if err != nil {
+		return Batch{}, err
+	}
+	batch := Batch{Step: b.Step, Close: b.Close}
+	if options.Device && greedy && r.Spec().Profile().Attention == model.AttentionGatedDelta {
+		batch.DeviceGreedy, batch.Step = true, b.StepGreedy
+	} else if deviceTopK != 0 {
+		batch.Step = func(ctx context.Context, inputs []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error) {
+			return b.StepTopK(ctx, inputs, uint32(deviceTopK))
+		}
+	}
+	return batch, nil
+}
 
 // Run feeds back one token per live prompt at each step. A failed
 // transaction has advanced no sequence. Retry those appends separately so

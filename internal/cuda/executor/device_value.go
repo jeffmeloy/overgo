@@ -33,7 +33,7 @@ func PackedView(values []DeviceValue, storage dtype.Type) (DeviceValue, bool) {
 		return DeviceValue{}, false
 	}
 	last := uint64(len(values) - tensor.SingletonExtent)
-	if last > math.MaxUint64/bytes ||
+	if uint64(len(values)) > math.MaxUint64/bytes ||
 		uint64(values[0].Pointer) > math.MaxUint64-last*bytes {
 		return DeviceValue{}, false
 	}
@@ -43,7 +43,7 @@ func PackedView(values []DeviceValue, storage dtype.Type) (DeviceValue, bool) {
 			return DeviceValue{}, false
 		}
 	}
-	return DeviceValue{Pointer: values[0].Pointer, Shape: shape}, true
+	return DeviceValue{Pointer: values[0].Pointer, Shape: shape, CapacityBytes: uint64(len(values)) * bytes}, true
 }
 
 // errNotPacked is values that pack into no one device value: one alone, of no shape a batch packs, or differing.
@@ -63,7 +63,7 @@ func packedLayout(values []DeviceValue, storage dtype.Type) (tensor.Shape, uint6
 		return tensor.Shape{}, 0, fmt.Errorf("%w: packed device shape holds no bytes", errNotPacked)
 	}
 	for _, value := range values {
-		if value.Pointer == 0 || !value.Shape.Equal(base) {
+		if value.Pointer == 0 || !value.Shape.Equal(base) || value.CapacityBytes != 0 && value.CapacityBytes < bytes {
 			return tensor.Shape{}, 0, fmt.Errorf("%w: packed device values differ", errNotPacked)
 		}
 	}

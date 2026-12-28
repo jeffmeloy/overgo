@@ -2,6 +2,7 @@ package tensor
 
 import (
 	"errors"
+	"math"
 	"slices"
 
 	"overgo/internal/tensor/dtype"
@@ -50,22 +51,30 @@ func CellAttentionHolds(width, heads, kvHeads uint64) bool {
 	return kvHeads > 0 && heads%kvHeads == 0 && slices.Contains(CellAttentionGeometries, [PairedExtent]uint64{width, heads / kvHeads})
 }
 
+// PackedCellRows places each flattened token in a cell of a shared table.
+// Bases repeats the first cell of each sequence's pages for all its tokens.
+type PackedCellRows struct {
+	Cells, Bases []uint32
+}
+
 // CellState is one layer's cells for one sequence at a capacity of cells, which a step appends to in place: the int8
 // K/V codes and their fp16 scales in pages of CellPageCells cells `[page][kv_head][CellPageCells][width]` behind the
 // page table, which maps each of the capacity's pages to one of the pools'. The pools hold the capacity's pages, or
 // fewer, which a sliding layer's table takes in turn as its window passes them.
 type CellState struct {
-	KeyCodes, ValueCodes   *Tensor // I8 (width, kvHeads x pooled cells)
-	KeyScales, ValueScales *Tensor // F16 (width / 64, kvHeads x pooled cells)
-	PageTable              *Tensor // I32 (capacity / CellPageCells)
+	KeyCodes, ValueCodes   *Tensor         // I8 (width, kvHeads x pooled cells)
+	KeyScales, ValueScales *Tensor         // F16 (width / 64, kvHeads x pooled cells)
+	PageTable              *Tensor         // I32 (capacity / CellPageCells)
+	Rows                   *PackedCellRows // overrides the layer's consecutive step for independent sequences
 }
 
-// CellAttentionAttributes are a cell attention step's tokens: the cells they occupy (consecutive), the state's capacity,
+// CellAttentionAttributes are a cell attention step's tokens: the cells they occupy (consecutive within a sequence), the state's capacity,
 // the sliding window a token reads the last cells of (zero for every cell before it) and the scores' scale. Each
 // token's step record - its cell, the cells then held, the first cell it reads and the cells it reads - is staged to
 // the device as the node's runtime words.
 type CellAttentionAttributes struct {
 	Cells    []uint32
+	Bases    []uint32 // packed page bases, one per token, empty for one sequence
 	Capacity uint32
 	Window   uint32
 	Scale    float32
@@ -86,22 +95,25 @@ func (CellAttentionAttributes) validFor(op Op) bool { return sameOp(op, OpCellAt
 // steps are the attributes' step records, QSAStepWords each.
 func (a CellAttentionAttributes) steps() []uint32 {
 	words := make([]uint32, 0, QSAStepWords*len(a.Cells))
-	for _, cell := range a.Cells {
-		first, count := a.Reads(cell)
+	for i, cell := range a.Cells {
+		first, count := a.ReadsAt(i)
 		words = append(words, cell, cell+1, first, count)
 	}
 	return words
 }
 
-// Reads returns the visible range for a cell of this step. A bidirectional
+// ReadsAt returns the visible range for token i of this step. A bidirectional
 // block extends the right edge without moving the token's window start.
-func (a CellAttentionAttributes) Reads(cell uint32) (first, count uint32) {
-	held := cell + 1
+func (a CellAttentionAttributes) ReadsAt(i int) (first, count uint32) {
+	if len(a.Bases) != 0 {
+		first = a.Bases[i]
+	}
+	held := a.Cells[i] + 1
 	if a.Window > 0 && held > a.Window {
-		first = held - a.Window
+		first = max(first, held-a.Window)
 	}
 	if len(a.Reach) != 0 {
-		held = a.Reach[cell-a.Cells[0]] + 1
+		held = a.Reach[i] + 1
 	}
 	return first, held - first
 }
@@ -115,12 +127,16 @@ func (b *Builder) CellAttention(query, key, value *Tensor, state CellState, attr
 	if b == nil || b.err != nil {
 		return nil
 	}
+	if state.Rows != nil {
+		attributes.Cells, attributes.Bases = state.Rows.Cells, state.Rows.Bases
+	}
 	if err := validateCellAttention(query, key, value, state, attributes); err != nil {
 		b.setError(err)
 		return nil
 	}
 	attributes.Cells, attributes.Reach = slices.Clone(attributes.Cells), slices.Clone(attributes.Reach)
-	attributes.FreshPrompt = attributes.FreshPrompt || b.freshPromptCells
+	attributes.Bases = slices.Clone(attributes.Bases)
+	attributes.FreshPrompt = len(attributes.Bases) == 0 && (attributes.FreshPrompt || b.freshPromptCells)
 	inputs := []*Tensor{query, key, value, state.KeyCodes, state.ValueCodes, state.KeyScales, state.ValueScales, state.PageTable}
 	return b.add("", dtype.F32, query.Shape, OpCellAttention, inputs, attributes)
 }
@@ -151,7 +167,7 @@ func validateCellAttention(query, key, value *Tensor, state CellState, attribute
 		return errors.New("cell attention state does not hold the layer's cells")
 	}
 	pooled := state.KeyCodes.Shape.Dims[1] / kvHeads
-	if pooled == 0 || pooled%CellPageCells != 0 || pooled > capacity {
+	if pooled == 0 || pooled%CellPageCells != 0 || pooled > capacity || len(attributes.Bases) != 0 && pooled != capacity {
 		return errors.New("cell attention pools are not whole pages within the capacity")
 	}
 	codes := MustShape(width, kvHeads*pooled)
@@ -176,6 +192,32 @@ func validateCellAttention(query, key, value *Tensor, state CellState, attribute
 func (a CellAttentionAttributes) ValidateCells() error {
 	if len(a.Cells) == 0 {
 		return errors.New("cell attention step is empty")
+	}
+	if len(a.Bases) != 0 {
+		// The decode grid has one z slice per token and signed cell indices.
+		if len(a.Cells) > math.MaxUint16 || a.Capacity > math.MaxInt32 {
+			return errors.New("cell attention packed step exceeds device limits")
+		}
+		if len(a.Bases) != len(a.Cells) || a.Bases[0] != 0 || len(a.Reach) != 0 {
+			return errors.New("cell attention packed rows require one base per causal token")
+		}
+		for i, cell := range a.Cells {
+			base := a.Bases[i]
+			if base%CellPageCells != 0 || cell < base || cell >= a.Capacity {
+				return errors.New("cell attention packed cell outside its pages")
+			}
+			if i == 0 {
+				continue
+			}
+			if base != a.Bases[i-1] {
+				if base <= a.Cells[i-1] {
+					return errors.New("cell attention packed rows overlap")
+				}
+			} else if cell != a.Cells[i-1]+1 {
+				return errors.New("cell attention packed row skips a cell")
+			}
+		}
+		return nil
 	}
 	for index, cell := range a.Cells {
 		if cell >= a.Capacity || index > 0 && cell != a.Cells[index-1]+1 {

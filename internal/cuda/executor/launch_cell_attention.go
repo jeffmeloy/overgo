@@ -3,6 +3,7 @@ package executor
 import (
 	"errors"
 	"math"
+	"slices"
 
 	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/device"
@@ -89,7 +90,17 @@ func cellGeometry(node *tensor.Tensor) strataCellGeometry {
 // The longest forward reach can need another chunk beyond the window.
 func cellReadCapacity(attributes tensor.CellAttentionAttributes) int64 {
 	capacity := int64(attributes.Capacity)
-	if attributes.Window == 0 || attributes.Window >= attributes.Capacity {
+	if len(attributes.Bases) > 0 {
+		// Each token reads at most its sequence's pages, even on replay.
+		end := attributes.Capacity
+		capacity = 0
+		for _, base := range slices.Backward(attributes.Bases) {
+
+			capacity = max(capacity, int64(end-base))
+			end = base
+		}
+	}
+	if attributes.Window == 0 || int64(attributes.Window) >= capacity {
 		return capacity
 	}
 	var extra uint32
@@ -99,9 +110,9 @@ func cellReadCapacity(attributes tensor.CellAttentionAttributes) int64 {
 	return min(capacity, int64(attributes.Window)+int64(extra))
 }
 
-// cellDecodes reports whether the node's tokens attend by the decode kernels: a token or a verify window.
+// Packed queries use the same decode arithmetic as their individual branches.
 func cellDecodes(node *tensor.Tensor) bool {
-	return node.Shape.Dims[tensor.CellTokenAxis] <= q8InputSpanColumns
+	return node.Shape.Dims[tensor.CellTokenAxis] <= q8InputSpanColumns || len(node.Attrs.(tensor.CellAttentionAttributes).Bases) != 0
 }
 
 // cellScratchBytes is a decoding node's partials in the score staging: each token's chunks, a partial accumulator a

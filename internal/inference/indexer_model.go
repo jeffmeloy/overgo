@@ -45,7 +45,7 @@ func (r *Runner) ReplayBlockAttention(ctx context.Context, ids []tokenizer.Token
 	plan := h.promptReadPlan(deviceOutputPlan{}, len(ids))
 	rt.builder.SetPromptExperts(plan.promptExperts)
 	var device tensor.InputBindings[driver.DevicePtr]
-	graph, err := h.buildDeviceCachedBatchBranch(ctx, rt.builder, 0, ids, nil, executor.DeviceValue{}, 1, plan, tensor.CacheWriteConcat, rt.host, &device, nil, nil, 0, false)
+	graph, err := h.buildDeviceCachedBatchBranch(ctx, rt.builder, 0, ids, nil, executor.DeviceValue{}, 1, plan, tensor.CacheWriteConcat, rt.host, &device, nil, nil, 0, false, nil)
 	if err != nil {
 		return nil, err
 	}

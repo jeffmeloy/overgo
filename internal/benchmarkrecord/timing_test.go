@@ -1,4 +1,4 @@
-package main
+package benchmarkrecord
 
 import (
 	"errors"
@@ -22,7 +22,7 @@ func TestGenerationTimingCounter(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			reads := 0
-			timing := generationTiming{elapsed: func() (uint64, error) {
+			timing := GenerationTiming{Elapsed: func() (uint64, error) {
 				if reads >= len(test.readings) {
 					t.Fatal("read counter after the first output before finish")
 				}
@@ -31,9 +31,9 @@ func TestGenerationTimingCounter(t *testing.T) {
 				return value, nil
 			}}
 			for range test.tokens {
-				testcheck.NoError(t, timing.token())
+				testcheck.NoError(t, timing.Token())
 			}
-			wall, ttft, decode, err := timing.finish()
+			wall, ttft, decode, err := timing.Finish()
 			if err != nil || wall != test.wall || ttft != test.ttft || decode != test.wall-test.ttft || reads != len(test.readings) {
 				t.Fatalf("wall=%v ttft=%v decode=%v reads=%d err=%v", wall, ttft, decode, reads, err)
 			}
@@ -43,19 +43,19 @@ func TestGenerationTimingCounter(t *testing.T) {
 
 func TestGenerationTimingMeasurementFailure(t *testing.T) {
 	failure := errors.New("counter read failed")
-	timing := generationTiming{elapsed: func() (uint64, error) { return 0, failure }}
-	if err := timing.token(); !errors.Is(err, failure) || timing.hasToken {
+	timing := GenerationTiming{Elapsed: func() (uint64, error) { return 0, failure }}
+	if err := timing.Token(); !errors.Is(err, failure) || timing.hasToken {
 		t.Fatalf("failed first token: err=%v present=%v", err, timing.hasToken)
 	}
-	if _, _, _, err := timing.finish(); !errors.Is(err, failure) {
+	if _, _, _, err := timing.Finish(); !errors.Is(err, failure) {
 		t.Fatalf("failed finish: %v", err)
 	}
 	timing.firstToken, timing.hasToken = 7, true
-	if _, _, _, err := timing.finish(); !errors.Is(err, failure) {
+	if _, _, _, err := timing.Finish(); !errors.Is(err, failure) {
 		t.Fatalf("failed finish after output: %v", err)
 	}
-	timing.elapsed = func() (uint64, error) { return timing.firstToken - 1, nil }
-	if _, _, _, err := timing.finish(); err == nil {
+	timing.Elapsed = func() (uint64, error) { return timing.firstToken - 1, nil }
+	if _, _, _, err := timing.Finish(); err == nil {
 		t.Fatal("accepted backwards counter between first output and finish")
 	}
 }

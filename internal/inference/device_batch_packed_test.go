@@ -127,9 +127,14 @@ func TestPackedDeviceViewRequiresContiguousSequenceSlabs(t *testing.T) {
 	}
 	view, ok := executor.PackedView(values, dtype.F32)
 	if !ok || view.Pointer != firstPointer ||
-		!view.Shape.Equal(tensor.MustShape(width, heads, tokens, sequences)) {
+		!view.Shape.Equal(tensor.MustShape(width, heads, tokens, sequences)) || view.CapacityBytes != sequences*strideBytes {
 		t.Fatalf("contiguous packed view = %+v, available %t", view, ok)
 	}
+	values[1].CapacityBytes = strideBytes - 1
+	if _, ok = executor.PackedView(values, dtype.F32); ok {
+		t.Fatal("short slab admitted into a replay")
+	}
+	values[1].CapacityBytes = strideBytes
 	values[1].Pointer++
 	if _, ok = executor.PackedView(values, dtype.F32); ok {
 		t.Fatal("non-contiguous device values produced a packed view")
@@ -267,5 +272,48 @@ func TestGreedyFeedbackPreservesExplicitInputs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPackedCellRowPlan(t *testing.T) {
+	r := &Runner{preparedModel: preparedModel{
+		vocab: &tokenizer.Vocab{Tokens: make([]tokenizer.Token, 8)},
+		spec:  model.Spec{CommonSpec: model.CommonSpec{ContextLength: 128}},
+	}}
+	r.program.Decode.Session = modelrecipe.DecodeSessionCapacity
+	owner := &deviceCacheStorage{refs: 2, cells: &attentionCells{capacity: 128}}
+	row := func(base, tokens, position uint32) deviceBatchAppend {
+		return deviceBatchAppend{Tokens: []tokenizer.TokenID{3}, Past: &deviceKVCache{
+			Tokens: tokens, Position: position, storage: &deviceCacheStorage{refs: 1, cells: &attentionCells{capacity: 64, base: base, parent: owner}},
+		}}
+	}
+	appends := []deviceBatchAppend{row(0, 63, 63), row(64, 5, 9)}
+	p := testcheck.Must(r.planCellBatch(appends))(t)
+	if p.sharedPools(appends) != owner || !slices.Equal(p.rows.Cells, []uint32{63, 69}) || !slices.Equal(p.positions, []uint32{63, 9}) {
+		t.Fatalf("wrong cell and rotary offsets: %+v", p)
+	}
+	// No executor is present. The append must retain the two views in place.
+	stores := testcheck.Must(p.pools(t.Context(), heldForTest(r), appends))(t)
+	testcheck.NoError(t, releaseStorages(stores))
+	if p.sharedPools(appends) != owner {
+		t.Fatal("failed step did not return both views")
+	}
+	appends[0].Past.Tokens = 64
+	grown := testcheck.Must(r.planCellBatch(appends))(t)
+	if grown.sharedPools(appends) != nil || grown.capacity != 192 || !slices.Equal(grown.rows.Cells, []uint32{64, 133}) {
+		t.Fatalf("append at capacity would overwrite a peer: %+v", grown)
+	}
+	appends[1].Past.Tokens = 128
+	appends[1].Past.storage.cells.capacity = 128
+	if _, err := r.planCellBatch(appends); err == nil {
+		t.Fatal("accepted an append past a peer's context")
+	}
+	testcheck.NoError(t, appends[0].Past.Release())
+	if owner.holders() != 1 || owner.cells == nil {
+		t.Fatal("freeing one row dropped the other")
+	}
+	testcheck.NoError(t, appends[1].Past.Release())
+	if owner.holders() != 0 || owner.cells != nil {
+		t.Fatal("last row kept shared pools")
 	}
 }

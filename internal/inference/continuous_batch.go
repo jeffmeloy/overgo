@@ -18,6 +18,8 @@ type SequenceID uint64
 
 // ContinuousBatchOptions: cache and admission policy.
 type ContinuousBatchOptions struct {
+	// PackCellRows opts into shared attention pages for concurrent text rows.
+	PackCellRows  bool
 	MaxSequences  int
 	Device        bool
 	ContextShift  bool
@@ -35,14 +37,15 @@ type SequenceBatchInput struct {
 
 // SequenceBatchOutput: one committed append result.
 type SequenceBatchOutput struct {
-	ID         SequenceID
-	Hidden     reference.Value
-	Logits     []float32
-	Candidates []LogitCandidate
-	Token      tokenizer.TokenID
-	Tokens     uint32
-	Position   uint32
-	Pages      []SequenceCachePage
+	PackedCells bool // this step used a single cell attention graph
+	ID          SequenceID
+	Hidden      reference.Value
+	Logits      []float32
+	Candidates  []LogitCandidate
+	Token       tokenizer.TokenID
+	Tokens      uint32
+	Position    uint32
+	Pages       []SequenceCachePage
 }
 
 // LogitCandidate: bounded device sampling pair.
@@ -59,14 +62,15 @@ type SequenceCachePage struct {
 
 // ContinuousBatch: dynamic independent-sequence cache set.
 type ContinuousBatch struct {
-	runner     *Runner
-	options    ContinuousBatchOptions
-	operation  sync.Mutex
-	mu         sync.Mutex
-	sequences  map[SequenceID]*continuousSequence
-	deferred   []*deviceKVCache
-	cleanupErr error
-	closed     bool
+	runner      *Runner
+	options     ContinuousBatchOptions
+	operation   sync.Mutex
+	mu          sync.Mutex
+	sequences   map[SequenceID]*continuousSequence
+	deferred    []*deviceKVCache
+	cellSession *deviceDecodeSession
+	cleanupErr  error
+	closed      bool
 }
 
 type continuousSequence struct {
@@ -97,6 +101,14 @@ func (r *Runner) NewContinuousBatch(
 	}
 	if !forward.ContinuousBatch() {
 		return nil, errors.New("inference: architecture does not support continuous KV batching")
+	}
+	if options.PackCellRows && (!options.Device || r.cellLayers == nil || !forward.DeviceBatchSelection() || r.spec.NGram != nil || r.weights.PositionEmbedding != nil) {
+		return nil, errors.New("inference: packed rows require a device batch with gated attention cells")
+	}
+	if options.PackCellRows {
+		if window, _ := r.cellRingWindow(); window != 0 {
+			return nil, errors.New("inference: packed rows require full attention pages")
+		}
 	}
 	return &ContinuousBatch{
 		runner:    r,
@@ -313,7 +325,15 @@ func (b *ContinuousBatch) stepDeviceLocked(
 			appends[index].Projected = &modelapi.ProjectedInputs{EmbeddingOverrides: input.Embeddings}
 		}
 	}
-	next, err := r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
+	var next []*deviceKVCache
+	var err error
+	var packed bool
+	if b.options.PackCellRows && len(appends) > 1 {
+		next, packed, err = b.forwardCellRows(ctx, r, appends, plan)
+	}
+	if !packed && err == nil {
+		next, err = r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
+	}
 	cleanupErr := cleanupWorking()
 	if err != nil {
 		return nil, errors.Join(err, cleanupErr)
@@ -322,7 +342,7 @@ func (b *ContinuousBatch) stepDeviceLocked(
 	for index, cache := range next {
 		input := inputs[index]
 		outputs[index] = SequenceBatchOutput{
-			ID: input.ID, Hidden: cache.SpanHidden, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
+			PackedCells: packed, ID: input.ID, Hidden: cache.SpanHidden, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
 			Tokens: cache.Tokens, Position: cache.Position,
 			Pages: sequencePages(cache.Tokens, b.runner.program.Decode.Session),
 		}
@@ -353,6 +373,9 @@ func (b *ContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 		return fmt.Errorf("inference: sequence ID %d is not active", id)
 	}
 	delete(b.sequences, id)
+	if len(b.sequences) == 0 {
+		b.cellSession = nil
+	}
 	b.mu.Unlock()
 	b.operation.Unlock()
 	if sequence.device == nil {
@@ -430,6 +453,7 @@ func (b *ContinuousBatch) Close() error {
 	sequences := b.sequences
 	b.deferred = nil
 	b.sequences = make(map[SequenceID]*continuousSequence)
+	b.cellSession = nil
 	b.mu.Unlock()
 	b.operation.Unlock()
 	remaining := deferred[:0]

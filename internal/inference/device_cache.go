@@ -1132,7 +1132,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 		}
 		graph, err := r.buildDeviceCachedBatchBranch(
 			ctx, builder, index, appendInput.Tokens, appendInput.Past, appendPlan.feedback.at(index), 1, plan,
-			cacheWrite, hostFeeds, &deviceFeeds, appendInput.Checkpoints, appendInput.Projected, cells, appendInput.Window,
+			cacheWrite, hostFeeds, &deviceFeeds, appendInput.Checkpoints, appendInput.Projected, cells, appendInput.Window, nil,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("inference: device batch branch %d: %w", index, err)
@@ -1641,6 +1641,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	projected *modelapi.ProjectedInputs,
 	cells uint32,
 	window bool,
+	packed *cellBatch,
 ) (deviceBatchGraph, error) {
 	fail := func(err error) (deviceBatchGraph, error) {
 		return deviceBatchGraph{}, err
@@ -1677,11 +1678,16 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if err != nil {
 		return fail(err)
 	}
-	sequence, err := r.planForwardIndices(tokenIndices[:tokensPerSequence], pastTokens, nextPosition)
-	if err != nil {
-		return fail(err)
+	var positions []uint32
+	if packed != nil {
+		positions = packed.positions
+	} else {
+		sequence, err := r.planForwardIndices(tokenIndices[:tokensPerSequence], pastTokens, nextPosition)
+		if err != nil {
+			return fail(err)
+		}
+		positions = sequence.positions
 	}
-	positions := sequence.positions
 	// A projected prompt's tokens take the multi-axis positions its media were placed at, and the cache's next
 	// position follows the largest of them, as the host's forward keeps it.
 	var multiPositions *[tensor.MaxDimensions][]uint32
@@ -1812,7 +1818,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	var qsaInputs, cellInputs [][]*tensor.Tensor
 	var qsaPositions [][tensor.QSAPositionAxes]uint32
 	var qsaStageCapacity uint32
-	if r.cellsRunner() && (cells == 0 || sequences != tensor.SingletonExtent) {
+	if r.cellsRunner() && (cells == 0 || sequences != tensor.SingletonExtent && packed == nil) {
 		return fail(errors.New("cell layers take one sequence's cells at a capacity"))
 	}
 	if r.cellLayers != nil {
@@ -1900,6 +1906,9 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 			state, nodes := cellStateInputs(builder, func(suffix string) string {
 				return prefix + fmt.Sprintf("blk.%d.%s", layerIndex, suffix)
 			}, kvHeads, width, cells, pages*tensor.CellPageCells)
+			if packed != nil {
+				state.Rows = &packed.rows
+			}
 			cellInputs[layerIndex] = nodes
 			cellBinding = &model.CellBinding{State: state, Capacity: cells, FirstCell: pastTokens}
 			// A windowed layer reads its blocks as the masked attention does: each token of a block to the block's end.
@@ -1952,7 +1961,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 				*deviceFeeds = append(*deviceFeeds, tensor.InputBinding[driver.DevicePtr]{Node: windowBinding.Snapshot, Value: snapshot.Pointer})
 			}
 		}
-		result, buildErr := program.Build(model.CachedBlockContext{
+		block := model.CachedBlockContext{
 			NGramHistory: layerHistory, MultiPositions: multiPositions,
 			Builder: builder, Input: current, Positions: positions, TokenRows: tokenIndices,
 			PastKey: cacheInputs.key, PastValue: cacheInputs.value,
@@ -1962,7 +1971,23 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 			Layer:            uint32(layerIndex), Recurrent: plan.Recurrent,
 			CacheWrite: cacheWrite, Sequences: sequences, Checkpoints: checkpoints,
 			QSA: qsa, Cells: cellBinding, Window: windowBinding,
-		}, graphWeights)
+		}
+		var result model.DenseBlockResult
+		var buildErr error
+		switch {
+		case packed != nil && cellBinding != nil:
+			// Attention sees one flat token axis with independent page ranges and rotary positions.
+			block.Sequences = 1
+			result, buildErr = program.Build(block, graphWeights)
+		case packed != nil && packed.prompt:
+			result, buildErr = packed.promptLayer(program, block, graphWeights)
+		default:
+			if packed != nil {
+				// The recurrent scan keeps its sequence axis and advances one token per state.
+				block.Positions = positions[:1]
+			}
+			result, buildErr = program.Build(block, graphWeights)
+		}
 		if buildErr != nil {
 			return fail(buildErr)
 		}
@@ -2030,6 +2055,8 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		if sequences != 1 {
 			return fail(errors.New("span output selection requires one sequence"))
 		}
+	} else if packed != nil && packed.prompt {
+		lastHidden = builder.GetRows(current, packed.last)
 	} else if sequences == 1 {
 		lastHidden = builder.FlatSlice(current, hiddenElements-width, width, 1)
 	} else if tokensPerSequence != 1 {

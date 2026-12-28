@@ -1,4 +1,4 @@
-package main
+package benchmarkrecord
 
 import (
 	"errors"
@@ -7,23 +7,23 @@ import (
 	"overgo/internal/processmeasure"
 )
 
-// generationTiming keeps both generation paths on the counter used by prompt
+// GenerationTiming keeps both generation paths on the counter used by prompt
 // evaluation. A separate presence bit preserves a real zero first-token reading.
-type generationTiming struct {
-	elapsed    func() (uint64, error)
+type GenerationTiming struct {
+	Elapsed    func() (uint64, error)
 	firstToken uint64
 	hasToken   bool
 }
 
-func startGenerationTiming() generationTiming {
-	return generationTiming{elapsed: processmeasure.NewStopwatch().Elapsed}
+func StartGenerationTiming() GenerationTiming {
+	return GenerationTiming{Elapsed: processmeasure.NewStopwatch().Elapsed}
 }
 
-func (t *generationTiming) token() error {
+func (t *GenerationTiming) Token() error {
 	if t.hasToken {
 		return nil
 	}
-	first, err := t.elapsed()
+	first, err := t.Elapsed()
 	if err != nil {
 		return err
 	}
@@ -31,8 +31,8 @@ func (t *generationTiming) token() error {
 	return nil
 }
 
-func (t generationTiming) finish() (total, ttft, decode time.Duration, err error) {
-	wall, err := t.elapsed()
+func (t GenerationTiming) Finish() (total, ttft, decode time.Duration, err error) {
+	wall, err := t.Elapsed()
 	if err != nil {
 		return 0, 0, 0, err
 	}

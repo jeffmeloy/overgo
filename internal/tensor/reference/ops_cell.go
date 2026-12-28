@@ -32,8 +32,8 @@ func cellAttention(inputs []Value, attributes tensor.CellAttentionAttributes) (V
 			return Value{}, err
 		}
 	}
-	for index, cell := range attributes.Cells {
-		first, count := attributes.Reads(cell)
+	for index := range attributes.Cells {
+		first, count := attributes.ReadsAt(index)
 		state.attend(int(first), int(count), heads, float64(attributes.Scale), row(query.Data, index, heads), row(output, index, heads))
 	}
 	return Value{Shape: query.Shape, Data: output}, nil

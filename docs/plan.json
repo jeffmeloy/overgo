@@ -12,23 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "packed-rows",
-          "title": "Pack concurrent rows of different pasts on cell runners.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestCellAttentionMatchesReference$/^packed-rows$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPackedCellRowsAgainstBranches$'",
-          "requires_win": true,
-          "files": [
-            "internal/tensor",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "cmd/benchmark",
-            "cmd/evaluate"
-          ],
-          "rationale": "Pack different past lengths in decode and one short-prompt prefill using a page-table base per row. Require exact agreement with branches in the hermetic cell suite. Use cmd/benchmark -batch-sequences at the fastest token-exact concurrent width measured on the development panel, even if sequential won. Beat branches beyond their consecutive spread in all five interleaved rounds. A recipe width still requires a separate concurrent-panel win over sequential."
-        },
-        {
           "id": "concurrent-panel",
           "title": "Measure concurrent sequences against one at a time.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestConcurrentSequencesAgainstSequential$'",

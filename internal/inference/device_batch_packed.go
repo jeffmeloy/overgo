@@ -137,12 +137,35 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 	for index, item := range appends {
 		tokens[index] = item.Tokens[0]
 	}
+	session, err := r.compilePackedBatch(ctx, tokens, packedPast, feedback, plan, nil)
+	if err != nil {
+		return nil, err
+	}
+	execution := session.execution
+	retained, err := r.cuda.ExecuteRetainedCompiled(ctx, execution.Graph, session.hostFeeds, execution.Inputs, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return r.assemblePackedCaches(ctx, retained, session.graphs[0], appends, plan)
+}
+
+func (r heldRunner) compilePackedBatch(ctx context.Context, tokens []tokenizer.TokenID, packedPast *deviceKVCache,
+	feedback executor.DeviceValue, plan deviceOutputPlan, packed *cellBatch,
+) (*deviceDecodeSession, error) {
+	sequences := uint64(len(tokens))
+	var capacity uint32
+	if packed != nil {
+		capacity = packed.capacity
+		if packed.prompt {
+			sequences = 1
+		}
+	}
 	builder := r.newGraphBuilder()
 	hostFeeds := make(map[*tensor.Tensor]reference.Value)
 	var deviceFeeds tensor.InputBindings[driver.DevicePtr]
 	graph, err := r.buildDeviceCachedBatchBranch(
-		ctx, builder, 0, tokens, packedPast, feedback, uint64(len(appends)), plan,
-		tensor.CacheWriteConcat, hostFeeds, &deviceFeeds, nil, nil, 0, false,
+		ctx, builder, 0, tokens, packedPast, feedback, sequences, plan,
+		tensor.CacheWriteConcat, hostFeeds, &deviceFeeds, nil, nil, capacity, false, packed,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("inference: packed device batch: %w", err)
@@ -161,10 +184,13 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 	if err := execution.Inputs.Bind(deviceFeeds); err != nil {
 		return nil, err
 	}
-	retained, err := r.cuda.ExecuteRetainedCompiled(ctx, execution.Graph, hostFeeds, execution.Inputs, nil, nil)
-	if err != nil {
-		return nil, err
-	}
+	return &deviceDecodeSession{execution: execution, graphs: []deviceBatchGraph{graph}, hostFeeds: hostFeeds}, nil
+}
+
+func (r heldRunner) assemblePackedCaches(ctx context.Context, retained *executor.RetainedOutputs,
+	graph deviceBatchGraph, appends []deviceBatchAppend, plan deviceOutputPlan,
+) ([]*deviceKVCache, error) {
+	var err error
 	fail := func(cause error) ([]*deviceKVCache, error) {
 		return nil, errors.Join(cause, retained.Release())
 	}
@@ -172,6 +198,9 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 	packedValues := make([]executor.DeviceValue, len(graph.values))
 	packedStates := make([]deviceLayerStates, len(graph.states))
 	for layer := range graph.keys {
+		if r.holdsCells(layer) {
+			continue
+		}
 		var present bool
 		packedKeys[layer], present = retained.Value(graph.keys[layer])
 		if !present {
@@ -197,17 +226,34 @@ func (r heldRunner) forwardPackedDeviceBatchLocked(
 		cache := &deviceKVCache{
 			Keys: make([]executor.DeviceValue, len(graph.keys)), Values: make([]executor.DeviceValue, len(graph.values)),
 			States: make([]deviceLayerStates, len(graph.states)),
-			Tokens: graph.pastTokens + graph.tokenCount, Position: graph.nextPosition + graph.tokenCount,
+			Tokens: uint32(len(item.Tokens)), Position: uint32(len(item.Tokens)),
+		}
+		if item.Past != nil {
+			cache.Tokens += item.Past.Tokens
+			cache.Position += item.Past.Position
 		}
 		for layer := range cache.Keys {
+			if r.holdsCells(layer) {
+				continue
+			}
+			var key, value tensor.Shape
+			if item.Past == nil {
+				_, schema, err := r.deviceCacheSchema(layer, 0)
+				if err != nil {
+					return fail(err)
+				}
+				key, value = schema.Primary.Key.Value.Shape, schema.Primary.Value.Value.Shape
+			} else {
+				key, value = item.Past.Keys[layer].Shape, item.Past.Values[layer].Shape
+			}
 			cache.Keys[layer], err = executor.SplitPackedValue(
-				packedKeys[layer], item.Past.Keys[layer].Shape, r.cacheType, uint64(sequence),
+				packedKeys[layer], key, r.cacheType, uint64(sequence),
 			)
 			if err != nil {
 				return fail(fmt.Errorf("inference: split packed key layer %d: %w", layer, err))
 			}
 			cache.Values[layer], err = executor.SplitPackedValue(
-				packedValues[layer], item.Past.Values[layer].Shape, r.cacheType, uint64(sequence),
+				packedValues[layer], value, r.cacheType, uint64(sequence),
 			)
 			if err != nil {
 				return fail(fmt.Errorf("inference: split packed value layer %d: %w", layer, err))
@@ -264,7 +310,7 @@ func (r heldRunner) packDeviceBatchCaches(
 			return fail(errors.New("inference: packed device cache layout differs"))
 		}
 	}
-	if packed, selection, ok := packedDeviceBatchView(appends, feedback, r.cacheType); ok {
+	if packed, selection, ok := r.packedDeviceBatchView(appends, feedback); ok {
 		return packed, selection, nil, nil
 	}
 	copies := make([]executor.DeviceCopy, 0, len(first.Keys)*2)
@@ -283,6 +329,9 @@ func (r heldRunner) packDeviceBatchCaches(
 		return nil
 	}
 	for layer := range first.Keys {
+		if r.holdsCells(layer) {
+			continue
+		}
 		if err := collect(r.cacheType, func(cache *deviceKVCache) executor.DeviceValue { return cache.Keys[layer] }); err != nil {
 			return fail(fmt.Errorf("inference: pack key layer %d: %w", layer, err))
 		}
@@ -318,6 +367,9 @@ func (r heldRunner) packDeviceBatchCaches(
 	}
 	valueIndex := 0
 	for layer := range packed.Keys {
+		if r.holdsCells(layer) {
+			continue
+		}
 		packed.Keys[layer], packed.Values[layer] = values[valueIndex], values[valueIndex+1]
 		valueIndex += tensor.PairedExtent
 		if len(stateNames[layer]) != 0 {
@@ -338,56 +390,43 @@ func (r heldRunner) packDeviceBatchCaches(
 }
 
 // packedDeviceBatchView is the appends' pasts and their feedback as one packed cache and selection where they lie side
-// by side, their keys and values stored as stored.
-func packedDeviceBatchView(appends []deviceBatchAppend, feedback greedyFeedback, stored dtype.Type) (*deviceKVCache, executor.DeviceValue, bool) {
+// by side, their keys and values at the cache type.
+func (r *Runner) packedDeviceBatchView(appends []deviceBatchAppend, feedback greedyFeedback) (*deviceKVCache, executor.DeviceValue, bool) {
 	first := appends[0].Past
 	packed := &deviceKVCache{
 		Keys: make([]executor.DeviceValue, len(first.Keys)), Values: make([]executor.DeviceValue, len(first.Values)),
 		States: make([]deviceLayerStates, len(first.States)), Tokens: first.Tokens,
 		Position: first.Position,
 	}
-	view := func(storedType dtype.Type, selectValue func(*deviceKVCache) (executor.DeviceValue, bool)) (executor.DeviceValue, bool) {
-		values := make([]executor.DeviceValue, len(appends))
-		for index, item := range appends {
-			var ok bool
-			values[index], ok = selectValue(item.Past)
-			if !ok {
-				return executor.DeviceValue{}, false
-			}
-		}
-		return executor.PackedView(values, storedType)
-	}
+	// packDeviceBatchCaches already checked the layer counts. PackedView
+	// retains just the device address and shape, so reuse the row buffers.
+	keys := make([]executor.DeviceValue, len(appends))
+	values := make([]executor.DeviceValue, len(appends))
 	for layer := range packed.Keys {
-		var ok bool
-		packed.Keys[layer], ok = view(stored, func(cache *deviceKVCache) (executor.DeviceValue, bool) {
-			if layer >= len(cache.Keys) {
-				return executor.DeviceValue{}, false
-			}
-			return cache.Keys[layer], true
-		})
-		if !ok {
-			return nil, executor.DeviceValue{}, false
+		if r.holdsCells(layer) {
+			continue
 		}
-		packed.Values[layer], ok = view(stored, func(cache *deviceKVCache) (executor.DeviceValue, bool) {
-			if layer >= len(cache.Values) {
-				return executor.DeviceValue{}, false
-			}
-			return cache.Values[layer], true
-		})
-		if !ok {
+		for i, item := range appends {
+			keys[i], values[i] = item.Past.Keys[layer], item.Past.Values[layer]
+		}
+		var keyOK, valueOK bool
+		packed.Keys[layer], keyOK = executor.PackedView(keys, r.cacheType)
+		packed.Values[layer], valueOK = executor.PackedView(values, r.cacheType)
+		if !keyOK || !valueOK {
 			return nil, executor.DeviceValue{}, false
 		}
 		if layer >= len(first.States) {
 			continue
 		}
 		for _, name := range first.States[layer].SortedNames() {
-			state, stateOK := view(dtype.F32, func(cache *deviceKVCache) (executor.DeviceValue, bool) {
-				if layer >= len(cache.States) {
-					return executor.DeviceValue{}, false
+			for i, item := range appends {
+				state, present := item.Past.States[layer][name]
+				if !present {
+					return nil, executor.DeviceValue{}, false
 				}
-				value, present := cache.States[layer][name]
-				return value.Value, present
-			})
+				values[i] = state.Value
+			}
+			state, stateOK := executor.PackedView(values, dtype.F32)
 			if !stateOK {
 				return nil, executor.DeviceValue{}, false
 			}

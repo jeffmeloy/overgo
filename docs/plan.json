@@ -12,17 +12,6 @@
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
         {
-          "id": "tree-repairs",
-          "title": "Generate replayable repair tasks from the local tree.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairsReproduceAndRecover$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/agenttool"
-          ],
-          "rationale": "Use isolated local snapshots of later production Go changes after b5b1d6094. Require reproduced failure and independent passing repair. Reject leaks, duplicates and unstable controls. Freeze disjoint families. Keep existing worker hashes, spent ranks, 17 unused and 58 sealed intact. No new seals. Leave wave 3 reserved absent owner permission. For new sets only, derive token budgets from verified attempts on other tasks with a safety wall. Never change an existing protocol."
-        },
-        {
           "id": "tool-cases",
           "title": "Generate multi-call tasks with independently computed answers.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedToolsHaveIndependentAnswers$'",

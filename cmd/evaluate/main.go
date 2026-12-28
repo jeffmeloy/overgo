@@ -529,6 +529,11 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 	if o.workerPresence {
 		// The first spent set and an information level are each named at most once.
 		original, shows, misused := false, "", flag.NFlag() != 2 || o.budget <= 0
+		if !misused && (flag.Arg(0) == "tree" || flag.Arg(0) == "tree-replay") {
+			return treeRepairs(ctx, flag.Args(), o.budget, func() (context.Context, context.CancelFunc) {
+				return clioptions.Limited(ctx, o.budget, errors.New("tree repair controls exhausted their budget"))
+			})
+		}
 		if !misused && slices.Equal(flag.Args(), []string{"fresh"}) {
 			return freezeFreshRepairs(ctx, o.budget)
 		}
@@ -584,7 +589,7 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 				}
 				choices = append(choices, r.name+" tests"+suffix)
 			}
-			return fmt.Errorf("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | %s (per task); forfeit charges a dead run's attempt as interrupted", strings.Join(choices, " | "))
+			return fmt.Errorf("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | tree <full commits...> | tree-replay <manifest> <development|scoring> | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | %s (per task); forfeit charges a dead run's attempt as interrupted", strings.Join(choices, " | "))
 		}
 		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, action, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))

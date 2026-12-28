@@ -8,6 +8,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
+	"overgo/internal/inference"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -18,6 +19,11 @@ import (
 // in a private store and leave every scoring draw unopened.
 func TestGeneratedTextCalibration4B(t *testing.T) {
 	// Serial. All levels share one unedited runner.
+	openCalibrated4B(t)
+}
+
+func openCalibrated4B(t *testing.T) (*inference.Runner, evaluation.GeneratedTextReading) {
+	t.Helper()
 	path := testcheck.Must(dataroot.Resolve())(t).References("bookstudio", "text_encoders", "Qwen3-4B-Instruct-2507-Q8_0.gguf")
 	r := openSolverFixture(t, path, "model:sha256:fe11b4ec25d56025313790057f8bc033f3367994fa8c5e5196701915110a0d10")
 	id := testcheck.Must(r.RecipeRuntimeDescription(recipe.TaskInference))(t).Identity
@@ -39,4 +45,5 @@ func TestGeneratedTextCalibration4B(t *testing.T) {
 		t.Logf("length=%d correct=%d/%d p=%g", level.Length, level.Correct, level.Total, *level.P)
 	}
 	t.Logf("selected length=%d", reading.Selected)
+	return r, reading
 }

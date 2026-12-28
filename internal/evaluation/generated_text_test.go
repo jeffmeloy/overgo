@@ -12,6 +12,29 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func TestTextCalibrationDraw(t *testing.T) {
+	t.Parallel()
+	model := planID(t, artifact.KindModel, "panel")
+	for _, request := range []struct {
+		id            artifact.ID
+		length, index int
+	}{
+		{artifact.ID{}, 3, 0}, {model, 4, 0}, {model, 3, -1}, {model, 3, textDraws},
+	} {
+		if _, err := TextCalibrationDraw(request.id, request.length, request.index); err == nil {
+			t.Fatalf("accepted invalid development draw %+v", request)
+		}
+	}
+	for _, length := range textLengths {
+		for _, index := range []int{0, textDraws - 1} {
+			draw := testcheck.Must(TextCalibrationDraw(model, length, index))(t)
+			if !reflect.DeepEqual(draw, textDraw(model, length, index, true)) || !strings.Contains(draw.Source, "/calibration/") {
+				t.Fatalf("wrong development source %q", draw.Source)
+			}
+		}
+	}
+}
+
 func TestGeneratedTextTasksHoldComputedAnswers(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

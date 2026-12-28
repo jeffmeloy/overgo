@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"overgo/internal/artifact"
 )
@@ -40,6 +41,15 @@ func CheckGeneratedDraws(calibration, scored int) error {
 		return fmt.Errorf("evaluation: generated tasks require 1..%d calibration and 0..%d scoring draws per template", textDraws, textDraws)
 	}
 	return nil
+}
+
+// TextCalibrationDraw exposes only the development half of the deck. Scoring
+// draws stay inside the campaign, which charges exposure before evaluation.
+func TextCalibrationDraw(model artifact.ID, length, index int) (GroupedChoiceSuite, error) {
+	if model.Kind() != artifact.KindModel || !slices.Contains(textLengths[:], length) || index < 0 || index >= textDraws {
+		return GroupedChoiceSuite{}, errors.New("evaluation: invalid text calibration draw")
+	}
+	return textDraw(model, length, index, true), nil
 }
 
 // GeneratedText measures all levels on this model before opening a scoring
@@ -78,7 +88,16 @@ func (c *Campaign) textLevel(ctx context.Context, length, draws int, calibration
 	var correct []bool
 	defer func() { err = errors.Join(err, level.tally(names, correct)) }()
 	for index := range draws {
-		source := textDraw(c.identity.Model, length, index, calibration)
+		var source GroupedChoiceSuite
+		if calibration {
+			var err error
+			source, err = TextCalibrationDraw(c.identity.Model, length, index)
+			if err != nil {
+				return level, err
+			}
+		} else {
+			source = textDraw(c.identity.Model, length, index, false)
+		}
 		data, err := json.Marshal(source)
 		if err != nil {
 			return level, err

@@ -68,6 +68,11 @@ func (r *Runner) generate(
 	if r == nil || r.vocab == nil {
 		return nil, "", errRunnerNil
 	}
+	if options.ReasoningBudget != 0 {
+		if err := r.prepareReasoning(&options); err != nil {
+			return nil, "", err
+		}
+	}
 	if options.Control != nil && !r.SupportsControlVectors() {
 		return nil, "", errors.New("inference: this runner cannot bind a request control")
 	}
@@ -564,7 +569,9 @@ func (r heldRunner) generateHeld(
 			}
 		}
 		var event modelapi.TokenEvent
-		if deviceGreedy {
+		if forced, ok := options.ForcedReasoningToken(); ok {
+			event = modelapi.TokenEvent{ID: forced, Logits: deviceCache.Logits}
+		} else if deviceGreedy {
 			// Logits are the card's rows only where a check reads them back (deviceOutputPlan.rows).
 			event = modelapi.TokenEvent{ID: deviceCache.Selected, Logits: deviceCache.Logits}
 			if awaitsTrigger {

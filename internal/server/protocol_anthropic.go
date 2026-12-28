@@ -79,7 +79,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 	if !ok {
 		return
 	}
-	thinkingEnabled, toolSelection := turn.thinking, turn.tools
+	thinkingEnabled, toolSelection := turn.budget > 0, turn.tools
 	parserFeature := ""
 	if thinkingEnabled {
 		parserFeature = "thinking"
@@ -122,6 +122,20 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		return
 	}
 	defer plan.release()
+	if thinkingEnabled {
+		generator, ok := plan.session.Model().Generator.(interface {
+			ValidateReasoningBudget(modelapi.GenerateOptions) error
+		})
+		if !ok {
+			writeInvalidRequestMessage(response, "this generator cannot enforce a thinking budget")
+			return
+		}
+		plan.reasoningBudget = turn.budget
+		if err := generator.ValidateReasoningBudget(plan.generationOptions(plan.sampler)); err != nil {
+			writeInvalidRequest(response, err)
+			return
+		}
+	}
 	messageID := "msg_" + strconv.FormatUint(h.nextID.Add(1), identifierRadix)
 	if body.Stream {
 		h.streamAnthropicMessages(
@@ -456,14 +470,14 @@ const anthropicThinkingWithTools = "local Anthropic thinking cannot be combined 
 // its tools and its messages as a chat request.
 type anthropicTurn struct {
 	countedTurn
-	thinking bool
+	budget int
 }
 
 // anthropicChatTurn builds the turn a messages body and its token count
 // share, so a count measures the prompt its turn generates from; a refusal
 // is written and answers false.
 func (h *Handler) anthropicChatTurn(response http.ResponseWriter, request *http.Request, body anthropicTokenCountRequest) (anthropicTurn, bool) {
-	thinking, err := validateAnthropicThinking(body.Thinking, body.MaxTokens)
+	budget, err := validateAnthropicThinking(body.Thinking, body.MaxTokens)
 	if err != nil {
 		writeInvalidRequest(response, err)
 		return anthropicTurn{}, false
@@ -473,7 +487,7 @@ func (h *Handler) anthropicChatTurn(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return anthropicTurn{}, false
 	}
-	if thinking && len(tools.active) != 0 {
+	if budget > 0 && len(tools.active) != 0 {
 		writeInvalidRequestMessage(response, anthropicThinkingWithTools)
 		return anthropicTurn{}, false
 	}
@@ -484,9 +498,9 @@ func (h *Handler) anthropicChatTurn(response http.ResponseWriter, request *http.
 	}
 	chat := chatCompletionRequest{
 		Messages: messages, Tools: tools.active,
-		TemplateKwargs: map[string]any{templateThinkingKwarg: thinking},
+		TemplateKwargs: map[string]any{templateThinkingKwarg: budget > 0},
 	}
-	return anthropicTurn{countedTurn: countedTurn{chat: chat, tools: tools}, thinking: thinking}, true
+	return anthropicTurn{countedTurn: countedTurn{chat: chat, tools: tools}, budget: budget}, true
 }
 
 func (h *Handler) parseAnthropicMessages(

@@ -100,5 +100,8 @@ func (r heldRunner) sampleHidden(
 	if err != nil {
 		return modelapi.TokenEvent{}, err
 	}
+	if forced, ok := options.ForcedReasoningToken(); ok {
+		return modelapi.TokenEvent{ID: forced, Logits: logits}, nil
+	}
 	return sampleGenerationToken(logits, ids, options)
 }

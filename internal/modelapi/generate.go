@@ -186,7 +186,11 @@ type GenerateOptions struct {
 	// Control is one request's residual map, resolved before generation.
 	Control      *controlvector.Program
 	MaxNewTokens int
-	Sampler      *sampling.Sampler
+	// ReasoningBudget limits tokens before the template's closing marker.
+	// Zero leaves generation unchanged. The marker and answer share MaxNewTokens.
+	ReasoningBudget int
+	reasoning       *reasoningLimit
+	Sampler         *sampling.Sampler
 	// OnUsage receives the provider's token accounting when a generation
 	// carries one; absent for local runners.
 	OnUsage func(Usage)

@@ -49,34 +49,34 @@ func (signer *anthropicThinkingSigner) verify(thinking, signature string) bool {
 func validateAnthropicThinking(
 	raw json.RawMessage,
 	maxTokens *int,
-) (bool, error) {
+) (int, error) {
 	if !strictjson.HasValue(raw) {
-		return false, nil
+		return 0, nil
 	}
 	var config anthropicThinkingConfig
 	if err := strictjson.DecodeBytes(raw, &config); err != nil {
-		return false, errors.New("thinking must be an Anthropic thinking configuration")
+		return 0, errors.New("thinking must be an Anthropic thinking configuration")
 	}
 	switch config.Type {
 	case "disabled":
 		if config.BudgetTokens != 0 || config.Display != "" {
-			return false, errors.New("disabled thinking cannot set budget_tokens or display")
+			return 0, errors.New("disabled thinking cannot set budget_tokens or display")
 		}
-		return false, nil
+		return 0, nil
 	case "enabled":
 		if config.BudgetTokens < 1024 {
-			return false, errors.New("thinking budget_tokens must be at least 1024")
+			return 0, errors.New("thinking budget_tokens must be at least 1024")
 		}
 		if maxTokens != nil && config.BudgetTokens >= *maxTokens {
-			return false, errors.New("thinking budget_tokens must be less than max_tokens")
+			return 0, errors.New("thinking budget_tokens must be less than max_tokens")
 		}
 		if config.Display != "" && config.Display != "summarized" {
-			return false, errors.New("local thinking supports only summarized display")
+			return 0, errors.New("local thinking supports only summarized display")
 		}
-		return true, nil
+		return config.BudgetTokens, nil
 	case "adaptive":
-		return false, errors.New("adaptive thinking is unavailable for local GGUF models; use type enabled")
+		return 0, errors.New("adaptive thinking is unavailable for local GGUF models; use type enabled")
 	default:
-		return false, fmt.Errorf("unsupported thinking type %q", config.Type)
+		return 0, fmt.Errorf("unsupported thinking type %q", config.Type)
 	}
 }

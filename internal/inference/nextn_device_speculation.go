@@ -434,6 +434,9 @@ func (r heldRunner) generateDeviceSpeculative(
 		if err := ctx.Err(); err != nil {
 			return modelapi.TokenEvent{}, err
 		}
+		if forced, ok := options.ForcedReasoningToken(); ok {
+			return modelapi.TokenEvent{ID: forced, Logits: logits}, nil
+		}
 		return r.sampleGenerationRow(logits, candidates, ids, options)
 	}
 	boundary := prefill
@@ -464,7 +467,7 @@ func (r heldRunner) generateDeviceSpeculative(
 		}
 		boundary = live
 	}
-	depth := r.speculationDraftTokens()
+	maxDepth := r.speculationDraftTokens()
 	width := uint64(r.spec.EmbeddingLength)
 	if r.hyperDraft != nil {
 		width = r.hyperDraftWidth()
@@ -506,6 +509,7 @@ func (r heldRunner) generateDeviceSpeculative(
 	// deferred is the last window's commit, which runs after the next draft.
 	var deferred func() error
 	for !stopped {
+		depth := options.ReasoningDrafts(maxDepth)
 		var drafts []tokenizer.TokenID
 		// A long pending run means the last drafts were rejected past the
 		// first; run a draft-less span to collapse it into a new boundary.
@@ -609,6 +613,9 @@ func (r heldRunner) generateDeviceSpeculative(
 				options.OnDraftSpan(len(drafts), accepted)
 			}
 			correction = selections[base+accepted]
+			if forced, ok := options.ForcedReasoningToken(); ok {
+				correction = forced
+			}
 			for index := 0; index < accepted && !stopped; index++ {
 				if err := emit(drafts[index]); err != nil {
 					return ids, boundary, false, "", errors.Join(err, span.Release())

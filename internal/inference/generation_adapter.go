@@ -194,7 +194,7 @@ func (r *Runner) deliverGenerationToken(
 	options modelapi.GenerateOptions,
 	generatedText *strings.Builder,
 ) (bool, error) {
-	if options.OnToken != nil || options.ShouldStop != nil || len(options.StopSequences) > 0 {
+	if options.OnToken != nil || options.ShouldStop != nil || len(options.StopSequences) > 0 || options.ReasoningBudget != 0 {
 		var piece string
 		var err error
 		if options.TokenEventDecoder != nil {

@@ -12,18 +12,6 @@
       "title": "Make request budgets and token probabilities accurate on each supported route.",
       "steps": [
         {
-          "id": "reasoning-budget",
-          "title": "Honor a per-request reasoning token limit and reject unsupported combinations.",
-          "verify": "go test -count=1 ./internal/server -run '^TestReasoningBudgetIsEnforcedOrRefused$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^TestReasoningLimitAcrossDecodePaths$'",
-          "files": [
-            "internal/server",
-            "internal/modelapi",
-            "internal/inference",
-            "internal/strataspec"
-          ],
-          "rationale": "Stop silently accepting Anthropic thinking.budget_tokens. Share one option and token counter, including streaming, multi-token closing markers, drafts and batch boundaries. Check finite total limits, exact reasoning end, answer space, cancellation and disabled thinking. Refuse unsupported modes before generation."
-        },
-        {
           "id": "logprobs",
           "title": "Serve sampled token probabilities and alternatives on OpenAI routes.",
           "verify": "go test -count=1 ./internal/server -run '^TestOpenAITokenProbabilitiesAcrossRoutes$'",

@@ -295,7 +295,9 @@ func (g *ContinuousGenerator) run() {
 			}
 			var result continuousGenerateResult
 			var complete bool
-			if greedy {
+			if forced, ok := state.request.options.ForcedReasoningToken(); ok {
+				result, complete = g.acceptSampleEvent(state, modelapi.TokenEvent{ID: forced, Logits: output.Logits})
+			} else if greedy {
 				result, complete = g.acceptSampleEvent(state, modelapi.TokenEvent{ID: output.Token})
 			} else if bounded {
 				result, complete = g.sampleTopK(state, output.Candidates)
@@ -371,6 +373,12 @@ func (g *ContinuousGenerator) admit(
 	if err := normalizeGenerateOptions(&options, g.runner.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 		request.response <- continuousGenerateResult{err: err}
 		return
+	}
+	if options.ReasoningBudget != 0 {
+		if err := g.runner.prepareReasoning(&options); err != nil {
+			request.response <- continuousGenerateResult{err: err}
+			return
+		}
 	}
 	request.options = options
 	ids, err := g.runner.promptTokenIDs(request.prompt, options)

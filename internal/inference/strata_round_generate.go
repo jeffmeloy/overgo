@@ -300,7 +300,7 @@ func (r heldRunner) generateStrataRound(
 	var pipe chan modelapi.TokenEvent
 	var piped chan error
 	var pipeFailed atomic.Bool
-	if loopErr == nil && !stop && options.ShouldStop == nil && len(options.StopSequences) == 0 {
+	if loopErr == nil && !stop && options.ReasoningBudget == 0 && options.ShouldStop == nil && len(options.StopSequences) == 0 {
 		pipe, piped = make(chan modelapi.TokenEvent, strataPipedTokens), make(chan error, 1)
 		go func() {
 			var err error
@@ -335,6 +335,7 @@ func (r heldRunner) generateStrataRound(
 		if source != nil && !first {
 			drafted = source(ids, min(strataRoundMaxTokens, options.MaxNewTokens-generated)-1)
 		}
+		drafted = drafted[:options.ReasoningDrafts(len(drafted))]
 		started := time.Now()
 		for _, token := range drafted {
 			window = append(window, int32(token))
@@ -356,6 +357,9 @@ func (r heldRunner) generateStrataRound(
 				break
 			}
 		}
+		if forced, ok := options.ForcedReasoningToken(); ok {
+			out[0] = int32(forced)
+		}
 		agreed := 0
 		for agreed < len(drafted) && int32(drafted[agreed]) == out[agreed] {
 			agreed++
@@ -366,6 +370,9 @@ func (r heldRunner) generateStrataRound(
 		// the agreed drafts and the verifier's own next token, until a token stops the request
 		kept := 0
 		for kept <= agreed && !stop && loopErr == nil && generated < options.MaxNewTokens {
+			if loopErr = ctx.Err(); loopErr != nil {
+				break
+			}
 			event = modelapi.TokenEvent{ID: tokenizer.TokenID(out[kept]), Index: generated}
 			ids = append(ids, event.ID)
 			generated++

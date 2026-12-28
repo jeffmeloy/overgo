@@ -29,6 +29,9 @@ func (r *Runner) GenerateEncoderDecoder(
 	if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 		return nil, "", nil, err
 	}
+	if options.ReasoningBudget != 0 {
+		return nil, "", nil, errors.New("inference: encoder-decoder generation cannot enforce a reasoning budget")
+	}
 	if options.ProjectedInputs != nil {
 		return nil, "", nil, errors.New("inference: encoder-decoder generation does not accept projected decoder inputs")
 	}

@@ -111,7 +111,12 @@ func NewChatOutputStreamForVocabulary(template, prompt string, tools []ChatTool,
 	if len(tools) != 0 {
 		delimiters = append(delimiters, toolCallOpen, toolCallClose)
 	}
-	stream.decoder = func(id tokenizer.TokenID) (string, error) {
+	stream.decoder = chatTokenDecoder(vocab, delimiters)
+	return stream, nil
+}
+
+func chatTokenDecoder(vocab *tokenizer.Vocab, delimiters []string) TokenEventDecoder {
+	return func(id tokenizer.TokenID) (string, error) {
 		text, err := vocab.DecodePiece(id, false)
 		if err != nil || text != "" || vocab.IsEOG(id) {
 			return text, err
@@ -129,7 +134,6 @@ func NewChatOutputStreamForVocabulary(template, prompt string, tools []ChatTool,
 		}
 		return "", nil
 	}
-	return stream, nil
 }
 
 // TokenEventDecoder preserves the selected template's delimiters in generation events.

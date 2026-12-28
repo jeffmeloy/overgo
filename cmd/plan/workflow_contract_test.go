@@ -62,7 +62,7 @@ func TestPromptContractProjection(t *testing.T) {
 	var out bytes.Buffer
 	printPromptStep(item, step, nil, &out)
 	text := out.String()
-	for _, want := range []string{"TASK work/do", "VERIFY go test", "PREREQUISITES base/do", "COMMIT go run ./cmd/loop -land work/do ", "SCRATCH tmp/work/ ", "go run ./cmd/finding -h"} {
+	for _, want := range []string{"TASK work/do", "VERIFY go run ./cmd/plan -verify work/do\n", "PREREQUISITES base/do", "COMMIT go run ./cmd/loop -land work/do ", "SCRATCH tmp/work/ ", "go run ./cmd/finding -h"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("contract prompt missing %q:\n%s", want, text)
 		}

@@ -139,7 +139,7 @@ func (l *landing) undo(ctx context.Context) error {
 		failure, _, _ := strings.Cut(fmt.Sprint(err), "\n")
 		switch {
 		case err == nil:
-			return fmt.Errorf("land: a check passes with the change's production Go restored, so it proves nothing of the change; make it fail without the change: %q, with %s", check, said)
+			return fmt.Errorf("land: a check passes with the change's production files restored, so it proves nothing of the change; make it fail without the change: %q, with %s", check, said)
 		case errors.Is(err, planverify.ErrAssertion):
 			l.undone = append(l.undone, "with "+said+", "+check+undoFails+failure)
 		default:

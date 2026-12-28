@@ -864,8 +864,8 @@ func locateStep(document plan.Plan, dispatch plan.Dispatch) (plan.Item, plan.Ste
 
 // printPromptStep renders the task for one located row.
 func printPromptStep(it plan.Item, st plan.Step, decided []string, output io.Writer) {
-	verify := st.Verify
-	if strings.TrimSpace(verify) == "" {
+	verify := "go run ./cmd/plan -verify " + it.ID + "/" + st.ID
+	if strings.TrimSpace(st.Verify) == "" {
 		verify = "MISSING -- add a runnable step.verify before implementation"
 	}
 	fmt.Fprintf(output, "TASK %s/%s\n%s\nVERIFY %s\n", it.ID, st.ID, st.Title, verify)

@@ -14,7 +14,7 @@
         {
           "id": "contracts",
           "title": "Inline JSON document contracts at every call site and remove the constructor.",
-          "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$' && awk '/^func JSONContract[(]/ { exit 1 }' internal/artifact/*.go",
+          "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$' \u0026\u0026 awk '/^func JSONContract[(]/ { exit 1 }' internal/artifact/*.go",
           "files": [
             "internal/artifact",
             "cmd/evaluate",
@@ -50,16 +50,6 @@
             "internal/workflowruntime"
           ],
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
-        },
-        {
-          "id": "verify",
-          "title": "Show the step verification command including its undo check in the task prompt.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestCompactAgentOutput$'",
-          "files": [
-            "cmd/plan",
-            "internal/landing"
-          ],
-          "rationale": "Show go run ./cmd/plan -verify with the dispatched step. Keep machine-readable checks usable. Describe restored production files accurately in the refusal."
         },
         {
           "id": "reads",

@@ -25,7 +25,7 @@ func TestCompactAgentOutput(t *testing.T) {
 	}
 	printPromptStep(item, step, nil, &output)
 	text := output.String()
-	if len(text) > 700 || !strings.Contains(text, "TASK item/do") || !strings.Contains(text, "VERIFY go test") || !strings.Contains(text, "COMMIT go run ./cmd/loop -land") {
+	if len(text) > 700 || !strings.Contains(text, "TASK item/do") || !strings.Contains(text, "VERIFY go run ./cmd/plan -verify item/do\n") || !strings.Contains(text, "COMMIT go run ./cmd/loop -land") {
 		t.Fatalf("prompt is not compact and decision-complete (%d bytes):\n%s", len(text), text)
 	}
 	if strings.Contains(text, "PROTOCOL") || strings.Contains(text, "long doctrine") {

@@ -68,7 +68,7 @@ func TestTheLandingUndoesItsChangeAndTheCheckFails(t *testing.T) {
 		t.Errorf("a change its test catches without it ended as %v, its message:\n%s\nprinting:\n%s", err, message, printed(caught))
 	}
 	if _, err := undone(t, "", undoneValue+"\n// Twice is twice the value.\nfunc Twice() int { return 2 }\n",
-		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"); err == nil || !strings.Contains(err.Error(), "proves nothing") {
+		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"); err == nil || !strings.Contains(err.Error(), "production files restored") {
 		t.Errorf("a change whose test passes without it ended as %v, want it refused", err)
 	}
 }

@@ -1,6 +1,7 @@
 package bookstudio
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"image"
@@ -275,5 +276,13 @@ func TestSavedDetectionUsesOriginalSamples(t *testing.T) {
 	want := []suggestedTurn{{60000, 64000, "Unknown voice"}, {72000, 84000, "Unknown voice"}}
 	if !slices.Equal(got.Turns, want) {
 		t.Fatalf("resampled suggestions %+v, want %+v", got.Turns, want)
+	}
+	target, transfer := portableStudio(t)
+	var bundle bytes.Buffer
+	testcheck.NoError(t, any(m.Studio).(filmTransfer).ExportBundle(ctx, saved.ID, &bundle))
+	testcheck.Must(transfer.ImportBundle(ctx, testcheck.Must(zip.NewReader(bytes.NewReader(bundle.Bytes()), int64(bundle.Len())))(t)))(t)
+	restored := testcheck.Must(target.Film(ctx, saved.ID))(t)
+	if got := testcheck.Must(target.suggestTurns(ctx, restored))(t); !slices.Equal(got.Turns, want) {
+		t.Fatalf("restored suggestions %+v, want %+v", got.Turns, want)
 	}
 }

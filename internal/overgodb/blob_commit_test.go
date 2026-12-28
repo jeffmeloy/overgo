@@ -74,3 +74,27 @@ func TestExternalBlobCommitAtomicity(t *testing.T) {
 		t.Fatalf("replayed round trip = (%d bytes, %v)", len(replayed), err)
 	}
 }
+
+func TestBlobBatchLargerThanAFrame(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := t.TempDir()
+	store := testcheck.Must(Create(root))(t)
+	// The two base64 bodies alone would fill the journal frame.
+	data := make([]byte, maxFramePayload*3/8)
+	contract := artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "video/mp4", Schema: "test/video"}
+	a := testcheck.Must(contract.ContentBytes(data))(t)
+	data[0]++
+	b := testcheck.Must(contract.OwnedContentBytes(data))(t)
+	batch := artifact.Batch{Key: "large-film", Contents: []artifact.Content{a, b}}
+	head := testcheck.Must(store.Commit(ctx, batch))(t)
+	testcheck.NoError(t, store.Close())
+	store = testcheck.Must(Open(root))(t)
+	defer store.Close()
+	if id := testcheck.Must(store.Commit(ctx, batch))(t); id != head {
+		t.Fatal("retry after reopen wrote a second commit")
+	}
+	for _, c := range batch.Contents {
+		testcheck.Must(artifact.RequireTypedContent(ctx, store, c.Descriptor.ID))(t)
+	}
+}

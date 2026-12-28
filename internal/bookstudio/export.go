@@ -80,8 +80,7 @@ func (st *Studio) Give(ctx context.Context, id, part string, output *OutputReque
 	if !given || name == "" {
 		return fmt.Errorf("a film gives its film, its subtitles or its export, not %q", part)
 	}
-	use(filepath.Join(st.Folder, id, name))
-	return nil
+	return st.withCut(ctx, film, name, func(path string) error { use(path); return nil })
 }
 
 // Export writes a film for an editing program: a zip archive with its timeline, its subtitles, its clips and its

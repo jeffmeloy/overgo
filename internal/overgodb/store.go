@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -1220,7 +1221,27 @@ func encodeBatch(batch artifact.Batch) (artifact.Batch, [sha256.Size]byte, error
 	if err != nil {
 		return artifact.Batch{}, [sha256.Size]byte{}, err
 	}
-	payload, err := json.Marshal(normalized)
+	// Keep the exact request digest of every previously admissible batch.
+	// When the request could not fit even though its transaction can, hash
+	// the validated content descriptors instead of embedding the blobs a
+	// second time. Each ID already binds the complete body. encodeTransaction
+	// still enforces the frame limit on what is actually journaled.
+	var encoded int
+	for _, c := range normalized.Contents {
+		encoded += base64.StdEncoding.EncodedLen(len(c.Data))
+	}
+	var payload []byte
+	if encoded < maxFramePayload {
+		payload, err = json.Marshal(normalized)
+	}
+	if encoded >= maxFramePayload || len(payload) > maxFramePayload {
+		request := normalized
+		request.Contents = slices.Clone(normalized.Contents)
+		for i := range request.Contents {
+			request.Contents[i].Data = nil
+		}
+		payload, err = json.Marshal(request)
+	}
 	if err != nil {
 		return artifact.Batch{}, [sha256.Size]byte{}, fmt.Errorf("overgodb: encode batch: %w", err)
 	}

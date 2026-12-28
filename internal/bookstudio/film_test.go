@@ -1,6 +1,7 @@
 package bookstudio
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -28,6 +29,8 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/recipecontract"
+	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
@@ -1379,5 +1382,181 @@ func TestTakeFindingsByShot(t *testing.T) {
 	got := testcheck.Must(op.Do(t.Context(), m.Studio, []byte(fmt.Sprintf(`{"film":%q,"faults":true}`, saved.ID))))(t)
 	if !op.Reads || got.(TakeReport).Film != saved.ID || m.film(saved.ID).Revision != saved.Revision {
 		t.Fatal("faults must only read the saved film")
+	}
+}
+
+type filmTransfer interface {
+	ExportBundle(context.Context, string, io.Writer) error
+	ImportBundle(context.Context, *zip.Reader) (Saved, error)
+}
+
+func portableStudio(t *testing.T) (*Studio, filmTransfer) {
+	t.Helper()
+	roots, db := overgodbtest.DataRoot(t)
+	st := &Studio{Store: db, Folder: roots.Films()}
+	transfer, ok := any(st).(filmTransfer)
+	if !ok {
+		t.Fatal("BookStudio cannot move a film between stores")
+	}
+	return st, transfer
+}
+
+func TestFilmBundleRestoresHistoryAndAnalysis(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source, out := portableStudio(t)
+	target, in := portableStudio(t)
+	voice := testcheck.Must(source.keepFile(ctx, []byte("voice"), media.WAVMediaType))(t)
+	old := testcheck.Must(source.keepFile(ctx, []byte("earlier"), media.MP4MediaType))(t)
+	clip := testcheck.Must(source.keepFile(ctx, []byte("chosen"), media.MP4MediaType))(t)
+	other := testcheck.Must(source.keepFile(ctx, []byte("another project"), media.MP4MediaType))(t)
+	profile := testcheck.Must(artifact.IdentifyBytes(artifact.KindProfile, []byte("wav")))(t)
+	turns := recipecontract.SpeechTurns{Source: recipecontract.AudioReference{Audio: voice, Profile: profile},
+		Turns: []recipecontract.SpeechTurn{{Speaker: "A", Span: recipecontract.SampleSpan{End: 8}, Confidence: 1}}}
+	child := testcheck.Must(artifact.JSONContent(speechactivity.SpeechTurnsContract(), turns))(t)
+	activity := recipecontract.ActivitySegments{Source: turns.Source, Segments: []recipecontract.ActivitySegment{{Span: recipecontract.SampleSpan{Start: 1, End: 6}, Confidence: .75}}}
+	detection := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/audio-activity/v1"), activity))(t)
+	testcheck.Must(artifact.Publish(ctx, source.Store, artifact.Batch{Key: "turns", Contents: []artifact.Content{child, detection},
+		Lineage: append(artifact.DependencyLineage(child.Descriptor.ID, voice), artifact.DependencyLineage(detection.Descriptor.ID, voice)...)}))(t)
+
+	f := river()
+	f.Made = map[string]Made{"old": {File: old}}
+	id := testcheck.Must(source.Create(ctx, f, "the book"))(t).ID
+	// A run before the first edit is unreachable through the undo links.
+	_, first, err := source.read(ctx, id)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, source.record(ctx, id, func(f *Film) error {
+		delete(f.Made, "old")
+		f.Takes["a"] = []Take{{Clip: clip, Asked: "original", Frames: 12, Inputs: &shotRequest{Voices: []reference{{SHA256: voice.DigestHex()}}}}}
+		return nil
+	}))
+	testcheck.Must(source.Change(ctx, id, func(f *Film) error {
+		f.Keep["a"] = clip.String()
+		return nil
+	}))(t)
+	testcheck.Must(source.Change(ctx, id, func(f *Film) error {
+		f.Retakes++
+		return nil
+	}))(t)
+	testcheck.Must(source.history(ctx, askHistory{Film: id}))(t)
+	home := filepath.Join(source.Folder, id)
+	testcheck.NoError(t, os.MkdirAll(home, folderMode))
+	for name, data := range map[string]string{"picture.mp4": "the film", "words.srt": "the words"} {
+		testcheck.NoError(t, os.WriteFile(filepath.Join(home, name), []byte(data), 0600))
+	}
+	testcheck.NoError(t, source.record(ctx, id, func(f *Film) error {
+		f.Cut = &Cut{Film: "picture.mp4", Subtitles: "words.srt", Bytes: int64(len("the film"))}
+		return nil
+	}))
+	want, head, err := source.read(ctx, id)
+	testcheck.NoError(t, err)
+	var buf bytes.Buffer
+	testcheck.NoError(t, out.ExportBundle(ctx, id, &buf))
+	open := func(raw []byte) *zip.Reader {
+		return testcheck.Must(zip.NewReader(bytes.NewReader(raw), int64(len(raw))))(t)
+	}
+	archive := open(buf.Bytes())
+	members := map[string]int{}
+	for _, file := range archive.File {
+		r := testcheck.Must(file.Open())(t)
+		members[string(testcheck.Must(io.ReadAll(r))(t))]++
+		testcheck.NoError(t, r.Close())
+	}
+	if members["voice"] != 1 || members["chosen"] != 1 || members["earlier"] != 1 || members["another project"] != 0 {
+		t.Fatal("media missing, duplicated or unrelated")
+	}
+	for _, fault := range []string{"missing", "corrupt", "duplicate", "escape", "analysis", "cut", "unlisted"} {
+		t.Run(fault, func(t *testing.T) {
+			var bad bytes.Buffer
+			z := zip.NewWriter(&bad)
+			testcheck.NoError(t, z.SetComment(archive.Comment))
+			for _, file := range archive.File {
+				r := testcheck.Must(file.Open())(t)
+				data := testcheck.Must(io.ReadAll(r))(t)
+				testcheck.NoError(t, r.Close())
+				name := file.Name
+				if fault == "analysis" && bytes.Equal(data, child.Data) || fault == "cut" && string(data) == "the words" {
+					continue
+				}
+				// Even a self-consistent new index cannot drop a file
+				// named only by a saved take's reference digest.
+				if fault == "unlisted" && strings.HasSuffix(archive.Comment, "/"+name) {
+					var index map[string]json.RawMessage
+					testcheck.NoError(t, json.Unmarshal(data, &index))
+					var files []artifact.Descriptor
+					testcheck.NoError(t, json.Unmarshal(index["files"], &files))
+					index["files"] = testcheck.Must(json.Marshal(slices.DeleteFunc(files, func(d artifact.Descriptor) bool { return d.ID == voice })))(t)
+					data = testcheck.Must(json.Marshal(index))(t)
+					name = testcheck.Must(artifact.IdentifyBytes(artifact.KindCheckpoint, data))(t).DigestHex()
+					testcheck.NoError(t, z.SetComment(strings.TrimSuffix(archive.Comment, file.Name)+name))
+				}
+				if string(data) == "voice" {
+					switch fault {
+					case "missing", "unlisted":
+						continue
+					case "corrupt":
+						data[0]++
+					case "duplicate":
+						testcheck.NoError(t, z.Copy(file))
+					case "escape":
+						name = "../voice"
+					}
+				}
+				w := testcheck.Must(z.CreateHeader(&zip.FileHeader{Name: name, Method: file.Method}))(t)
+				testcheck.Must(w.Write(data))(t)
+			}
+			testcheck.NoError(t, z.Close())
+			if _, err := in.ImportBundle(ctx, open(bad.Bytes())); err == nil {
+				t.Fatal("accepted damaged archive")
+			}
+			if _, seq := target.Store.Head(); seq != 0 || testcheck.Must(target.Store.HasContent(ctx, old))(t) {
+				t.Fatal("failed import published part of the film")
+			}
+		})
+	}
+	for range 2 {
+		got := testcheck.Must(in.ImportBundle(ctx, archive))(t)
+		if _, seq := target.Store.Head(); seq != 1 || got != (Saved{Film: id, Revision: want.Revision}) {
+			t.Fatalf("import %+v, store sequence %d", got, seq)
+		}
+	}
+	got, at, err := target.read(ctx, id)
+	testcheck.NoError(t, err)
+	if at != head || !reflect.DeepEqual(got, want) || got.kept("a") == nil || got.kept("a").Asked != "original" {
+		t.Fatal("approval, inputs or revision changed")
+	}
+	for _, file := range []artifact.ID{first, old, clip, voice, want.Book} {
+		testcheck.Must(artifact.RequireTypedContent(ctx, target.Store, file))(t)
+	}
+	if testcheck.Must(target.Store.HasContent(ctx, other))(t) {
+		t.Fatal("copied unrelated file")
+	}
+	runs, spans, err := speechactivity.SavedAnalysis(ctx, target.Store, voice, 8)
+	testcheck.NoError(t, err)
+	if len(runs) != 1 || !slices.Equal(runs[0], turns.Turns) || !slices.Equal(spans, activity.Segments) {
+		t.Fatal("lost saved turns or activity")
+	}
+	for part, data := range map[string]string{"film": "the film", "subtitles": "the words"} {
+		var restored string
+		testcheck.NoError(t, target.Give(ctx, id, part, nil, func(path string) { restored = string(testcheck.Must(os.ReadFile(path))(t)) }))
+		if restored != data {
+			t.Fatalf("%s restored as %q", part, restored)
+		}
+	}
+	var copy bytes.Buffer
+	testcheck.NoError(t, in.ExportBundle(ctx, id, &copy))
+	if !bytes.Equal(buf.Bytes(), copy.Bytes()) {
+		t.Fatal("re-export changed a document, its history or output")
+	}
+	redone := testcheck.Must(target.history(ctx, askHistory{Film: id, Redo: true}))(t)
+	if redone.Retakes != 1 || redone.kept("a") == nil {
+		t.Fatal("redo changed the approval")
+	}
+	if _, err := in.ImportBundle(ctx, archive); err == nil {
+		t.Fatal("replaced a local edit")
+	}
+	testcheck.Must(target.history(ctx, askHistory{Film: id}))(t)
+	if before := testcheck.Must(target.history(ctx, askHistory{Film: id}))(t); before.kept("a") != nil {
+		t.Fatal("undo left the approval on another revision")
 	}
 }

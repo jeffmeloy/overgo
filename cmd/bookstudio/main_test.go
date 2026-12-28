@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/bookstudio"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -91,4 +92,20 @@ func TestFilmsAreMadeFromATerminal(t *testing.T) {
 	}
 	t.Setenv("OVERGO_API_KEY", "")
 	refuses("", "films")
+}
+
+func TestLocalFilmTransfer(t *testing.T) {
+	roots, store := overgodbtest.DataRoot(t)
+	st := bookstudio.Studio{Store: store, Folder: roots.Films()}
+	film := testcheck.Must(st.Create(t.Context(), bookstudio.Film{Script: bookstudio.Script{Title: "River"}}, "book"))(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	path := filepath.Join(t.TempDir(), "river.zip")
+	var said strings.Builder
+	testcheck.NoError(t, run([]string{"bundle", "film=" + film.ID, "to=" + path}, &said))
+	other, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(other.Store))
+	testcheck.NoError(t, run([]string{"restore", "from=" + path}, &said))
+	if !strings.Contains(said.String(), `"film":"river"`) {
+		t.Fatal(said.String())
+	}
 }

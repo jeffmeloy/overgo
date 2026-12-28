@@ -3,6 +3,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,12 +14,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"overgo/internal/bookstudio"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
+	"overgo/internal/overgodb"
 )
 
 func main() {
@@ -57,6 +61,12 @@ func run(args []string, output io.Writer) error {
 	}
 	from := studio{address: strings.TrimSuffix(*at, "/"), key: strings.TrimSpace(os.Getenv("OVERGO_API_KEY"))}
 	ctx := context.Background()
+	if name := flags.Arg(0); name == "bundle" || name == "restore" {
+		if flags.NFlag() != 0 {
+			return errors.New("bundle and restore use the local OVERGO_DATA_ROOT, omit -server")
+		}
+		return transfer(ctx, name, given, output)
+	}
 	if flags.Arg(0) == "save" {
 		return from.save(ctx, given)
 	}
@@ -94,6 +104,47 @@ func usage(flags *flag.FlagSet) {
 		}
 	}
 	fmt.Fprint(to, "\nsave: Writes what a film gives to a file.\n  film     \n  part     film, subtitles, or export, a zip archive for an editing program.\n  to       The file.\n")
+	fmt.Fprint(to, "\nLocal operations use OVERGO_DATA_ROOT without a server.\n  bundle film=ID to=project.zip\n  restore from=project.zip\n")
+}
+
+func transfer(ctx context.Context, name string, given url.Values, output io.Writer) (err error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	if name == "bundle" {
+		if len(given) != 2 || given.Get("film") == "" || given.Get("to") == "" {
+			return errors.New("bundle needs film= and to=")
+		}
+		db, err := overgodb.OpenReadOnly(roots.Store)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, db.Close()) }()
+		st := bookstudio.Studio{Store: db, Folder: roots.Films()}
+		return writeFile(given.Get("to"), func(w io.Writer) error {
+			return st.ExportBundle(ctx, given.Get("film"), w)
+		})
+	}
+	if len(given) != 1 || given.Get("from") == "" {
+		return errors.New("restore needs from=")
+	}
+	archive, err := zip.OpenReader(given.Get("from"))
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	db, err := overgodb.Open(roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	st := bookstudio.Studio{Store: db, Folder: roots.Films()}
+	saved, err := st.ImportBundle(ctx, &archive.Reader)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(saved)
 }
 
 // studio is a server that keeps films.
@@ -184,14 +235,20 @@ func (s studio) save(ctx context.Context, given url.Values) (err error) {
 		return err
 	}
 	defer content.Close()
-	part := to + ".part"
-	file, err := os.Create(part)
+	return writeFile(to, func(w io.Writer) error {
+		_, err := io.Copy(w, content)
+		return err
+	})
+}
+
+func writeFile(to string, write func(io.Writer) error) error {
+	file, err := os.CreateTemp(filepath.Dir(to), ".bookstudio-*")
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(file, content)
-	if err = errors.Join(err, file.Close()); err != nil {
-		return errors.Join(err, os.Remove(part))
+	defer os.Remove(file.Name())
+	if err := errors.Join(write(file), file.Close()); err != nil {
+		return err
 	}
-	return fsatomic.Replace(part, to)
+	return fsatomic.Replace(file.Name(), to)
 }

@@ -12,18 +12,6 @@
       "title": "Reuse approved assets across projects and move film work safely between stores.",
       "steps": [
         {
-          "id": "bundle",
-          "title": "Round-trip a film, history and all referenced media between stores.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestFilmBundleRestoresHistoryAndAnalysis$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/overgodb",
-            "cmd/bookstudio",
-            "internal/artifact"
-          ],
-          "rationale": "One bundle includes revisions, takes, approvals, all referenced files and analysis children. Validate every digest and safe path before atomic import. Check two independent scratch stores, repeat import, missing and corrupt members and no partial publication. Keep approvals attached to their exact inputs."
-        },
-        {
           "id": "peer",
           "title": "Keep the local film authoritative while drawing on a declared peer.",
           "verify": "go test -count=1 ./internal/server -run '^TestPeerDrawSurvivesDisconnect$'",
@@ -33,10 +21,7 @@
             "cmd/bookstudio",
             "internal/apimanifest"
           ],
-          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload.",
-          "depends_on": [
-            "film-portability/bundle"
-          ]
+          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload."
         },
         {
           "id": "cast",
@@ -47,10 +32,7 @@
             "internal/server",
             "internal/artifact"
           ],
-          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs.",
-          "depends_on": [
-            "film-portability/bundle"
-          ]
+          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs."
         }
       ]
     },

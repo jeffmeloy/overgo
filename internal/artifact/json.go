@@ -56,8 +56,19 @@ func DecodeJSON[T any](contract DocumentContract, content Content, id ID) (T, er
 // RequireCanonicalJSON is RequireJSON for a value its content identifies: the value must be valid, and its canonical
 // JSON must be the stored document, so id names exactly the value returned.
 func RequireCanonicalJSON[T interface{ Validate() error }](ctx context.Context, reader Reader, contract DocumentContract, id ID) (T, error) {
-	var zero T
 	value, err := RequireJSON[T](ctx, reader, contract, id)
+	return canonicalJSON(contract, id, value, err)
+}
+
+// DecodeCanonicalJSON makes the same check on a document before publication.
+func DecodeCanonicalJSON[T interface{ Validate() error }](contract DocumentContract, content Content) (T, error) {
+	id := content.Descriptor.ID
+	value, err := DecodeJSON[T](contract, content, id)
+	return canonicalJSON(contract, id, value, err)
+}
+
+func canonicalJSON[T interface{ Validate() error }](contract DocumentContract, id ID, value T, err error) (T, error) {
+	var zero T
 	if err != nil {
 		return zero, err
 	}

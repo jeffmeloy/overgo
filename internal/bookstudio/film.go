@@ -318,6 +318,7 @@ func (f *Film) Review() []Finding {
 
 // Store keeps films, and everything made for them.
 type Store interface {
+	ReadAtHead() *overgodb.HeadRead
 	HasContent(context.Context, artifact.ID) (bool, error)
 	Refresh(ctx context.Context) error // reads what other processes wrote
 	artifact.Repository
@@ -380,9 +381,13 @@ func (st *Studio) read(ctx context.Context, id string) (*Film, artifact.ID, erro
 		}
 	}
 	if film.Cut != nil {
-		// Its file is no part of the store: when it is gone, the film has to be put together again.
+		// A transferred cut lives in the store beside the film.
 		if _, err := os.Stat(filepath.Join(st.Folder, id, film.Cut.Film)); errors.Is(err, fs.ErrNotExist) {
-			film.Cut = nil
+			if _, found, err := st.savedOutput(ctx, &film); err != nil {
+				return nil, at, err
+			} else if !found {
+				film.Cut = nil
+			}
 		}
 	}
 	return &film, at, nil
@@ -642,12 +647,12 @@ func (f *Film) files() []artifact.ID {
 		files = append(files, take.Clip, take.Sound)
 	}
 	for _, cut := range f.Production.Cuts {
-		files = append(files, cut.Picture)
+		files = append(files, cut.Picture, cut.Original)
 	}
 	for _, a := range f.Production.Alternates {
 		files = append(files, a.Source, a.Picture)
 		if i := a.Inputs; i != nil {
-			files = append(files, i.Request.Candidate, i.Portrait, i.Mask.Reference)
+			files = append(files, i.Request.Source, i.Request.Candidate, i.Portrait, i.Mask.Source, i.Mask.Reference)
 			if o := i.Request.Object; o != nil {
 				files = append(files, o.Recipe, o.Replacement)
 			}
@@ -670,20 +675,23 @@ func (f *Film) files() []artifact.ID {
 		}
 	}
 	if f.Soundtrack != nil {
-		for _, guide := range f.Production.Guides {
-			pieces := f.Soundtrack.Guides[guide.Speaker]
+		for _, pieces := range f.Soundtrack.Guides {
 			for _, piece := range pieces {
-				files = append(files, piece.File)
+				files = append(files, piece.File, piece.Native)
 			}
 		}
 		for _, pieces := range [][]AudioPiece{f.Soundtrack.Mix, f.Soundtrack.Guide} {
 			for _, piece := range pieces {
-				files = append(files, piece.File)
+				files = append(files, piece.File, piece.Native)
 			}
 		}
 	}
 	for _, presenter := range f.Production.Presenters {
 		files = append(files, presenter.Portrait, presenter.Sample, presenter.Background)
+	}
+	for _, kept := range f.Keep {
+		id, _ := artifact.ParseID(kept)
+		files = append(files, id)
 	}
 	for _, made := range f.Made {
 		files = append(files, made.File)

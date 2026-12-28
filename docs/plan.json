@@ -12,15 +12,6 @@
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
         {
-          "id": "generated-tasks",
-          "title": "Generate text tasks with computed answers for judging edits.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedTextTasksHoldComputedAnswers$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "composed_cases.go composes image cases by seed with a computed answer per question. Add text tasks for judging edits the same way, with a known-answer check of the keys. Measure every level; use the one with the largest p(1-p) on the unedited model, the product of the share an edit can break and the share it can mend; report p. Calibration and scored instances are disjoint draws; one template is one group. Seeds derive from model, generator and level digests. A read instance is counted, not scored again."
-        },
-        {
           "id": "edit-forecast",
           "title": "Score a proposer's forecast of each edit trial.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestForecastScoredAgainstPriorRate$'",
@@ -50,10 +41,7 @@
             "internal/agenttool",
             "cmd/evaluate"
           ],
-          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities.",
-          "depends_on": [
-            "edit-evidence/generated-tasks"
-          ]
+          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities."
         },
         {
           "id": "arm-panel",
@@ -64,10 +52,7 @@
             "internal/controlvector",
             "internal/evaluation"
           ],
-          "rationale": "On development tasks rank directions against the least n identically made unrelated real controls with 1/(n+1) \u003c= falseGain. Check 0 and 1, norm-matched shuffles and isotropic arms. Vary only preservation among none, one contrast, k generated pairs and k random vectors. Report shift, retention and surviving norm. Exclude suite copies, toxic and role-play inputs. Share scoring with layer-scan. Freeze at most one winner for fresh held retention and cost checks. Never retry held failures.",
-          "depends_on": [
-            "edit-evidence/generated-tasks"
-          ]
+          "rationale": "On development tasks rank directions against the least n identically made unrelated real controls with 1/(n+1) \u003c= falseGain. Check 0 and 1, norm-matched shuffles and isotropic arms. Vary only preservation among none, one contrast, k generated pairs and k random vectors. Report shift, retention and surviving norm. Exclude suite copies, toxic and role-play inputs. Share scoring with layer-scan. Freeze at most one winner for fresh held retention and cost checks. Never retry held failures."
         },
         {
           "id": "layer-scan",
@@ -81,8 +66,7 @@
           ],
           "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported.",
           "depends_on": [
-            "edit-evidence/arm-panel",
-            "edit-evidence/generated-tasks"
+            "edit-evidence/arm-panel"
           ]
         },
         {

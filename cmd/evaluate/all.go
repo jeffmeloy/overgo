@@ -241,10 +241,35 @@ func declareEvalDomain(ctx context.Context, repository, modelPath, domainsCSV st
 	return fmt.Errorf("evaluate: %q is not a servable model location", modelPath)
 }
 
+// Generated text is opt-in and independent of the imported benchmark catalog.
+func generatedTextDraws(family string) (int, int, bool, error) {
+	name, counts, _ := strings.Cut(family, "/")
+	if name != "generated-text" {
+		return 0, 0, false, nil
+	}
+	calibrate, score, split := strings.Cut(counts, "/")
+	n, err := strconv.Atoi(calibrate)
+	var m int
+	if err == nil && split {
+		m, err = strconv.Atoi(score)
+	}
+	if err != nil {
+		return 0, 0, true, errors.New("usage: -family generated-text/calibration-draws[/scoring-draws]")
+	}
+	return n, m, true, evaluation.CheckTextDraws(n, m)
+}
+
 // EvaluateDerived compiles the store's suites under this session's
 // authorities and campaigns each one, optionally restricted to a
 // single family source suffix for bounded smoke runs.
 func (s *nativeSession) EvaluateDerived(ctx context.Context, family string) error {
+	if n, m, generated, err := generatedTextDraws(family); generated {
+		if err != nil {
+			return err
+		}
+		reading, err := s.campaign.GeneratedText(ctx, n, m)
+		return errors.Join(err, clioptions.WritePrettyJSON(os.Stdout, reading))
+	}
 	// The model's input-shaping declaration lands in the store: the
 	// runner derives it from the model's own metadata, and the store
 	// records it as the authority every consumer reads.
@@ -329,6 +354,9 @@ func derivedReady(ctx context.Context, shared manifest, modelPath, family string
 	}
 	campaign, err := nativeCampaign(store, description.Identity, shared, environment, func(bool) evaluation.Runtime { return unloadedRuntime{} })
 	if err != nil {
+		return err
+	}
+	if _, _, generated, err := generatedTextDraws(family); generated {
 		return err
 	}
 	suites, _, domains, declared, err := derivedSuites(ctx, store, campaign, description.Identity.Model, family)

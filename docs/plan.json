@@ -8,6 +8,42 @@
   },
   "items": [
     {
+      "id": "saved-state-and-prefix",
+      "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
+      "steps": [
+        {
+          "id": "midbatch-quant-product",
+          "title": "Add a mid-width quantized product only if the records show products at those widths.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
+          "requires_win": true,
+          "files": [
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five."
+        },
+        {
+          "id": "lookup-bursts",
+          "title": "Offer longer lookup drafts where measured tokens per second rise.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
+          "requires_win": true,
+          "files": [
+            "internal/strataspec",
+            "internal/inference",
+            "internal/cuda/executor",
+            "internal/cuda/kernel",
+            "kernels/cuda",
+            "kernels/manifest.json",
+            "cmd/benchmark",
+            "cmd/evaluate"
+          ],
+          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
+        }
+      ]
+    },
+    {
       "id": "edit-evidence",
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
@@ -64,42 +100,6 @@
             "cmd/evaluate"
           ],
           "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
-        }
-      ]
-    },
-    {
-      "id": "saved-state-and-prefix",
-      "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
-      "steps": [
-        {
-          "id": "midbatch-quant-product",
-          "title": "Add a mid-width quantized product only if the records show products at those widths.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
-          "requires_win": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five."
-        },
-        {
-          "id": "lookup-bursts",
-          "title": "Offer longer lookup drafts where measured tokens per second rise.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
-          "requires_win": true,
-          "files": [
-            "internal/strataspec",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "cmd/benchmark",
-            "cmd/evaluate"
-          ],
-          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
         }
       ]
     },

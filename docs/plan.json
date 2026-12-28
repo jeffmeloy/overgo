@@ -8,6 +8,45 @@
   },
   "items": [
     {
+      "id": "bookstudio-data-checks",
+      "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
+      "steps": [
+        {
+          "id": "voice-speaking-rates",
+          "title": "Predict line duration from the selected voice and expanded spoken text in the writer budget.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestVoiceSpeakingDurationMatchesStoredRecordings$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestALineIsWhatTheActorSays$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/speechsynth",
+            "internal/media",
+            "cmd/bookstudio"
+          ],
+          "rationale": "Decode the 133 recording candidates, separate padding and silence and expand times and figures as spoken. Fit an offset and speaking rate per voice on disjoint lines. Compare held overrun counts and duration errors against the current budget. Keep a fallback for sparse voices. Pin extracted measurements and provenance as small fixtures. Apply only supported gains. Never alter the source dialogue to make the check pass."
+        },
+        {
+          "id": "clip-jump-invariants",
+          "title": "Distinguish jumps inside shots from joins, deliberate cuts and unlabelled stills using stored clips.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStoredClipJumpSeparationAndSeamFixtures$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/media",
+            "cmd/evaluate"
+          ],
+          "rationale": "Index 36 seam diagnostics and 17 clips by digest. Verify labels before counting positives. Replay extracted v14 frame measurements and a planted discontinuity against the existing picture rule. Report observed join and within-clip ranges, lighting, other looks and still share separately. Leave unlabelled stills for review. Feed labelled joins and deliberate cuts to the chapter reader. Keep live data outside untagged tests."
+        },
+        {
+          "id": "look-exchange-rates",
+          "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
+          "files": [
+            "internal/bookstudio",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
+        }
+      ]
+    },
+    {
       "id": "edit-evidence",
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
@@ -118,45 +157,6 @@
           "depends_on": [
             "edit-evidence/layer-scan"
           ]
-        }
-      ]
-    },
-    {
-      "id": "bookstudio-data-checks",
-      "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
-      "steps": [
-        {
-          "id": "voice-speaking-rates",
-          "title": "Predict line duration from the selected voice and expanded spoken text in the writer budget.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestVoiceSpeakingDurationMatchesStoredRecordings$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestALineIsWhatTheActorSays$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechsynth",
-            "internal/media",
-            "cmd/bookstudio"
-          ],
-          "rationale": "Decode the 133 recording candidates, separate padding and silence and expand times and figures as spoken. Fit an offset and speaking rate per voice on disjoint lines. Compare held overrun counts and duration errors against the current budget. Keep a fallback for sparse voices. Pin extracted measurements and provenance as small fixtures. Apply only supported gains. Never alter the source dialogue to make the check pass."
-        },
-        {
-          "id": "clip-jump-invariants",
-          "title": "Distinguish jumps inside shots from joins, deliberate cuts and unlabelled stills using stored clips.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStoredClipJumpSeparationAndSeamFixtures$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "cmd/evaluate"
-          ],
-          "rationale": "Index 36 seam diagnostics and 17 clips by digest. Verify labels before counting positives. Replay extracted v14 frame measurements and a planted discontinuity against the existing picture rule. Report observed join and within-clip ranges, lighting, other looks and still share separately. Leave unlabelled stills for review. Feed labelled joins and deliberate cuts to the chapter reader. Keep live data outside untagged tests."
-        },
-        {
-          "id": "look-exchange-rates",
-          "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
-          "files": [
-            "internal/bookstudio",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the stored v14 project and pin the actual roster, takes and references. Run the vision model on the GPU without rendering. Pair unchanged takes with controlled swaps. Report false alarms, misses, limits from shared cast and sparse indoor examples, and cuts versus close-ups by group. Feed the fault report only. Leave retakes and automatic rejection off. Check the exchange and scoring logic on a known mismatch."
         }
       ]
     },

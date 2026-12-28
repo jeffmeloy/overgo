@@ -8,7 +8,6 @@ import (
 	"go/format"
 	"go/token"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,7 +23,6 @@ const (
 	goStyleGetter      goStyleKind = "getter"
 	goStyleNamedResult goStyleKind = "named-result"
 	goStyleNakedReturn goStyleKind = "naked-return"
-	goStyleErrorText   goStyleKind = "error-text"
 	goStyleImportAlias goStyleKind = "import-alias"
 )
 
@@ -80,8 +78,6 @@ func (f goStyleFinding) edit() string {
 		return "rename " + f.Symbol + " to " + strings.Replace(f.Symbol, bad, strings.ToUpper(bad), 1)
 	case goStyleImportAlias:
 		return "import " + f.Symbol + " under one name in the package, or with none"
-	case goStyleErrorText:
-		return "open the error text with a small letter"
 	case goStyleNamedResult:
 		return "drop the result names " + f.Symbol + " leaves unused"
 	default:
@@ -172,8 +168,6 @@ func inspectStyleFunction(report *goStyleReport, source gosyntax.File, function 
 			if len(value.Results) == 0 && function.Type.Results != nil {
 				report.add(source, goStyleNakedReturn, value.Pos(), name, "function uses a naked return")
 			}
-		case *ast.CallExpr:
-			inspectErrorText(report, source, value, name)
 		}
 		return true
 	})
@@ -203,42 +197,6 @@ func inspectStyleDeclaration(report *goStyleReport, source gosyntax.File, declar
 			}
 		}
 	}
-}
-
-func inspectErrorText(report *goStyleReport, source gosyntax.File, call *ast.CallExpr, scope string) {
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || len(call.Args) == 0 || (selector.Sel.Name != "New" && selector.Sel.Name != "Errorf") {
-		return
-	}
-	packageName, ok := selector.X.(*ast.Ident)
-	if !ok || packageName.Name != "errors" && packageName.Name != "fmt" {
-		return
-	}
-	literal, ok := call.Args[0].(*ast.BasicLit)
-	if !ok || literal.Kind != token.STRING {
-		return
-	}
-	text, err := strconv.Unquote(literal.Value)
-	if err != nil || text == "" {
-		return
-	}
-	first, _ := utf8.DecodeRuneInString(text)
-	if unicode.IsUpper(first) && !technicalErrorPrefix(text) {
-		report.add(source, goStyleErrorText, literal.Pos(), scope, "error text starts with a capital letter")
-	}
-}
-
-func technicalErrorPrefix(text string) bool {
-	word := strings.Fields(text)[0]
-	uppercase := 0
-	for _, value := range word {
-		if unicode.IsUpper(value) {
-			uppercase++
-		} else if unicode.IsDigit(value) {
-			return true
-		}
-	}
-	return uppercase > 1
 }
 
 func appendInconsistentNames(report *goStyleReport, groups map[string]map[string]goStyleFinding, kind goStyleKind, label string) {

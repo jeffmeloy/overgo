@@ -12,13 +12,9 @@ import (
 func TestRepositoryGoStyleComplete(t *testing.T) {
 	t.Parallel()
 	report := repositoryGoStyleReport(t)
-	justified := map[goStyleKind]string{
-		goStyleFormat:    "untouched CRLF files normalize when edited",
-		goStyleErrorText: "capitalized model and protocol names remain proper nouns",
-	}
 	var findings []string
 	for _, finding := range report.Findings {
-		if justified[finding.Kind] == "" {
+		if finding.Kind != goStyleFormat {
 			findings = append(findings, fmt.Sprintf("%s:%d:%s:%s", finding.File, finding.Line, finding.Kind, finding.Symbol))
 		}
 	}
@@ -43,13 +39,11 @@ func TestGoStyleCensus(t *testing.T) {
 	snapshot := testcheck.Must((gosyntax.Snapshot{}).Overlay(map[string][]byte{
 		"good/good.go": []byte("// Package good provides fixtures.\npackage good\n\n// Item represents a value.\ntype Item struct{}\n\n// Value returns the item value.\nfunc (i Item) Value() int { return 1 }\n"),
 		"bad/bad.go": []byte(`package bad
-import "fmt"
 type Public struct{}
 func (receiver Public) GetUrl()(result int) {
 	if true {
 		return
 	}
-	_ = fmt.Errorf("Bad value")
 	_ = receiver
 	_ = receiver
 	_ = receiver
@@ -62,7 +56,7 @@ func (receiver Public) GetUrl()(result int) {
 	report := testcheck.Must(goStyleCensus(snapshot))(t)
 	for _, kind := range []goStyleKind{
 		goStyleFormat, goStyleInitialism,
-		goStyleGetter, goStyleNamedResult, goStyleNakedReturn, goStyleErrorText,
+		goStyleGetter, goStyleNamedResult, goStyleNakedReturn,
 	} {
 		if !hasStyleFinding(report, kind) {
 			t.Fatalf("%s finding is absent: %+v", kind, report.Findings)
@@ -73,7 +67,7 @@ func (receiver Public) GetUrl()(result int) {
 func TestValidateGoStyleDelta(t *testing.T) {
 	t.Parallel()
 	prior := fixtureSnapshot(t, map[string]string{"p/a.go": "// Package p is a fixture.\npackage p\n\n// Open opens.\nfunc Open() {}\n"})
-	current := fixtureSnapshot(t, map[string]string{"p/a.go": "package p\n\ntype Item struct{}\n\nfunc Open() {}\n"})
+	current := fixtureSnapshot(t, map[string]string{"p/a.go": "package p\n\nimport \"fmt\"\n\ntype Item struct{}\n\nfunc Open() error { return fmt.Errorf(\"Kandinsky model unavailable\") }\n"})
 	testcheck.NoError(t, ValidateGoStyleDelta(current, prior))
 	bad := fixtureSnapshot(t, map[string]string{"p/a.go": "package p\n\nfunc LoadUrl() {}\n"})
 	if err := ValidateGoStyleDelta(bad, current); err == nil || !strings.Contains(err.Error(), "initialism:LoadUrl") {

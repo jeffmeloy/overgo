@@ -33,11 +33,11 @@ func TestEveryRuleRefusalFixesOrPrintsItsEdit(t *testing.T) {
 	unpinned.write("a.txt", "changed\n")
 	testcheck.NoError(t, unpinned.candidate().rules(t.Context()))
 
-	text := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
-	text.write("internal/p/p.go", emptyPackage+"\nimport \"errors\"\n\nfunc failed() error { return errors.New(\"Failed\") }\n")
-	if refusal := refused(text, "error-text"); !strings.Contains(refusal, "internal/p/p.go:5") || !strings.Contains(refusal, "small letter") {
-		t.Fatalf("the error text's refusal names no line or edit: %s", refusal)
+	naming := newRowFixture(t, map[string]string{"internal/p/p.go": emptyPackage})
+	naming.write("internal/p/p.go", emptyPackage+"\nfunc LoadUrl() {}\n")
+	if refusal := refused(naming, "initialism"); !strings.Contains(refusal, "internal/p/p.go:3") || !strings.Contains(refusal, "LoadURL") {
+		t.Fatalf("the naming refusal lacks a line or correction: %s", refusal)
 	}
-	text.write("internal/p/p.go", emptyPackage+"\nimport \"errors\"\n\nfunc failed() error { return errors.New(\"failed\") }\n")
-	testcheck.NoError(t, text.candidate().rules(t.Context()))
+	naming.write("internal/p/p.go", emptyPackage+"\nfunc LoadURL() {}\n")
+	testcheck.NoError(t, naming.candidate().rules(t.Context()))
 }

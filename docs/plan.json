@@ -12,16 +12,6 @@
       "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
       "steps": [
         {
-          "id": "error-text",
-          "title": "Allow product names and other capitalization in error messages.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestValidateGoStyleDelta$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing"
-          ],
-          "rationale": "Remove the capitalization rule and its fixtures. Preserve other Go style checks and the checks for dropped errors."
-        },
-        {
           "id": "contracts",
           "title": "Inline JSON document contracts at every call site and remove the constructor.",
           "verify": "go test -count=1 ./internal/artifact -run '^TestAContractedDocumentIsReadOnce$'",
@@ -841,11 +831,11 @@
           "id": "raw-depth",
           "title": "Give one read of raw inverse depth for a frame or a clip, on host and card, that every depth user calls.",
           "verify": "go test -count=1 -tags=modeltest ./internal/vitencoder -run '^TestClipDepthKeepsRawValuesAcrossFrames$'",
+          "card_work": true,
           "files": [
             "internal/vitencoder"
           ],
-          "rationale": "DepthMap stretches each frame to its own 0..255 (depth.go:308-315), so frames cannot share a range, and the card's raw read is unexported (depth_card.go:48); the host's is Depth (depth.go:197). Export one read of raw float32 inverse depth at the picture's size, for one frame or many, on host and card. DepthMap calls it, so Wan's control frames, the MOSS preview and cmd/depth are unchanged and their maps stay bit-identical. Every test of this package runs under modeltest. No smoothing.",
-          "card_work": true
+          "rationale": "DepthMap stretches each frame to its own 0..255 (depth.go:308-315), so frames cannot share a range, and the card's raw read is unexported (depth_card.go:48); the host's is Depth (depth.go:197). Export one read of raw float32 inverse depth at the picture's size, for one frame or many, on host and card. DepthMap calls it, so Wan's control frames, the MOSS preview and cmd/depth are unchanged and their maps stay bit-identical. Every test of this package runs under modeltest. No smoothing."
         },
         {
           "id": "depth-select",

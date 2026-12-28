@@ -270,6 +270,22 @@ func MediaItem(name string, value trainingdata.Value) (TrainingItem, error) {
 	return contentItem(name, content), err
 }
 
+var inputContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/training-inputs/v1"}
+
+type checkedInputs struct {
+	Policy         artifact.ID                  `json:"policy"`
+	Dataset        artifact.ID                  `json:"dataset"`
+	Supplemental   []artifact.ID                `json:"supplemental,omitempty"`
+	Checkpoint     artifact.ID                  `json:"checkpoint"`
+	Resume         artifact.ID                  `json:"resume"`
+	Previous       artifact.ID                  `json:"previous,omitzero"`
+	PreviousResume artifact.ID                  `json:"previous_resume,omitzero"`
+	Stream         trainingprogram.DatasetState `json:"stream"`
+	Selected       []TrainingItem               `json:"selected"`
+	Reads          []TrainingItem               `json:"reads,omitempty"`
+	Shared         *int                         `json:"shared"`
+}
+
 func (s SessionAuthority) inputEvidence(checkpoint trainingprogram.Checkpoint, previous *trainingprogram.Checkpoint) (artifact.Content, error) {
 	use := s.use
 	if use == nil || len(use.selected) == 0 {
@@ -281,23 +297,7 @@ func (s SessionAuthority) inputEvidence(checkpoint trainingprogram.Checkpoint, p
 	if previous != nil && previous.ID().Valid() {
 		use.previous, use.resume = previous.ID(), previous.Resume
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/training-inputs/v1"), struct {
-		Policy         artifact.ID                  `json:"policy"`
-		Dataset        artifact.ID                  `json:"dataset"`
-		Supplemental   []artifact.ID                `json:"supplemental,omitempty"`
-		Checkpoint     artifact.ID                  `json:"checkpoint"`
-		Resume         artifact.ID                  `json:"resume"`
-		Previous       artifact.ID                  `json:"previous,omitzero"`
-		PreviousResume artifact.ID                  `json:"previous_resume,omitzero"`
-		Stream         trainingprogram.DatasetState `json:"stream"`
-		Selected       []TrainingItem               `json:"selected"`
-		Reads          []TrainingItem               `json:"reads,omitempty"`
-		Shared         int                          `json:"shared"`
-	}{use.policy, use.dataset, use.supplemental, checkpoint.ID(), checkpoint.Resume, use.previous, use.resume, checkpoint.Stream, use.selected, use.reads, 0})
-	if err != nil {
-		return artifact.Content{}, err
-	}
-	return content, nil
+	return artifact.JSONContent(inputContract, checkedInputs{use.policy, use.dataset, use.supplemental, checkpoint.ID(), checkpoint.Resume, use.previous, use.resume, checkpoint.Stream, use.selected, use.reads, new(int)})
 }
 
 // ReadInput records a read only if the preflight admitted the same value.

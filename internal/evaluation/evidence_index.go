@@ -166,11 +166,12 @@ func newEvaluationScan(store evidenceStore, here func(environment artifact.ID) b
 type authorityFacts struct {
 	stored error
 	// Of a case profile: whether a case names structured media (namesMedia), the normalization a speech round trip's
-	// texts were written by (namedCounting), and MMLU-Pro's demonstrations, where it is that task's (mmluProPrefix).
+	// texts were written by (namedCounting), and MMLU-Pro's demonstrations, where it is that task's (profileSource).
 	media       bool
 	mediaErr    error
 	counting    []string
 	countingErr error
+	source      string
 	prefix      string
 	mmluPro     bool
 	mmluProErr  error
@@ -193,7 +194,7 @@ func (scan *evaluationScan) authority(ctx context.Context, id artifact.ID, contr
 	case contract == caseProfileContract:
 		facts.media, facts.mediaErr = namesMedia(content.Data)
 		facts.counting, facts.countingErr = namedCounting(content)
-		facts.prefix, facts.mmluPro, facts.mmluProErr = mmluProPrefix(content)
+		facts.source, facts.prefix, facts.mmluPro, facts.mmluProErr = profileSource(content)
 	default:
 		facts.glued, facts.gluedErr = scoredGlued(content)
 	}
@@ -270,7 +271,7 @@ func (scan *evaluationScan) execution(ctx context.Context, record runrecord.Eval
 			return summary, nil
 		}
 	}
-	summary.Comparison, summary.CodeCommit = comparison, bound.CodeCommit
+	summary.Suite, summary.Comparison, summary.CodeCommit = profile.source, comparison, bound.CodeCommit
 	summary.Prompting, summary.Reproducible, summary.ExecutionKnown = policy.Prompting.Label(), environment.Reproducible(), true
 	if profile.countingErr != nil {
 		unknown("how its protocol counted", profile.countingErr)
@@ -598,6 +599,12 @@ func scoredAnswers(ctx context.Context, store *overgodb.Store, record artifact.I
 	if err != nil {
 		return nil, err
 	}
+	return scoredRunAnswers(ctx, store, record, bound, artifact.ID{})
+}
+
+// A cross-model reading additionally requires the report to name the
+// scoring run's own plan and the dataset both models were asked.
+func scoredRunAnswers(ctx context.Context, store *overgodb.Store, record artifact.ID, bound runrecord.Run, dataset artifact.ID) (map[string]scoredAnswer, error) {
 	scoring, report, err := scoredReport(ctx, store, bound)
 	if err != nil {
 		return nil, err
@@ -614,10 +621,15 @@ func scoredAnswers(ctx context.Context, store *overgodb.Store, record artifact.I
 		Probability *float64 `json:"probability"`
 	}
 	var answers struct {
-		Observations []answered `json:"observations"`
+		Plan         artifact.ID `json:"plan"`
+		Dataset      artifact.ID `json:"dataset"`
+		Observations []answered  `json:"observations"`
 	}
 	if err := json.Unmarshal(report.Data, &answers); err != nil {
 		return nil, fmt.Errorf("evaluation: the report of %s: %w", record, err)
+	}
+	if dataset.Valid() && (answers.Dataset != dataset || len(scoring.Inputs) != 1 || answers.Plan != scoring.Inputs[0]) {
+		return nil, fmt.Errorf("evaluation: the report of %s names another plan or dataset", record)
 	}
 	if len(answers.Observations) == 0 {
 		return nil, fmt.Errorf("evaluation: the report of %s names no case", record)
@@ -628,8 +640,11 @@ func scoredAnswers(ctx context.Context, store *overgodb.Store, record artifact.I
 			return nil, err
 		}
 	}
-	scored = make(map[string]scoredAnswer, len(answers.Observations))
+	scored := make(map[string]scoredAnswer, len(answers.Observations))
 	for _, answer := range answers.Observations {
+		if _, duplicate := scored[answer.Name]; dataset.Valid() && duplicate {
+			return nil, fmt.Errorf("evaluation: the report of %s repeats case %q", record, answer.Name)
+		}
 		switch {
 		case choice:
 			scored[answer.Name] = scoredAnswer{right: choiceCorrect(answer.choiceObservation, tieBreak)}
@@ -1015,6 +1030,23 @@ func LatestEvidence(
 	return index
 }
 
+func visitEvaluations(ctx context.Context, store evidenceStore, limit int, visit func(runrecord.Evaluation) error) error {
+	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
+		Contracts: []artifact.DocumentContract{{
+			Kind: artifact.KindEvaluation, MediaType: runrecord.EvaluationMediaType, Schema: runrecord.EvaluationSchema,
+		}},
+		Order: overgodb.DocumentNewestFirst, MaxResults: limit,
+	}, runrecord.ParseEvaluation, func(_ overgodb.DocumentView, record runrecord.Evaluation) error {
+		// A record whose every metric is neutral accounts for something other than how well the model answers, as what
+		// changes of its activations did (ResponseAttributionKind), and is no reading of it.
+		if !slices.ContainsFunc(record.Metrics, func(metric runrecord.Metric) bool { return metric.Direction != runrecord.DirectionNeutral }) {
+			return nil
+		}
+		return visit(record)
+	})
+	return err
+}
+
 // indexEvaluations is, by recipe, the newest evaluation of each comparison the suites named were read under, of the
 // readings here keeps (LatestEvidence), and what was read before a read of the records failed.
 func indexEvaluations(
@@ -1027,16 +1059,9 @@ func indexEvaluations(
 	byRecipe := map[artifact.ID][]EvalSummary{}
 	scan := newEvaluationScan(store, here)
 	seenSuite := map[artifact.ID]map[artifact.ID]bool{}
-	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{{
-			Kind: artifact.KindEvaluation, MediaType: runrecord.EvaluationMediaType, Schema: runrecord.EvaluationSchema,
-		}},
-		Order: overgodb.DocumentNewestFirst, MaxResults: limit,
-	}, runrecord.ParseEvaluation, func(_ overgodb.DocumentView, record runrecord.Evaluation) error {
-		// A record whose every metric is neutral accounts for something other than how well the model answers, as what
-		// changes of its activations did (ResponseAttributionKind), and is no reading of it.
+	err := visitEvaluations(ctx, store, limit, func(record runrecord.Evaluation) error {
 		suite, named := suiteNames[record.Dataset]
-		if !named || !slices.ContainsFunc(record.Metrics, func(metric runrecord.Metric) bool { return metric.Direction != runrecord.DirectionNeutral }) {
+		if !named {
 			return nil
 		}
 		summary, generated := scan.execution(ctx, record)

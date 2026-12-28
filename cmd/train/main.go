@@ -84,9 +84,36 @@ func run(ctx context.Context) error {
 	}
 	var o trainingCommand
 	o.flags()
+	var checkpoint artifact.ID
+	flag.Func("retention", "read a checkpoint artifact ID against its base on recorded suites, without training", func(value string) error {
+		id, err := artifact.ParseID(value)
+		if err != nil {
+			return fmt.Errorf("checkpoint: %w", err)
+		}
+		if id.Kind() != artifact.KindCheckpoint {
+			return fmt.Errorf("expected a checkpoint artifact ID")
+		}
+		checkpoint = id
+		return nil
+	})
 	proof := proofFlag(flag.CommandLine)
 	withObjective := clioptions.AddModeFlags(flag.CommandLine, os.Args[1:], o.inputFlags, o.objectiveFlags)
 	flag.Parse()
+	if checkpoint.Valid() {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			return fmt.Errorf("train: use -retention alone")
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		store, err := overgodb.OpenReadOnly(roots.Store)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		return reportRetention(ctx, store, os.Stdout, checkpoint)
+	}
 	o.objective.Proof = *proof
 	return o.execute(ctx, withObjective)
 }
@@ -301,7 +328,10 @@ func executeRecipe(ctx context.Context, store *overgodb.Store, request trainingw
 	if result.Candidate.Valid() {
 		fmt.Printf("candidate=%s (not activated)\n", result.Candidate)
 	}
-	return judgePreference(ctx, store, request, result, os.Stdout)
+	if err := judgePreference(ctx, store, request, result, os.Stdout); err != nil {
+		return err
+	}
+	return reportRetention(ctx, store, os.Stdout, result.Checkpoint.ID())
 }
 
 // judgePreference publishes the held-out verdict of a preference run from a

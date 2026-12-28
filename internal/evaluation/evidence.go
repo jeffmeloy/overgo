@@ -331,7 +331,7 @@ func ReadingPlan(ctx context.Context, reader artifact.Reader, source artifact.ID
 		return Plan{}, errors.Join(err, fmt.Errorf("evaluation: reading %s is unavailable", source))
 	}
 	switch d.Schema {
-	case heldoutVerdictSchema:
+	case HeldoutVerdictSchema:
 		return Plan{}, nil
 	case transcriptionReportSchema:
 		report, err := RequireTranscriptionReport(ctx, reader, source)

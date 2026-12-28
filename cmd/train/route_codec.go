@@ -386,7 +386,7 @@ func (run codecRun) judged(ctx context.Context, alias string, recipeID artifact.
 	if proof {
 		return reportProof(os.Stdout, result)
 	}
-	return reportVerdict(os.Stdout, result)
+	return reportJudged(ctx, run.store, os.Stdout, result)
 }
 
 // codecPictures reads both memberships of a picture objective's dataset: each

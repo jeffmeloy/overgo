@@ -110,7 +110,7 @@ func AuditFamilies(ctx context.Context, store *overgodb.Store, record artifact.I
 	}
 	media := map[string]string{}
 	switch d.Schema {
-	case heldoutVerdictSchema:
+	case HeldoutVerdictSchema:
 		v, err := heldoutVerdictCodec().Require(ctx, store, record)
 		if err != nil {
 			return 0, err

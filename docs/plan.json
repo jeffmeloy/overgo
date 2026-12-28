@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "measurement-coverage",
-      "title": "Explain regressions and track memory, held quality and training retention.",
-      "steps": [
-        {
-          "id": "retention",
-          "title": "Compare each trained model against its base on every shared suite.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRetentionPairsCheckpointWithBase$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "cmd/train",
-            "internal/scorecard"
-          ],
-          "rationale": "Join same-case results only under compatible protocols. Record exclusions, lost, gained, tied, exact paired tail and least detectable rate beside the checkpoint verdict. Print it from train. Cover partial overlap, missing results and zero discordances. This reading never opens a gap or changes retry or activation policy. Separate independent units from report groups and include overlap counts or unknown for legacy runs."
-        }
-      ]
-    },
-    {
       "id": "layer-reading",
       "title": "Read what each layer holds, inside Overgo's own process.",
       "steps": [
@@ -1740,8 +1722,7 @@
           ],
           "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate.",
           "depends_on": [
-            "training-prep/powered-split-assigner",
-            "measurement-coverage/retention"
+            "training-prep/powered-split-assigner"
           ]
         },
         {
@@ -1868,7 +1849,6 @@
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
             "claims/lptune-savings",
-            "measurement-coverage/retention",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
@@ -1888,7 +1868,6 @@
           "depends_on": [
             "dory/parity",
             "claims/dory-loop-cost",
-            "measurement-coverage/retention",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
@@ -1908,7 +1887,6 @@
             "research-agent/baseline",
             "after-wins/research-vision",
             "after-wins/research-long-audio",
-            "measurement-coverage/retention",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
@@ -1929,7 +1907,6 @@
           "depends_on": [
             "dory/loop-block",
             "claims/dory-loop-cost",
-            "measurement-coverage/retention",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
@@ -1948,7 +1925,6 @@
           ],
           "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
           "depends_on": [
-            "measurement-coverage/retention",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report",

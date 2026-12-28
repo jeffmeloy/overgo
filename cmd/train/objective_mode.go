@@ -127,7 +127,7 @@ func runObjectiveMode(ctx context.Context, store *overgodb.Store, run objectiveR
 			return err
 		}
 	}
-	return reportVerdict(output, result)
+	return reportJudged(ctx, store, output, result)
 }
 
 // reportProof writes what a proof run published: its session and the model it
@@ -137,12 +137,58 @@ func reportProof(output io.Writer, result trainingworkflow.HeldoutResult) error 
 	return err
 }
 
-// reportVerdict writes what a held-out run published.
+// reportJudged prints the published verdict alongside retention on the recorded suites.
+func reportJudged(ctx context.Context, store *overgodb.Store, output io.Writer, result trainingworkflow.HeldoutResult) error {
+	if err := reportVerdict(output, result); err != nil {
+		return err
+	}
+	return reportRetention(ctx, store, output, result.Trained)
+}
+
 func reportVerdict(output io.Writer, result trainingworkflow.HeldoutResult) error {
 	gain, signs := result.Gain, result.Gain.Signs
 	_, err := fmt.Fprintf(output, "held-out verdict %s passed=%t gain=%g detectable=%g cases=%d reads=%d shared=%d groups=%d wins=%d losses=%d ties=%d sign_tail=%g observation=%s trained=%s view=%s plan=%s baseline=%s candidate=%s\n",
 		result.Verdict, result.Passed, gain.Gain, gain.Detectable, gain.Cases, result.Reads, result.Shared,
 		signs.Pairs, signs.Wins, signs.Losses, signs.Ties, signs.Tail,
 		result.Observation, result.Trained, result.View, result.Plan, result.Baseline, result.Candidate)
+	return err
+}
+
+// A failure to read historical evidence leaves the published verdict alone.
+func reportRetention(ctx context.Context, store *overgodb.Store, output io.Writer, checkpoint artifact.ID) error {
+	reading, err := trainingworkflow.ReadRetention(ctx, store, checkpoint)
+	if err != nil {
+		_, err = fmt.Fprintf(output, "retention checkpoint=%s unknown=%q\n", checkpoint, err)
+		return err
+	}
+	shared := "unknown"
+	if reading.Shared != nil {
+		shared = fmt.Sprintf("%d/%d", *reading.Shared, reading.Selected)
+	}
+	var report strings.Builder
+	fmt.Fprintf(&report, "retention checkpoint=%s base=%s training_overlap=%s suites=%d\n", checkpoint, reading.Base, shared, len(reading.Suites))
+	for _, r := range reading.Suites {
+		fmt.Fprintf(&report, "retention name=%q suite=%s protocol=%s baseline=%s candidate=%s", r.Name, r.Suite, r.Protocol, r.Baseline, r.Candidate)
+		if r.Verdict.Valid() {
+			fmt.Fprintf(&report, " verdict=%s", r.Verdict)
+		} else {
+			fmt.Fprintf(&report, " prompting=%q", r.Prompting)
+		}
+		if r.Lost+r.Gained+r.Tied+r.BaseOnly+r.CandidateOnly+r.Neither != 0 {
+			fmt.Fprintf(&report, " paired=%d lost=%d gained=%d tied=%d base_only=%d checkpoint_only=%d missing_both=%d", r.Lost+r.Gained+r.Tied, r.Lost, r.Gained, r.Tied, r.BaseOnly, r.CandidateOnly, r.Neither)
+		}
+		if r.UnitLosses.Pairs == 0 {
+			fmt.Fprintf(&report, " units=unknown loss_tail=unknown least_detectable_loss_rate=unknown reason=%q\n", r.Unknown)
+			continue
+		}
+		p := r.Power
+		fmt.Fprintf(&report, " units=%d loss_tail=%g units_lost=%d units_gained=%d units_tied=%d alpha=%g power=%g", p.Pairs, r.UnitLosses.Tail, r.UnitLosses.Wins, r.UnitLosses.Losses, r.UnitLosses.Ties, p.Alpha, p.Power)
+		if p.Wins == 0 {
+			fmt.Fprintf(&report, " least_detectable_loss_rate=unknown reason=%q\n", p.Reason)
+		} else {
+			fmt.Fprintf(&report, " least_detectable_loss_rate=%.8g\n", 0.5+p.MDE)
+		}
+	}
+	_, err = io.WriteString(output, report.String())
 	return err
 }

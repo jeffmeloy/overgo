@@ -10,6 +10,7 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
+	"overgo/internal/runrecord"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
@@ -23,6 +24,19 @@ func (r *Runner) Generate(
 	prompt string,
 	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
+	return r.GenerateWithRoutes(ctx, prompt, options, nil)
+}
+
+// GenerateWithRoutes is Generate with an optional record of the input rows committed
+// through Strata's round. A failed request or one that takes no round leaves it empty.
+func (r *Runner) GenerateWithRoutes(
+	ctx context.Context, prompt string, options modelapi.GenerateOptions, routes *runrecord.StrataRoutes,
+) ([]tokenizer.TokenID, string, error) {
+	var collected *runrecord.StrataRoutes
+	if routes != nil {
+		*routes = runrecord.StrataRoutes{}
+		collected = &runrecord.StrataRoutes{}
+	}
 	if r == nil || r.vocab == nil {
 		return nil, "", errRunnerNil
 	}
@@ -56,7 +70,11 @@ func (r *Runner) Generate(
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
-	return held.generateHeld(ctx, prompt, options)
+	ids, text, err := held.generateHeld(ctx, prompt, options, collected)
+	if err == nil && routes != nil {
+		*routes = *collected
+	}
+	return ids, text, err
 }
 
 // generateHeld is Generate with the runner held.
@@ -64,6 +82,7 @@ func (r heldRunner) generateHeld(
 	ctx context.Context,
 	prompt string,
 	options modelapi.GenerateOptions,
+	routes *runrecord.StrataRoutes,
 ) (_ []tokenizer.TokenID, _ string, resultErr error) {
 	// A runner opened for Strata's round decodes every request it takes through it (strataRoundOn).
 	if r.card.strataRound && !r.strataTestOvergo {
@@ -365,7 +384,7 @@ func (r heldRunner) generateHeld(
 	// until a token triggers its grammar, which chooses the rest below.
 	if deviceCache != nil && options.MaxNewTokens > 0 && r.strataRoundOn(options, deviceGreedy) {
 		var triggered bool
-		ids, deviceCache, triggered, err = r.generateStrataRound(ctx, ids, deviceCache, options, promptEvaluated)
+		ids, deviceCache, triggered, err = r.generateStrataRound(ctx, ids, deviceCache, options, promptEvaluated, routes)
 		if !triggered || err != nil {
 			if options.CachePrompt && deviceCache != nil {
 				err = errors.Join(err, r.retainDecodedPromptCache(ids[:deviceCache.Tokens+1], reference.Value{}, nil, deviceCache))

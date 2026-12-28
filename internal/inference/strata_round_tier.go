@@ -5,9 +5,11 @@ import (
 	"context"
 	"slices"
 
+	"overgo/internal/binaryschema"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/modeldevice"
+	"overgo/internal/runrecord"
 )
 
 // generate.cpp's adaptive tier around the round (Strata at 296b59d2, MIT), at the bench's defaults: the VRAM tier
@@ -93,10 +95,29 @@ func (t *strataTier) route(layer int, ids []int32) {
 	t.window[layer] = append(t.window[layer][:0], ids...)
 }
 
+// record copies the kept prefix of a verified window before the tier reuses
+// its per-layer scratch. Strata's 512 experts fit in a 16-bit ID.
+func (t *strataTier) record(kept []int32, r *runrecord.StrataRoutes) {
+	r.Layers, r.TopK = len(t.window), strataPoolRouted
+	r.BytesPerToken = binaryschema.Uint32Bytes + r.Layers*r.TopK*binaryschema.Uint16Bytes
+	r.TokenIDs = append(r.TokenIDs, kept...)
+	r.ExpertIDs = slices.Grow(r.ExpertIDs, len(kept)*r.Layers*r.TopK)
+	for token := range kept {
+		for _, layer := range t.window {
+			for _, id := range layer[token*r.TopK : (token+1)*r.TopK] {
+				r.ExpertIDs = append(r.ExpertIDs, uint16(id))
+			}
+		}
+	}
+}
+
 // commit counts the routes of the window's first kept tokens, the ones it committed, a token at a time, so each
 // strataAdaptTokens committed adapts over layers from the routes counted through that token, whatever window committed
 // it. It answers the adaptation among the tokens, and whether the swaps have work to do now (strataAdapt).
-func (t *strataTier) commit(kept int, layers []strataPoolLayer) (strataTierStep, bool) {
+func (t *strataTier) commit(kept []int32, layers []strataPoolLayer, routes *runrecord.StrataRoutes) (strataTierStep, bool) {
+	if routes != nil {
+		t.record(kept, routes)
+	}
 	var step strataTierStep
 	for token := range kept {
 		for layer, ids := range t.window {

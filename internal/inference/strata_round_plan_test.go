@@ -363,7 +363,7 @@ func TestStrataAdaptFollowsCommittedTokensAlone(t *testing.T) {
 					}
 					seen.places[l] = append(seen.places[l], where[:kept*strataPoolRouted]...)
 				}
-				step, due := tier.commit(kept, tierLayers)
+				step, due := tier.commit(make([]int32, kept), tierLayers, nil)
 				if step.adapted {
 					seen.adaptations = append(seen.adaptations, step.swaps)
 				}

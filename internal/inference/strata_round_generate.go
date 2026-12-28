@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/modelapi"
+	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/strataspec"
 	"overgo/internal/tokenizer"
@@ -166,6 +167,7 @@ func strataRoundWindowSize(draft executor.StrataDraft) int {
 // Strata's prompt time ends (after its refill).
 func (r heldRunner) generateStrataRound(
 	ctx context.Context, ids []tokenizer.TokenID, past *deviceKVCache, options modelapi.GenerateOptions, evaluated func() error,
+	routes *runrecord.StrataRoutes,
 ) (_ []tokenizer.TokenID, _ *deviceKVCache, triggered bool, _ error) {
 	// firstWindow: the read stopped before the prompt's last token, which the first window reads.
 	firstWindow := uint64(past.Tokens)+1 == uint64(len(ids))
@@ -385,7 +387,7 @@ func (r heldRunner) generateStrataRound(
 		// the tier counts the kept tokens' routes and at each strataAdaptTokens of them chooses its swaps, which follow
 		// the conversation on a goroutine of their own, their tables and copies beside the commit and the draft, as
 		// Strata's adapt thread runs (joined before the next window)
-		if step, due := round.tier.commit(kept, round.pool.layers); due {
+		if step, due := round.tier.commit(window[:kept], round.pool.layers, routes); due {
 			adapting = make(chan error, 1)
 			go func() { adapting <- r.strataAdapt(ctx, round, step) }()
 		}
@@ -440,6 +442,9 @@ func (r heldRunner) generateStrataRound(
 		loopErr = errors.Join(loopErr, <-piped)
 	}
 	next, endErr := r.endStrataRound(ctx, round, live, fed, ids[len(ids)-1])
+	if routes != nil && len(fed) != 0 {
+		routes.FirstPosition = int64(live.Tokens)
+	}
 	if endErr == nil && !r.ownsDevicePromptCache(live) {
 		endErr = live.Release()
 	}

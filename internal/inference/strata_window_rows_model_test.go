@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -41,7 +42,7 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 	width := strataRoundStreams * strataRoundEmbedding
 	// decode reads the prompt afresh and decodes it through windows the drafts give, nil for plain decoding, returning
 	// the tokens and each position's row.
-	decode := func(drafts strataDraftSource) ([]tokenizer.TokenID, map[int64][]float32) {
+	decode := func(drafts strataDraftSource, routes *runrecord.StrataRoutes) ([]tokenizer.TokenID, map[int64][]float32) {
 		t.Helper()
 		rows := map[int64][]float32{}
 		runner.strataTestRows = func(position int64, values []float32) {
@@ -55,13 +56,13 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
+		ids, _, err := runner.GenerateWithRoutes(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true, PlainDecode: drafts == nil, StrataRound: true,
-		})
+		}, routes)
 		testcheck.NoError(t, err)
 		return ids, rows
 	}
-	plain, plainRows := decode(nil)
+	plain, plainRows := decode(nil, nil)
 	if len(plainRows) != generated {
 		t.Fatalf("plain decoding left %d rows for %d tokens", len(plainRows), generated)
 	}
@@ -79,13 +80,25 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 			}
 		}
 	}
-	_, again := decode(nil)
-	same("plain decoding again", again)
+	var recorded runrecord.StrataRoutes
+	ids, again := decode(nil, &recorded)
+	same("plain decoding with routes", again)
+	first := len(plain) - generated - 1
+	if !slices.Equal(ids, plain) || recorded.FirstPosition != int64(first) ||
+		!slices.EqualFunc(recorded.TokenIDs, plain[first:len(plain)-1], func(a int32, b tokenizer.TokenID) bool { return a == int32(b) }) ||
+		len(recorded.ExpertIDs) != generated*int(runner.spec.BlockCount)*strataPoolRouted {
+		t.Fatalf("recording gave %v against plain %v, with %d routes from position %d for %v", ids, plain,
+			len(recorded.ExpertIDs), recorded.FirstPosition, recorded.TokenIDs)
+	}
 	for _, size := range []int{2, 3, 4} {
 		known := func(ids []tokenizer.TokenID, want int) []tokenizer.TokenID {
 			return slices.Clone(plain[len(ids):min(len(plain), len(ids)+min(want, size-1))])
 		}
-		ids, rows := decode(known)
+		var routes runrecord.StrataRoutes
+		ids, rows := decode(known, &routes)
+		if !slices.Equal(routes.ExpertIDs, recorded.ExpertIDs) || !slices.Equal(routes.TokenIDs, recorded.TokenIDs) {
+			t.Fatalf("windows of %d changed the committed routes", size)
+		}
 		if !slices.Equal(ids, plain) {
 			t.Fatalf("windows of %d give %v where plain decoding gives %v", size, ids, plain)
 		}

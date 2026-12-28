@@ -12,17 +12,6 @@
       "title": "Read what each layer holds, inside Overgo's own process.",
       "steps": [
         {
-          "id": "route-record",
-          "title": "Write out the per-token expert routes the verify window already holds.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestRouteRecordKeepsCommittedTokens$'",
-          "files": [
-            "internal/inference",
-            "internal/runrecord",
-            "internal/modeldevice"
-          ],
-          "rationale": "For models served through the Strata round, the tier holds per-layer, per-token route ids for the window being verified and discards them after counting the committed tokens (strata_round_tier.go:91-116). It holds no weights, which runrecord.MoERouterObservation requires (moe_router_observation.go:83): write a record of ids only, on request, per committed token and layer. Outputs are bit-identical with recording on and off; its size per token is stated from the counts. One consumer: edit-evidence/self-edit."
-        },
-        {
           "id": "indexer-mass",
           "title": "Test whether the sparse-attention indexer's chosen blocks change the next-token distribution less than blocks chosen by recency.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestIndexerSelectionAgainstDenseAttention$'",
@@ -317,7 +306,6 @@
           "depends_on": [
             "edit-evidence/layer-scan",
             "edit-evidence/edit-forecast",
-            "layer-reading/route-record",
             "control-vectors/capability-preservation-check"
           ]
         }

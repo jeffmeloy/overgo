@@ -61,21 +61,8 @@ func strataDoorbellSwiGLU(gate, up float32) float32 {
 	return float32(gate/float32(1+math.Exp(-float64(gate)))) * up
 }
 
-// TestPlacementChangesCannotMaskDecodeDrift holds the round's pool to computing each route's row as Overgo's decoding
-// computes a slot the CPU takes - the route's expert's products on its own token's activations - wherever its expert
-// lies: with the card's arithmetic replaced by the CPU's (the card computing its groups and the PCIe share as the
-// plan names them), every placement, all on the host, all on the card and mixed, with and without the link's share,
-// gives the reference rows bit for bit, and no row twice. So between two placements the plan changes only which
-// arithmetic computes a route, the card's or the CPU's, never its expert, token or row: the tokens two placements give
-// on the card part by those two arithmetics' bits alone (TestFlashNextGreedyTokensPartOnlyAtNearTies measures how far), and a
-// drift in the plan or in the CPU's share - a route to the wrong token or expert, one dropped, doubled or computed by
-// another formula - fails here under every placement that routes it there.
-func TestPlacementChangesCannotMaskDecodeDrift(t *testing.T) {
-	t.Parallel()
-	const tokens = strataRoundMaxTokens
-	// Each token routes strataPoolRouted of the window's experts, its neighbours sharing all but one.
-	experts := strataPoolRouted + tokens - 1
-	draws := rand.New(rand.NewPCG(83, 89))
+func newStrataDriftLayer(t *testing.T, draws *rand.Rand, experts int) strataDriftLayer {
+	t.Helper()
 	// encode draws random blocks, every byte a valid code, index, sign or scale, each block's f16 scale set to scale.
 	encode := func(format dtype.Type, rows, width uint64, scale float32) []byte {
 		traits, _ := format.Traits()
@@ -96,6 +83,25 @@ func TestPlacementChangesCannotMaskDecodeDrift(t *testing.T) {
 			encode(strataDriftFormats.Down, strataPoolHidden, strataPoolIntermediate, 1.0/strataPoolIntermediate),
 		}
 	}
+	return layer
+}
+
+// TestPlacementChangesCannotMaskDecodeDrift holds the round's pool to computing each route's row as Overgo's decoding
+// computes a slot the CPU takes - the route's expert's products on its own token's activations - wherever its expert
+// lies: with the card's arithmetic replaced by the CPU's (the card computing its groups and the PCIe share as the
+// plan names them), every placement, all on the host, all on the card and mixed, with and without the link's share,
+// gives the reference rows bit for bit, and no row twice. So between two placements the plan changes only which
+// arithmetic computes a route, the card's or the CPU's, never its expert, token or row: the tokens two placements give
+// on the card part by those two arithmetics' bits alone (TestFlashNextGreedyTokensPartOnlyAtNearTies measures how far), and a
+// drift in the plan or in the CPU's share - a route to the wrong token or expert, one dropped, doubled or computed by
+// another formula - fails here under every placement that routes it there.
+func TestPlacementChangesCannotMaskDecodeDrift(t *testing.T) {
+	t.Parallel()
+	const tokens = strataRoundMaxTokens
+	// Each token routes strataPoolRouted of the window's experts, its neighbours sharing all but one.
+	experts := strataPoolRouted + tokens - 1
+	draws := rand.New(rand.NewPCG(83, 89))
+	layer := newStrataDriftLayer(t, draws, experts)
 	ids := make([]int32, tokens*strataPoolRouted)
 	for entry := range ids {
 		ids[entry] = int32(strataDriftHot((entry/strataPoolRouted + entry%strataPoolRouted) % experts))

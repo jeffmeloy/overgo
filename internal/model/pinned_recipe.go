@@ -60,12 +60,13 @@ type pinnedFile struct {
 	Table       string       `json:"table"`
 }
 
-// pinnedReference is the upstream vocabulary shared by releases of the same model.
+// pinnedReference holds upstream declarations shared by releases of the same model.
 // Each GGUF release declares its own token roles.
 type pinnedReference struct {
 	Source   string            `json:"source"`
 	Revision string            `json:"revision"`
 	Tokens   map[string]uint32 `json:"tokens"`
+	Loop     *loopDeclaration  `json:"loop"`
 }
 
 type pinnedFamily struct {
@@ -86,7 +87,7 @@ func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
 			}
 			if selected.Name != "" || len(pin.Shards) == 0 || pin.Architecture == "" || (pin.HeaderOnly && pin.DraftLayers != 0) ||
 				(len(pin.Roles) > 0 && len(family.Reference.Tokens) == 0) ||
-				(len(family.Reference.Tokens) > 0 && (family.Reference.Source == "" || !gitauthority.ValidObjectID(family.Reference.Revision))) {
+				((len(family.Reference.Tokens) > 0 || family.Reference.Loop != nil) && (family.Reference.Source == "" || !gitauthority.ValidObjectID(family.Reference.Revision))) {
 				return pinnedRecipe{}, fmt.Errorf("model: ambiguous or incomplete pinned recipe %q", name)
 			}
 			pin.Reference = family.Reference
@@ -168,6 +169,7 @@ type RecipeLayer struct {
 // the files in load order, and the shard each table the later steps read lives in; its fields are set by the bind
 // alone.
 type Recipe struct {
+	Loop       *LoopRecipe
 	pin        pinnedRecipe
 	spec       Spec
 	directory  string
@@ -178,7 +180,8 @@ type Recipe struct {
 // HeaderOnly reports whether the release was pinned without an execution profile.
 func (r Recipe) HeaderOnly() bool { return r.pin.HeaderOnly }
 
-// Spec returns the profiled trunk geometry or the zero value during intake.
+// Spec returns the trunk geometry when available. During intake a checked
+// checkpoint can supply dimensions without supplying an execution profile.
 func (r Recipe) Spec() Spec { return r.spec }
 
 // Paths lists the trunk shards in split order, then any projector and external drafter.
@@ -193,6 +196,9 @@ func (r Recipe) Paths() []string {
 // Layers is the execution order: each trunk block, recurrent or attention as the spec declares it, then each
 // embedded draft layer.
 func (r Recipe) Layers() []RecipeLayer {
+	if r.HeaderOnly() {
+		return []RecipeLayer{}
+	}
 	layers := make([]RecipeLayer, 0, r.spec.BlockCount+r.spec.NextNPredictLayers)
 	for block := range r.spec.BlockCount {
 		layers = append(layers, RecipeLayer{Block: block, Recurrent: r.spec.IsRecurrentLayer(block)})
@@ -344,8 +350,14 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 			return fail("%w", err)
 		}
 	}
+	recipe := Recipe{pin: pin}
+	if loop := pin.Reference.Loop; loop != nil {
+		if err := recipe.bindLoop(trunk, *loop); err != nil {
+			return fail("%w", err)
+		}
+	}
 	if pin.HeaderOnly {
-		return Recipe{pin: pin}, nil
+		return recipe, nil
 	}
 	spec, err := ReadSpec(trunk)
 	if err != nil {
@@ -358,7 +370,7 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 	if err != nil {
 		return fail("%w", err)
 	}
-	recipe := Recipe{pin: pin, spec: spec}
+	recipe.spec = spec
 	if spec.NextNPredictLayers > tensor.FirstOffset {
 		draft, err := bindEmbeddedHyperDraft(catalog, spec)
 		if err != nil {

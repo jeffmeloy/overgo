@@ -17,7 +17,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// qwen4Headers is the recorded fixture of the Qwen4 recipe's headers (recordQwen4Headers).
+// qwen4Headers is the recorded fixture of the Qwen4 recipe's headers (recordHeaders).
 const qwen4Headers = "testdata/qwen4_headers.json"
 
 // recordedHeaders is each pinned file's header as recorded: its metadata in file order and its tensor table, a line
@@ -129,10 +129,15 @@ func TestPinnedHyperTrunkBindsWithoutDraftExecution(t *testing.T) {
 // Every release replays recorded headers without reading the weights. AtomicChat
 // records its differences from the common capture in checkAtomicChatHeaders.
 func TestPinnedReleasesBindTheirHeaders(t *testing.T) {
+	// Run this check even when a change removes the release from the catalog.
+	t.Run("dory2", checkLoopHeaders)
 	var families []struct{ Releases []struct{ Name string } }
 	testcheck.NoError(t, json.Unmarshal(pinnedRecipeCatalog, &families))
 	for _, family := range families {
 		for _, release := range family.Releases {
+			if release.Name == "dory2" {
+				continue
+			}
 			t.Run(release.Name, func(t *testing.T) {
 				pin := testcheck.Must(lookupPinnedRecipe(release.Name))(t)
 				switch pin.Name {
@@ -155,6 +160,57 @@ func TestPinnedReleasesBindTheirHeaders(t *testing.T) {
 		}
 	}
 	t.Run("optional parts", checkOptionalParts)
+}
+
+func checkLoopHeaders(t *testing.T) {
+	pin := testcheck.Must(lookupPinnedRecipe("dory2"))(t)
+	const path = "testdata/dory2_headers.json"
+	if folder := os.Getenv("OVERGO_RECORD_DORY2_HEADERS"); folder != "" {
+		recordHeaders(t, pin, folder, path)
+	}
+	files := readHeaders(t, path)
+	root := layOutRecipe(t, t.TempDir(), "base", pin, files, nil)
+	bound := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
+	if !bound.HeaderOnly() || len(bound.Paths()) != 1 || len(bound.Layers()) != 0 {
+		t.Fatal("expected one header-only trunk")
+	}
+	spec := bound.Spec()
+	for key, got := range map[string]uint32{
+		"block_count": spec.BlockCount, "embedding_length": spec.EmbeddingLength,
+		"attention.head_count_kv": spec.HeadCountKV, "ssm.inner_size": spec.SSMInnerSize,
+	} {
+		if want := metadataValue(t, &files[0], pin.Architecture+"."+key); got != want {
+			t.Fatalf("%s = %d, header declares %v", key, got, want)
+		}
+	}
+
+	// Leave the tensor table and receipt intact. A mismatch must be detected
+	// by the checkpoint comparison itself, even before hashing the weights.
+	file := testcheck.Must(gguf.Open(bound.Paths()[0]))(t)
+	defer func() { testcheck.NoError(t, file.Close()) }()
+	for i, item := range file.Metadata {
+		if !strings.HasPrefix(item.Key, pin.Architecture+".") && !strings.HasPrefix(item.Key, "general.sampling.") {
+			continue
+		}
+		value := &file.Metadata[i].Value
+		switch v := item.Value.Data.(type) {
+		case uint32:
+			value.Data = v + 1
+		case float32:
+			value.Data = v + 1
+		case bool:
+			value.Data = !v
+		case string:
+			value.Data = v + "?"
+		default:
+			t.Fatalf("unexpected type %T for %s", v, item.Key)
+		}
+		_, err := bindPinnedRecipe(pin, file, nil)
+		*value = item.Value
+		if err == nil || !strings.Contains(err.Error(), item.Key) {
+			t.Errorf("changed %s returned %v", item.Key, err)
+		}
+	}
 }
 
 func checkOptionalParts(t *testing.T) {
@@ -220,7 +276,7 @@ func checkOptionalParts(t *testing.T) {
 func checkQwen4Headers(t *testing.T) {
 	pin := testcheck.Must(lookupPinnedRecipe("Qwen4-35B-A3B"))(t)
 	if folder := os.Getenv("OVERGO_RECORD_QWEN4_HEADERS"); folder != "" {
-		recordQwen4Headers(t, pin, folder)
+		recordHeaders(t, pin, folder, qwen4Headers)
 	}
 	files := pinnedHeaderFiles(t)
 	root := t.TempDir()
@@ -590,8 +646,8 @@ func decodeAs[T any](t *testing.T, raw json.RawMessage) T {
 	return value
 }
 
-// recordQwen4Headers records each pinned file's header in folder to the fixture and logs its tensor table for the pin.
-func recordQwen4Headers(t *testing.T, pin pinnedRecipe, folder string) {
+// recordHeaders records each pinned file's header in folder to the fixture and logs its tensor table for the pin.
+func recordHeaders(t *testing.T, pin pinnedRecipe, folder, path string) {
 	t.Helper()
 	var headers recordedHeaders
 	for _, pinned := range pin.files() {
@@ -615,7 +671,7 @@ func recordQwen4Headers(t *testing.T, pin pinnedRecipe, folder string) {
 		testcheck.NoError(t, handle.Close())
 	}
 	data := testcheck.Must(json.MarshalIndent(headers, "", " "))(t)
-	testcheck.NoError(t, os.WriteFile(qwen4Headers, append(data, '\n'), 0o600))
+	testcheck.NoError(t, os.WriteFile(path, append(data, '\n'), 0o600))
 }
 
 func recordMetadata(t *testing.T, file *gguf.File, item gguf.Metadata) recordedMetadata {

@@ -116,5 +116,49 @@
         }
       }
     ]
+  },
+  {
+    "reference": {
+      "source": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.git",
+      "revision": "d6a003a0790b0bf3b9b03a3b3f9e452b4b50d5be",
+      "loop": {
+        "config_sha256": "7fb26c7c33532b8274c150c00b412e771c2d8cd051cf92dbd269efbda3ee8105",
+        "generation_sha256": "a6bd505cb66d4a5a24150c04d73123c6782e2dcde32288a1f306acdab23ff196",
+        "counts": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "recommended": 2,
+        "kv_cache_mode": "per_loop",
+        "loader": {
+          "source": "https://github.com/shan18/llama.cpp.git",
+          "revision": "c7a2009584dce855eb7dece379010e89f1ceb521",
+          "build": {
+            "llama-debug": "e833c474c0e01ff6b93e39bd35823f923f25b2a0b2b5e7fd5d446e6ffdf1fab4"
+          }
+        }
+      }
+    },
+    "releases": [
+      {
+        "name": "dory2",
+        "source": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF.git",
+        "revision": "a08b6fd522cfca5b2a5d63cb075073da944125c9",
+        "architecture": "dory2",
+        "header_only": true,
+        "file_type": 32,
+        "shards": [
+          {
+            "path": "NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf",
+            "sha256": "9cbc59e3100d768affe4372fb0cc5cbc2ed28c3e19529171aadd254f344ccd17",
+            "bytes": 8243634912,
+            "tensors": 774,
+            "table": "52dd143ae721f02c178b4edd1329cf1b7be98d68ee832a48effda6c7d9ed020f"
+          }
+        ]
+      }
+    ]
   }
 ]

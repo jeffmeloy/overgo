@@ -15,6 +15,8 @@ import (
 
 // ContinuousGeneratorOptions bound a fused continuous scheduler: its concurrent sequences and its context shift.
 type ContinuousGeneratorOptions struct {
+	// PackCellRows opts qualified concurrent text rows into one cell attention graph.
+	PackCellRows  bool
 	MaxSequences  int
 	ContextShift  bool
 	KeepTokens    uint32

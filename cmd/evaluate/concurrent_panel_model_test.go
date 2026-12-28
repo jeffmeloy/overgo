@@ -3,6 +3,9 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,5 +149,48 @@ func TestSharedPrefixAgainstSeparateReads(t *testing.T) {
 	}
 	if !panel.compare(t, separate, shared) {
 		t.Log("no shared prefix win over separate reads")
+	}
+}
+
+// The whole-prompt sequential arm on 0878c914c predates this scheduler.
+// Replay all twelve spent requests with their tools and free-running picks.
+func TestPanelAtWidthReproducesSequentialOutputs(t *testing.T) {
+	tools := testcheck.Must(repairTools(testcheck.Must(agenttool.RepairManuals())(t)))(t)
+	panel, runner := openRepairPanel(t, tools...)
+	id := testcheck.Must(runner.RecipeRuntimeDescription(recipe.TaskInference))(t).Identity
+	ctx := t.Context()
+	width := testcheck.Must((searchPlan{}).panelWidth(ctx, runner, id))(t)
+	if width <= 1 || width > len(panel.prompts) {
+		t.Fatalf("unqualified panel width %d for %s on %s", width, id.Recipe, panel.environment)
+	}
+	g := testcheck.Must(runner.NewContinuousGenerator(panelBatch(width)))(t)
+	defer func() { testcheck.NoError(t, g.(io.Closer).Close()) }()
+	rows := make([][]tokenizer.TokenID, len(panel.prompts))
+	failures := panelAttempts(0, len(rows), width, func(i int) error {
+		ids := panel.prompts[i]
+		opts := panelOptions(ids, panel.tokens)
+		opts.ContinueAfterEOG = true
+		var read modelapi.PromptEvaluation
+		opts.OnPromptEvaluated = func(e modelapi.PromptEvaluation) { read = e }
+		got, _, err := g.Generate(ctx, "", opts)
+		if err != nil {
+			return err
+		}
+		if len(got) != len(ids)+panel.tokens || !slices.Equal(got[:len(ids)], ids) || read.Tokens != len(ids) || read.Cached != 0 {
+			return fmt.Errorf("prompt of %d tokens evaluated %+v, returned %d tokens", len(ids), read, len(got))
+		}
+		rows[i] = got[len(ids):]
+		return nil
+	})
+	for i, err := range failures {
+		if err != nil {
+			t.Errorf("row %d: %v", i, err)
+		}
+	}
+	const sequential = "evidence:sha256:980c7ef6695d60f3ac22a70e3715c56fde6f695a38949f258be0636c5cc1bf33"
+	got := testcheck.Must(artifact.JSONID(artifact.KindEvidence, rows))(t)
+	t.Logf("width=%d rows=%d picks=%d output=%s", width, len(rows), panel.tokens*len(rows), got)
+	if got.String() != sequential {
+		t.Fatalf("concurrent panel differs from sequential %s", sequential)
 	}
 }

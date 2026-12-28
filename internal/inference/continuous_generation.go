@@ -78,6 +78,7 @@ func (r *Runner) NewContinuousGenerator(
 	}
 	batch, err := r.NewContinuousBatch(ContinuousBatchOptions{
 		MaxSequences:  options.MaxSequences,
+		PackCellRows:  options.PackCellRows,
 		Device:        true,
 		ContextShift:  options.ContextShift,
 		KeepTokens:    options.KeepTokens,

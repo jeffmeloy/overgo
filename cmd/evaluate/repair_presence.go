@@ -22,7 +22,6 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
 	"overgo/internal/model"
-	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
@@ -173,6 +172,10 @@ type presenceReading struct {
 	Editor   *editorReply   `json:",omitempty"`
 	Stopped  string         `json:",omitempty"`
 	Screened []auditedSolve `json:",omitempty"`
+	// ClaimEnd is the exclusive end of a concurrent in-flight claim.
+	// ParallelCPU covers the work that cannot be timed per attempt.
+	ClaimEnd    int           `json:",omitempty"`
+	ParallelCPU time.Duration `json:",omitempty"`
 }
 
 type presenceExport struct {
@@ -337,23 +340,24 @@ func (p presenceReading) verify(protocol presenceProtocol) error {
 // interrupted is the outcome of an attempt its run died in. It is charged as it stands and never verified.
 const interrupted = "interrupted"
 
-// forfeit charges the attempt a dead run left in flight as interrupted, with the turns it had recorded, and returns
-// the next attempt's place. The problem gets no second generation, and the rest of the panel is not lost to it. The
-// caller says the run is dead: a living one loses its next publication to this one's.
+// The caller declares the claimant dead. Interrupt only missing results
+// in its claim and retain the turns and completed siblings as recorded.
+// Older receipts implicitly claim exactly the first unfinished attempt.
 func (p *presenceReading) forfeit(protocol presenceProtocol) (int, error) {
-	next := slices.IndexFunc(p.Attempts, func(a presenceAttempt) bool { return a.Outcome == "" })
-	if p.Verdict != "in flight" || next < 0 {
-		return 0, errors.New("no worker attempt is in flight")
+	first, end := p.completed(), p.ClaimEnd
+	if end == 0 {
+		end = first + 1
 	}
-	p.Attempts[next].Outcome = interrupted
-	p.Verdict = "checkpoint"
-	if next+1 == len(p.Attempts) {
-		p.Verdict = protocol.zeroVerdict()
-		if p.Solved > 0 {
-			p.Verdict = "presence only"
+	if p.Verdict != "in flight" || first >= end || end > len(p.Attempts) || end > first+1 && adviceRule(protocol.Rule) {
+		return 0, errors.New("invalid worker claim")
+	}
+	for i := first; i < end; i++ {
+		if p.Attempts[i].Outcome == "" {
+			p.Attempts[i].Outcome = interrupted
 		}
 	}
-	return next + 1, p.checkAttempts(protocol, next+1)
+	p.finishThrough(end)
+	return end, p.checkAttempts(protocol, end)
 }
 
 // Only a checkpoint between attempts may advance. A crash during generation
@@ -368,7 +372,7 @@ func (p presenceReading) checkpoint(protocol presenceProtocol) (int, error) {
 
 func (p presenceReading) checkAttempts(protocol presenceProtocol, done int) error {
 	selection, err := artifact.JSONID(artifact.KindEvidence, p.Cases)
-	if err != nil || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 ||
+	if err != nil || p.ClaimEnd != 0 || selection.String() != protocol.Selection || len(p.Cases) != len(p.Attempts) || p.Protocol != protocol || p.Started.IsZero() || p.CardWall <= 0 ||
 		len(p.Attempts) != len(presencePins) && !panelRun(protocol.Rule) || len(p.Reused) > done {
 		return errors.Join(err, errors.New("incomplete or expired worker presence"))
 	}
@@ -999,9 +1003,15 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 		}
 		id := agentloop.Identity{Recipe: desc.Identity.Recipe, Model: desc.Identity.Model, Node: desc.Outputs[0].Source.Node}
 		priorWall := p.CardWall
-		reply := func(ctx context.Context, offered []modelapi.ChatTool, q repairRequest) (repairTurn, error) {
-			return nativeRepairTurn(ctx, runner, offered, q, protocol)
+		width, err := plan.panelWidth(ctx, runner, loaded.Identity)
+		if err != nil {
+			return err
 		}
+		reply, closeReply, err := panelReply(runner, protocol, width)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, closeReply()) }()
 		if editorRule(protocol.Rule) && p.Editor == nil {
 			p.Verdict = "editing"
 			p.CardWall = priorWall + time.Since(heldSince) + protocol.Wall
@@ -1022,69 +1032,16 @@ func workerPresence(ctx context.Context, budget time.Duration, original bool, fr
 				return err
 			}
 		}
-		for i := start; i < end && p.Stopped == ""; i++ {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			p.CardWall = priorWall + time.Since(heldSince)
-			if plan.screen != nil {
-				if p.Stopped = plan.screen.stop(p, i); p.Stopped != "" {
-					p.Verdict = "stopped"
-					previous, err = p.publish(ctx, roots.Store, alias, previous)
-					if err != nil {
-						return err
-					}
-					break
-				}
-			}
-			p.Verdict = "in flight"
-			if protocol.Shown != "" {
-				// A hard crash leaves only this claim. Reserve the attempt's budget until
-				// the measured charge below replaces it, including on a reported error.
-				p.CardWall += protocol.Wall
-			}
+		elapsed := func() time.Duration { return priorWall + time.Since(heldSince) }
+		publish := func(ctx context.Context) error {
 			previous, err = p.publish(ctx, roots.Store, alias, previous)
-			if err != nil {
-				return err
-			}
-			reserved := p.CardWall
-			a := &p.Attempts[i]
-			runErr := a.charge(func() error {
-				bounded, cancel := attempt()
-				defer cancel()
-				return a.solve(bounded, judges[i], views[i], private, id, protocol, tools, p.solverReply(i, plan.window(i), reply))
-			})
-			if runErr != nil && plan.screen != nil {
-				// Even a failure recording CPU after a judged patch must leave the
-				// claim on this attempt. Forfeiting it cannot consume its successor.
-				a.Outcome = ""
-			}
-			if a.Outcome == "verified" {
-				p.Solved++
-			}
-			p.CardWall = priorWall + time.Since(heldSince)
-			if runErr != nil && plan.screen != nil {
-				p.CardWall = max(p.CardWall, reserved)
-			}
-			if runErr == nil {
-				p.Verdict = "checkpoint"
-			}
-			if i+1 == len(cases) && runErr == nil {
-				p.Verdict = protocol.zeroVerdict()
-				if p.Solved > 0 {
-					p.Verdict = "presence only"
-				}
-			}
-			previous, err = p.publish(context.WithoutCancel(ctx), roots.Store, alias, previous)
-			if err != nil || runErr != nil {
-				return errors.Join(err, runErr)
-			}
-			fmt.Fprintf(os.Stderr, "worker %d/%d %s in %v\n", i+1, len(cases), a.Outcome, a.Wall)
-			if p.pendingAudit() {
-				break
-			}
+			return err
 		}
-		return nil
+		return p.runPanel(ctx, start, end, width, plan.screen, elapsed, publish, func(i int) error {
+			bounded, cancel := attempt()
+			defer cancel()
+			return p.Attempts[i].solve(bounded, judges[i], views[i], private, id, protocol, tools, p.solverReply(i, plan.window(i), reply))
+		})
 	}
 	var auditDir, auditCache, auditModules string
 	for start < len(cases) && p.Stopped == "" {

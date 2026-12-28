@@ -12,16 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "panel-width",
-          "title": "Send a panel's independent attempts at the width its worker's recipe records.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestPanelAttemptsAtWidthKeepSequentialOrder$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestPanelAtWidthReproducesSequentialOutputs$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "The panel sends one attempt at a time (repair_presence.go:1016) to its frozen worker, Qwen4-35B-A3B (:36); concurrent-panel records only Qwen3.5-9B's width. From a new file (repair_presence.go hashes repair_worker.go, repair_source.go and repair_judge.go) send attempts at the width the worker's own recipe records. Results keep sequential order and a failed attempt ends no other; check both on the host with a scripted repairReply. A run above width one first reproduces a recorded sequential run's tokens."
-        },
-        {
           "id": "draft-sources",
           "title": "Put every draft source of both verify loops behind one source type.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestDraftSourcesShareOneSourceType$'",

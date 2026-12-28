@@ -211,7 +211,7 @@ func saidFirst(first, rest string) string {
 			if assertion != "" && strings.HasPrefix(line, "--- FAIL") {
 				break
 			}
-			if file, _, found := strings.Cut(line, ": "); found && strings.Contains(file, "_test.go:") {
+			if file, message, found := strings.Cut(line, ": "); found && strings.Contains(file, "_test.go:") && !strings.HasPrefix(message, testevidence.ShapeCountPrefix) {
 				assertion = line
 			}
 		}

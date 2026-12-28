@@ -302,20 +302,17 @@ func provenReadersComplete(t *testing.T, repo string, readers census) {
 			return true
 		})
 	}
-	narrowed := 0
 	for _, document := range taken.documents {
 		reach, proven := readers.proven(document.Path)
 		if !proven {
 			continue
 		}
-		narrowed++
 		for _, pkg := range slices.Sorted(maps.Keys(required[document.Path])) {
 			if !slices.Contains(reach.Production, pkg) && !slices.Contains(reach.Tests, pkg) {
 				t.Errorf("%s reaches %v and %v, and misses %s, which embeds or names it", document.Path, reach.Production, reach.Tests, pkg)
 			}
 		}
 	}
-	t.Logf("%d of %d documents reach their proven readers alone", narrowed, len(taken.documents))
 }
 
 // replayReach replays the reach of real changes under the rule over documents whose readers the census proves

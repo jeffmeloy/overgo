@@ -12,18 +12,6 @@
       "title": "Prevent avoidable refusals and shorten the path to the first actionable failure.",
       "steps": [
         {
-          "id": "cause",
-          "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",
-          "files": [
-            "internal/landing",
-            "internal/testevidence",
-            "internal/repoanalysis",
-            "internal/inferencesurface"
-          ],
-          "rationale": "Skip shape count diagnostics in saidFirst, remove the three trailing logs and preserve cancelled tests as unfinished in evidence. Exercise mixed package failures."
-        },
-        {
           "id": "reads",
           "title": "Check suite file ownership during step verification.",
           "verify": "go test -count=1 ./internal/landing -run '^TestStepCheckEnforcesOwnReads$'",

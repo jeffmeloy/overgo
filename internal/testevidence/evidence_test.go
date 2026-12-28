@@ -277,12 +277,12 @@ func TestFailureSummary(t *testing.T) {
 	hung := "{\"Action\":\"run\",\"Package\":\"y\",\"Test\":\"TestWaits\"}\n" +
 		"{\"Action\":\"output\",\"Package\":\"y\",\"Test\":\"TestWaits\",\"Output\":\"goroutine 7 [select]: y.wait()\\n\"}\n" +
 		"{\"Action\":\"fail\",\"Package\":\"y\"}\n"
-	if got := testcheck.Must(FailureSummary(hung))(t); !strings.HasPrefix(got, "y, y: TestWaits (did not finish)") || !strings.Contains(got, "goroutine 7 [select]: y.wait()") {
+	if got := testcheck.Must(FailureSummary(hung))(t); !strings.HasPrefix(got, "y\ny: TestWaits:\n") || !strings.Contains(got, "goroutine 7 [select]: y.wait()") {
 		t.Fatalf("a hung test's summary = %q; want it named unfinished with what it said last", got)
 	}
 	summary := testcheck.Must(FailureSummary(evidence + hung))(t)
 	failed, interrupted := SummaryTests(summary)
-	if !slices.Equal(failed, []string{"x: TestBroken"}) || !slices.Equal(interrupted, []string{"y: TestWaits"}) {
+	if !slices.Equal(failed, []string{"x: TestBroken"}) || len(interrupted) != 0 || strings.Contains(summary, "TestWaits") {
 		t.Fatalf("failed %q, interrupted %q in %q", failed, interrupted, summary)
 	}
 	if got, err := FailureSummary("held-by-verifier\n"); err != nil || got != "" {

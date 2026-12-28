@@ -33,5 +33,4 @@ func TestRepositoryCountsEveryCapabilityPackage(t *testing.T) {
 	if !strings.HasPrefix(flag, "-X=overgo/internal/inferencesurface.stamp=") || strings.ContainsAny(flag, " \t\"'") {
 		t.Errorf("the linker flag is %q: want one word that sets this package's stamp", flag)
 	}
-	t.Logf("%d packages counted, a flag of %d bytes", len(counted), len(flag))
 }

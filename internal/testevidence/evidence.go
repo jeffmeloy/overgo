@@ -315,10 +315,10 @@ type diagnosticTail struct {
 // check failed at.
 func assertionLine(line string) bool {
 	trimmed := strings.TrimLeft(line, " \t")
-	location, _, said := strings.Cut(trimmed, ": ")
+	location, message, said := strings.Cut(trimmed, ": ")
 	file, number, numbered := strings.Cut(location, ".go:")
 	_, err := strconv.Atoi(number)
-	return len(trimmed) < len(line) && said && numbered && err == nil && file != "" && !strings.ContainsAny(file, " \t")
+	return len(trimmed) < len(line) && said && !strings.HasPrefix(message, ShapeCountPrefix) && numbered && err == nil && file != "" && !strings.ContainsAny(file, " \t")
 }
 
 // FailedAssertion returns the last located assertion on a failed test,
@@ -433,24 +433,26 @@ func VerifierFailure(out string) (string, bool, error) {
 	return "", false, nil
 }
 
-// Failures is report's failed tests and packages and the tests that started and never ended, each name's retained tail
-// on the lines after them; empty when none failed or was left unfinished. A test that never ended is where a run hung,
-// and its tail is what it was doing when its process was ended (no-endless-loops: a browser lane hung 80 minutes and
-// its goroutine dump, the tail of the test it hung in, was left out as no failure's).
+// Failures names only failed tests and packages. If no test failed by name,
+// keep unfinished diagnostics below the headline so a hang retains its dump.
 func Failures(report GoTestReport) string {
 	if len(report.Failed)+len(report.Unfinished) == 0 {
 		return ""
 	}
-	failed := make(map[string]bool, len(report.Failed)+len(report.Unfinished))
-	heads := slices.Clone(report.Failed)
+	failed := make(map[string]bool, len(report.Failed))
 	for _, name := range report.Failed {
 		failed[name] = true
 	}
-	for _, name := range report.Unfinished {
-		failed[name] = true
-		heads = append(heads, name+unfinished)
+	if !slices.ContainsFunc(report.Failed, func(name string) bool { return strings.Contains(name, ": ") }) {
+		for _, name := range report.Unfinished {
+			failed[name] = true
+		}
 	}
-	summary := []string{strings.Join(heads, ", ")}
+	head := strings.Join(report.Failed, ", ")
+	if head == "" {
+		head = "test run interrupted"
+	}
+	summary := []string{head}
 	for _, diagnostic := range report.Diagnostics {
 		if name, _, ok := strings.Cut(diagnostic, ":\n"); ok && failed[name] {
 			summary = append(summary, diagnostic)

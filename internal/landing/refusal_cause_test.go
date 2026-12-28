@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
+	"overgo/internal/testevidence"
 )
 
 // TestARefusalKeepsItsCause holds the refusal record to the cause each plan review counts refusals by
@@ -53,5 +54,24 @@ func TestARefusalKeepsItsCause(t *testing.T) {
 	}
 	if wantLong := strings.TrimSpace(strings.TrimPrefix(long, "land: ")); kept[3].Cause != wantLong {
 		t.Errorf("the long refusal's cause is %d bytes, %q; want its full first line %q", len(kept[3].Cause), kept[3].Cause, wantLong)
+	}
+}
+
+func TestRefusalKeepsTheAssertion(t *testing.T) {
+	t.Parallel()
+	const failed = "example: TestCopies"
+	const assertion = "copies_test.go:24: new duplicate"
+	const count = "copies_test.go:30: " + testevidence.ShapeCountPrefix + "production_repeat=0"
+	report := testevidence.GoTestReport{
+		Failed:      []string{failed, "example"},
+		Unfinished:  []string{"example: TestOther"},
+		Diagnostics: []string{failed + ":\n    " + assertion + "\n    " + count + "\n", "example: TestOther:\n    other_test.go:1: stopping"},
+	}
+	refusal := Classify("row/do", "gate: land: test: "+testevidence.FailedTests+testevidence.Failures(report))
+	if !strings.HasPrefix(refusal.Cause, editSaid+assertion+"; ") || strings.Contains(refusal.Cause, "TestOther") || !slices.Equal(refusal.By, []string{failed}) {
+		t.Fatalf("wrong failure recorded: %+v", refusal)
+	}
+	if got := report.FailedAssertion("TestCopies"); got != "new duplicate" {
+		t.Fatalf("failure diagnostic = %q", got)
 	}
 }

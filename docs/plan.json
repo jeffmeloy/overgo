@@ -293,7 +293,7 @@
         {
           "id": "inp-spatial-mask",
           "title": "Measure whether Wan2.1-Fun-InP follows a spatial mask built from a tracked selection.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWanInPSpatialMaskRecord$'",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestWanSpatialMask$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestWanInPSpatialMaskRecord$'",
           "card_work": true,
           "files": [
             "internal/latentvideo",

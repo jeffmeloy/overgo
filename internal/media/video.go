@@ -216,6 +216,13 @@ func DecodeVideoFileAt(ctx context.Context, path, configuredFFmpeg string, fps f
 	return decodeVideoFileSized(ctx, path, configuredFFmpeg, fps, maximum, width, height, ":flags=area")
 }
 
+// DecodeEncodedVideoAt applies DecodeVideoFileAt to the bytes whose digest was checked.
+func DecodeEncodedVideoAt(ctx context.Context, data []byte, configuredFFmpeg string, fps float64, maximum, width, height int) ([]image.Image, error) {
+	return decodeEncodedFile(data, func(path string) ([]image.Image, error) {
+		return DecodeVideoFileAt(ctx, path, configuredFFmpeg, fps, maximum, width, height)
+	})
+}
+
 // DecodeVideoFileCovering decodes a clip's first frames like
 // DecodeVideoFileAt, but keeps each frame's proportions: the frame is scaled
 // until it covers width by height and its middle is taken. A clip cut to a

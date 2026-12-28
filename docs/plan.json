@@ -12,17 +12,6 @@
       "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
       "steps": [
         {
-          "id": "clip-jump-invariants",
-          "title": "Distinguish jumps inside shots from joins, deliberate cuts and unlabelled stills using stored clips.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestStoredClipJumpSeparationAndSeamFixtures$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/media",
-            "cmd/evaluate"
-          ],
-          "rationale": "Index 36 seam diagnostics and 17 clips by digest. Verify labels before counting positives. Replay extracted v14 frame measurements and a planted discontinuity against the existing picture rule. Report observed join and within-clip ranges, lighting, other looks and still share separately. Leave unlabelled stills for review. Feed labelled joins and deliberate cuts to the chapter reader. Keep live data outside untagged tests."
-        },
-        {
           "id": "look-exchange-rates",
           "title": "Measure the existing visual judge on unchanged v14 takes and exchanged outfit and place references.",
           "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestBookStudioLookCheckReferenceExchange$'",
@@ -1104,8 +1093,7 @@
           ],
           "rationale": "Read saved findings and the delivered chapter without generating shots. Reconcile the counts and coverage with the film ledger and report missing classifications. Check join frames across cuts and continuations against labelled positives and intentional cuts. Store new join measurements separately from first-shot colour statistics. Use the verified seam clips, include within-shot negatives and keep unlabelled stills separate.",
           "depends_on": [
-            "bookstudio-writer/chapter",
-            "bookstudio-data-checks/clip-jump-invariants"
+            "bookstudio-writer/chapter"
           ]
         },
         {

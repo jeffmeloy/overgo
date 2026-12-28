@@ -211,7 +211,7 @@ func (st *Studio) chainFrames(ctx context.Context, t *Take) ([]image.Image, erro
 		return nil, errors.Join(err, errors.New("failed join: incompatible frame clock"))
 	}
 	frames, err := media.DecodeEncodedVideoCovering(ctx, data, "", l.FramesPerSecond.Value, t.Frames, l.WatchedWidth.count(), l.WatchedHeight.count())
-	if err != nil || len(frames) != t.Frames {
+	if err != nil || len(frames) != t.Frames || t.From < 0 || t.From >= len(frames) {
 		return nil, errors.Join(err, errors.New("failed join: incomplete frames"))
 	}
 	return frames[t.From:], nil
@@ -230,7 +230,7 @@ func (st *Studio) checkJoin(ctx context.Context, f *Film, left []image.Image, ta
 	edge := limitsNow().JumpAround.count() + 1
 	last := left[max(0, len(left)-edge):]
 	first := right[:min(len(right), edge)]
-	if slices.Contains(jumps(shifts(slices.Concat(last, first))), len(last)) {
+	if changeAt(shifts(slices.Concat(last, first)), len(last)).jump() {
 		return nil, errors.New("failed join: picture or brightness jumps at the first new frame")
 	}
 	take.Checked = []string{"frames"}

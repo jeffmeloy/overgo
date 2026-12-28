@@ -9,14 +9,15 @@ import (
 // TakeObservation keeps the source of each finding visible. Missing grouping
 // fields mean unknown, including shots whose script has since changed.
 type TakeObservation struct {
-	Shot       string    `json:"shot"`
-	Take       string    `json:"take"`
-	Size       string    `json:"size,omitzero"`
-	Transition string    `json:"transition,omitzero"`
-	Cast       string    `json:"cast_count,omitzero"`
-	Pictures   string    `json:"picture_count,omitzero"`
-	Checked    []string  `json:"checked,omitzero"`
-	Found      []Finding `json:"found,omitzero"`
+	Shot       string        `json:"shot"`
+	Take       string        `json:"take"`
+	Size       string        `json:"size,omitzero"`
+	Transition string        `json:"transition,omitzero"`
+	Cast       string        `json:"cast_count,omitzero"`
+	Pictures   string        `json:"picture_count,omitzero"`
+	Replay     *ShotPictures `json:"picture_replay,omitempty"`
+	Checked    []string      `json:"checked,omitzero"`
+	Found      []Finding     `json:"found,omitzero"`
 }
 
 type faultCount struct {

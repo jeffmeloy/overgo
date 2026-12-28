@@ -53,6 +53,8 @@ type bookProject struct {
 				ID, Mode string
 				Cast     []string `json:"character_ids,omitempty"`
 				bookDialogue
+				Parent     string `json:"parent_shot_id"`
+				Lighting   string `json:"lighting_state"`
 				Transition string `json:"transition_in"`
 				Selected   string `json:"selected_attempt_id"`
 				NLE        struct {
@@ -73,7 +75,7 @@ type bookProject struct {
 // v14's QA scores and render notes are not evidence of a look, frame
 // or word check. Free-text camera directions and asset names cannot
 // identify opening size or the pictures actually passed to the worker.
-func legacyTakeReport(data []byte) (bookstudio.TakeReport, error) {
+func legacyTakeReport(ctx context.Context, data []byte, directory string) (bookstudio.TakeReport, error) {
 	var p bookProject
 	if err := json.Unmarshal(data, &p); err != nil {
 		return bookstudio.TakeReport{}, err
@@ -81,10 +83,25 @@ func legacyTakeReport(data []byte) (bookstudio.TakeReport, error) {
 	if p.ID == "" || len(p.Chapters) == 0 {
 		return bookstudio.TakeReport{}, errors.New("expected a BookStudio project with chapters")
 	}
+	var root *os.Root
+	if directory != "" {
+		var err error
+		root, err = os.OpenRoot(dataroot.ReadPath(directory))
+		if err != nil {
+			return bookstudio.TakeReport{}, err
+		}
+		defer root.Close()
+	}
 	rows := []bookstudio.TakeObservation{}
+	replayed := map[string]bool{}
 	for _, chapter := range p.Chapters {
+		var pictures bookstudio.ChapterPictures
+		previous := ""
 		for _, scene := range chapter.Scenes {
 			for _, shot := range scene.Shots {
+				if replayed[shot.ID] {
+					return bookstudio.TakeReport{}, fmt.Errorf("%s: repeated shot", shot.ID)
+				}
 				transition := shot.Transition
 				if shot.Mode == "continue" || transition == "continuous_latent" {
 					transition = "continuation"
@@ -97,10 +114,45 @@ func legacyTakeReport(data []byte) (bookstudio.TakeReport, error) {
 					if shot.ID == "" || attempt.ID == "" {
 						return bookstudio.TakeReport{}, errors.New("missing shot or attempt identity")
 					}
-					rows = append(rows, bookstudio.TakeObservation{Shot: shot.ID, Take: attempt.ID, Transition: transition, Cast: cast})
+					row := bookstudio.TakeObservation{Shot: shot.ID, Take: attempt.ID, Transition: transition, Cast: cast}
+					if root != nil && attempt.ID == shot.Selected {
+						// A previous draft's warning can stay on a superseded take.
+						// Only the selected sequence determines which edges we read.
+						if replayed[shot.ID] || attempt.Overlap < 0 || shot.NLE.In < 0 ||
+							transition == "continuation" && (shot.Mode != "continue" || shot.Transition != "continuous_latent" || previous == "" || shot.Parent != previous) ||
+							transition == "cut" && shot.Parent != "" && shot.Parent != previous {
+							return bookstudio.TakeReport{}, fmt.Errorf("%s: conflicting selected take or transition", shot.ID)
+						}
+						raw, err := root.ReadFile(attempt.Path)
+						if err != nil {
+							return bookstudio.TakeReport{}, err
+						}
+						start := shot.NLE.In
+						if transition == "continuation" {
+							start += attempt.Overlap
+						}
+						row.Replay, err = pictures.ReadShot(ctx, raw, start, shot.NLE.Out, transition)
+						if err != nil {
+							return bookstudio.TakeReport{}, fmt.Errorf("%s: %w", shot.ID, err)
+						}
+						row.Replay.ScriptLighting = shot.Lighting
+						replayed[shot.ID] = true
+						previous = shot.ID
+					}
+					rows = append(rows, row)
+				}
+				if root != nil && shot.Selected != "" && !replayed[shot.ID] {
+					return bookstudio.TakeReport{}, fmt.Errorf("%s: missing selected take", shot.ID)
+				}
+				if shot.Selected == "" {
+					pictures = bookstudio.ChapterPictures{}
+					previous = ""
 				}
 			}
 		}
+	}
+	if root != nil && len(replayed) == 0 {
+		return bookstudio.TakeReport{}, errors.New("no selected BookStudio shots to replay")
 	}
 	return bookstudio.SummarizeTakes(p.ID, 0, rows), nil
 }

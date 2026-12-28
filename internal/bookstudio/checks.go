@@ -101,27 +101,29 @@ func shifts(frames []image.Image) []shift {
 	return found
 }
 
-// jumps lists the frames that differ from the one before by far more than those around them do.
-func jumps(changes []shift) []int {
+// changeAt compares a single step with neighbouring motion. changes[0]
+// has no predecessor inside the shot and never enters the median.
+func changeAt(changes []shift, i int) frameChange {
 	now := limitsNow()
 	around := now.JumpAround.count()
-	var found []int
-	for i := 1; i < len(changes); i++ {
-		near := slices.Concat(changes[max(1, i-around):i], changes[i+1:min(len(changes), i+1+around)])
-		usual := func(of func(shift) float64) float64 {
-			values := make([]float64, len(near))
-			for n, each := range near {
-				values[n] = of(each)
+	unusual := func(floor float64, of func(shift) float64) bool {
+		if of(changes[i]) <= floor {
+			return false
+		}
+		first, end := max(1, i-around), min(len(changes), i+1+around)
+		values := make([]float64, 0, end-first-1)
+		for n := first; n < end; n++ {
+			if n != i {
+				values = append(values, of(changes[n]))
 			}
-			return middle(values) * now.JumpTimes.Value
 		}
-		picture := func(s shift) float64 { return s.picture }
-		light := func(s shift) float64 { return s.light }
-		if picture(changes[i]) > max(now.JumpPicture.Value, usual(picture)) || light(changes[i]) > max(now.JumpLight.Value, usual(light)) {
-			found = append(found, i)
-		}
+		return of(changes[i]) > middle(values)*now.JumpTimes.Value
 	}
-	return found
+	return frameChange{
+		Frame: i, Picture: changes[i].picture, Light: changes[i].light,
+		PictureJump: unusual(now.JumpPicture.Value, func(s shift) float64 { return s.picture }),
+		LightJump:   unusual(now.JumpLight.Value, func(s shift) float64 { return s.light }),
+	}
 }
 
 // middle is the median of some numbers.
@@ -141,19 +143,13 @@ func middle(values []float64) float64 {
 func watch(frames []image.Image) []Finding {
 	now := limitsNow()
 	seconds := func(frames int) float64 { return float64(frames) / now.FramesPerSecond.Value }
-	changes := shifts(frames)
+	report := readPictures(nil, shifts(frames), "")
 	var found []Finding
-	for _, at := range jumps(changes) {
-		found = append(found, Finding{Code: "jump", Detail: fmt.Sprintf("The picture or its light changes at once at %.1f seconds", seconds(at)), Fix: "Draw it again, unless the shot asks for it."})
+	for _, at := range report.Jumps {
+		found = append(found, Finding{Code: "jump", Detail: fmt.Sprintf("The picture or its light changes at once at %.1f seconds", seconds(at.Frame)), Fix: "Draw it again, unless the shot asks for it."})
 	}
-	still := 0
-	for _, each := range changes[1:] {
-		if each.picture < now.StillPicture.Value {
-			still++
-		}
-	}
-	if float64(still) > now.StillShare.Value*float64(len(frames)) {
-		found = append(found, Finding{Code: "still", Detail: fmt.Sprintf("The picture stands still for %.1f of %.1f seconds", seconds(still), seconds(len(frames))), Fix: "Draw it again, or say what moves."})
+	if report.ReviewStill {
+		found = append(found, Finding{Code: "still", Detail: fmt.Sprintf("The picture stands still for %.1f of %.1f seconds", seconds(report.Still), seconds(len(frames))), Fix: "Draw it again, or say what moves."})
 	}
 	return found
 }

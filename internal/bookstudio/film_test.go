@@ -590,6 +590,86 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 	}
 }
 
+// Only the deliberately substituted reference changes in each request.
+func TestLookExchangeChangesOnePicture(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	film := river()
+	film.Models.Look = "eyes"
+	scene := Scene{Place: "jetty", Shots: []Shot{{ID: "take", Cast: []Cast{{Who: "ines", Outfit: "coat"}}, Action: "Ines waits."}}}
+	coat, night := Picture{Of: "ines", Outfit: "coat"}, Picture{Of: "ines", Outfit: "night"}
+	jetty, quay := Picture{Of: "jetty"}, Picture{Of: "quay"}
+	cards := map[Picture][]byte{}
+	for i, p := range []Picture{coat, night, jetty, quay} {
+		var b bytes.Buffer
+		testcheck.NoError(t, png.Encode(&b, &image.Gray{Pix: bytes.Repeat([]byte{byte(i * 60)}, 64), Stride: 8, Rect: image.Rect(0, 0, 8, 8)}))
+		cards[p] = b.Bytes()
+	}
+	var baseline []string
+	m.looked = func(body string) string {
+		parts := strings.Split(body, "data:image/jpeg;base64,")
+		if baseline == nil {
+			baseline = parts
+			return `{"faults":[]}`
+		}
+		var changed []int
+		for i, part := range parts {
+			if part != baseline[i] {
+				changed = append(changed, i)
+			}
+		}
+		if len(changed) != 1 || changed[0] < 1 || changed[0] > 2 {
+			t.Errorf("changed parts %v", changed)
+			return `{"faults":[]}`
+		}
+		return fmt.Sprintf(`{"faults":[{"kind":"%s","frame":1,"what":"wrong reference"}]}`, []string{"clothes", "place"}[changed[0]-1])
+	}
+	got := m.compareLookReferences(t, film, scene, clip(t, 8, 0, 1), cards, [2][2]Picture{{coat, night}, {jetty, quay}})
+	if len(got[0]) != 0 || len(got[1]) != 1 || got[1][0].Code != "look_clothes" || len(got[2]) != 1 || got[2][0].Code != "look_place" {
+		t.Fatal(got)
+	}
+}
+
+// compareLookReferences runs only the normal look check, never the retake
+// loop. The input film and the reference substitutions are local to this read.
+// The script, picture names and clip stay fixed across the three readings.
+func (st *Studio) compareLookReferences(t *testing.T, film Film, scene Scene, clip []byte, cards map[Picture][]byte, changes [2][2]Picture) [3][]Finding {
+	t.Helper()
+	ctx := t.Context()
+	shot := scene.Shots[0]
+	id := testcheck.Must(st.keepFile(ctx, clip, media.MP4MediaType))(t)
+	grid := testcheck.Must(media.MP4FrameGrid(clip))(t)
+	if grid.FPS != limitsNow().FramesPerSecond.count() {
+		t.Fatal("unexpected clip clock", grid)
+	}
+	film.Takes = map[string][]Take{shot.ID: {{Clip: id, Frames: grid.Frames}}}
+	film.Made = map[string]Made{}
+	brief := testcheck.Must(film.Script.Brief(&scene, 0))(t)
+	keep := func(p Picture) Made {
+		if len(cards[p]) == 0 {
+			t.Fatal("missing picture", p)
+		}
+		return Made{File: testcheck.Must(st.keepFile(ctx, cards[p], media.PNGMediaType))(t)}
+	}
+	for _, p := range brief.Pictures {
+		film.Made[p.key()] = keep(p)
+	}
+	var result [3][]Finding
+	result[0] = testcheck.Must(checkLook(ctx, st, &film, &scene, 0, id))(t)
+	for i, change := range changes {
+		key := change[0].key()
+		original, ok := film.Made[key]
+		replacement := keep(change[1])
+		if !ok || original.File == replacement.File {
+			t.Fatal("invalid reference exchange", change)
+		}
+		film.Made[key] = replacement
+		result[i+1] = testcheck.Must(checkLook(ctx, st, &film, &scene, 0, id))(t)
+		film.Made[key] = original
+	}
+	return result
+}
+
 // FFmpeg used to choose the frames, and left out the end of a take, where most of its faults are.
 func TestALookSeesATakeToItsEnd(t *testing.T) {
 	t.Parallel()

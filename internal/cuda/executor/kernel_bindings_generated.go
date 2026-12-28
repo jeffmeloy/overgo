@@ -358,21 +358,25 @@ const (
 	kernelStrataBlockTopkRef
 	kernelStrataBlockTopkReg
 	kernelStrataBlockTopkWide
+	kernelStrataCellAttnChunkQ8128x16
 	kernelStrataCellAttnChunkQ8128x8
 	kernelStrataCellAttnChunkQ8256x2
 	kernelStrataCellAttnChunkQ8256x4
 	kernelStrataCellAttnChunkQ8256x6
 	kernelStrataCellAttnChunkQ8512x16
+	kernelStrataCellAttnMerge128x16
 	kernelStrataCellAttnMerge128x8
 	kernelStrataCellAttnMerge256x2
 	kernelStrataCellAttnMerge256x4
 	kernelStrataCellAttnMerge256x6
 	kernelStrataCellAttnMerge512x16
+	kernelStrataCellPromptAttnI8128x16
 	kernelStrataCellPromptAttnI8128x8
 	kernelStrataCellPromptAttnI8256x2
 	kernelStrataCellPromptAttnI8256x4
 	kernelStrataCellPromptAttnI8256x6
 	kernelStrataCellPromptAttnI8512x16
+	kernelStrataCellPromptAttnI8Smem128x16
 	kernelStrataCellPromptAttnI8Smem128x8
 	kernelStrataCellPromptAttnI8Smem256x2
 	kernelStrataCellPromptAttnI8Smem256x4
@@ -898,21 +902,25 @@ var kernelFunctionNames = [...]string{
 	"strata_block_topk_ref",
 	"strata_block_topk_reg",
 	"strata_block_topk_wide",
+	"strata_cell_attn_chunk_q8_128x16",
 	"strata_cell_attn_chunk_q8_128x8",
 	"strata_cell_attn_chunk_q8_256x2",
 	"strata_cell_attn_chunk_q8_256x4",
 	"strata_cell_attn_chunk_q8_256x6",
 	"strata_cell_attn_chunk_q8_512x16",
+	"strata_cell_attn_merge_128x16",
 	"strata_cell_attn_merge_128x8",
 	"strata_cell_attn_merge_256x2",
 	"strata_cell_attn_merge_256x4",
 	"strata_cell_attn_merge_256x6",
 	"strata_cell_attn_merge_512x16",
+	"strata_cell_prompt_attn_i8_128x16",
 	"strata_cell_prompt_attn_i8_128x8",
 	"strata_cell_prompt_attn_i8_256x2",
 	"strata_cell_prompt_attn_i8_256x4",
 	"strata_cell_prompt_attn_i8_256x6",
 	"strata_cell_prompt_attn_i8_512x16",
+	"strata_cell_prompt_attn_i8_smem_128x16",
 	"strata_cell_prompt_attn_i8_smem_128x8",
 	"strata_cell_prompt_attn_i8_smem_256x2",
 	"strata_cell_prompt_attn_i8_smem_256x4",
@@ -1442,6 +1450,8 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	17,
 	17,
 	17,
+	17,
+	6,
 	6,
 	6,
 	6,
@@ -1452,6 +1462,8 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	13,
 	13,
 	13,
+	13,
+	1,
 	1,
 	1,
 	1,
@@ -1982,6 +1994,8 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 8, 8, 4, 4, 8},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 8, 8, 4, 4, 8},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 8, 8, 4, 4, 8},
+	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 8, 8, 4, 4, 8},
+	{8, 8, 8, 4, 8, 8},
 	{8, 8, 8, 4, 8, 8},
 	{8, 8, 8, 4, 8, 8},
 	{8, 8, 8, 4, 8, 8},
@@ -1992,6 +2006,8 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 4},
+	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 8, 4},
+	{8},
 	{8},
 	{8},
 	{8},
@@ -2510,6 +2526,10 @@ var kernelFunctionModules = [...]uint8{
 	1,
 	1,
 	1,
+	2,
+	2,
+	2,
+	2,
 	2,
 	2,
 	2,

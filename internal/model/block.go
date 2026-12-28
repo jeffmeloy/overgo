@@ -193,10 +193,19 @@ func buildPolicyAttentionMix(
 	}
 	attentionScale := c.spec.resolvedAttentionScale(uint64(c.spec.KeyLength))
 	query, attentionScale = c.plan.QueryScale.Apply(c.builder, query, c.spec, c.weights, attentionScale)
-	attention := c.plan.AttentionGraph.Build(
-		c.builder, query, cacheKey, cacheValue, c.weights.AttentionSinks, nil,
-		attentionScale, queryStart,
-	)
+	var attention *tensor.Tensor
+	if cells := options.Context.Cells; cells != nil {
+		if pastKey != nil || pastValue != nil || options.Context.Sequences > 1 {
+			return DenseBlockResult{}, errors.New("dense attention over cells holds no other cache and reads one sequence")
+		}
+		attention = cellAttentionStep(c.builder, c.spec, c.plan, cells, query, key, value)
+		cacheKey, cacheValue = nil, nil
+	} else {
+		attention = c.plan.AttentionGraph.Build(
+			c.builder, query, cacheKey, cacheValue, c.weights.AttentionSinks, nil,
+			attentionScale, queryStart,
+		)
+	}
 	attention = c.plan.AttentionOutput.ApplyGate(
 		c.builder, attention, attentionGate, c.weights, headCount, tokens, attentionGateHeads,
 	)

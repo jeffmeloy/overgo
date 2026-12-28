@@ -25,6 +25,9 @@ func TestNativeBF16TiedKVReadsPromptsFresh(t *testing.T) {
 	separate.AttentionV = bf16
 	quantized := tied
 	quantized.FeedForwardDown = &gguf.TensorInfo{Type: dtype.F8E4M3}
+	if got := servedProjections("", []model.LayerWeights{quantized}, true); got != (ProjectionPath{NativeProducts, F32Cache}) {
+		t.Fatalf("MMQ served with %s", got)
+	}
 	for _, tc := range []struct {
 		name      string
 		directory string
@@ -38,7 +41,7 @@ func TestNativeBF16TiedKVReadsPromptsFresh(t *testing.T) {
 		{"shared", "source", model.LayerWeights{}, NativeProjections},
 	} {
 		r := &Runner{}
-		r.card.projections = servedProjections(tc.directory, []model.LayerWeights{separate, tc.layer})
+		r.card.projections = servedProjections(tc.directory, []model.LayerWeights{separate, tc.layer}, false)
 		b := r.newGraphBuilder()
 		product := b.MulMat(b.Input("w", dtype.BF16, tensor.MustShape(64, 64)), b.Input("x", dtype.F32, tensor.MustShape(64, 16)))
 		testcheck.NoError(t, b.Err())

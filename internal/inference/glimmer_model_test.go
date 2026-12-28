@@ -5,6 +5,7 @@ package inference
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/parity"
+	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -71,7 +73,9 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 	r := testcheck.Must(openNativeFixtureRunner(t, pin.Paths()[0], OpenOptions{}))(t)
 	defer func() { testcheck.NoError(t, r.Close()) }()
 	h := heldForTest(r)
-	testcheck.NoError(t, r.ServeProjections(ctx, h.realizedProjections()))
+	if h.realizedProjections() != (ProjectionPath{NativeProducts, F32Cache}) {
+		t.Fatal("the served path differs from the full-precision KV reference")
+	}
 	cold := time.Since(start)
 	restore := testcheck.Must(r.ReleaseDevice(ctx))(t)
 	start = time.Now()
@@ -191,13 +195,7 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 				if same {
 					matched++
 				}
-				second := float32(-math.MaxFloat32)
-				for k, v := range want {
-					if k != int(id) {
-						second = max(second, v)
-					}
-				}
-				if float64(want[id])-float64(second) > 2*limit {
+				if glimmerLead(want, int(id)) > 2*limit {
 					required++
 					if !same || pass.Selected[j] != id {
 						t.Errorf("separated logit leader differs at %d", j)
@@ -222,6 +220,300 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 			}
 		})
 	}
+	t.Run("cells", func(t *testing.T) {
+		for i, p := range card.Prompts {
+			if p.Name != "draft-prose" && p.Name != "long" {
+				continue
+			}
+			t.Run(p.Name, func(t *testing.T) {
+				ref := host.Prompts[i]
+				var ids []tokenizer.TokenID
+				testcheck.NoError(t, json.Unmarshal(read(filepath.Join(roots.References("muse-glimmer", "b13584-host"), p.Name+".json"), ref.IDs), &ids))
+				bounds := calibration[p.Name]
+				if len(bounds) != 2 || len(bounds[1].Distances) != 1 || bounds[1].Card != p.Logits || bounds[1].Repeat != p.Logits {
+					t.Fatal("missing reference logits or calibration")
+				}
+				device := roots.References("muse-glimmer", "b13584-cuda")
+				output := parity.Tensor{Shape: []int{len(p.Greedy), card.Vocab}, Sha256: p.Logits}
+				logits := testcheck.Must(output.Load(device, p.Logits+".f32"))(t)
+				checkGlimmerCells(t, r, ids, p.Greedy, p.Name == "long", logits, parity.Bound{CardHost: &bounds[1].Distances[0]})
+			})
+		}
+	})
+}
+
+func glimmerLead(logits []float32, id int) float64 {
+	second := float32(-math.MaxFloat32)
+	for k, v := range logits {
+		if k != id {
+			second = max(second, v)
+		}
+	}
+	return float64(logits[id]) - float64(second)
+}
+
+// Compare the published offline ceilings to a complete native append.
+// The wall clock includes host dispatch and reading the final logits. No
+// draft, sampling, tap or prompt reuse is part of these measurements.
+func BenchmarkGlimmerCells(t *testing.B) {
+	workload := testcheck.Must(os.ReadFile("../parity/testdata/glimmer_forge.json"))(t)
+	if artifact.SHA256Hex(workload) != "0900c4ed0821764564bb216445ee9c0b510eaf59359599c8fc88b760b8b8b540" {
+		t.Fatal("Forge workload digest differs")
+	}
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	pin := testcheck.Must(model.OpenPinnedRecipe("muse-glimmer", roots.ResolveModelPath("Muse-Glimmer-1.5-30B-GGUF")))(t)
+	testcheck.NoError(t, pin.VerifyDigests(t.Context()))
+	r := testcheck.Must(openNativeFixtureRunner(t, pin.Paths()[0], OpenOptions{}))(t)
+	defer func() { testcheck.NoError(t, r.Close()) }()
+	type series struct {
+		Warmup, Repetitions, Position int
+		MaxMS                         map[int]float64 `json:"max_ms"`
+	}
+	var w struct {
+		Layers, Runs int
+		Token        tokenizer.TokenID
+		Decode       struct {
+			series
+			KV uint32
+		}
+		Prefill series
+	}
+	testcheck.NoError(t, json.Unmarshal(workload, &w))
+	testcheck.NoError(t, r.ServeProjections(t.Context(), NativeProjections))
+	h := heldForTest(r)
+	if len(r.cellLayers) != w.Layers || h.realizedProjections() != NativeProjections || len(w.Decode.MaxMS)+len(w.Prefill.MaxMS) != 9 {
+		t.Fatal("missing 52-layer cell workload")
+	}
+	times := make(map[int][]float64)
+	measure := func(s series, m int, capacity uint32) {
+		t.Helper()
+		var past *deviceKVCache
+		defer func() {
+			if past != nil {
+				testcheck.NoError(t, past.Release())
+			}
+		}()
+		forward := func(ids []tokenizer.TokenID) *deviceKVCache {
+			t.Helper()
+			appendRows := deviceBatchAppend{Tokens: ids, Past: past, Reserve: capacity}
+			return testcheck.Must(h.forwardDeviceCachedBranchedBatchLocked(t.Context(), []deviceBatchAppend{appendRows}, deviceOutputPlan{mode: deviceOutputLogits}))(t)[0]
+		}
+		if s.Position > 0 {
+			past = forward(slices.Repeat([]tokenizer.TokenID{w.Token}, s.Position))
+		}
+		ids := slices.Repeat([]tokenizer.TokenID{w.Token}, m)
+		var allocated uint32
+		var elapsed time.Duration
+		for i := range s.Warmup + s.Repetitions {
+			start := time.Now()
+			out := forward(ids)
+			if i >= s.Warmup {
+				elapsed += time.Since(start)
+			}
+			allocated = out.storedCapacity()
+			if out.Tokens != uint32(s.Position+m) || allocated < capacity || len(out.Logits) != r.VocabularyLen() {
+				t.Fatalf("M=%d incomplete append at %d (KV=%d)", m, out.Tokens, allocated)
+			}
+			if past != nil {
+				testcheck.NoError(t, past.Release())
+				past = out
+				testcheck.NoError(t, trimDeviceCacheSuffix(past, uint32(s.Position), r.program.Decode.Session, r.cacheType))
+			} else {
+				testcheck.NoError(t, out.Release())
+			}
+		}
+		times[m] = append(times[m], float64(elapsed)/float64(time.Millisecond)/float64(s.Repetitions))
+		if len(times[m]) == w.Runs {
+			median := slices.Sorted(slices.Values(times[m]))[w.Runs/2]
+			t.ReportMetric(median, fmt.Sprintf("ms/append-%d", m))
+			t.Logf("Q6_K M=%d position=%d KV=%d allocated=%d runs_ms=%.3f median_ms=%.3f Forge 3090 ceiling_ms=%.2f met=%t", m, s.Position, capacity, allocated, times[m], median, s.MaxMS[m], median <= s.MaxMS[m])
+		}
+	}
+	for t.Loop() {
+		clear(times)
+		for range w.Runs {
+			for _, m := range slices.Sorted(maps.Keys(w.Decode.MaxMS)) {
+				measure(w.Decode.series, m, w.Decode.KV)
+			}
+			for _, m := range slices.Sorted(maps.Keys(w.Prefill.MaxMS)) {
+				measure(w.Prefill, m, uint32(m))
+			}
+		}
+	}
+}
+
+// Read the same histories with both caches. Probe the input following a
+// sliding and a global layer near each end of the trunk, including after
+// the first logical page has been overwritten on the long passage.
+func checkGlimmerCells(t *testing.T, r *Runner, prompt, greedy []tokenizer.TokenID, wrap bool, logits []float32, bound parity.Bound) {
+	forced := greedy[:len(greedy)-1]
+	layers := []int32{3, 4, 47, 48}
+	type sample struct {
+		rows   [][]float32
+		logits []float32
+	}
+	run := func(path ProjectionPath) []sample {
+		t.Helper()
+		testcheck.NoError(t, r.ServeProjections(t.Context(), path))
+		h := heldForTest(r)
+		if got := h.realizedProjections(); got != path {
+			t.Fatalf("requested %v, realized %v", path, got)
+		}
+		var past *deviceKVCache
+		defer func() {
+			if past != nil {
+				testcheck.NoError(t, past.Release())
+			}
+		}()
+		capture := testcheck.Must(newLayerInputCapture(layers, r.program.Model.LayerCount()))(t)
+		var samples []sample
+		step := func(ids []tokenizer.TokenID, record bool) {
+			t.Helper()
+			plan := deviceOutputPlan{mode: deviceOutputLogits}
+			var rows [][]float32
+			if record {
+				plan.tapLayers, plan.tapRows = capture, &rows
+			}
+			next := testcheck.Must(h.forwardDeviceCachedBranchedBatchLocked(t.Context(), []deviceBatchAppend{{
+				Tokens: ids, Past: past, Reserve: uint32(len(prompt) + len(forced)),
+			}}, plan))(t)
+			if past != nil {
+				testcheck.NoError(t, past.Release())
+			}
+			past = next[0]
+			if record {
+				if len(rows) != len(layers) || len(past.Logits) != r.VocabularyLen() {
+					t.Fatal("missing layer or output readings")
+				}
+				for j, row := range rows {
+					width := int(r.spec.EmbeddingLength)
+					if len(row) != width*len(ids) {
+						t.Fatalf("tap %d length %d", layers[j], len(row))
+					}
+					rows[j] = slices.Clone(row[len(row)-width:])
+				}
+				samples = append(samples, sample{rows, slices.Clone(past.Logits)})
+			}
+		}
+		start := time.Now()
+		for chunk := range slices.Chunk(prompt, r.promptChunkTokens) {
+			step(chunk, past == nil || int(past.Tokens)+len(chunk) == len(prompt))
+		}
+		prefill := time.Since(start)
+		start = time.Now()
+		for i := range forced {
+			step(forced[i:i+1], true)
+		}
+		t.Logf("%v, %d prompt tokens in %s, %d forced steps with taps in %s", path, len(prompt), prefill, len(forced), time.Since(start))
+		cells := past.storage.cells
+		if path.Cache == F32Cache {
+			if cells != nil {
+				t.Fatal("F32 pass used cells")
+			}
+			return samples
+		}
+		if cells == nil || past.staleCells() || cells.stale(1) != wrap {
+			t.Fatalf("expected live cells with wrap=%v", wrap)
+		}
+		var sliding, global int
+		for i, held := range r.cellLayers {
+			heads, width, window := r.layerProgram(i).AttentionCells()
+			if !held || heads != 2 || width != 128 || cells.layers[i].ring != (wrap && window != 0) {
+				t.Fatalf("layer %d invalid cell geometry or ring", i)
+			}
+			switch window {
+			case 0:
+				global++
+			case 2048:
+				sliding++
+			default:
+				t.Fatalf("unexpected window %d", window)
+			}
+		}
+		if sliding != 39 || global != 13 {
+			t.Fatalf("got %d sliding and %d global layers", sliding, global)
+		}
+		const perLayer = 2 * 2 * (128 + 2*128/tensor.QSAScaleGroup)
+		bytes := r.attentionCellBytes(cells.capacity)
+		t.Logf("%d bytes at capacity %d, %d ring pages, %d bytes/token before wrap, %d after, F32 %d bytes/token", bytes, cells.capacity, cells.ringPages, 52*perLayer, 13*perLayer, 52*2*2*128*4)
+		if bytes >= uint64(cells.capacity)*52*2*2*128*4/3 {
+			t.Fatal("int8 cache took more than a third of full KV storage")
+		}
+		return samples
+	}
+	ref := run(ProjectionPath{NativeProducts, F32Cache})
+	got := run(NativeProjections)
+	worst := make([]float64, len(layers)+1)
+	// The first chunk in a long prompt has no separate reference score.
+	// The last prompt row and each forced continuation do.
+	offset := len(ref) - len(greedy)
+	if len(got) != len(ref) || offset != 0 && offset != 1 || (offset == 1) != (len(prompt) > r.promptChunkTokens) {
+		t.Fatalf("incomplete replay: reference %d, full %d, cells %d", len(greedy), len(ref), len(got))
+	}
+	full := parity.StageComparison{Name: "F32 logits", Bound: bound}
+	scores := parity.StageComparison{Name: "int8 logits", Bound: bound}
+	limit := testcheck.Must(bound.Limit())(t)
+	var changed, outside, separated, matched int
+	for i, want := range ref {
+		var delta float64
+		for j, row := range append(want.rows, want.logits) {
+			actual := got[i].logits
+			if j < len(layers) {
+				actual = got[i].rows[j]
+			}
+			delta = 0
+			for k, v := range row {
+				delta = max(delta, math.Abs(float64(v)-float64(actual[k])))
+			}
+			if !(delta <= math.MaxFloat32) {
+				t.Fatalf("non-finite sample %d stage %d", i, j)
+			}
+			worst[j] = max(worst[j], delta)
+		}
+		leader := slices.Max(want.logits)
+		id := slices.Index(want.logits, leader)
+		pick := slices.Index(got[i].logits, slices.Max(got[i].logits))
+		if id != pick {
+			changed++
+			t.Logf("sample %d F32 %d cells %d lead %g", i, id, pick, glimmerLead(want.logits, id))
+		}
+		// Record the tighter F32 comparison separately from the independent
+		// host/card budget. A loss here keeps the ring off the served path.
+		if delta > 0.02*float64(leader-slices.Min(want.logits)) {
+			outside++
+		}
+		if i < offset {
+			// Only the F32 run supplies scores for this intermediate row.
+			// Check drift separately so it cannot count as a recorded match.
+			if delta > limit || id != pick && glimmerLead(want.logits, id) > 2*limit {
+				t.Errorf("first prompt chunk exceeds F32 comparison budget: max logit change %g, limit %g", delta, limit)
+			}
+			continue
+		}
+		j := i - offset
+		width := len(want.logits)
+		row := logits[j*width:][:width]
+		testcheck.NoError(t, full.Add(row, want.logits))
+		testcheck.NoError(t, scores.Add(row, got[i].logits))
+		top := int(greedy[j])
+		if top != slices.Index(row, slices.Max(row)) {
+			t.Fatalf("wrong reference leader at %d", j)
+		}
+		if pick == top {
+			matched++
+		}
+		if glimmerLead(row, top) > 2*limit {
+			separated++
+			if id != top || pick != top {
+				t.Errorf("separated reference leader changed at %d: reference %d, F32 %d, cells %d", j, top, id, pick)
+			}
+		}
+	}
+	t.Logf("exceeded 2%% of F32 spread at %d/%d samples, reference leaders %d/%d exact, %d separated, %s", outside, len(ref), matched, len(greedy), separated, scores)
+	if full.Outside != 0 || scores.Outside != 0 {
+		t.Errorf("cache replay exceeds reference calibration: %s, %s", full, scores)
+	}
+	t.Logf("worst absolute error after sliding/global pairs at inputs %v and logits %g, changed %d/%d", layers, worst, changed, len(ref))
 }
 
 func glimmerPrompt(t *testing.T, name, date string) ([]modelapi.ChatMessage, modelapi.ChatFormatOptions) {

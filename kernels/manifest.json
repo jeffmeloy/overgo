@@ -3085,7 +3085,7 @@
     },
     {
       "source": "kernels/cuda/strata_qsa.cu",
-      "sourceSha256": "503ee6e00dca6546d884a5d1618ad15fd7ff9af4759673aa0944765cc185e2a2",
+      "sourceSha256": "00f8c5dec0f670e22b4e62ff839c828c4c3d8b46c3360ebfd4e48daf0afc4646",
       "sourceDependencies": [
         {
           "path": "kernels/cuda/attention_row.cuh",
@@ -3125,9 +3125,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_qsa.ptx",
-      "assetSha256": "9996276de8d52817610fd99ee180a921f5c8bbf22c35e0495cedb1ec2794f448",
+      "assetSha256": "7dc47f2828f37b8a2c4396518b1b8dc72efe72cf299124e2bbe3264d45215046",
       "sm80Asset": "internal/cuda/kernel/sm80/strata_qsa.ptx",
-      "sm80AssetSha256": "5f5670f3394f65877d3d7772467fc5ebc98baf968475c49c023098abcb600d05",
+      "sm80AssetSha256": "06cda7e3d840d23875dd55e50a6f6952b74cff64f0613112765b18d26ae56f07",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",
@@ -3144,21 +3144,25 @@
         "strata_block_topk_ref",
         "strata_block_topk_reg",
         "strata_block_topk_wide",
+        "strata_cell_attn_chunk_q8_128x16",
         "strata_cell_attn_chunk_q8_128x8",
         "strata_cell_attn_chunk_q8_256x2",
         "strata_cell_attn_chunk_q8_256x4",
         "strata_cell_attn_chunk_q8_256x6",
         "strata_cell_attn_chunk_q8_512x16",
+        "strata_cell_attn_merge_128x16",
         "strata_cell_attn_merge_128x8",
         "strata_cell_attn_merge_256x2",
         "strata_cell_attn_merge_256x4",
         "strata_cell_attn_merge_256x6",
         "strata_cell_attn_merge_512x16",
+        "strata_cell_prompt_attn_i8_128x16",
         "strata_cell_prompt_attn_i8_128x8",
         "strata_cell_prompt_attn_i8_256x2",
         "strata_cell_prompt_attn_i8_256x4",
         "strata_cell_prompt_attn_i8_256x6",
         "strata_cell_prompt_attn_i8_512x16",
+        "strata_cell_prompt_attn_i8_smem_128x16",
         "strata_cell_prompt_attn_i8_smem_128x8",
         "strata_cell_prompt_attn_i8_smem_256x2",
         "strata_cell_prompt_attn_i8_smem_256x4",
@@ -3311,6 +3315,7 @@
           ],
           "functions": [
             "strata_attn_chunk_q8",
+            "strata_cell_attn_chunk_q8_128x16",
             "strata_cell_attn_chunk_q8_128x8",
             "strata_cell_attn_chunk_q8_256x2",
             "strata_cell_attn_chunk_q8_256x4",
@@ -3329,6 +3334,7 @@
           ],
           "functions": [
             "strata_attn_merge",
+            "strata_cell_attn_merge_128x16",
             "strata_cell_attn_merge_128x8",
             "strata_cell_attn_merge_256x2",
             "strata_cell_attn_merge_256x4",
@@ -3417,6 +3423,7 @@
             ".u32"
           ],
           "functions": [
+            "strata_cell_prompt_attn_i8_128x16",
             "strata_cell_prompt_attn_i8_128x8",
             "strata_cell_prompt_attn_i8_256x2",
             "strata_cell_prompt_attn_i8_256x4",
@@ -3430,6 +3437,7 @@
             ".u64"
           ],
           "functions": [
+            "strata_cell_prompt_attn_i8_smem_128x16",
             "strata_cell_prompt_attn_i8_smem_128x8",
             "strata_cell_prompt_attn_i8_smem_256x2",
             "strata_cell_prompt_attn_i8_smem_256x4",

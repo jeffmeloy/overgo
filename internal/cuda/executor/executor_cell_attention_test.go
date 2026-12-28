@@ -34,6 +34,10 @@ func TestCellAttentionMatchesReference(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
 	t.Run("packed-rows", func(t *testing.T) { packedCellParity(t, cuda) })
+	t.Run("muse-glimmer", func(t *testing.T) {
+		cellAttentionParity(t, cuda, 128, 32, 2, 0)
+		cellAttentionParity(t, cuda, 128, 32, 2, 192)
+	})
 	t.Run("block beyond a full window", func(t *testing.T) {
 		node, feeds := cellBlockBoundary(t)
 		state := newStrataDevice(t, cuda)

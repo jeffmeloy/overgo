@@ -177,7 +177,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 			residency: residency, deviceOrdinal: options.DeviceOrdinal, claims: claims, expertProfile: expertProfile,
 			strataRound: strataRound, strataDraft: options.Draft, holdExperts: options.HoldExperts,
 			spanKernels: options.SpanKernels, f32Cache: options.F32Cache, judgeOwnDrafts: options.JudgeOwnDrafts,
-			projections: servedProjections(file.ViewDirectory(), weights.Layers),
+			projections: servedProjections(file.ViewDirectory(), weights.Layers, spec.Profile().Runtime.MMQ),
 		},
 	}, runnerState: runnerState{control: control, loraAdapters: loraAdapters, parked: true}}
 	if err := runner.loadCard(ctx); err != nil {

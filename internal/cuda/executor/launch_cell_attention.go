@@ -46,6 +46,7 @@ var strataCellEntries = []strataCellKernels{
 	{kernelStrataCellAttnChunkQ8512x16, kernelStrataCellAttnMerge512x16, kernelStrataCellPromptAttnI8512x16, kernelStrataCellPromptAttnI8Smem512x16},
 	{kernelStrataCellAttnChunkQ8256x4, kernelStrataCellAttnMerge256x4, kernelStrataCellPromptAttnI8256x4, kernelStrataCellPromptAttnI8Smem256x4},
 	{kernelStrataCellAttnChunkQ8256x6, kernelStrataCellAttnMerge256x6, kernelStrataCellPromptAttnI8256x6, kernelStrataCellPromptAttnI8Smem256x6},
+	{kernelStrataCellAttnChunkQ8128x16, kernelStrataCellAttnMerge128x16, kernelStrataCellPromptAttnI8128x16, kernelStrataCellPromptAttnI8Smem128x16},
 }
 
 // strataCellKernelsOf is the entries instantiated for a geometry, if any.
@@ -191,7 +192,7 @@ type freshPromptRead struct {
 // its scale, its queries, keys and values the cell attention's first three inputs.
 func freshPromptAttention(node *tensor.Tensor) (*tensor.Tensor, tensor.AttentionAttributes) {
 	cells := node.Attrs.(tensor.CellAttentionAttributes)
-	attributes := tensor.AttentionAttributes{Causal: true, TensorCores: true, Scale: cells.Scale, Window: cells.Window}
+	attributes := tensor.AttentionAttributes{Causal: true, TensorCores: true, MMQ: cells.MMQ, Scale: cells.Scale, Window: cells.Window}
 	fresh := *node
 	fresh.Op, fresh.Attrs, fresh.Inputs = tensor.OpAttention, attributes, node.Inputs[:cellInputKeyCodes]
 	return &fresh, attributes

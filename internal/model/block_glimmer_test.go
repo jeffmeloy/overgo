@@ -19,7 +19,7 @@ func TestMuseGlimmerProfileBuildsItsLayers(t *testing.T) {
 	defer func() { testcheck.NoError(t, file.Close()) }()
 	full := testcheck.Must(ReadSpec(file))(t)
 	weights := testcheck.Must(ReadWeights(file, full))(t)
-	testcheck.Must(CompileModelPlanWithProfile(full, weights, full.Profile()))(t)
+	trunk := testcheck.Must(CompileModelPlanWithProfile(full, weights, full.Profile()))(t)
 	if file.Tensors[0].Dimensions != 4 || weights.TokenEmbedding.Dimensions != 2 || weights.OutputNorm.Dimensions != 1 {
 		t.Fatal("expected an unchanged padded directory and logical matrix and vector ranks")
 	}
@@ -31,6 +31,11 @@ func TestMuseGlimmerProfileBuildsItsLayers(t *testing.T) {
 		t.Fatalf("header multiplier %g cap %g window %d base %g", full.OutputLogitMultiplier(), full.FinalLogitSoftcap, full.SlidingWindow, full.RopeFrequencySWA)
 	}
 	for i := range full.BlockCount {
+		layer := testcheck.Must(trunk.LayerProgram(i))(t)
+		heads, width, window := layer.AttentionCells()
+		if !layer.HoldsAttentionCells() || heads != 2 || width != 128 || (window == 2048) != (i%4 != 3) {
+			t.Fatalf("layer %d cells admitted=%t KV=%d width=%d window=%d", i, layer.HoldsAttentionCells(), heads, width, window)
+		}
 		if full.UsesRoPE(i) != (i%4 != 3) || full.IsSlidingLayer(i) != (i%4 != 3) {
 			t.Fatalf("wrong schedule at %d", i)
 		}

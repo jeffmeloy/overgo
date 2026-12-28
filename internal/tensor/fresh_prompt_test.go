@@ -12,11 +12,12 @@ import (
 func TestFreshPromptCellsMarkCellAttention(t *testing.T) {
 	for _, fresh := range []bool{true, false} {
 		builder := NewBuilder()
+		builder.SetMulMatCompute(MulMatComputeMMQ)
 		builder.SetFreshPromptCells(fresh)
 		attention := builder.CellAttention(cellAttentionInputs(builder, 256, 4, 2, 128, 32))
 		testcheck.NoError(t, builder.Err())
-		if got := attention.Attrs.(CellAttentionAttributes).FreshPrompt; got != fresh {
-			t.Fatalf("a cell attention built with fresh prompt cells %t asks to read its prompt fresh %t", fresh, got)
+		if got := attention.Attrs.(CellAttentionAttributes); got.FreshPrompt != fresh || got.MMQ != fresh {
+			t.Fatalf("fresh=%t gave prompt=%t MMQ=%t", fresh, got.FreshPrompt, got.MMQ)
 		}
 	}
 }

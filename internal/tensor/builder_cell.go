@@ -21,11 +21,12 @@ import (
 const CellPageCells = 64
 
 // The geometries the cell attention's kernels are instantiated for (kernels/cuda/strata_qsa.cu STRATA_CELL_ENTRIES), a
-// head width and the query heads a K/V head each: a llama layer of 2 K/V heads of 128 under 16 query heads,
+// head width and the query heads a K/V head each: 2 K/V heads of 128 under 16 or 32 query heads,
 // gemma-4-12B's sliding layers (8 K/V heads of 256 under 16) and global layers (one K/V head of 512 under 16), and the
 // qwen35 family's attention layers, 4 K/V heads of 256 under 16 query heads (Qwen3.5-9B) and under 24 (Qwen3.8-27B).
 const (
 	cellLlamaWidth, cellLlamaGroup     = 128, 8
+	cellWideGroup                      = 16
 	cellSlidingWidth, cellSlidingGroup = 256, 2
 	cellGlobalWidth, cellGlobalGroup   = 512, 16
 	cellQwenWidth                      = 256
@@ -37,6 +38,7 @@ const (
 var CellAttentionGeometries = [][PairedExtent]uint64{
 	{cellLlamaWidth, cellLlamaGroup}, {cellSlidingWidth, cellSlidingGroup}, {cellGlobalWidth, cellGlobalGroup},
 	{cellQwenWidth, cellQwen35Group}, {cellQwenWidth, cellQwen38Group},
+	{cellLlamaWidth, cellWideGroup},
 }
 
 // CellTokenAxis is the token axis of a cell attention step's rows, (width, heads, tokens), of cellRowRank axes.
@@ -88,6 +90,8 @@ type CellAttentionAttributes struct {
 	// compute is one (MulMatAttributes.Compute). A decode step, a chunk after another, and the reference executor read
 	// the cells.
 	FreshPrompt bool
+	// MMQ preserves the projection path's attention arithmetic on a fresh prompt.
+	MMQ bool
 }
 
 func (CellAttentionAttributes) validFor(op Op) bool { return sameOp(op, OpCellAttention) }
@@ -137,6 +141,7 @@ func (b *Builder) CellAttention(query, key, value *Tensor, state CellState, attr
 	attributes.Cells, attributes.Reach = slices.Clone(attributes.Cells), slices.Clone(attributes.Reach)
 	attributes.Bases = slices.Clone(attributes.Bases)
 	attributes.FreshPrompt = len(attributes.Bases) == 0 && (attributes.FreshPrompt || b.freshPromptCells)
+	attributes.MMQ = attributes.FreshPrompt && b.mulMatCompute == MulMatComputeMMQ
 	inputs := []*Tensor{query, key, value, state.KeyCodes, state.ValueCodes, state.KeyScales, state.ValueScales, state.PageTable}
 	return b.add("", dtype.F32, query.Shape, OpCellAttention, inputs, attributes)
 }

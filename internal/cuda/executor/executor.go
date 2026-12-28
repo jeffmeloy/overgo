@@ -835,7 +835,7 @@ func (c *CompiledGraph) validateRuntimeAttributes(index int, attributes tensor.A
 		// capacity, row boundaries, window and scale are compiled.
 		initial, next := node.Attrs.(tensor.CellAttentionAttributes), attributes.(tensor.CellAttentionAttributes)
 		if len(next.Cells) != len(initial.Cells) || next.Capacity != initial.Capacity || next.Window != initial.Window ||
-			next.Scale != initial.Scale || next.FreshPrompt != initial.FreshPrompt || !slices.Equal(next.Bases, initial.Bases) {
+			next.Scale != initial.Scale || next.FreshPrompt != initial.FreshPrompt || next.MMQ != initial.MMQ || !slices.Equal(next.Bases, initial.Bases) {
 			return errors.New("CUDA runtime cell attention override changes compiled policy")
 		}
 		if err := next.ValidateCells(); err != nil {

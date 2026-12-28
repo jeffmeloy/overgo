@@ -21,18 +21,6 @@
           "rationale": "Remove the 900, 736 and 717 ceilings. Compare both trees so an edit inside a prior forwarder passes and a new function or body converted into a forwarder is caught."
         },
         {
-          "id": "history",
-          "title": "Remove the REFUSED notice and unused recurrence count.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestDispatchJSONMatchesProse$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
-          "files": [
-            "cmd/plan",
-            "internal/landing",
-            "cmd/loop",
-            "skill.md"
-          ],
-          "rationale": "Keep classification, readable older records and daily refusal reporting. Remove the obsolete claim in skill.md."
-        },
-        {
           "id": "cause",
           "title": "Report the failing assertion and exclude unfinished tests from the failure list.",
           "verify": "go test -count=1 ./internal/landing -run '^TestRefusalKeepsTheAssertion$'",

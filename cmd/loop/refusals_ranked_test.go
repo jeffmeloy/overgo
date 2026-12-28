@@ -62,9 +62,6 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 	second := landing.Classify("row/do", "gate: land: test: failed tests/packages: overgo/internal/webuilane: TestWebUIReviewRatchet, overgo/internal/webuilane")
 	second.RunStarted = attempted
 	attempt := testcheck.Must(landing.RecordRefusal(t.Context(), trunkAt(t, root), second))(t)
-	if attempt.Recurrences != 0 {
-		t.Fatalf("a commit attempt's first refusal counts %d before it, and the dry run's is none of them", attempt.Recurrences)
-	}
 	listed := testcheck.Must(landing.Worklist(trunkAt(t, root)))(t)
 	got := make([][3]any, 0, len(listed))
 	for _, item := range listed {

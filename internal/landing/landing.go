@@ -18,7 +18,7 @@
 // that tree by the tip's terms and published onto the trunk, whose checkout
 // follows. A refusal names the stage that refused it; the loop
 // classes it, an antivirus quarantine as an external prerequisite, and
-// records its class in the trunk's process state, where a recurrence shows.
+// records its class in the trunk's process state.
 // The landing command's checks open by reading free space, and refuse to
 // start below a floor (space).
 package landing

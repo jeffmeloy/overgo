@@ -100,10 +100,10 @@ func TestAStoppedGateRecordsItsEnd(t *testing.T) {
 	}
 }
 
-// TestARetriedRowCountsItsAttemptsWhateverItsBatch holds the attempts a landing took, and a refusal's recurrences, to
+// TestARetriedRowCountsItsAttemptsWhateverItsBatch holds the attempts a landing took to
 // its rows, whatever batch each run named them in (landing-records/row-keyed): register/sqa-696 and
 // linux-baseline/machine-records were refused together, then landed with two rows more, which the day read as a first
-// pass, and the refusal of a row alone counted no recurrence of its batch's (2026-12-08).
+// pass (2026-12-08).
 func TestARetriedRowCountsItsAttemptsWhateverItsBatch(t *testing.T) {
 	t.Parallel()
 	root := initStageWallsRepo(t)
@@ -119,10 +119,5 @@ func TestARetriedRowCountsItsAttemptsWhateverItsBatch(t *testing.T) {
 	if day.Landings != 2 || day.FirstPass != 1 || day.Worst != 2 || day.WorstReference != "a/x,b/y,c/z" {
 		t.Fatalf("a batch landed again with a row more reads %d landings, %d first passes, worst %d by %s; want 2, 1, 2 by a/x,b/y,c/z",
 			day.Landings, day.FirstPass, day.Worst, day.WorstReference)
-	}
-	testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "a/x,b/y", Class: "test", RunStarted: recent}))(t)
-	again := testcheck.Must(RecordRefusal(t.Context(), trunkAt(t, root), Refusal{Reference: "b/y", Class: "test", RunStarted: recent.Add(time.Minute)}))(t)
-	if again.Recurrences != 1 {
-		t.Fatalf("a row's refusal after its batch's counts %d recurrences; want 1", again.Recurrences)
 	}
 }

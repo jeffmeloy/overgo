@@ -29,9 +29,6 @@ type Refusal struct {
 	Class     string `json:"class"`
 	External  string `json:"external,omitzero"`
 	Probe     string `json:"probe,omitzero"`
-	// Recurrences counts the earlier refusals of the class: of the row, or
-	// of any row for an external cause.
-	Recurrences int `json:"recurrences,omitzero"`
 	// Rules names the rules a refusal of the rules stage broke, so a rule
 	// whose refusals are not defects can be counted, and found.
 	Rules []string `json:"rules,omitzero"`
@@ -258,23 +255,14 @@ func keptRecords[Record any](ctx context.Context, trunk processlock.Trunk, entry
 	return errors.Join(err, lock.Close())
 }
 
-// RecordRefusal adds the refusal, its recurrences counted, to the trunk's record. A refusal carrying
+// RecordRefusal adds the refusal to the trunk's record. A refusal carrying
 // a RunStarted already recorded for the same reference is returned as recorded without adding a duplicate. The record
 // is waited for under ctx.
 func RecordRefusal(ctx context.Context, trunk processlock.Trunk, refusal Refusal) (Refusal, error) {
-	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
-	if err != nil {
-		return refusal, err
-	}
-	err = keptRecords(ctx, trunk, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
+	err := keptRecords(ctx, trunk, processlock.LandingRefusals, func(earlier []Refusal) []Refusal {
 		if at := slices.IndexFunc(earlier, refusal.sameRun); at >= 0 {
 			refusal = earlier[at]
 			return earlier
-		}
-		for _, past := range append(slices.Clone(earlier), killedRefusals(runs, earlier)...) {
-			if past.DryRun == refusal.DryRun && past.Class == refusal.Class && (refusal.External != "" || sharesRow(past.Reference, refusal.Reference)) {
-				refusal.Recurrences++
-			}
 		}
 		return append(earlier, refusal)
 	})
@@ -448,33 +436,6 @@ func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
 		return nil, err
 	}
 	return worklistOf(refusals), nil
-}
-
-// RulesRefusingNow are the worklist's entries a rule of the rules stage made, counted over the refusals since the newest
-// measurement run began, most first, and when that was: what a session about to write a change can be told before the
-// gate tells it. Since the run of 2026-12-21 two rules, number-provenance and error-branch, made 37 of 114 refusals,
-// and neither the dispatch nor skill.md named them, so each session met them as a refusal.
-func RulesRefusingNow(trunk processlock.Trunk) ([]WorkItem, time.Time, error) {
-	refusals, err := ReadRefusals(trunk)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	run, _, err := plan.ReadMeasurementRun(trunk)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	refusals = slices.DeleteFunc(refusals, func(refusal Refusal) bool { return len(refusal.Rules) == 0 || refusal.RunStarted.Before(run.Started) })
-	ruled := map[string]bool{}
-	for _, refusal := range refusals {
-		for _, rule := range refusal.Rules {
-			ruled[rule] = true
-		}
-	}
-	list := slices.DeleteFunc(worklistOf(refusals), func(item WorkItem) bool {
-		rule, _, _ := strings.Cut(item.By, " ")
-		return !ruled[rule]
-	})
-	return list, run.Started, nil
 }
 
 // worklistOf lists refusals by what made each, most first (Worklist).

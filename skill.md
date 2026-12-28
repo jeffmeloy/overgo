@@ -14,7 +14,7 @@ description: The rules for Overgo development, written as one logical statement 
 - this file holds the written doctrine with no person's preferences, `docs/plan.json` holds only rows and open decisions, and OvergoDB holds durable state (check: internal/repoanalysis TestRuleTextLivesOnlyInSkillAndThePointer, internal/plan TestSinglePlanAuthority, internal/landing TestLastLandingArchivesVerificationAndEmptiesQueue, internal/overgodb TestProjectionPublicationIsAtomic)
 - requests and models propose while executable policy admits and activates, staying inside scope, budgets, stops and downloads set from outside, and a step landing adds no row or step, rewrites no campaign line or gap kinds and loosens no bound, which are edited in `docs/plan.json` and committed with `go run ./cmd/loop -land plan` (check: internal/plan TestAStopIsTheOwnersOrAnOutsideNeed, internal/landing TestALandingRejectsUnauthorizedScopeChanges)
 - any changed check or file list is written old and new in the commit (check: internal/landing TestAChangedCheckOrCountIsWrittenInTheCommit)
-- every refused landing classifies its cause, counts recurrences and reports the failed attempt in the day's status (check: internal/landing TestRecoveryDrills, cmd/loop TestTheStatusSaysTheDaysFiveMeasures)
+- every refused landing classifies its cause and reports the failed attempt in the day's status (check: internal/landing TestRecoveryDrills, cmd/loop TestTheStatusSaysTheDaysFiveMeasures)
 
 ## Terms
 

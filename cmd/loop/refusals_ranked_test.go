@@ -97,3 +97,13 @@ func TestChecksAreRankedByWhatTheyRefused(t *testing.T) {
 		t.Fatalf("a row given beside the flag's own ended with %v, want it refused by name", err)
 	}
 }
+
+func TestWorklistReportsSameTreeRecoveryEvenOnce(t *testing.T) {
+	t.Parallel()
+	const note = "lanes passed on the same tree and base after failing fixture/p: TestMedia"
+	var said strings.Builder
+	testcheck.NoError(t, sayWorklist(&said, []landing.WorkItem{{By: "fixture/p: TestMedia", Refusals: 1, Recovered: note}}, "status.json"))
+	if !strings.Contains(said.String(), note) {
+		t.Errorf("missing recovery: %s", &said)
+	}
+}

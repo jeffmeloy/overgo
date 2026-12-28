@@ -75,16 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "rerun",
-          "title": "Report tests passing after failure on an identical tree and base.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestSameTreeRecoveryNamesFailedTest$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop"
-          ],
-          "rationale": "Match the same stage, tree and base in the existing history. Name the earlier failure in the attempt and status worklist, without filing findings automatically."
-        },
-        {
           "id": "browser",
           "title": "Wait for enabled controls and lead browser assertions with the error.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserPressWaitsForEnabled$'",

@@ -2,10 +2,12 @@ package landing
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,5 +111,51 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 	testcheck.NoError(t, release())
 	if l.spent.Measurement <= 0 {
 		t.Fatalf("a landing that waited for a timed measurement recorded a wait of %s", l.spent.Measurement)
+	}
+}
+
+func TestSameTreeRecoveryNamesFailedTest(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"same", "tree", "base", "stage", "missing", "skipped", "overlap"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			f := newRowFixture(t, nil)
+			var log strings.Builder
+			l := &landing{home: trunkAt(t, f.repo), Options: Options{Repo: f.repo, Ref: "row/do", Log: &log}}
+			at := time.Now()
+			l.spent = spent{Reference: l.Ref, Kind: kindCommit, Started: at, Ended: at.Add(time.Second), Tree: "same", Base: "parent", Outcome: "test", Stages: map[string]time.Duration{"test": time.Second}}
+			if change == "missing" {
+				l.spent.Base = ""
+			}
+			r := Classify(l.Ref, "land: test: failed tests/packages: fixture/p: TestForgotten, fixture/p")
+			r.RunStarted = at
+			testcheck.Must(RecordRefusal(t.Context(), l.home, r))(t)
+			l.writeSpent(t.Context())
+			stage := "test"
+			switch change {
+			case "tree":
+				l.spent.Tree = "edited"
+			case "base":
+				l.spent.Base = "new"
+			case "stage":
+				stage = "verify"
+			}
+			l.spent.Started = l.spent.Ended.Add(time.Second)
+			if change == "overlap" {
+				l.spent.Started = at.Add(time.Millisecond)
+			}
+			l.spent.Ended = l.spent.Started.Add(time.Second)
+			l.spent.Stages = map[string]time.Duration{stage: time.Second}
+			l.spent.Outcome = "invariants"
+			if change != "skipped" {
+				l.reportStage(stage, time.Second)
+			}
+			l.writeSpent(t.Context())
+			items := testcheck.Must(Worklist(l.home))(t)
+			if len(items) != 1 || items[0].Refusals != 1 || strings.Contains(log.String(), "fixture/p: TestForgotten") != (change == "same") ||
+				strings.Contains(fmt.Sprint(items[0]), "passed on the same tree and base") != (change == "same") {
+				t.Errorf("unexpected recovery in %q or %+v", log.String(), items)
+			}
+		})
 	}
 }

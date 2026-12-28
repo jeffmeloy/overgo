@@ -263,6 +263,66 @@ func (history *History) refused(run spent, refusal Refusal, cause string) {
 	history.Unrelated = append(history.Unrelated, fmt.Sprintf("%s %s%s, %s: %s", run.Started.Format(time.DateTime), run.Reference, kind, cause, cmp.Or(said, run.Outcome)))
 }
 
+// passedAfter requires positive stage evidence on the same inputs. Older
+// records only establish that a stage passed when the entire run succeeded.
+func (run spent) passedAfter(earlier spent) bool {
+	if run.Tree == "" || run.Base == "" || run.Tree != earlier.Tree || run.Base != earlier.Base ||
+		earlier.Ended.IsZero() || run.Started.Before(earlier.Ended) || run.Reference != earlier.Reference {
+		return false
+	}
+	stage := earlier.Outcome
+	switch stage {
+	case "test", "verify":
+	case "invariants":
+		// A preflight includes host suites in addition to the whole-tree tests.
+		if run.Kind != earlier.Kind {
+			return false
+		}
+	case "lanes":
+		if len(run.LaneWalls) == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	if len(run.PassedStages) > 0 {
+		return slices.Contains(run.PassedStages, stage)
+	}
+	_, ran := run.Stages[stage]
+	return ran && (run.Outcome == outcomeLanded || run.Outcome == outcomePreflight)
+}
+
+// recoveryNotes names the tests in the failed stage even when the worklist
+// rolls several failures into a single package entry.
+func recoveryNotes(matching []spent, refusals []Refusal) map[string]string {
+	notes := map[string]string{}
+	if len(matching) == 0 {
+		return notes
+	}
+	failed := map[string]string{}
+	for _, run := range matching {
+		failed[runKey(run.Reference, run.Started)] = run.Outcome
+	}
+	for _, refusal := range refusals {
+		stage, ok := failed[runKey(refusal.Reference, refusal.RunStarted)]
+		if !ok || stage != refusal.Class {
+			continue
+		}
+		_, summary, _ := strings.Cut(refusal.Cause, testevidence.FailedTests)
+		tests, _ := testevidence.SummaryTests(summary)
+		for _, by := range rolledUp(tests) {
+			var named []string
+			for _, test := range tests {
+				if test == by || strings.HasPrefix(test, by+testNamed) {
+					named = append(named, test)
+				}
+			}
+			notes[by] = fmt.Sprintf("%s passed on the same tree and base after failing %s", stage, strings.Join(named, ", "))
+		}
+	}
+	return notes
+}
+
 // retry classes a run that followed earlier, a refused run of a row it shares, put down to after.
 func (history *History) retry(run, earlier spent, after string) {
 	switch {

@@ -2050,6 +2050,9 @@ func (l *landing) runMirrored(ctx context.Context, mirror io.Writer, directory s
 }
 
 func (l *landing) reportStage(name string, wall time.Duration) {
+	if name == "test" || name == "verify" || name == "invariants" || name == "lanes" && len(l.spent.LaneWalls) > 0 {
+		l.spent.PassedStages = append(l.spent.PassedStages, name)
+	}
 	entry := name + " " + wall.String()
 	if detail := l.details[name]; detail != "" {
 		entry += " (" + detail + ")"

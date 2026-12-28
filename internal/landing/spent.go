@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -37,6 +38,8 @@ type spent struct {
 	Device      time.Duration `json:"device_wait,omitzero"`
 	// Stages is the time of each stage that ran, its waits included.
 	Stages map[string]time.Duration `json:"stages,omitempty"`
+	// PassedStages records successful test stages even if a later one refused the run.
+	PassedStages []string `json:"passed_stages,omitempty"`
 	// Kind is whether the run was a commit attempt or a preflight, empty in a record from before runs said so: a refused
 	// preflight and a refused commit share an outcome, the stage that refused them (review-fixes/status-measures).
 	Kind string `json:"kind,omitempty"`
@@ -135,12 +138,30 @@ func (l *landing) writeSpent(ctx context.Context) {
 	if l.fall != nil {
 		l.spent.Fall = l.fall()
 	}
+	var matching []spent
 	err := keptRecords(ctx, l.home, processlock.LandingWaits, func(earlier []spent) []spent {
 		earlier = slices.DeleteFunc(earlier, func(run spent) bool { return run.Process == l.spent.Process && run.Started.Equal(l.spent.Started) })
+		if !l.spent.Ended.IsZero() && len(l.spent.PassedStages) != 0 {
+			for _, run := range earlier {
+				if l.spent.passedAfter(run) {
+					matching = append(matching, run)
+				}
+			}
+		}
 		return append(earlier, l.spent)
 	})
 	if err != nil {
 		fmt.Fprintf(l.Log, "land: where the run's time went was not recorded: %v\n", err)
+	}
+	if len(matching) != 0 {
+		_, refusals, err := stateRecords[Refusal](l.home, processlock.LandingRefusals)
+		if err != nil {
+			fmt.Fprintf(l.Log, "land: could not read earlier failures: %v\n", err)
+			return
+		}
+		for _, note := range slices.Sorted(maps.Values(recoveryNotes(matching, refusals))) {
+			fmt.Fprintln(l.Log, "land: "+note)
+		}
 	}
 }
 

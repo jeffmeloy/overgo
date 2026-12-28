@@ -322,15 +322,20 @@ const endedUnfinished = "ended without finishing (interrupted or killed)"
 // ReadRefusals returns the refusals the trunk's checkout records, and one for each run ended without finishing
 // (killedRefusals). It writes nothing.
 func ReadRefusals(trunk processlock.Trunk) ([]Refusal, error) {
+	refusals, _, err := refusalRecords(trunk)
+	return refusals, err
+}
+
+func refusalRecords(trunk processlock.Trunk) ([]Refusal, []spent, error) {
 	_, refusals, err := stateRecords[Refusal](trunk, processlock.LandingRefusals)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	_, runs, err := stateRecords[spent](trunk, processlock.LandingWaits)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return append(refusals, killedRefusals(runs, refusals)...), nil
+	return append(refusals, killedRefusals(runs, refusals)...), runs, nil
 }
 
 // WorkItem is a rule or test on the worklist: the refusals it made, how many of them said the edit that clears them,
@@ -339,9 +344,10 @@ type WorkItem struct {
 	By       string `json:"by"`
 	Refusals int    `json:"refusals"`
 	// DryRuns are those of the refusals a dry run made.
-	DryRuns int    `json:"dry_runs,omitzero"`
-	Edits   int    `json:"edits,omitzero"`
-	Latest  string `json:"latest"`
+	DryRuns   int    `json:"dry_runs,omitzero"`
+	Edits     int    `json:"edits,omitzero"`
+	Latest    string `json:"latest"`
+	Recovered string `json:"same_tree_recovery,omitzero"`
 	// Production, Tests and Other count those of the refusals whose row then landed, by what the landed tree changed
 	// from the refused one: production Go, else test Go and no production, else neither (Repaired). A
 	// refusal that no production change followed found no defect in production code.
@@ -431,11 +437,28 @@ func Repaired(ctx context.Context, trunk processlock.Trunk, list []WorkItem) err
 // goes; otherwise its fix moves into the fix stage (the owner's review, 2026-11-12). The record kept no cause before
 // session-leftovers/ended-session, so those refusals are not listed.
 func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
-	refusals, err := ReadRefusals(trunk)
+	refusals, runs, err := refusalRecords(trunk)
 	if err != nil {
 		return nil, err
 	}
-	return worklistOf(refusals), nil
+	list := worklistOf(refusals)
+	passes := map[string][]spent{}
+	for _, run := range runs {
+		if run.Tree != "" && !run.Ended.IsZero() && (len(run.PassedStages) > 0 || run.Outcome == outcomeLanded || run.Outcome == outcomePreflight) {
+			passes[run.Tree] = append(passes[run.Tree], run)
+		}
+	}
+	var matching []spent
+	for _, run := range runs {
+		if slices.ContainsFunc(passes[run.Tree], func(later spent) bool { return later.passedAfter(run) }) {
+			matching = append(matching, run)
+		}
+	}
+	notes := recoveryNotes(matching, refusals)
+	for i := range list {
+		list[i].Recovered = notes[list[i].By]
+	}
+	return list, nil
 }
 
 // worklistOf lists refusals by what made each, most first (Worklist).

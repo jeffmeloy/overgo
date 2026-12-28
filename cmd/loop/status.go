@@ -420,6 +420,11 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 func sayWorklist(said io.Writer, list []landing.WorkItem, kept string) error {
 	once := 0
 	for _, item := range list {
+		if item.Recovered != "" {
+			if _, err := fmt.Fprintln(said, item.Recovered); err != nil {
+				return err
+			}
+		}
 		if item.Refusals == 1 {
 			once++
 			continue

@@ -12,16 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "fork-combine",
-          "title": "Start a second sequence from a held past without copying it, and continue one state with another's tokens.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestForkedStateMatchesAFreshPrefill$'",
-          "files": [
-            "internal/inference",
-            "internal/server"
-          ],
-          "rationale": "One storage serves a past and the sequence appended in place (device_cache.go:1467); a second sequence gets a new buffer. Attention-cell runners (Qwen3.5-9B by default) fork by page copy (forkAttentionCells); a streamed QSA session can fork in place. On F32 and BF16 caches add a second sequence reading the held past uncopied, and combine: state A, then B's tokens replayed from A's next position. A fork equals a fresh prefill at the same chunk boundaries bit for bit. Freeing one fork leaves the other intact."
-        },
-        {
           "id": "shared-prefix",
           "title": "Admit the prompt cache and one shared read of a common prefix on the concurrent path.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestHermeticCUDAContinuousSharedPrefix$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSharedPrefixAgainstSeparateReads$'",
@@ -33,10 +23,7 @@
             "internal/benchmarkrecord",
             "cmd/evaluate"
           ],
-          "rationale": "ContinuousGenerator refuses CachePrompt (continuous_generation.go:133-143) and the repair worker sets it, so no panel runs concurrently today. Admit the prompt cache there and let requests share one read of a common prefix, matched by token lists, never by hash alone. A waiter whose reader fails or is cancelled reads the prefix itself. Hermetic: greedy outputs equal the sequential run's. Win: at concurrent-panel's width, each of five interleaved rounds beats separate reads past their consecutive spread.",
-          "depends_on": [
-            "saved-state-and-prefix/fork-combine"
-          ]
+          "rationale": "ContinuousGenerator refuses CachePrompt (continuous_generation.go:133-143) and the repair worker sets it, so no panel runs concurrently today. Admit the prompt cache there and let requests share one read of a common prefix, matched by token lists, never by hash alone. A waiter whose reader fails or is cancelled reads the prefix itself. Hermetic: greedy outputs equal the sequential run's. Win: at concurrent-panel's width, each of five interleaved rounds beats separate reads past their consecutive spread."
         },
         {
           "id": "panel-width",

@@ -2,6 +2,7 @@ package inference
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -9,12 +10,95 @@ import (
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
+
+func TestContinuousBatchForkAdmission(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source, missing := SequenceID(0), SequenceID(9)
+	keys, values := []executor.DeviceValue{{Pointer: 1}}, []executor.DeviceValue{{Pointer: 2}}
+	storage := &deviceCacheStorage{refs: 1, keys: keys, values: values}
+	past := &deviceKVCache{storage: storage, Keys: keys, Values: values, Tokens: 5, Position: 11,
+		owner: newDeviceCacheOwner(nil, 1), Selection: executor.DeviceValue{Pointer: 3}}
+	b := &ContinuousBatch{
+		runner: &Runner{}, options: ContinuousBatchOptions{MaxSequences: 2, Device: true},
+		sequences: map[SequenceID]*continuousSequence{source: {device: past}},
+	}
+	defer func() { testcheck.NoError(t, b.Close()) }()
+	fork := SequenceBatchInput{ID: 1, ForkFrom: &source}
+	refuse := func(input SequenceBatchInput) {
+		t.Helper()
+		if _, err := b.Step(ctx, []SequenceBatchInput{input}); err == nil || storage.holders() != 1 || len(b.sequences) != 1 {
+			t.Fatalf("invalid fork changed the batch or succeeded: %+v, %v", input, err)
+		}
+	}
+	refuse(SequenceBatchInput{ID: 1, ForkFrom: &missing})
+	refuse(SequenceBatchInput{ID: source, ForkFrom: &source})
+	b.options.Device = false
+	refuse(fork)
+	b.options.Device = true
+	b.runner.cacheType = dtype.F16
+	refuse(fork)
+	b.runner.cacheType = dtype.F32
+	storage.cells = &attentionCells{}
+	refuse(fork)
+	storage.cells, storage.qsa = nil, &qsaCells{}
+	refuse(fork)
+	storage.qsa = nil
+	storage.keys = []executor.DeviceValue{{}}
+	refuse(fork)
+	storage.keys = keys
+	past.States = []deviceLayerStates{{model.CacheStateConvolution: {Mode: CacheStateFixed}}}
+	refuse(fork)
+	past.States = nil
+	// This refusal comes after acquiring the hold, during append setup.
+	refuse(SequenceBatchInput{ID: 1, ForkFrom: &source, Tokens: []tokenizer.TokenID{1},
+		Embeddings: []modelapi.EmbeddingOverride{{TokenIndex: 1}}})
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := b.Step(cancelled, []SequenceBatchInput{fork}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled fork: %v", err)
+	}
+	output := testcheck.Must(b.Step(ctx, []SequenceBatchInput{fork}))(t)[0]
+	child := b.sequences[fork.ID].device
+	if output.Position != 11 || output.Tokens != 5 || child.storage != storage || child == past ||
+		child.owner != nil || child.Selection.Pointer != 0 || storage.holders() != 2 || !storage.readWithin(5) {
+		t.Fatal("fork lost the absolute position or shared more than the held past")
+	}
+	if _, err := b.Step(ctx, []SequenceBatchInput{{ID: 2, ForkFrom: &source}}); err == nil || storage.holders() != 2 {
+		t.Fatal("over-capacity fork admitted or retained")
+	}
+	// Model an admitted in-place append to the child, then fork the
+	// shorter source again. Only the longest branch can keep writing.
+	if !storage.retainThrough(child.Tokens + 1) {
+		t.Fatal("could not reserve the child's append")
+	}
+	child.Tokens++
+	testcheck.NoError(t, storage.release())
+	b.options.MaxSequences++
+	testcheck.Must(b.Step(ctx, []SequenceBatchInput{{ID: 2, ForkFrom: &source}}))(t)
+	r := heldForTest(b.runner)
+	plan := deviceCacheTargetPlan{layers: make([]deviceCacheTargetLayer, 1)}
+	if r.reusableDeviceCacheStorage(b.sequences[2].device, plan) != nil || r.reusableDeviceCacheStorage(child, plan) != storage {
+		t.Fatal("fork lost the longest reader's bound")
+	}
+	testcheck.NoError(t, b.Remove(ctx, 2))
+	testcheck.NoError(t, b.Remove(ctx, source))
+	if child.storage != storage || storage.holders() != 1 || child.Keys[0].Pointer != 1 {
+		t.Fatal("source release dropped the child's past")
+	}
+	testcheck.NoError(t, b.Remove(ctx, fork.ID))
+	if storage.holders() != 0 {
+		t.Fatal("last fork left storage held")
+	}
+}
 
 // SequenceBatchState: observable sequence-cache state.
 type SequenceBatchState struct {

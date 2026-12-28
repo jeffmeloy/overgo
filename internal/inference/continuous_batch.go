@@ -31,6 +31,10 @@ type ContinuousBatchOptions struct {
 type SequenceBatchInput struct {
 	ID     SequenceID
 	Tokens []tokenizer.TokenID
+	// ForkFrom starts a new ID at a held device sequence's pre-step position.
+	// Tokens continue that past. A lone Step input can omit them to hold
+	// just the fork, returning its position and pages without a new row.
+	ForkFrom *SequenceID
 	// Embeddings take the place of their tokens' own rows; a device batch reads them.
 	Embeddings []modelapi.EmbeddingOverride
 }
@@ -189,7 +193,11 @@ func (b *ContinuousBatch) stepPlanned(ctx context.Context, inputs []SequenceBatc
 	seen := make(map[SequenceID]struct{}, len(inputs))
 	newCount := len(b.sequences)
 	for index, input := range inputs {
-		if len(input.Tokens) == 0 {
+		if input.ForkFrom != nil && (!b.options.Device || b.sequences[input.ID] != nil || b.sequences[*input.ForkFrom] == nil) {
+			b.mu.Unlock()
+			return nil, fmt.Errorf("inference: fork %d to %d requires an active device source and a new ID", *input.ForkFrom, input.ID)
+		}
+		if len(input.Tokens) == 0 && (input.ForkFrom == nil || len(inputs) != 1 || len(input.Embeddings) != 0 || plan != (deviceOutputPlan{})) {
 			b.mu.Unlock()
 			return nil, fmt.Errorf("inference: sequence %d token append is empty", index)
 		}
@@ -298,8 +306,13 @@ func (b *ContinuousBatch) stepDeviceLocked(
 		return errors.Join(errs...)
 	}
 	for index, input := range inputs {
-		current := b.sequences[input.ID]
-		if current != nil {
+		if input.ForkFrom != nil {
+			fork, err := r.forkDeviceCache(ctx, b.sequences[*input.ForkFrom].device)
+			if err != nil {
+				return nil, errors.Join(err, cleanupWorking())
+			}
+			working[index] = fork
+		} else if current := b.sequences[input.ID]; current != nil {
 			working[index] = current.device
 		}
 		if working[index] != nil && b.options.ContextShift {
@@ -313,6 +326,10 @@ func (b *ContinuousBatch) stepDeviceLocked(
 					cleanupWorking(),
 				)
 			}
+			if input.ForkFrom != nil && shifted != working[index] {
+				// The source still holds the storage.
+				b.deferCleanup(working[index], working[index].Release())
+			}
 			working[index] = shifted
 		}
 		appends[index] = deviceBatchAppend{
@@ -325,18 +342,23 @@ func (b *ContinuousBatch) stepDeviceLocked(
 			appends[index].Projected = &modelapi.ProjectedInputs{EmbeddingOverrides: input.Embeddings}
 		}
 	}
-	var next []*deviceKVCache
-	var err error
+	// A fork without tokens is the step's only input. Commit its hold
+	// directly. An append replaces any temporary holds with its outputs.
+	next := working
 	var packed bool
-	if b.options.PackCellRows && len(appends) > 1 {
-		next, packed, err = b.forwardCellRows(ctx, r, appends, plan)
-	}
-	if !packed && err == nil {
-		next, err = r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
-	}
-	cleanupErr := cleanupWorking()
-	if err != nil {
-		return nil, errors.Join(err, cleanupErr)
+	var cleanupErr error
+	if len(inputs[0].Tokens) != 0 {
+		var err error
+		if b.options.PackCellRows && len(appends) > 1 {
+			next, packed, err = b.forwardCellRows(ctx, r, appends, plan)
+		}
+		if !packed && err == nil {
+			next, err = r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
+		}
+		cleanupErr = cleanupWorking()
+		if err != nil {
+			return nil, errors.Join(err, cleanupErr)
+		}
 	}
 	outputs := make([]SequenceBatchOutput, len(inputs))
 	for index, cache := range next {

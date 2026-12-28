@@ -87,6 +87,14 @@ func writeBF16CacheFixture(t *testing.T) string {
 	return gguftest.TempGGUF(t, "bf16-cache.gguf", metadata, tensors)
 }
 
+func cacheFixturePrompt() []tokenizer.TokenID {
+	prompt := make([]tokenizer.TokenID, bf16CachePrompt)
+	for index := range prompt {
+		prompt[index] = tokenizer.TokenID(3 + (index*7+index/5)%(bf16CacheVocab-3))
+	}
+	return prompt
+}
+
 // TestTheKeyValueCacheIsStoredInBF16 holds a dense runner whose attention the tensor-core prompt kernel takes to a BF16
 // cache, against the same model held to the F32 cache (OpenOptions.F32Cache): its keys and values take half the F32
 // cache's bytes; a prompt's first layer holds each of the F32 cache's values at its nearest BF16, and moves to host
@@ -101,10 +109,7 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 	if f32Runner.cacheType != dtype.F32 || bf16Runner.cacheType != dtype.BF16 {
 		t.Fatalf("the runners keep their caches at %s and %s, want F32 and BF16", f32Runner.cacheType, bf16Runner.cacheType)
 	}
-	prompt := make([]tokenizer.TokenID, bf16CachePrompt)
-	for index := range prompt {
-		prompt[index] = tokenizer.TokenID(3 + (index*7+index/5)%(bf16CacheVocab-3))
-	}
+	prompt := cacheFixturePrompt()
 	argmax := func(logits []float32) tokenizer.TokenID {
 		return tokenizer.TokenID(slices.Index(logits, slices.Max(logits)))
 	}
@@ -192,4 +197,102 @@ func TestTheKeyValueCacheIsStoredInBF16(t *testing.T) {
 		}
 	}
 	t.Logf("%d steps: the BF16 cache's logits within %.2g of the F32 spread; %d bytes against %d", len(f32.logits), worst, bf16.bytes, f32.bytes)
+}
+
+// TestForkedStateMatchesAFreshPrefill compares every active key and value
+// and the final logits at identical prompt boundaries on each cache type.
+func TestForkedStateMatchesAFreshPrefill(t *testing.T) {
+	// Serial: device fixtures share the one card.
+	path := writeBF16CacheFixture(t)
+	// A crosses a chunk boundary and leaves room on its page for either tail.
+	prompt := cacheFixturePrompt()
+	a, tail := prompt[:137], prompt[137:]
+	other := slices.Clone(tail)
+	// Changing only the first token distinguishes the caches but leaves
+	// the same final logits even on independent reads of this fixture.
+	for _, i := range []int{0, len(other) - 1} {
+		other[i] = 3 + (other[i]-2)%(bf16CacheVocab-3)
+	}
+	for _, stored := range []dtype.Type{dtype.F32, dtype.BF16} {
+		t.Run(stored.String(), func(t *testing.T) {
+			ctx := t.Context()
+			r := cacheRunnerOpener(t, path)(stored == dtype.F32)
+			if r.cacheType != stored {
+				t.Fatalf("cache is %s, want %s", r.cacheType, stored)
+			}
+			r.promptChunkTokens = bf16CacheChunk
+			b := testcheck.Must(r.NewContinuousBatch(ContinuousBatchOptions{Device: true, MaxSequences: 5, ContextShift: true}))(t)
+			defer func() { testcheck.NoError(t, b.Close()) }()
+			step := func(id SequenceID, from *SequenceID, tokens []tokenizer.TokenID) SequenceBatchOutput {
+				t.Helper()
+				return testcheck.Must(b.Step(ctx, []SequenceBatchInput{{ID: id, ForkFrom: from, Tokens: tokens}}))(t)[0]
+			}
+			cache := func(id SequenceID) *deviceKVCache { return b.sequences[id].device }
+			state := func(id SequenceID) []byte {
+				t.Helper()
+				host := testcheck.Must(heldForTest(r).downloadDeviceCache(ctx, cache(id)))(t)
+				return testcheck.Must(marshalCache(host))(t)
+			}
+			match := func(got, want SequenceBatchOutput) {
+				t.Helper()
+				if got.Tokens != want.Tokens || got.Position != want.Position || len(got.Logits) != bf16CacheVocab ||
+					!slices.EqualFunc(got.Logits, want.Logits, func(a, b float32) bool {
+						return !math.IsNaN(float64(a)) && !math.IsInf(float64(a), 0) && math.Float32bits(a) == math.Float32bits(b)
+					}) || !slices.Equal(state(got.ID), state(want.ID)) {
+					t.Fatalf("sequence %d at %d tokens, position %d differs from fresh %d at %d, %d", got.ID, got.Tokens, got.Position, want.ID, want.Tokens, want.Position)
+				}
+			}
+
+			source := SequenceID(0)
+			base := step(source, nil, a)
+			storage := cache(source).storage
+			worker := heldForTest(r).worker
+			before := testcheck.Must(worker.ExecutionStats())(t)
+			fork := step(1, &source, nil)
+			after := testcheck.Must(worker.ExecutionStats())(t)
+			if before != after || cache(1).storage != storage || storage.holders() != 2 ||
+				fork.Tokens != base.Tokens || fork.Position != base.Position || !slices.Equal(fork.Pages, base.Pages) {
+				t.Fatal("fork performed device work or lost the source's held prefix")
+			}
+			one := step(1, nil, tail)
+			if cache(1).storage != storage {
+				t.Fatal("first tail copied the held prefix despite fitting its page")
+			}
+			// A second fork from the shorter reader must preserve the first tail.
+			two := step(2, &source, other)
+			if cache(2).storage == storage {
+				t.Fatal("different continuations shared a writable tail")
+			}
+			step(3, nil, a)
+			step(4, nil, a)
+			first := step(3, nil, tail)
+			match(one, first)
+			fresh := step(4, nil, other)
+			match(two, fresh)
+			sameLogits, sameState := slices.Equal(first.Logits, fresh.Logits), slices.Equal(state(3), state(4))
+			if sameLogits || sameState {
+				t.Fatalf("fresh controls failed to distinguish the tails: equal logits=%t equal state=%t", sameLogits, sameState)
+			}
+
+			// Release the shorter reader first, then a longer reader first.
+			testcheck.NoError(t, b.Remove(ctx, source))
+			forced := []tokenizer.TokenID{11}
+			match(step(1, nil, forced), step(3, nil, forced))
+			step(source, nil, a)
+			testcheck.NoError(t, b.Remove(ctx, 2))
+			step(2, &source, tail)
+			testcheck.NoError(t, b.Remove(ctx, 2))
+			match(step(source, nil, other), fresh)
+
+			// A shift while combining leaves the next absolute position
+			// beyond the retained rows. A new fork must start there.
+			shifted := step(2, &source, tail)
+			match(shifted, step(4, nil, tail))
+			if shifted.Position <= shifted.Tokens || cache(source).storage.holders() != 1 {
+				t.Fatal("shift lost the absolute position or kept a temporary fork")
+			}
+			testcheck.NoError(t, b.Remove(ctx, source))
+			match(step(source, &shifted.ID, forced), step(4, nil, forced))
+		})
+	}
 }

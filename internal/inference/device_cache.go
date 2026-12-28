@@ -64,7 +64,7 @@ type deviceCacheStorage struct {
 	mu        sync.Mutex
 	refs      int
 	releasing bool
-	// through bounds every live reader after an admitted in-place append.
+	// through bounds every live reader after an admitted in-place append or fork.
 	// An unclassified retain clears the bound. Release can only shorten it.
 	through uint32
 	buffer  *executor.DeviceBuffer
@@ -88,12 +88,68 @@ func (s *deviceCacheStorage) retainThrough(end uint32) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.retainLocked(end)
+}
+
+func (s *deviceCacheStorage) retainLocked(end uint32) bool {
 	if s.refs <= 0 || s.releasing {
 		return false
 	}
 	s.refs++
 	s.through = end
 	return true
+}
+
+// forkDeviceCache shares only token-aligned views backed by storage. Fixed
+// state and a step's selection may belong to its output owner or a span slot.
+// The batch appends into new views and always copies on a context shift.
+func (r heldRunner) forkDeviceCache(ctx context.Context, past *deviceKVCache) (*deviceKVCache, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if past == nil || past.Tokens == 0 || len(past.Keys) == 0 || len(past.Keys) != len(past.Values) ||
+		r.cellsRunner() || r.cacheType != dtype.F32 && r.cacheType != dtype.BF16 ||
+		past.storage == nil || past.storage.windowLive() != nil || !past.storage.aliases(past) {
+		return nil, errors.New("inference: fork requires a held full F32 or BF16 device cache")
+	}
+	s := past.storage
+	for layer := range past.Keys {
+		if s.keys[layer].Pointer != 0 && s.values[layer].Pointer != 0 {
+			continue
+		}
+		// A shared layer has no targets of its own. Its source layer
+		// holds the two views in the same storage.
+		plan, err := r.program.Model.Layer(uint32(layer))
+		if err != nil {
+			return nil, fmt.Errorf("inference: fork layer %d: %w", layer, err)
+		}
+		if !plan.SharedKV || plan.KVSource >= uint32(len(past.Keys)) ||
+			past.Keys[layer] != past.Keys[plan.KVSource] || past.Values[layer] != past.Values[plan.KVSource] {
+			return nil, errors.New("inference: fork requires token-aligned keys and values")
+		}
+	}
+	for layer, states := range past.States {
+		for name, state := range states {
+			if !state.Mode.TokenAligned() || layer >= len(s.states) || s.states[layer][name].Value.Pointer == 0 {
+				return nil, fmt.Errorf("inference: fork requires token-aligned state %q", name)
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Only a sole reader establishes a new bound. Forking a shorter
+	// prefix must preserve a longer reader's bound, or an unknown one.
+	end := s.through
+	if s.refs == 1 {
+		end = past.Tokens
+	}
+	if !s.retainLocked(end) {
+		return nil, errors.New("inference: fork source storage is released")
+	}
+	return &deviceKVCache{
+		storage: s, Keys: past.Keys, Values: past.Values, States: past.States,
+		Pages: past.Pages, Tokens: past.Tokens, Position: past.Position,
+	}, nil
 }
 
 // readWithin reports whether the last admitted append bounds every other

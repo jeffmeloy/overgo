@@ -30,6 +30,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/parity"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/representation"
@@ -847,15 +848,36 @@ func traceQwen4(t *testing.T, r *inference.Runner, prompts, histories [][]tokeni
 	return trace, histories
 }
 
-// rowChange is how far apart two rows of floats are: how many values differ in any bit, and the largest difference.
-func rowChange(x, y []float32) (changed int, largest float64) {
-	for index, value := range x {
-		if math.Float32bits(value) != math.Float32bits(y[index]) {
-			changed++
-			largest = max(largest, math.Abs(float64(value)-float64(y[index])))
+// All arms use the same arithmetic and forced histories. An edit to a stored
+// weight is the effect being measured, so even a single changed bit counts.
+func compareQwen4Stages(t *testing.T, factor string, x, y qwen4Trace) int {
+	t.Helper()
+	exact := parity.Bound{Bits: true}
+	layers := len(x.streams[0])
+	stages := make([]parity.StageComparison, layers+1)
+	for layer := range layers {
+		stages[layer] = parity.StageComparison{Name: fmt.Sprintf("layer %d input", layer), Bound: exact}
+	}
+	stages[layers] = parity.StageComparison{Name: "logits", Bound: exact}
+	for i, streams := range x.streams {
+		if len(streams) != layers || len(y.streams[i]) != layers || len(x.rows[i]) != len(y.rows[i]) {
+			t.Fatalf("%s prompt %d: different stage counts", factor, i)
+		}
+		for layer, values := range streams {
+			testcheck.NoError(t, stages[layer].Add(values, y.streams[i][layer]))
+		}
+		for row, values := range x.rows[i] {
+			testcheck.NoError(t, stages[layers].Add(values, y.rows[i][row]))
 		}
 	}
-	return changed, largest
+	for _, stage := range stages {
+		t.Logf("%s %s: %s", factor, stage.Name, stage)
+	}
+	first := parity.FirstDifference(stages)
+	if first >= 0 {
+		t.Logf("%s first difference at %s", factor, stages[first].Name)
+	}
+	return first
 }
 
 // relativeDistance is the distance between two rows of floats over the first's length, zero for a first of zeros.
@@ -950,7 +972,7 @@ func TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor(t *testing.T) {
 		if repeat {
 			// The base read twice on one load: a row that moves between identical reads would be read as a factor's effect.
 			again, _ := traceQwen4(t, arm.runner, prompts, histories)
-			if !reflect.DeepEqual(again.picks, trace.picks) || !reflect.DeepEqual(again.rows, trace.rows) || !reflect.DeepEqual(again.streams, trace.streams) {
+			if compareQwen4Stages(t, name+" repeat", trace, again) >= 0 || !reflect.DeepEqual(trace.picks, again.picks) {
 				t.Errorf("%s does not repeat its own picks, logits and layer inputs bit for bit", name)
 			}
 		}
@@ -961,7 +983,7 @@ func TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor(t *testing.T) {
 	// The hybrid is another file on another load, so an unchanged copy read the same way must be the base bit for bit:
 	// what the hybrid moves is then its one tensor's and neither the file's nor the load's.
 	copied, _ := read("an unchanged copy of the base", qwen4Copy(t, t.TempDir(), base), histories, false)
-	if !reflect.DeepEqual(copied.picks, first.picks) || !reflect.DeepEqual(copied.rows, first.rows) || !reflect.DeepEqual(copied.streams, first.streams) {
+	if compareQwen4Stages(t, "unchanged copy", first, copied) >= 0 || !reflect.DeepEqual(first.picks, copied.picks) {
 		t.Error("an unchanged copy of the base on its own load does not read as the base bit for bit: a pair that changes one tensor would also carry the file's or the load's difference")
 	}
 	mixed, _ := read("the base with the candidate's convolution", hybrid, histories, false)
@@ -969,11 +991,12 @@ func TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor(t *testing.T) {
 	if first.residency != mixed.residency || first.residency != edited.residency || (first.routed == nil) != (mixed.routed == nil) || (first.routed == nil) != (edited.routed == nil) {
 		t.Errorf("the arms were read at different placements: %s, %s and %s", first.residency, mixed.residency, edited.residency)
 	}
-	compare := func(factor string, x, y qwen4Trace) (earliest int) {
+	compare := func(factor string, x, y qwen4Trace) int {
 		t.Helper()
-		earliest = -1
-		var picks, positions, logits int
-		var largest, entering, leaving float64
+		earliest := compareQwen4Stages(t, factor, x, y)
+		layerChanged := earliest >= 0 && earliest < len(x.streams[0])
+		var picks, positions int
+		var entering, leaving float64
 		for index := range prompts {
 			for position, pick := range x.picks[index] {
 				positions++
@@ -981,19 +1004,7 @@ func TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor(t *testing.T) {
 					picks++
 				}
 			}
-			for row := range x.rows[index] {
-				changed, most := rowChange(x.rows[index][row], y.rows[index][row])
-				logits, largest = logits+changed, max(largest, most)
-			}
-			for layer := range x.streams[index] {
-				if changed, _ := rowChange(x.streams[index][layer], y.streams[index][layer]); changed != 0 && (earliest < 0 || layer < earliest) {
-					earliest = layer
-				}
-			}
-		}
-		// How far apart the arms are where they first part and where the last block reads them, the largest over the prompts.
-		for index := range prompts {
-			if earliest >= 0 {
+			if layerChanged {
 				entering = max(entering, relativeDistance(x.streams[index][earliest], y.streams[index][earliest]))
 			}
 			last := len(x.streams[index]) - 1
@@ -1014,8 +1025,11 @@ func TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor(t *testing.T) {
 			}
 			routing = fmt.Sprintf("%d routed experts in one arm alone of %d and %d", only, len(x.routed), len(y.routed))
 		}
-		t.Logf("%s: %d of %d picks changed on identical histories; %d logits changed, the largest by %g; the first layer input that differs is %d, %.3g of its length apart, and the last's %.3g; routing: %s",
-			factor, picks, positions, logits, largest, earliest, entering, leaving, routing)
+		if layerChanged {
+			t.Logf("%s first differing layer input %d: relative distance %.3g", factor, earliest, entering)
+		}
+		t.Logf("%s: %d of %d picks changed on identical histories, last layer input relative distance %.3g, routing: %s",
+			factor, picks, positions, leaving, routing)
 		return earliest
 	}
 	// The convolution is read inside block one, so the inputs of blocks zero and one cannot move with it.

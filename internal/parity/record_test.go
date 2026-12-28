@@ -11,8 +11,67 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
 	"overgo/internal/jsonfile"
+	"overgo/internal/representation"
+	"overgo/internal/tensor"
+	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 )
+
+// writeRecord saves a two-token stack as one tensor per requested tap.
+func writeRecord(t *testing.T, dir, model, build string, stages []RecordStage, values []float32, modify func(*Record)) string {
+	t.Helper()
+	record := Record{ModelSHA256: model, Build: build, Hardware: "host", Precision: "f32", CapturedAt: time.Unix(1, 0), Wall: time.Second, PeakBytes: 64, TokenIDs: []uint32{2, 5}}
+	stack := reference.Value{Shape: tensor.MustShape(uint64(len(stages)), 2), Data: values}
+	for i, stage := range stages {
+		var data []float32
+		for _, row := range testcheck.Must(representation.TapRows(stack, len(stages), i))(t) {
+			data = append(data, row...)
+		}
+		raw := binaryschema.LittleEndian.Float32s(data)
+		stage.Asset = build + "-" + stage.Name + ".bin"
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, stage.Asset), raw, 0600))
+		stage.Tensor = Tensor{Shape: []int{1, 2}, Sha256: artifact.SHA256Hex(raw)}
+		record.Stages = append(record.Stages, stage)
+	}
+	if modify != nil {
+		modify(&record)
+	}
+	path := filepath.Join(dir, build+".json")
+	testcheck.NoError(t, jsonfile.Write(path, record, 0600))
+	return path
+}
+
+func TestFirstDifferingStageIsNamed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	model := artifact.SHA256Hex([]byte("weights"))
+	counted := Bound{Rounding: &Roundings{F32: 2, Magnitude: 1}}
+	exact := Bound{Bits: true}
+	stages := []RecordStage{
+		{Name: "input", Bound: counted}, {Name: "early", Bound: exact},
+		{Name: "later", Bound: counted}, {Name: "output", Bound: exact},
+	}
+	// One ULP is inside two roundings. The sign bit at the second token
+	// changes earlier in the network than the larger shift at the first.
+	one := math.Nextafter32(1, 2)
+	ref := writeRecord(t, dir, model, "ref", stages, []float32{1, 0, 1, 0, 1, 0, 1, 0}, nil)
+	got := writeRecord(t, dir, model, "got", stages, []float32{one, 0, math.Nextafter32(one, 2), 0, 1, math.Float32frombits(1 << 31), 3, 0}, nil)
+	log := filepath.Join(dir, "compare.log")
+	c := NewCampaign(log)
+	if err := c.CompareRecords(model, ref, got); err == nil || !strings.Contains(err.Error(), `"early"`) || !c.Failed() {
+		t.Fatalf("want first difference at early, got %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(testcheck.Must(os.ReadFile(log))(t))), "\n")
+	for i, stage := range stages {
+		count := []string{"0/2", "1/2", "2/2", "0/2"}[i]
+		if i >= len(lines) || !strings.Contains(lines[i], stage.Name) || !strings.Contains(lines[i], count+" outside bound") {
+			t.Fatalf("want %s with %s outside bound, got %v", stage.Name, count, lines)
+		}
+	}
+	if c.Count(Oracle) != 1 || c.Count(Failed) != 1 {
+		t.Fatalf("diagnostics changed the campaign verdict: %+v", c)
+	}
+}
 
 func TestReferenceRecordsCompareByStage(t *testing.T) {
 	t.Parallel()
@@ -21,24 +80,10 @@ func TestReferenceRecordsCompareByStage(t *testing.T) {
 	exact := Bound{Bits: true}
 	measured := Bound{CardHost: &distance}
 	counted := Bound{Rounding: &Roundings{F32: 2, Magnitude: 1}}
-	write := func(t *testing.T, dir, build string, values []float32, modify func(*Record)) string {
-		t.Helper()
-		record := Record{ModelSHA256: model, Build: build, Hardware: "host", Precision: "f32", CapturedAt: time.Unix(1, 0), Wall: time.Second, PeakBytes: 64, TokenIDs: []uint32{2, 5}}
-		for i, b := range []Bound{exact, measured, counted} {
-			name := []string{"embed", "hidden", "output"}[i]
-			raw := binaryschema.LittleEndian.Float32s([]float32{values[i], 2})
-			asset := build + "-" + name + ".bin"
-			testcheck.NoError(t, os.WriteFile(filepath.Join(dir, asset), raw, 0600))
-			record.Stages = append(record.Stages, RecordStage{Name: name, Asset: asset, Bound: b, Tensor: Tensor{Shape: []int{1, 2}, Sha256: artifact.SHA256Hex(raw)}})
-		}
-		if modify != nil {
-			modify(&record)
-		}
-		path := filepath.Join(dir, build+".json")
-		testcheck.NoError(t, jsonfile.Write(path, record, 0600))
-		return path
+	stages := []RecordStage{
+		{Name: "embed", Bound: exact}, {Name: "hidden", Bound: measured}, {Name: "output", Bound: counted},
 	}
-	ref := write(t, t.TempDir(), "pinned", []float32{0, 1, 1}, nil)
+	ref := writeRecord(t, t.TempDir(), model, "pinned", stages, []float32{0, 1, 1, 2, 2, 2}, nil)
 	if got, want := testcheck.Must(counted.limit())(t), testcheck.MixedRoundingBound(2, 0, 1); got != want {
 		t.Fatalf("rounding bound %g, want %g", got, want)
 	}
@@ -69,7 +114,7 @@ func TestReferenceRecordsCompareByStage(t *testing.T) {
 				values = []float32{0, 1, 1}
 			}
 			dir := t.TempDir()
-			got := write(t, dir, "observed", values, tc.modify)
+			got := writeRecord(t, dir, model, "observed", stages, append(values, 2, 2, 2), tc.modify)
 			c := NewCampaign(filepath.Join(dir, "compare.log"))
 			err := c.CompareRecords(model, ref, got)
 			if c.Count(Oracle) != tc.passed || (err == nil) != (tc.failed == "") || (err != nil && !strings.Contains(err.Error(), tc.failed)) {

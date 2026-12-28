@@ -12,16 +12,6 @@
       "title": "Read what each layer holds, inside Overgo's own process.",
       "steps": [
         {
-          "id": "layer-compare",
-          "title": "Name the first stage where two arms differ, through the shared comparison.",
-          "verify": "go test -count=1 ./internal/parity -run '^TestFirstDifferingStageIsNamed$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
-          "files": [
-            "internal/evaluation",
-            "internal/parity"
-          ],
-          "rationale": "live-weights compares an edited model with the original layer by layer. Overgo has this inside one test (qwen4_comparison_model_test.go:982-995), hand-written; tap-rows corrected its tap order. Replace it with the reference-record stage comparison over TapRows. Arms that share weights, arithmetic and forced token ids differ by bit inequality; where arithmetic differs, by the counted rounding bound. Report each stage's count of elements past its bound, so a later, larger difference stays visible."
-        },
-        {
           "id": "readout",
           "title": "Rank the emitted token at every layer through the model's own output head.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestLayerReadoutRanksTheEmittedToken$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAnalyzeStatesReportsLayerReadout$'",

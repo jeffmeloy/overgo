@@ -118,43 +118,91 @@ func (c *Campaign) CompareRecords(model, reference, candidate string) error {
 	if !slices.Equal(want.TokenIDs, got.TokenIDs) || len(want.Stages) != len(got.Stages) || want.Precision != got.Precision {
 		return errors.New("parity: different tokens, stage count or precision")
 	}
+	if c.Failed() {
+		return errors.New("parity: campaign already failed")
+	}
+	stages := make([]StageComparison, len(want.Stages))
 	for i, ref := range want.Stages {
 		actual := got.Stages[i]
-		c.Run(ref.Name, func() (Verdict, float64, string, error) {
+		stage := &stages[i]
+		stage.Name, stage.Bound = ref.Name, ref.Bound
+		compare := func() error {
 			if ref.Name != actual.Name || !slices.Equal(ref.Shape, actual.Shape) {
-				return Failed, 0, "", fmt.Errorf("expected %s %v, got %s %v", ref.Name, ref.Shape, actual.Name, actual.Shape)
+				return fmt.Errorf("expected %s %v, got %s %v", ref.Name, ref.Shape, actual.Name, actual.Shape)
 			}
 			x, err := ref.Load(filepath.Dir(reference), ref.Asset)
 			if err != nil {
-				return Failed, 0, "", err
+				return err
 			}
 			y, err := actual.Load(filepath.Dir(candidate), actual.Asset)
 			if err != nil {
+				return err
+			}
+			return stage.Add(x, y)
+		}
+		// After a mismatch, later stages are diagnostics only. They can
+		// neither earn oracle credit nor move the campaign's first failure.
+		if c.Failed() {
+			if err := compare(); err != nil {
+				c.Log(fmt.Sprintf("DIAGNOSTIC %s: %v", ref.Name, err))
+			} else {
+				c.Log(fmt.Sprintf("DIAGNOSTIC %s: %s", ref.Name, stage))
+			}
+			continue
+		}
+		c.Run(ref.Name, func() (Verdict, float64, string, error) {
+			if err := compare(); err != nil {
 				return Failed, 0, "", err
 			}
-			return ref.Bound.compare(x, y)
+			if stage.Outside != 0 {
+				return Failed, stage.Worst, "", errors.New(stage.String())
+			}
+			return Oracle, stage.Worst, stage.String(), nil
 		})
-		if c.Failed() {
+		if c.Failed() && stage.Elements == 0 {
 			return fmt.Errorf("parity failed at stage %q", ref.Name)
 		}
+	}
+	if first := FirstDifference(stages); first >= 0 {
+		return fmt.Errorf("parity failed at stage %q", stages[first].Name)
 	}
 	return nil
 }
 
-func (b Bound) compare(want, got []float32) (Verdict, float64, string, error) {
-	limit, err := b.limit()
+// StageComparison accumulates one stage's rows across matched inputs.
+type StageComparison struct {
+	Name     string
+	Bound    Bound
+	Elements int
+	Outside  int
+	Worst    float64
+	limit    float64
+}
+
+// Add compares one pair of rows under the stage's reference bound.
+func (s *StageComparison) Add(want, got []float32) error {
+	limit, err := s.Bound.limit()
 	if err != nil {
-		return Failed, 0, "", err
+		return err
 	}
-	worst, outside, err := distance(want, got, limit, b.Bits)
+	worst, outside, err := distance(want, got, limit, s.Bound.Bits)
 	if err != nil {
-		return Failed, 0, "", err
+		return err
 	}
-	detail := fmt.Sprintf("%d/%d outside bound %g (bits=%t)", outside, len(want), limit, b.Bits)
-	if outside != 0 {
-		return Failed, worst, "", fmt.Errorf("%s, worst difference %g", detail, worst)
-	}
-	return Oracle, worst, detail, nil
+	s.limit = limit
+	s.Elements += len(want)
+	s.Outside += outside
+	s.Worst = max(s.Worst, worst)
+	return nil
+}
+
+func (s StageComparison) String() string {
+	return fmt.Sprintf("%d/%d outside bound %g (bits=%t), worst difference %g", s.Outside, s.Elements, s.limit, s.Bound.Bits, s.Worst)
+}
+
+// FirstDifference returns the earliest stage index outside its bound, or -1.
+func FirstDifference(stages []StageComparison) int {
+	return slices.IndexFunc(stages, func(s StageComparison) bool { return s.Outside != 0 })
 }
 
 func distance(want, got []float32, limit float64, bits bool) (float64, int, error) {

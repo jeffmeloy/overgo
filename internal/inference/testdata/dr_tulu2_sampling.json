@@ -1,0 +1,11 @@
+{
+  "source": "https://github.com/allenai/dr-tulu2/blob/9ef5fd0db83cdd7b2c69f9670bd4bfc9e39c8c0a/drtulu2-client/drtulu2/configs/browsecomp-plus.json",
+  "mode": "research",
+  "do_sample": true,
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 1.5,
+  "repetition_penalty": 1.0
+}

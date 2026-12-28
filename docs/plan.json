@@ -8,6 +8,126 @@
   },
   "items": [
     {
+      "id": "research-agent",
+      "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
+      "steps": [
+        {
+          "id": "retriever",
+          "title": "Hold one lexical index per corpus and search documents with it.",
+          "verify": "go test -count=1 ./internal/curation -run '^TestHeldLexicalIndexRanksAsThePerCallOne$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "cmd/evaluate"
+          ],
+          "rationale": "Move both repair callers to one held BM25 index per corpus with identical rankings, k1 and b. Store documents, labelled snippets, media refs and passages with stable page or sample-span locators by digest in OvergoDB. Record DR-Tulu2 Lucene constants and analyzer. Verify locator round trips, stale index refusal and per-query ranks including misses for baseline. Use provided text and samples only. No OCR or video ingestion."
+        },
+        {
+          "id": "locators",
+          "title": "Return stable source locations with every retrieved passage.",
+          "verify": "go test -count=1 ./internal/curation -run '^TestPassagesKeepSourceLocators$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "internal/agenttool"
+          ],
+          "rationale": "Use document revision plus page or absolute sample interval. Resolve the original passage after a round trip. Refuse stale locators and out-of-range spans, retain identical BM25 ordering.",
+          "depends_on": [
+            "research-agent/retriever"
+          ]
+        },
+        {
+          "id": "tools",
+          "title": "Add search, webterminal, view and listen as a builtin tool set.",
+          "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
+          "card_work": true,
+          "files": [
+            "internal/agenttool",
+            "internal/speechrecognition",
+            "internal/evaluation",
+            "internal/agentloop"
+          ],
+          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
+          "depends_on": [
+            "research-agent/retriever",
+            "research-agent/locators"
+          ]
+        },
+        {
+          "id": "ami",
+          "title": "Build meeting research tasks whose answers need the recording.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
+          "files": [
+            "internal/evaluation",
+            "internal/dataset",
+            "internal/audioparity"
+          ],
+          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
+          "depends_on": [
+            "research-agent/tools"
+          ]
+        },
+        {
+          "id": "weights",
+          "title": "Pin DR-Tulu2-4B and serve it from its safetensors.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFineTunesServeFromTheirSafetensors$/^DR-Tulu2-4B$'",
+          "files": [
+            "internal/inference",
+            "internal/hfconvert",
+            "internal/modelrecipe"
+          ],
+          "rationale": "DR-Tulu2-4B is a Qwen3.5-4B fine-tune in safetensors. Pin revision bde87918 (confirm at download) by per-file digest after reading its license. Add TestFineTunesServeFromTheirSafetensors, a subtest per folder, with a case per template branch the agent loop emits. Equal tensor digests against the base show the vision tensors unchanged; read unequal ones only after confirming the card's base revision. It has no draft layer: serve it without drafting. Record the publisher's recommended sampling in the recipe."
+        },
+        {
+          "id": "baseline",
+          "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
+          "depends_on": [
+            "research-agent/weights",
+            "research-agent/ami",
+            "dory/loops"
+          ]
+        },
+        {
+          "id": "vectors",
+          "title": "Measure a vector stage against held lexical search.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchVectorRetrievalAgainstBM25$'",
+          "requires_win": true,
+          "files": [
+            "internal/curation",
+            "internal/embedding",
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available.",
+          "depends_on": [
+            "research-agent/baseline"
+          ]
+        },
+        {
+          "id": "rerank",
+          "title": "Admit a reranker only after a separate controlled gain.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchRerankerAgainstBM25$'",
+          "requires_win": true,
+          "files": [
+            "internal/curation",
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
+          "depends_on": [
+            "research-agent/baseline"
+          ]
+        }
+      ]
+    },
+    {
       "id": "bookstudio-data-checks",
       "title": "Calibrate BookStudio script pacing, clip-jump invariants, and VLM look-check swap rates from stored v14 data.",
       "steps": [
@@ -501,126 +621,6 @@
           "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size.",
           "depends_on": [
             "dory/parity"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "research-agent",
-      "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
-      "steps": [
-        {
-          "id": "retriever",
-          "title": "Hold one lexical index per corpus and search documents with it.",
-          "verify": "go test -count=1 ./internal/curation -run '^TestHeldLexicalIndexRanksAsThePerCallOne$'",
-          "files": [
-            "internal/curation",
-            "internal/dataset",
-            "cmd/evaluate"
-          ],
-          "rationale": "Move both repair callers to one held BM25 index per corpus with identical rankings, k1 and b. Store documents, labelled snippets, media refs and passages with stable page or sample-span locators by digest in OvergoDB. Record DR-Tulu2 Lucene constants and analyzer. Verify locator round trips, stale index refusal and per-query ranks including misses for baseline. Use provided text and samples only. No OCR or video ingestion."
-        },
-        {
-          "id": "locators",
-          "title": "Return stable source locations with every retrieved passage.",
-          "verify": "go test -count=1 ./internal/curation -run '^TestPassagesKeepSourceLocators$'",
-          "files": [
-            "internal/curation",
-            "internal/dataset",
-            "internal/agenttool"
-          ],
-          "rationale": "Use document revision plus page or absolute sample interval. Resolve the original passage after a round trip. Refuse stale locators and out-of-range spans, retain identical BM25 ordering.",
-          "depends_on": [
-            "research-agent/retriever"
-          ]
-        },
-        {
-          "id": "tools",
-          "title": "Add search, webterminal, view and listen as a builtin tool set.",
-          "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
-          "card_work": true,
-          "files": [
-            "internal/agenttool",
-            "internal/speechrecognition",
-            "internal/evaluation",
-            "internal/agentloop"
-          ],
-          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them.",
-          "depends_on": [
-            "research-agent/retriever",
-            "research-agent/locators"
-          ]
-        },
-        {
-          "id": "ami",
-          "title": "Build meeting research tasks whose answers need the recording.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
-          "files": [
-            "internal/evaluation",
-            "internal/dataset",
-            "internal/audioparity"
-          ],
-          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
-          "depends_on": [
-            "research-agent/tools"
-          ]
-        },
-        {
-          "id": "weights",
-          "title": "Pin DR-Tulu2-4B and serve it from its safetensors.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFineTunesServeFromTheirSafetensors$/^DR-Tulu2-4B$'",
-          "files": [
-            "internal/inference",
-            "internal/hfconvert",
-            "internal/modelrecipe"
-          ],
-          "rationale": "DR-Tulu2-4B is a Qwen3.5-4B fine-tune in safetensors. Pin revision bde87918 (confirm at download) by per-file digest after reading its license. Add TestFineTunesServeFromTheirSafetensors, a subtest per folder, with a case per template branch the agent loop emits. Equal tensor digests against the base show the vision tensors unchanged; read unequal ones only after confirming the card's base revision. It has no draft layer: serve it without drafting. Record the publisher's recommended sampling in the recipe."
-        },
-        {
-          "id": "baseline",
-          "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
-          "depends_on": [
-            "research-agent/weights",
-            "research-agent/ami",
-            "dory/loops"
-          ]
-        },
-        {
-          "id": "vectors",
-          "title": "Measure a vector stage against held lexical search.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchVectorRetrievalAgainstBM25$'",
-          "requires_win": true,
-          "files": [
-            "internal/curation",
-            "internal/embedding",
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available.",
-          "depends_on": [
-            "research-agent/baseline"
-          ]
-        },
-        {
-          "id": "rerank",
-          "title": "Admit a reranker only after a separate controlled gain.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchRerankerAgainstBM25$'",
-          "requires_win": true,
-          "files": [
-            "internal/curation",
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses.",
-          "depends_on": [
-            "research-agent/baseline"
           ]
         }
       ]

@@ -767,7 +767,7 @@ func setStepVerify(root, itemID, stepID, cmd string) error {
 	}
 	if found && held != strings.TrimSpace(cmd) {
 		fmt.Printf("a landing of %s/%s runs the trunk's check, %s, until a change of the plan alone lands this one: "+
-			"file a step whose check reads this one in the plan, with -files %s, and land it first\n", itemID, stepID, held, plan.Path)
+			"go run ./cmd/loop -land plan\n", itemID, stepID, held)
 	}
 	if it, st, current := plan.Current(updated); current && it.ID == itemID && st.ID == stepID {
 		return runVerify(it, st)

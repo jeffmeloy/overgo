@@ -24,7 +24,7 @@ func TestASetCheckSaysTheTrunksCheckJudgesItsLanding(t *testing.T) {
 		testcheck.Must(commandInput(root, nil, "git", arguments...))(t)
 	}
 	said := testcheck.Must(planCommand(t, root, "-setverify", "-vcmd", "go test ./y", "row", "do"))(t)
-	if !strings.Contains(said, "runs the trunk's check, go test ./x,") || !strings.Contains(said, "a change of the plan alone") {
+	if !strings.Contains(said, "runs the trunk's check, go test ./x,") || !strings.Contains(said, "go run ./cmd/loop -land plan") {
 		t.Fatalf("a check set over the trunk's says:\n%s\nwant the trunk's check and that a change of the plan alone lands it first", said)
 	}
 	if said := testcheck.Must(planCommand(t, root, "-setverify", "-vcmd", "go test ./x", "row", "do"))(t); strings.Contains(said, "trunk's check") {

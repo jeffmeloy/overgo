@@ -242,9 +242,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if _, err := rows(options.Ref); err != nil {
 		return "", err
 	}
-	if IsPlanOnlyRef(options.Ref) {
-		options.Ref = PlanOnlyRef
-	}
 	root, err := filepath.Abs(options.Repo)
 	if err != nil {
 		return "", err
@@ -258,6 +255,18 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	home, err := processlock.TrunkOf(context.WithoutCancel(ctx), root)
 	if err != nil {
 		return "", err
+	}
+	// Only an explicit, supervised plan edit in the trunk checkout can file
+	// owner scope. An implicit plan reference and unattended runs stay bounded.
+	if options.HoldScope && options.Ref == PlanOnlyRef && options.Dispatch != nil && options.From == "" && root == home.Checkout() {
+		mode, err := plan.ExecutionMode(options.Dispatch.Mode)
+		if err != nil {
+			return "", err
+		}
+		options.HoldScope = mode != plan.ExecutionInteractive
+	}
+	if IsPlanOnlyRef(options.Ref) {
+		options.Ref = PlanOnlyRef
 	}
 	// The trees a landing makes fresh build trimmed, so they share the cache (gate-trimpath/do).
 	if err := TrimBuilds(); err != nil {
@@ -946,7 +955,7 @@ func (l *landing) row(ctx context.Context) error {
 				return err
 			}
 			if changes := plan.ScopeChanges(before, document); l.HoldScope && len(changes) > 0 {
-				return fmt.Errorf("land: the plan %s: a landing carries no such change; the owner edits %s and commits it", strings.Join(changes, "; "), plan.Path)
+				return fmt.Errorf("land: the plan %s: the owner edits %s in the trunk checkout and runs go run ./cmd/loop -land plan", strings.Join(changes, "; "), plan.Path)
 			}
 			for _, row := range rowChanges(before, document) {
 				retired := slices.ContainsFunc(document.Retired, func(record plan.Retirement) bool {

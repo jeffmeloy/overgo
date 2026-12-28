@@ -370,7 +370,7 @@ func forbidDroppedDecisions(path string, next Plan) error {
 // MaxStepRationaleBytes bounds an open step's rationale so docs/plan.json stays
 // concise at write time (plan.Save/Validate) rather than failing later in tests
 // (SQA-574).
-const MaxStepRationaleBytes = 512
+const MaxStepRationaleBytes = 1024
 
 // Validate checks retained plan state.
 func Validate(d Plan) error {

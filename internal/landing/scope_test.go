@@ -231,7 +231,16 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 		})
 	})
 	fixture.write(findingsRegister, `{"findings":[]}`+"\n")
-	landed := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard}))(t)
+	owner := Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, HoldScope: true, Dispatch: &plan.DispatchRequest{Mode: plan.ExecutionInteractive}}
+	for _, attempt := range []struct{ ref, mode string }{{"", plan.ExecutionInteractive}, {PlanOnlyRef, plan.ExecutionUnattended}, {"row/do", plan.ExecutionInteractive}} {
+		restricted := owner
+		restricted.Ref = attempt.ref
+		restricted.Dispatch = &plan.DispatchRequest{Mode: attempt.mode}
+		if _, err := Run(t.Context(), restricted); err == nil || !strings.Contains(err.Error(), "adds filed-row/do") {
+			t.Fatalf("%q in %s mode should refuse a new row, got %v", attempt.ref, attempt.mode, err)
+		}
+	}
+	landed := testcheck.Must(Run(t.Context(), owner))(t)
 	changed := strings.Fields(fixture.git("diff-tree", "--no-commit-id", "--name-only", "-r", landed))
 	if !slices.Equal(changed, []string{plan.Path, findingsRegister}) {
 		t.Fatalf("plan-only commit touched %v, want [%s %s]", changed, plan.Path, findingsRegister)

@@ -75,19 +75,6 @@
           "rationale": "Keep classification, readable older records and daily refusal reporting. Remove the obsolete claim in skill.md."
         },
         {
-          "id": "plan",
-          "title": "Validate owner plan edits through -land plan.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPlanOnlyLandingNeedsNoPlaceholderStep$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/plan",
-            "cmd/loop",
-            "skill.md"
-          ],
-          "rationale": "Run plan validation and new and changed check comparisons on owner plan edits. Preserve ordinary landing scope and refuse unrelated changes. Raise the rationale bound to 1024 bytes and remove stale instructions."
-        },
-        {
           "id": "repeats",
           "title": "Check newly repeated bodies and newly introduced forwarders only.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNewProductionRepeats$'",

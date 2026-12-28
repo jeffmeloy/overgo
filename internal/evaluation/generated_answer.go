@@ -67,6 +67,8 @@ type GeneratedAnswerSuite struct {
 	// Versions declares a suite that asks about each output in several versions (OutputVersions), each compared
 	// version's reading recorded beside the judged share; nil for a suite of one version.
 	Versions *OutputVersions `json:"versions,omitempty"`
+	// Research binds the offline documents and recording identities to the questions.
+	Research ResearchIndex `json:"research,omitempty"`
 }
 
 type generatedAnswerPlan = kindPlan[GeneratedAnswerSuite]
@@ -131,6 +133,16 @@ func CompileGeneratedAnswer(suite GeneratedAnswerSuite) (generatedAnswerPlan, er
 		if (len(testCase.Choices) > 0) != suite.choices() || suite.choices() && rightChoice(*testCase, suite.Transforms) < 0 {
 			return generatedAnswerPlan{}, fmt.Errorf("evaluation: case %q is not one choice among its choices as every case of the suite is", testCase.Name)
 		}
+	}
+	if suite.Research != nil {
+		eligible, err := suite.Research.Questions(suite.Cases)
+		if err != nil {
+			return generatedAnswerPlan{}, err
+		}
+		if len(eligible.Cases) != len(suite.Cases) {
+			return generatedAnswerPlan{}, errors.New("evaluation: research answers exposed in a document or prompt")
+		}
+		suite.Research = cloneResearchIndex()(suite.Research)
 	}
 	if suite.Motion != nil {
 		if err := suite.Motion.validate(suite.Cases); err != nil {
@@ -231,14 +243,7 @@ func evaluateGeneratedAnswer(
 		if probability != nil {
 			probabilities = append(probabilities, *probability)
 		}
-		scored := NormalizeAnswer(result.Text, compiled.suite.Transforms)
-		accepted := false
-		for _, answer := range testCase.Answers {
-			if scored == NormalizeAnswer(answer, compiled.suite.Transforms) {
-				accepted = true
-				break
-			}
-		}
+		scored, accepted := testCase.Score(result.Text, compiled.suite.Transforms)
 		if accepted {
 			correct++
 		}
@@ -268,6 +273,15 @@ func evaluateGeneratedAnswer(
 	}
 	report.ID = id
 	return report, nil
+}
+
+// Score matches a final answer under the same transforms whether it came
+// from a single generation or the last turn of a tool session.
+func (q GeneratedAnswerCase) Score(raw string, transforms []string) (string, bool) {
+	scored := NormalizeAnswer(raw, transforms)
+	return scored, slices.ContainsFunc(q.Answers, func(answer string) bool {
+		return scored == NormalizeAnswer(answer, transforms)
+	})
 }
 
 // NormalizeAnswer applies the ordered normalization operations both

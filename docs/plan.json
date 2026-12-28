@@ -12,17 +12,6 @@
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
         {
-          "id": "ami",
-          "title": "Build meeting research tasks whose answers need the recording.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
-          "files": [
-            "internal/evaluation",
-            "internal/dataset",
-            "internal/audioparity"
-          ],
-          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions."
-        },
-        {
           "id": "baseline",
           "title": "Score Qwen3.5-4B, DR-Tulu2-4B and Dory on the meeting tasks before building more.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchBaselineOnMeetingTasks$'",
@@ -33,7 +22,6 @@
           ],
           "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
           "depends_on": [
-            "research-agent/ami",
             "dory/loops"
           ]
         },

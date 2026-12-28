@@ -1,0 +1,352 @@
+// Package researchtest builds the human-labelled inputs shared by the
+// research task checks and the paired model experiments.
+package researchtest
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/dataset"
+	"overgo/internal/evaluation"
+	"overgo/internal/testcheck"
+)
+
+// AMI Meeting Corpus and manual annotations, CC BY 4.0.
+// https://groups.inf.ed.ac.uk/ami/corpus/license.shtml
+// https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip
+// https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/<id>/audio/<id>.Mix-Headset.wav
+// The mirror's MANIFEST.TXT was empty. These SHA-256s pin the downloads
+// after checking the WAV lengths against the mirror's Content-Length.
+const (
+	annotations    = "b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d"
+	audioDirectory = "ami-research-mix-headset"
+	sampleRate     = 16000
+)
+
+// Phases a and b of each scenario series with participant summaries in
+// AMI's original SC evaluation partition (corpus/datasets.shtml). Six
+// meetings are the minimum to reach 0.05/3 in a one-sided grouped sign
+// test, even with every group favourable. This says nothing about exposure.
+var headset = map[string]string{
+	"ES2004a": "3e2560b19bee6952c7c7ce041b0f1ea8a7ea9468044c4eea79d2a2c67e24ab0f",
+	"ES2004b": "ad0cf07c42b1694ccf7bea8f1a37348d9cfab194787abc7d050b29ba56e365c8",
+	"ES2014a": "9d29e308566b8c7be4c328f4a2998e371e5f506384f111042ec91b465f7f792c",
+	"ES2014b": "472969899eb229d56e4c68576dd641afecae1a2300591d3be1c8561f6a41d79d",
+	"IS1009a": "6eb5a0ede0d9e72794f976ce7bea5b78133eae969f99b4c5418b43c2468d25b1",
+	"IS1009b": "07c2891ae6ad7c507b2a4f15b2dcd0a2343491df9e4e6a58f9db0d0b2c5e1382",
+}
+
+type Counts struct {
+	Meetings, Overlap, Usable, Selected                         int
+	Entities, Unusable, CrossPart, Indexed, Prompted, Questions int
+}
+
+type corpus struct {
+	testing.TB
+	*zip.Reader
+}
+
+func (c corpus) contains(name string) bool {
+	_, err := fs.Stat(c.Reader, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	testcheck.NoError(c.TB, err)
+	return true
+}
+
+func (c corpus) read(name string, target any) {
+	c.Helper()
+	data := testcheck.Must(fs.ReadFile(c.Reader, name))(c.TB)
+	// The pinned XML bodies are UTF-8, including C2 A0 spaces. Discard
+	// the misleading Latin-1 declarations and the XML 1.1 declaration
+	// on IS1003a.A (its body is also in the XML 1.0 subset).
+	_, body, _ := bytes.Cut(data, []byte("?>"))
+	if err := xml.Unmarshal(body, target); err != nil {
+		c.Fatalf("decode %s: %v", name, err)
+	}
+}
+
+// AMI reads the pin before extracting any labels. The caller supplies the
+// protocol's generation and recording budgets. The visitor gets one WAV at
+// a time. Only the search documents and individual prompts go to the agent.
+func AMI(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolicy, maxTokens int, visit func(dataset.SearchDocument, []byte)) (evaluation.GeneratedAnswerSuite, Counts) {
+	t.Helper()
+	testcheck.NoError(t, policy.Validate())
+	if policy.MaximumEncodedBytes <= wavHeader {
+		t.Fatal("AMI policy cannot hold a WAV header")
+	}
+	window := min(policy.MaximumSamples, (policy.MaximumEncodedBytes-wavHeader)/2)
+	if ns := policy.Admission.MaximumDurationNanoseconds; ns != 0 {
+		window = min(window, ns/(uint64(time.Second)/sampleRate))
+	}
+	if window == 0 {
+		t.Fatal("AMI policy cannot hold a sample")
+	}
+	data := testcheck.Must(artifact.ReadContentFile(roots.Dataset("ami-annotations", "ami_public_manual_1.6.2.zip")))(t)
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != annotations {
+		t.Fatal("AMI annotation archive differs")
+	}
+	c := corpus{t, testcheck.Must(zip.NewReader(bytes.NewReader(data), int64(len(data))))(t)}
+	var roster struct {
+		Meetings []struct {
+			ID         string `xml:"observation,attr"`
+			Visibility string `xml:"visibility,attr"`
+			Speakers   []struct {
+				Agent string `xml:"nxt_agent,attr"`
+			} `xml:"speaker"`
+		} `xml:"meeting"`
+	}
+	c.read("corpusResources/meetings.xml", &roster)
+	var ontology topic
+	c.read("ontologies/default-topics.xml", &ontology)
+	labels := map[string]string{}
+	ontology.names(labels)
+	suite := evaluation.GeneratedAnswerSuite{Kind: evaluation.GeneratedAnswerKind, Schema: "overgo/ami-entities/v1",
+		Source: "ami/" + annotations, Transforms: []string{evaluation.TransformTrimSpace, "lowercase"}}
+	counts := Counts{Meetings: len(roster.Meetings)}
+	for _, meeting := range roster.Meetings {
+		id := meeting.ID
+		paths := testcheck.Must(fs.Glob(c.Reader, "participantSummaries/"+id+".*.summ.xml"))(t)
+		topics, summary := "topics/"+id+".topic.xml", "abstractive/"+id+".abssumm.xml"
+		if len(paths) == 0 || !c.contains(topics) || !c.contains(summary) {
+			continue
+		}
+		counts.Overlap++
+		var abstractive struct {
+			Sentences []string `xml:"abstract>sentence"`
+		}
+		c.read(summary, &abstractive)
+		var tree topic
+		c.read(topics, &tree)
+		names := tree.labels(labels)
+		var abstracts []string
+		for _, path := range paths {
+			var abstract struct {
+				Sentences []string `xml:"participant_abstract>sent"`
+				Alternate []string `xml:"abstract>sentence"`
+			}
+			c.read(path, &abstract)
+			if text := strings.Join(strings.Fields(strings.Join(append(abstract.Sentences, abstract.Alternate...), " ")), " "); text != "" {
+				abstracts = append(abstracts, text)
+			}
+		}
+		if len(abstracts) == 0 || len(names) == 0 || strings.TrimSpace(strings.Join(abstractive.Sentences, "")) == "" {
+			continue
+		}
+		counts.Usable++
+		digest, selected := headset[id]
+		if !selected {
+			continue
+		}
+		if meeting.Visibility != "unseen" {
+			t.Fatalf("AMI %s outside evaluation partition", id)
+		}
+		audio := testcheck.Must(os.ReadFile(roots.Dataset(audioDirectory, id+".Mix-Headset.wav")))(t)
+		if fmt.Sprintf("%x", sha256.Sum256(audio)) != digest {
+			t.Fatalf("AMI headset mix differs for %s", id)
+		}
+		counts.Selected++
+		parts := recordings(t, id, audio, window, names, abstracts, visit)
+		suite.Research = append(suite.Research, parts...)
+		for _, speaker := range meeting.Speakers {
+			suite.Cases = append(suite.Cases, c.questions(id, speaker.Agent, parts, maxTokens, &counts)...)
+		}
+	}
+	if counts.Selected != len(headset) {
+		t.Fatalf("not all pinned meetings eligible: %+v", counts)
+	}
+	selected := testcheck.Must(suite.Research.Questions(suite.Cases))(t)
+	suite.Cases = selected.Cases
+	counts.Questions, counts.Indexed, counts.Prompted = len(suite.Cases), selected.Indexed, selected.Prompted
+	return suite, counts
+}
+
+type topic struct {
+	ID       string  `xml:"id,attr"`
+	Name     string  `xml:"name,attr"`
+	Other    string  `xml:"other_description,attr"`
+	Pointer  link    `xml:"pointer"`
+	Names    []topic `xml:"topicname"`
+	Children []topic `xml:"topic"`
+}
+type link struct {
+	Href string `xml:"href,attr"`
+}
+
+func (t topic) names(labels map[string]string) {
+	labels["default-topics.xml#id("+t.ID+")"] = t.Name
+	for _, child := range t.Names {
+		child.names(labels)
+	}
+}
+
+func (t topic) labels(names map[string]string) []string {
+	var out []string
+	for _, child := range t.Children {
+		label := strings.TrimSpace(child.Other)
+		if label == "" {
+			label = names[child.Pointer.Href]
+		}
+		if label != "" && label != "other" {
+			out = append(out, label)
+		}
+		out = append(out, child.labels(names)...)
+	}
+	return out
+}
+
+// A named entity and its enclosing transcriber segment point into the
+// same participant's word stream. Resolve the actual NITE IDs, including
+// punctuation, disfluency markers and sounds in the coordinate system.
+type span struct {
+	ID    string `xml:"id,attr"`
+	Start string `xml:"transcriber_start,attr"`
+	End   string `xml:"transcriber_end,attr"`
+	Child link   `xml:"child"`
+}
+
+func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, maxTokens int, counts *Counts) []evaluation.GeneratedAnswerCase {
+	stem := id + "." + agent
+	var stream struct {
+		Words []struct {
+			XMLName     xml.Name
+			ID          string `xml:"id,attr"`
+			Text        string `xml:",chardata"`
+			Punctuation bool   `xml:"punc,attr"`
+			Truncated   bool   `xml:"trunc,attr"`
+		} `xml:",any"`
+	}
+	var segments struct {
+		Spans []span `xml:"segment"`
+	}
+	var entities struct {
+		Spans []span `xml:"named-entity"`
+	}
+	c.read("words/"+stem+".words.xml", &stream)
+	c.read("segments/"+stem+".segments.xml", &segments)
+	c.read("namedEntities/"+stem+".ne.xml", &entities)
+	positions := map[string]int{}
+	for i, w := range stream.Words {
+		positions[w.ID] = i
+	}
+	bounds := func(s span) (int, int) {
+		ref, local := strings.CutPrefix(s.Child.Href, stem+".words.xml#id(")
+		ref, closed := strings.CutSuffix(ref, ")")
+		first, last, pair := strings.Cut(ref, ")..id(")
+		if !pair {
+			last = first
+		}
+		lo, found := positions[first]
+		hi, ok := positions[last]
+		if !local || !closed || !found || !ok || hi < lo {
+			c.Fatalf("unresolved AMI reference %s", s.Child.Href)
+		}
+		return lo, hi + 1
+	}
+	owner := make([]int, len(stream.Words))
+	for i, seg := range segments.Spans {
+		lo, hi := bounds(seg)
+		for j := lo; j < hi; j++ {
+			owner[j] = i + 1
+		}
+	}
+	var out []evaluation.GeneratedAnswerCase
+	counts.Entities += len(entities.Spans)
+	sample := func(seconds string) uint64 {
+		d := testcheck.Must(time.ParseDuration(seconds + "s"))(c.TB)
+		const tick = time.Second / sampleRate
+		if d < 0 || d%tick != 0 {
+			c.Fatalf("invalid AMI segment time %q", seconds)
+		}
+		return uint64(d / tick)
+	}
+	for _, entity := range entities.Spans {
+		lo, hi := bounds(entity)
+		if owner[lo] == 0 || owner[lo] != owner[hi-1] {
+			counts.Unusable++
+			continue
+		}
+		seg := segments.Spans[owner[lo]-1]
+		a, b := bounds(seg)
+		var answer, cue []string
+		for i := a; i < b; i++ {
+			w := stream.Words[i]
+			if i == lo {
+				cue = append(cue, "___")
+			}
+			if w.XMLName.Local != "w" || w.Punctuation {
+				continue
+			}
+			if i >= lo && i < hi {
+				if w.Truncated || strings.Contains(w.Text, "_") {
+					answer = nil
+					break
+				}
+				answer = append(answer, w.Text)
+			} else {
+				cue = append(cue, w.Text)
+			}
+		}
+		if len(cue) == 1 || len(answer) == 0 || seg.Start == "" || seg.End == "" {
+			counts.Unusable++
+			continue
+		}
+		start, end := sample(seg.Start), sample(seg.End)
+		window := parts[0].Samples
+		if end <= start || start/window >= uint64(len(parts)) {
+			c.Fatalf("invalid annotated span %s", seg.ID)
+		}
+		part := parts[start/window]
+		base := start - start%window
+		if end > base+part.Samples {
+			counts.CrossPart++
+			continue
+		}
+		prompt := fmt.Sprintf("Listen to %s from sample %d to %d (exclusive). What words fill the blank in %q? Reply with only the missing words, spelling out numbers.", part.Name, start-base, end-base, strings.Join(cue, " "))
+		out = append(out, evaluation.GeneratedAnswerCase{Name: entity.ID, Group: id, Prompt: prompt, Answers: []string{strings.Join(answer, " ")}, MaxTokens: maxTokens})
+	}
+	return out
+}
+
+// All six pinned WAVs put mono PCM16 directly after a 44-byte header.
+// IS1009 adds metadata with a stray byte after the final padded bext chunk.
+// Take exactly the declared data, preserving every PCM byte and the originals.
+const wavHeader = 44
+
+func recordings(t testing.TB, id string, audio []byte, window uint64, topics, abstracts []string, visit func(dataset.SearchDocument, []byte)) []dataset.SearchDocument {
+	le := binary.LittleEndian
+	pcm := audio[wavHeader : wavHeader+le.Uint32(audio[40:])]
+	var docs []dataset.SearchDocument
+	for start := uint64(0); start < uint64(len(pcm)/2); start += window {
+		samples := min(window, uint64(len(pcm)/2)-start)
+		wave := make([]byte, wavHeader+2*samples)
+		copy(wave, audio[:wavHeader])
+		copy(wave[wavHeader:], pcm[2*start:2*(start+samples)])
+		le.PutUint32(wave[4:], uint32(len(wave)-8))
+		le.PutUint32(wave[40:], uint32(2*samples))
+		name := fmt.Sprintf("%s/%d", id, len(docs)+1)
+		doc := dataset.SearchDocument{Name: name, Title: name, Samples: samples, Media: testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, wave))(t)}
+		// The participant summaries describe the whole meeting. Do not claim
+		// inferred timestamps for the passages or index the entity transcripts.
+		for _, abstract := range abstracts {
+			doc.Passages = append(doc.Passages, dataset.Passage{Label: "abstract", Text: abstract, End: samples})
+		}
+		doc.Passages = append(doc.Passages, dataset.Passage{Label: "topics", Text: strings.Join(topics, "; "), End: samples})
+		visit(doc, wave)
+		docs = append(docs, doc)
+	}
+	return docs
+}

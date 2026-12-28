@@ -96,7 +96,7 @@ func (r heldRunner) bindRequestState(ctx context.Context, options modelapi.Gener
 	}, nil
 }
 
-func (r *Runner) requestStateID() string {
+func (r heldRunner) requestStateID() string {
 	key := r.currentAdapterSignature()
 	if key == ([32]byte{}) {
 		return ""

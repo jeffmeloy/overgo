@@ -2826,8 +2826,8 @@ func execute(
 		}
 		// A cache's writes (store, concatenation, append) output the cache, which may hold BF16.
 		cacheWrite := node.Op == tensor.OpCacheAppend || node.Op == tensor.OpCacheStore || node.Op == tensor.OpConcat
-		halfProjection := node.Type == dtype.F16 && node.Op == tensor.OpMulMat
-		if node.Type != dtype.F32 && !halfProjection && (!cacheWrite || node.Type != dtype.BF16) {
+		halfOutput := node.Type == dtype.F16 && (node.Op == tensor.OpMulMat || node.Op == tensor.OpCacheStore)
+		if node.Type != dtype.F32 && !halfOutput && (!cacheWrite || node.Type != dtype.BF16) {
 			return nil, fmt.Errorf("CUDA executor does not support %s for tensor %d", node.Type, node.ID)
 		}
 		if frame.skipped || frame.stagedOnly {

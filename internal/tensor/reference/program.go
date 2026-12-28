@@ -59,7 +59,7 @@ func CompileProgram(program tensor.Program) (*Program, error) {
 		outputs: program.Outputs(),
 	}
 	for index, node := range order {
-		if node.Type != dtype.F32 && !holdsCells(node) {
+		if node.Type != dtype.F32 && !holdsCells(node) && node.Op != tensor.OpCacheStore {
 			return nil, fmt.Errorf("reference executor does not support %s for tensor %d", node.Type, node.ID)
 		}
 		indexes[node] = index

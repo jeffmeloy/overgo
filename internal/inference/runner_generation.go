@@ -68,6 +68,10 @@ func (r *Runner) generate(
 	if r == nil || r.vocab == nil {
 		return nil, "", errRunnerNil
 	}
+	if r.spec.Loop == nil && (options.LoopCount != 0 || options.LoopCache != "") {
+		_, _, err := r.LoopProfile().Resolve(options.LoopCount, options.LoopCache)
+		return nil, "", err
+	}
 	if options.ReasoningBudget != 0 {
 		if err := r.prepareReasoning(&options); err != nil {
 			return nil, "", err
@@ -103,6 +107,12 @@ func (r *Runner) generate(
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
+	if r.spec.Loop != nil {
+		held, err = held.withLoops(options.LoopCount, options.LoopCache)
+		if err != nil {
+			return nil, "", err
+		}
+	}
 	ids, text, err := held.generateHeld(ctx, prompt, options, collected, selection)
 	if err == nil && routes != nil {
 		*routes = *collected
@@ -167,6 +177,9 @@ func (r heldRunner) generateHeld(
 	var projectionSignature projectionKey
 	projectedOnDevice := options.ProjectedInputs != nil && r.deviceProjectable(*options.ProjectedInputs, len(ids))
 	useDeviceCache := (options.ProjectedInputs == nil || projectedOnDevice) && aloraID < 0 && r.persistentDeviceCache()
+	if r.loops != nil && !useDeviceCache {
+		return nil, "", errLoopDevice
+	}
 	// deviceGreedy (deviceGreedyOn) keeps the prompt cache: it starts from a cached prefix and keeps its last state.
 	awaitsTrigger := options.Sampler.GreedyUntilTrigger()
 	deviceGreedy := useDeviceCache && r.deviceGreedyOn(options)

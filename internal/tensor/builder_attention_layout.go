@@ -100,7 +100,7 @@ func (b *Builder) GroupSlice(
 		return nil
 	}
 	storage := input.Type
-	if input.Op == OpMulMat && storage == dtype.F16 {
+	if (input.Op == OpMulMat || input.Op == OpCacheStore) && storage == dtype.F16 {
 		storage = dtype.F32
 	}
 	return b.add(

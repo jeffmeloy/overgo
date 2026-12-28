@@ -75,7 +75,7 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1566
+lines: 1572
 functions: 11
 packages: 4
 constants: 77
@@ -91,7 +91,7 @@ row: an override validator per attribute type with access to the compiled node's
 table: yes
 
 switch: internal/cuda/executor/launch_attention_layout.go#launchAttentionLayout
-lines: 103
+lines: 106
 constants: 6
 clauses: 7
 dispatch-lines: 10
@@ -172,7 +172,7 @@ row: a column of internal/tensor/operation.go#operationDescriptors naming each o
 table: yes
 
 switch: internal/tensor/reference/executor.go#executeNode
-lines: 244
+lines: 247
 constants: 74
 clauses: 74
 dispatch-lines: 77

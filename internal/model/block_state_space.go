@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 )
 
 func buildSelectiveScanMixCached(
@@ -421,6 +422,15 @@ func buildCausalProjectionMixCached(
 	}
 	heads := uint64(spec.LayerHeadCount(layerIndex))
 	kvHeads := uint64(spec.LayerKVHeadCount(layerIndex))
+	if spec.Loop != nil {
+		// The reference writes both projections to F16 before reading
+		// even the current rows. Widen again for ordinary F32 appends.
+		round := func(x *tensor.Tensor, width uint64) *tensor.Tensor {
+			return builder.GroupSlice(builder.StoreCache(x, dtype.F16), 0, width, 1, width)
+		}
+		key = round(key, kvHeads*uint64(spec.KeyLength))
+		value = round(value, kvHeads*uint64(spec.ValueLength))
+	}
 	query = builder.Reshape(query, uint64(spec.KeyLength), heads, tokens)
 	key = builder.Reshape(key, uint64(spec.KeyLength), kvHeads, tokens)
 	value = builder.Reshape(value, uint64(spec.ValueLength), kvHeads, tokens)

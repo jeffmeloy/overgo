@@ -330,7 +330,7 @@ func (c *deviceKVCache) Release() error {
 	return nil
 }
 
-func (r *Runner) shiftDeviceCacheForAppendPolicy(
+func (r heldRunner) shiftDeviceCacheForAppendPolicy(
 	cache *deviceKVCache,
 	incoming int,
 	requestedDiscard int,
@@ -353,7 +353,7 @@ func (r *Runner) shiftDeviceCacheForAppendPolicy(
 	discard := uint64(discardCount)
 	remaining := uint64(cache.Tokens) - discard
 	for layerIndex := range cache.Keys {
-		recurrent := r.layerProgram(layerIndex).Layer().CacheMode == model.CacheStateFixed
+		recurrent := r.cacheLayer(layerIndex).CacheMode == model.CacheStateFixed
 		if recurrent {
 			// Recurrent primary state: position-independent.
 		} else {
@@ -447,8 +447,8 @@ func (r heldRunner) copyDeviceCacheRows(
 		}
 		return rows(value, stored)
 	}
-	if len(cache.Keys) != r.program.Model.LayerCount() ||
-		len(cache.Values) != r.program.Model.LayerCount() {
+	if len(cache.Keys) != r.executionPlan().LayerCount() ||
+		len(cache.Values) != r.executionPlan().LayerCount() {
 		return nil, errors.New("inference: device cache layer count differs")
 	}
 	copies := make([]executor.DeviceCopy, 0, len(cache.Keys)*2)
@@ -460,7 +460,10 @@ func (r heldRunner) copyDeviceCacheRows(
 	stateTargets := make([]stateCopyTarget, 0)
 	stateCopies := make([]executor.DeviceCopy, 0)
 	for layerIndex := range cache.Keys {
-		mode := r.layerProgram(layerIndex).Layer().CacheMode
+		layer := r.cacheLayer(layerIndex)
+		if layer.SharedKV {
+			continue
+		}
 		for _, item := range []struct {
 			label string
 			value executor.DeviceValue
@@ -468,7 +471,7 @@ func (r heldRunner) copyDeviceCacheRows(
 			{"key", cache.Keys[layerIndex]},
 			{"value", cache.Values[layerIndex]},
 		} {
-			copySpec, copyErr := edit(item.value, r.cacheType, mode)
+			copySpec, copyErr := edit(item.value, r.cacheType, layer.CacheMode)
 			if copyErr != nil {
 				return nil, fmt.Errorf(
 					"inference: layer %d device cache %s: %w",
@@ -509,11 +512,15 @@ func (r heldRunner) copyDeviceCacheRows(
 		Tokens:   remaining,
 		Position: cache.Position,
 	}
+	stateOffset := 0
 	for index := range next.Keys {
-		next.Keys[index] = values[tensor.PairedExtent*index]
-		next.Values[index] = values[tensor.PairedExtent*index+tensor.SingletonExtent]
+		if layer := r.cacheLayer(index); layer.SharedKV {
+			next.Keys[index], next.Values[index] = next.Keys[layer.KVSource], next.Values[layer.KVSource]
+			continue
+		}
+		next.Keys[index], next.Values[index] = values[stateOffset], values[stateOffset+1]
+		stateOffset += 2
 	}
-	stateOffset := 2 * len(next.Keys)
 	for index, target := range stateTargets {
 		if next.States[target.layer] == nil {
 			next.States[target.layer] = make(deviceLayerStates)
@@ -1177,7 +1184,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	if capacity != 0 {
 		cacheWrite = tensor.CacheWriteAppend
 	}
-	outputs := make([]*tensor.Tensor, 0, len(appends)*(1+2*r.program.Model.LayerCount()))
+	outputs := make([]*tensor.Tensor, 0, len(appends)*(1+2*r.executionPlan().LayerCount()))
 	for index, appendInput := range appends {
 		if capacity != 0 {
 			branchPlan := appendPlan.CacheAppendPlan
@@ -1374,7 +1381,7 @@ func (r heldRunner) assembleDeviceBatchCaches(
 				continue
 			}
 			// SharedKV layers alias the source layer's cache, as on the host path
-			if layerPlan := r.layerProgram(layer).Layer(); layerPlan.SharedKV {
+			if layerPlan := r.cacheLayer(layer); layerPlan.SharedKV {
 				cache.Keys[layer] = cache.Keys[layerPlan.KVSource]
 				cache.Values[layer] = cache.Values[layerPlan.KVSource]
 				continue
@@ -1437,7 +1444,7 @@ func (r heldRunner) assembleDeviceBatchCaches(
 	return next, nil
 }
 
-func (r *Runner) compileDeviceCacheTargetPlans(
+func (r heldRunner) compileDeviceCacheTargetPlans(
 	compiled *executor.CompiledGraph,
 	graphs []deviceBatchGraph,
 	appends []deviceBatchAppend,
@@ -1479,10 +1486,10 @@ func (r *Runner) compileDeviceCacheTargetPlans(
 		}
 		for layer := range graph.keys {
 			// A layer over cells keeps its tokens in them, no cache value of its own.
-			if r.layerProgram(layer).Layer().SharedKV || r.holdsCells(layer) {
+			if r.cacheLayer(layer).SharedKV || r.holdsCells(layer) {
 				continue
 			}
-			_, schema, err := r.deviceCacheSchema(layer, graph.pastTokens+graph.tokenCount)
+			schema, err := r.scheduledSchema(layer, graph.pastTokens+graph.tokenCount)
 			if err != nil {
 				return nil, err
 			}
@@ -1732,7 +1739,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if past != nil {
 		pastTokens = past.Tokens
 		nextPosition = past.Position
-		if len(past.Keys) != r.program.Model.LayerCount() || len(past.Values) != r.program.Model.LayerCount() {
+		if len(past.Keys) != r.executionPlan().LayerCount() || len(past.Values) != r.executionPlan().LayerCount() {
 			return fail(errors.New("device cache layer count differs"))
 		}
 	}
@@ -1876,7 +1883,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		attentionBlocks = builder.Input(prefix+"attention_block_ids", dtype.F32, shape)
 		hostFeeds[attentionBlocks] = reference.Value{Shape: shape, Data: ids}
 	}
-	layers := r.program.Model.LayerCount()
+	layers := r.executionPlan().LayerCount()
 	keys := make([]*tensor.Tensor, layers)
 	values := make([]*tensor.Tensor, layers)
 	var streams *tensor.Tensor
@@ -1951,8 +1958,12 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		layers = encoder.limit
 	}
 	for layerIndex := range layers {
-		program := r.layerProgram(layerIndex)
+		program, planErr := r.executionPlan().LayerProgram(uint32(layerIndex))
+		if planErr != nil {
+			return fail(planErr)
+		}
 		plan := program.Layer()
+		storage := r.cacheVisit(layerIndex, plan)
 		var graphWeights model.LayerGraphWeights
 		var layerErr error
 		if loop != nil {
@@ -1998,6 +2009,8 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 			if attentionBlocks != nil && plan.AttentionGraph.Window != tensor.FirstOffset {
 				cellBinding.Reach = cellReach(pastTokens, len(tokenIDs), projected.BidirectionalAttentionBlocks)
 			}
+		case storage.SharedKV && !plan.SharedKV:
+			cacheInputs = cacheBindings[storage.KVSource]
 		case plan.SharedKV:
 			cacheInputs.key, cacheInputs.value = keys[plan.KVSource], values[plan.KVSource]
 		default:
@@ -2087,6 +2100,10 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		// A prompt without a past writes its F32 keys and values to a BF16 cache as BF16; an append writes them so itself.
 		if r.cacheType == dtype.BF16 && result.Key != nil && result.Key.Type == dtype.F32 {
 			keys[layerIndex], values[layerIndex] = builder.StoreCache(result.Key, r.cacheType), builder.StoreCache(result.Value, r.cacheType)
+		}
+		if storage.SharedKV && !plan.SharedKV {
+			keys[storage.KVSource], values[storage.KVSource] = keys[layerIndex], values[layerIndex]
+			keys[layerIndex], values[layerIndex] = nil, nil
 		}
 		states[layerIndex] = result.States
 		layerCheckpoints[layerIndex] = result.Checkpoints
@@ -2183,7 +2200,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	}, nil
 }
 
-func (r *Runner) deviceBatchLayerCacheInputs(
+func (r heldRunner) deviceBatchLayerCacheInputs(
 	builder *tensor.Builder,
 	prefix string,
 	layerIndex int,
@@ -2209,7 +2226,7 @@ func (r *Runner) deviceBatchLayerCacheInputs(
 		hostFeeds[input] = reference.ZeroValue(shape)
 		return input
 	}
-	_, schema, err := r.deviceCacheSchema(layerIndex, 0)
+	schema, err := r.scheduledSchema(layerIndex, 0)
 	if err != nil {
 		return layerGraphCacheInputs{}, err
 	}
@@ -2303,12 +2320,12 @@ func (r heldRunner) downloadDeviceCache(ctx context.Context, cache *deviceKVCach
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
-	if cache == nil || len(cache.Keys) != r.program.Model.LayerCount() || len(cache.Values) != len(cache.Keys) {
+	if cache == nil || len(cache.Keys) != r.executionPlan().LayerCount() || len(cache.Values) != len(cache.Keys) {
 		return nil, errors.New("inference: device cache layer count differs")
 	}
 	reads := make([]executor.DeviceValue, 0, tensor.PairedExtent*len(cache.Keys))
 	for layer := range cache.Keys {
-		if !r.layerProgram(layer).Layer().SharedKV {
+		if !r.cacheLayer(layer).SharedKV {
 			reads = append(reads, cache.Keys[layer], cache.Values[layer])
 		}
 	}
@@ -2340,7 +2357,7 @@ func (r heldRunner) downloadDeviceCache(ctx context.Context, cache *deviceKVCach
 	host := &KVCache{controlSignature: r.control.Signature(), Layers: make([]LayerCache, len(cache.Keys)), Tokens: cache.Tokens, Position: cache.Position}
 	read := 0
 	for layer := range host.Layers {
-		if plan := r.layerProgram(layer).Layer(); plan.SharedKV {
+		if plan := r.cacheLayer(layer); plan.SharedKV {
 			host.Layers[layer].Key, host.Layers[layer].Value = host.Layers[plan.KVSource].Key, host.Layers[plan.KVSource].Value
 			continue
 		}
@@ -2367,7 +2384,7 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 	if r.cellsRunner() {
 		return nil, errQSAHostCache
 	}
-	if host == nil || len(host.Layers) != r.program.Model.LayerCount() || host.controlSignature != r.control.Signature() {
+	if host == nil || len(host.Layers) != r.executionPlan().LayerCount() || host.controlSignature != r.control.Signature() {
 		return nil, errors.New("inference: host cache layer count or residual control differs from the device")
 	}
 	capacity := uint64(cachePageCapacity(host.Tokens, r.spec.ContextLength, r.program.Decode.Session))
@@ -2402,10 +2419,10 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 		return nil
 	}
 	for layer, layerCache := range host.Layers {
-		if r.layerProgram(layer).Layer().SharedKV {
+		if r.cacheLayer(layer).SharedKV {
 			continue
 		}
-		_, schema, err := r.cacheSchema(layer, host.Tokens)
+		schema, err := r.scheduledSchema(layer, host.Tokens)
 		if err != nil {
 			return nil, err
 		}
@@ -2490,7 +2507,7 @@ func (r heldRunner) uploadDeviceCache(ctx context.Context, host *KVCache) (*devi
 		return nil, errors.Join(err, cache.Release())
 	}
 	for layer := range cache.Keys {
-		if plan := r.layerProgram(layer).Layer(); plan.SharedKV {
+		if plan := r.cacheLayer(layer); plan.SharedKV {
 			cache.Keys[layer], cache.Values[layer] = cache.Keys[plan.KVSource], cache.Values[plan.KVSource]
 		}
 	}

@@ -132,7 +132,8 @@ func (g *ContinuousGenerator) Generate(
 }
 
 func (g *ContinuousGenerator) validateOptions(options modelapi.GenerateOptions) error {
-	if options.Control != nil || options.ProjectedInputs != nil || options.CachePrompt && !g.runner.continuousPromptCache() ||
+	if options.LoopCount != 0 || options.LoopCache != "" ||
+		options.Control != nil || options.ProjectedInputs != nil || options.CachePrompt && !g.runner.continuousPromptCache() ||
 		options.MinCacheReuse < 0 || !options.CachePrompt && options.MinCacheReuse != 0 ||
 		options.LoRAConfigured || len(options.LoRA) > 0 || options.SpeculativeDecode ||
 		g.runner.hasInvocationLoRA() ||

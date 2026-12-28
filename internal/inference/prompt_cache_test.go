@@ -263,7 +263,7 @@ func TestShiftDeviceCacheForAppendUsesPointerView(t *testing.T) {
 	}
 	cache := fixture.cache()
 	cache.Position = fixturePosition
-	testcheck.NoError(t, runner.shiftDeviceCacheForAppendPolicy(cache, fixtureDiscard, -1))
+	testcheck.NoError(t, heldForTest(runner).shiftDeviceCacheForAppendPolicy(cache, fixtureDiscard, -1))
 	wantTokens := fixtureTokens - fixtureDiscard
 	wantKey := fixture.value(
 		fixture.advanced(fixtureKeyPointer, fixtureWidth, fixtureDiscard), fixtureWidth, wantTokens,
@@ -291,7 +291,7 @@ func TestShiftDeviceCachePreservesRecurrentState(t *testing.T) {
 		Tokens:   2,
 		Position: 5,
 	}
-	testcheck.NoError(t, runner.shiftDeviceCacheForAppendPolicy(cache, 1, -1))
+	testcheck.NoError(t, heldForTest(runner).shiftDeviceCacheForAppendPolicy(cache, 1, -1))
 	if cache.Tokens != 1 ||
 		cache.Keys[0].Pointer != 1000 ||
 		cache.Values[0].Pointer != 2000 ||

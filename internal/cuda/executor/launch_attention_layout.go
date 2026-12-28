@@ -729,6 +729,9 @@ func launchAttentionLayout(
 	case tensor.OpCacheStore:
 		count := shapeCount32(node.Shape)
 		input := pointers.input(0)
+		if node.Type == dtype.F16 {
+			return launch1DABI(state, functions[kernelF32ToF16], count, &input, &output, &count)
+		}
 		return launch1DABI(state, functions[kernelF32ToBf16], count, &input, &output, &count)
 	case tensor.OpCacheAppend:
 		attributes := runtimeAttributes.(tensor.CacheAppendAttributes)

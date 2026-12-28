@@ -17,6 +17,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/jsonfile"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/parity"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensor/dtype"
@@ -70,7 +71,7 @@ func readLoopReference(t *testing.T, roots dataroot.Roots, pin model.Recipe, sou
 	s := pin.Spec()
 	for _, p := range x.Prompts {
 		for _, r := range p.Runs {
-			if r.Cache != pin.Loop.KVCacheMode {
+			if r.Cache == "last_loop" && r.Loops == 1 {
 				continue
 			}
 			calibrate := func(sha string, n int) {
@@ -153,14 +154,14 @@ func (x loopReference) compare(t *testing.T, name, digest string, got []float32,
 	return want
 }
 
-func (x loopReference) checkPrompt(t *testing.T, r *Runner, p parity.LoopPrompt, index int, bounds []parity.Bound, measured []tokenizer.TokenID) {
+func (x loopReference) checkPrompt(t *testing.T, h heldRunner, p parity.LoopPrompt, index int, bounds []parity.Bound, measured []tokenizer.TokenID, reading *loopReading) {
+	r := h.Runner
 	ctx := t.Context()
 	run := p.Runs[index]
 	ids := testcheck.Must(r.TokenizeText(p.Prompt, true, p.Name == "second_turn"))(t)
 	if !slices.EqualFunc(ids, p.IDs, func(id tokenizer.TokenID, n uint32) bool { return uint32(id) == n }) {
 		t.Fatalf("prompt tokens %v, reference %v", ids, p.IDs)
 	}
-	h := heldForTest(r)
 	var base *deviceKVCache
 	defer func() {
 		if base != nil {
@@ -189,16 +190,21 @@ func (x loopReference) checkPrompt(t *testing.T, r *Runner, p parity.LoopPrompt,
 			taps[i] = append(taps[i], row...)
 		}
 	}
-	for pass, sha := range run.Conditioning {
-		x.compare(t, fmt.Sprintf("condition/%d", pass+1), sha, taps[3+pass], bounds[pass])
+	if reading != nil {
+		reading.memory(t, h, base)
 	}
-	for i, sha := range []string{run.Input, run.Output, run.Block} {
-		x.compare(t, []string{"gdp_input", "gdp_output", "input_block"}[i], sha, taps[i], x.bounds[sha])
-	}
-	for pass, sha := range run.State {
-		x.compare(t, fmt.Sprintf("state/%d", pass+1), sha, taps[3+run.Loops+pass], x.bounds[sha])
-	}
+	if bounds != nil {
+		for pass, sha := range run.Conditioning {
+			x.compare(t, fmt.Sprintf("condition/%d", pass+1), sha, taps[3+pass], bounds[pass])
+		}
+		for i, sha := range []string{run.Input, run.Output, run.Block} {
+			x.compare(t, []string{"gdp_input", "gdp_output", "input_block"}[i], sha, taps[i], x.bounds[sha])
+		}
+		for pass, sha := range run.State {
+			x.compare(t, fmt.Sprintf("state/%d", pass+1), sha, taps[3+run.Loops+pass], x.bounds[sha])
+		}
 
+	}
 	// All counts' greedy histories, sharing the prompt and each distinct
 	// teacher-forced prefix. A chosen final token has no following logit row.
 	width := r.VocabularyLen()
@@ -215,7 +221,7 @@ func (x loopReference) checkPrompt(t *testing.T, r *Runner, p parity.LoopPrompt,
 	children := make(map[prefix]int)
 	for j, f := range run.Forced {
 		path := p.Runs[j]
-		if path.Loops != f.Path || path.Cache != run.Cache {
+		if path.Loops != f.Path || path.Cache != "per_loop" {
 			t.Fatal("replay path differs from captured continuation")
 		}
 		got := make([]float32, 0, width*x.Tokens)
@@ -231,6 +237,12 @@ func (x loopReference) checkPrompt(t *testing.T, r *Runner, p parity.LoopPrompt,
 				at = children[k]
 			}
 			got = append(got, caches[at].Logits...)
+		}
+		if reading != nil {
+			reading.observe(t, p.Name, j, path, width, got)
+		}
+		if bounds == nil {
+			continue
 		}
 		bound := x.bounds[f.SHA]
 		want := x.compare(t, fmt.Sprintf("logits/path-%d", f.Path), f.SHA, got, bound)
@@ -253,7 +265,7 @@ func (x loopReference) checkPrompt(t *testing.T, r *Runner, p parity.LoopPrompt,
 				if pick != id {
 					t.Errorf("path %d row %d chose %d, want %d with lead %g", f.Path, i, pick, id, lead)
 				}
-				if measured != nil && j == index && int(measured[i]) != id {
+				if measured != nil && path.Loops == run.Loops && int(measured[i]) != id {
 					t.Errorf("served greedy step %d chose %d, want %d with lead %g", i, measured[i], id, lead)
 				}
 			}
@@ -301,6 +313,9 @@ func TestDoryMatchesItsReference(t *testing.T) {
 	pin := testcheck.Must(model.OpenPinnedRecipe("dory2", roots.ResolveModelPath("NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF")))(t)
 	q := testcheck.Must(pin.VerifyQuantization(ctx, roots.Models))(t)
 	x := readLoopReference(t, roots, pin, q.SourceSHA256)
+	t.Run("loops", func(t *testing.T) {
+		x.requests(t, pin.Paths()[0], q.Path)
+	})
 	set := testcheck.Must(dataset.LossyPassages())(t)
 	t.Logf("BF16 %s Q8_0 %s passages %s split %s", x.Model, q.SHA256, set.Source, set.Split)
 	baseline := make(map[uint32][]passageRows)
@@ -349,7 +364,7 @@ func TestDoryMatchesItsReference(t *testing.T) {
 							if prompt.Name == p.Name {
 								measured = pass.Selected
 							}
-							t.Run(prompt.Name, func(t *testing.T) { x.checkPrompt(t, r, prompt, j, bounds, measured) })
+							t.Run(prompt.Name, func(t *testing.T) { x.checkPrompt(t, h, prompt, j, bounds, measured, nil) })
 						}
 						baseline[count] = make([]passageRows, len(set.Passages))
 					}
@@ -357,6 +372,122 @@ func TestDoryMatchesItsReference(t *testing.T) {
 						t.Fatal("missing BF16 baseline")
 					}
 					describePassages(t, r, set, baseline[count], arm == 0)
+				})
+			}
+		})
+	}
+}
+
+type loopReading struct {
+	rows      map[string][]float32
+	quantized bool
+	delta     LossyDelta
+	elements  map[uint32]uint64
+}
+
+func (m *loopReading) observe(t *testing.T, name string, j int, path parity.LoopRun, width int, got []float32) {
+	key := fmt.Sprintf("%s/%d", name, j)
+	if !m.quantized {
+		m.rows[key] = got
+		return
+	}
+	ids := make([]tokenizer.TokenID, len(path.Greedy))
+	for i, id := range path.Greedy {
+		ids[i] = tokenizer.TokenID(id)
+	}
+	testcheck.NoError(t, m.delta.Observe(testcheck.Must(artifact.JSONID(artifact.KindDatasetShard, path.Greedy))(t), ids, width, m.rows[key], got))
+	delete(m.rows, key)
+}
+
+func (m *loopReading) memory(t *testing.T, h heldRunner, c *deviceKVCache) {
+	t.Helper()
+	var elements uint64
+	for i, k := range c.storage.keys {
+		p := h.cacheLayer(i)
+		if h.spec.Loop.Pattern[p.Layer] != '*' {
+			continue
+		}
+		if p.SharedKV {
+			if k.Pointer != 0 || c.storage.values[i].Pointer != 0 || c.Keys[i] != c.Keys[p.KVSource] || c.Values[i] != c.Values[p.KVSource] {
+				t.Fatal("repeated attention owns a second allocation or lost the final cache")
+			}
+			continue
+		}
+		if k.Pointer == 0 || c.storage.values[i].Pointer == 0 {
+			t.Fatal("missing attention cache")
+		}
+		elements += testcheck.Must(k.Shape.Elements())(t) + testcheck.Must(c.storage.values[i].Shape.Elements())(t)
+	}
+	if elements == 0 || h.loops.cache == "last_loop" && elements != m.elements[c.Tokens] {
+		t.Fatalf("attention cache has %d elements, one loop has %d", elements, m.elements[c.Tokens])
+	}
+	if h.loops.count == 1 {
+		if m.elements == nil {
+			m.elements = make(map[uint32]uint64)
+		}
+		m.elements[c.Tokens] = elements
+	}
+	t.Logf("attention KV capacity %d elements", elements)
+}
+
+func (x loopReference) requests(t *testing.T, paths ...string) {
+	readings := make([]loopReading, len(x.Prompts[0].Runs))
+	for arm, path := range paths {
+		t.Run([]string{"BF16", "Q8_0"}[arm], func(t *testing.T) {
+			r := testcheck.Must(openNativeFixtureRunner(t, path, OpenOptions{}))(t)
+			defer func() { testcheck.NoError(t, r.Close()) }()
+			r.promptChunkTokens = x.Chunk
+			original := r.program.Model.LayerCount()
+			states := map[string]bool{}
+			for i, run := range x.Prompts[0].Runs {
+				if run.Cache == "last_loop" && run.Loops == 1 {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s-%d", run.Cache, run.Loops), func(t *testing.T) {
+					m := &readings[i]
+					m.quantized = arm != 0
+					var bounds []parity.Bound
+					if arm == 0 {
+						m.rows = make(map[string][]float32)
+						bounds = conditioningBounds(t, r, run.Loops)
+					}
+					h := testcheck.Must(heldForTest(r).withLoops(uint32(run.Loops), run.Cache))(t)
+					for _, p := range x.Prompts {
+						var measured []tokenizer.TokenID
+						if p.Name == x.Prompts[1].Name {
+							var eval modelapi.PromptEvaluation
+							opts := modelapi.GenerateOptions{LoopCount: uint32(run.Loops), LoopCache: run.Cache, MaxNewTokens: x.Tokens, CachePrompt: true,
+								PromptTokenIDs: dtype.ConvertSlice[tokenizer.TokenID](p.IDs), OnPromptEvaluated: func(e modelapi.PromptEvaluation) { eval = e }}
+							out, _, err := r.Generate(t.Context(), "", opts)
+							testcheck.NoError(t, err)
+							if len(out) != len(p.IDs)+x.Tokens || eval.Cached != 0 || states[eval.RequestState] || eval.RequestState != h.requestStateID() || r.program.Model.LayerCount() != original {
+								t.Fatalf("wrong output, request state or cache reuse: %d tokens %+v", len(out), eval)
+							}
+							states[eval.RequestState] = true
+							measured = out[len(p.IDs):]
+							// Continue the exact prefix. Omitting the file defaults must
+							// select the same cache as naming them explicitly.
+							opts.PromptTokenIDs = out
+							opts.MaxNewTokens = 1
+							if opts.LoopCount == r.spec.Loop.DefaultLoops && opts.LoopCache == r.spec.Loop.KVCacheMode {
+								opts.LoopCount, opts.LoopCache = 0, ""
+							}
+							eval = modelapi.PromptEvaluation{}
+							_, _, err = r.Generate(t.Context(), "", opts)
+							testcheck.NoError(t, err)
+							if eval.Cached != len(out)-1 || eval.RequestState != h.requestStateID() {
+								t.Fatalf("same-schedule continuation: %+v, want %d reused tokens", eval, len(out)-1)
+							}
+						}
+						if run.Cache == "last_loop" {
+							m.elements = readings[0].elements
+						}
+						x.checkPrompt(t, h, p, i, bounds, measured, m)
+					}
+					if arm != 0 {
+						d := m.delta
+						t.Logf("KL(BF16||Q8_0) %.9g nats top-1 %d/%d first greedy difference %+v", d.MeanKL, d.Agreed, d.Positions, d.FirstDifference)
+					}
 				})
 			}
 		})

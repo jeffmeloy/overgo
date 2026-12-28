@@ -156,6 +156,8 @@ type samplingParameters struct {
 
 // requestOptions are the model-specific choices accepted on generation routes.
 type requestOptions struct {
+	LoopCount *uint32 `json:"loop_count"`
+	LoopCache string  `json:"loop_cache"`
 	// LoRA: this request's adapter scales; an empty list is the base model,
 	// omitted keeps the loaded scales.
 	LoRA    json.RawMessage   `json:"lora"`

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 )
@@ -170,6 +171,9 @@ func executeNode(node *tensor.Tensor, inputs []Value) (Value, error) {
 		}
 		return Value{Shape: node.Shape, Data: output}, nil
 	case tensor.OpBF16Round, tensor.OpCacheStore:
+		if node.Type == dtype.F16 {
+			return mapValues(node.Shape, inputs[0], func(x float32) float32 { return quant.Float16ToFloat32(quant.Float32ToFloat16(x)) }), nil
+		}
 		return mapValues(node.Shape, inputs[0], dtype.RoundBF16), nil
 	case tensor.OpMOSSSituHalves:
 		return mossSituHalves(node.Shape, inputs[0]), nil

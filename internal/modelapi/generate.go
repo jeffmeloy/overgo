@@ -3,6 +3,7 @@ package modelapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -182,8 +183,39 @@ type Usage struct {
 	CompletionTokens int
 }
 
+// LoopProfile describes the loop counts and cache policy in the loaded file.
+type LoopProfile struct {
+	Default, Maximum uint32
+	Cache            string
+}
+
+// Resolve keeps the checkpoint defaults when a request omits either choice.
+func (p LoopProfile) Resolve(count uint32, cache string) (uint32, string, error) {
+	if p.Maximum == 0 {
+		if count != 0 || cache != "" {
+			return 0, "", errors.New("this model has no recurrent loop schedule")
+		}
+		return 0, "", nil
+	}
+	if count == 0 {
+		count = p.Default
+	}
+	if count < 1 || count > p.Maximum {
+		return 0, "", fmt.Errorf("loop_count must be between 1 and %d", p.Maximum)
+	}
+	if cache == "" {
+		cache = p.Cache
+	}
+	if cache != "per_loop" && cache != "last_loop" {
+		return 0, "", errors.New("loop_cache must be per_loop or last_loop")
+	}
+	return count, cache, nil
+}
+
 // GenerateOptions are a generation's budget, sampler and callbacks, and the inputs a projected prompt carries.
 type GenerateOptions struct {
+	LoopCount uint32
+	LoopCache string
 	// Control is one request's residual map, resolved before generation.
 	Control      *controlvector.Program
 	MaxNewTokens int

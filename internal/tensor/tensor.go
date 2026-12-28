@@ -828,13 +828,13 @@ func (b *Builder) WriteCache(left, right *Tensor, axis uint32, mode CacheWriteMo
 	}
 }
 
-// StoreCache holds input's F32 values at a cache's type, each value's nearest BF16.
+// StoreCache holds input's F32 values at a cache's type, rounding to nearest.
 func (b *Builder) StoreCache(input *Tensor, cacheType dtype.Type) *Tensor {
 	if b.err != nil {
 		return nil
 	}
-	if input == nil || input.Type != dtype.F32 || cacheType != dtype.BF16 {
-		b.setError(errors.New("a cache stores F32 values as BF16"))
+	if input == nil || input.Type != dtype.F32 || cacheType != dtype.BF16 && cacheType != dtype.F16 {
+		b.setError(errors.New("a cache stores F32 values as BF16 or F16"))
 		return nil
 	}
 	return b.add("", cacheType, input.Shape, OpCacheStore, []*Tensor{input}, nil)

@@ -71,7 +71,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 		builder.SetCacheAppendPlan(appendPlan.CacheAppendPlan)
 		feeds := make(map[*tensor.Tensor]reference.Value)
 		var bindings tensor.InputBindings[driver.DevicePtr]
-		input := testcheck.Must(r.deviceBatchLayerCacheInputs(builder, "", 0, past, feeds, &bindings))(t)
+		input := testcheck.Must(heldForTest(r).deviceBatchLayerCacheInputs(builder, "", 0, past, feeds, &bindings))(t)
 		add := func(name string, node *tensor.Tensor) *tensor.Tensor {
 			shape, _ := tensor.WithTrailingExtent(node.Shape, 1)
 			next := builder.Input(name, dtype.F32, shape)
@@ -94,7 +94,7 @@ func TestDeviceSparseCacheTargets(t *testing.T) {
 		execution := testcheck.Must(executor.CompileIndexed(decodeGraphOutputs(graph, deviceOutputPlan{})...))(t)
 		testcheck.NoError(t, execution.Inputs.Bind(bindings))
 		graphs := []deviceBatchGraph{graph}
-		plans := testcheck.Must(r.compileDeviceCacheTargetPlans(execution.Graph, graphs, appends))(t)
+		plans := testcheck.Must(heldForTest(r).compileDeviceCacheTargetPlans(execution.Graph, graphs, appends))(t)
 		before := past.storage.refs
 		targets, storages, err := heldForTest(r).prepareDeviceCacheTargets(t.Context(), execution.Graph, execution.Inputs, graphs, appends, plans)
 		testcheck.NoError(t, err)

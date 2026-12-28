@@ -101,6 +101,8 @@ type FamilyRequest struct {
 
 // ServingObservation defines one recipe-bound serving attempt.
 type ServingObservation struct {
+	LoopCount         uint32                   `json:"loop_count,omitzero"`
+	LoopCache         string                   `json:"loop_cache,omitzero"`
 	Version           uint16                   `json:"version"`
 	Model             artifact.ID              `json:"model"`
 	Recipe            artifact.ID              `json:"recipe"`
@@ -340,6 +342,11 @@ func canonicalizeServingObservation(value *ServingObservation) error {
 		!value.Task.Valid() || value.RealizedResidency != "" && !value.RealizedResidency.Valid() ||
 		value.StartedUnixNS <= 0 || value.MeasuredNS > math.MaxInt64 {
 		return errors.New("run record: invalid serving observation authority")
+	}
+	if value.LoopCount != 0 || value.LoopCache != "" {
+		if value.Task != recipe.TaskInference || value.LoopCount == 0 || value.LoopCache != "per_loop" && value.LoopCache != "last_loop" {
+			return errors.New("run record: invalid inference loop schedule")
+		}
 	}
 	if value.Policy.Valid() && value.Policy.Kind() != artifact.KindProfile {
 		return errors.New("run record: invalid serving policy")

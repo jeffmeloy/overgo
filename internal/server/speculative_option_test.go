@@ -140,6 +140,12 @@ func TestSpeculativeDecodingDeclaredOption(t *testing.T) {
 	}
 }
 
+type loopGenerator struct{ *draftGenerator }
+
+func (*loopGenerator) LoopProfile() modelapi.LoopProfile {
+	return modelapi.LoopProfile{Default: 3, Maximum: 4, Cache: "per_loop"}
+}
+
 // TestRequestOptionsResolveInOnePlace checks the actual runner options and
 // refusals on each route. Defaults must agree with explicit overrides.
 func TestRequestOptionsResolveInOnePlace(t *testing.T) {
@@ -160,6 +166,21 @@ func TestRequestOptionsResolveInOnePlace(t *testing.T) {
 				t.Fatalf("%s: expected refusal containing %q, got %d %s", route.path, reason, response.Code, response.Body.String())
 			}
 		}
+		t.Run("loop-count"+route.path, func(t *testing.T) {
+			g := &loopGenerator{&draftGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{})}}
+			h := newTestHandler(t, g)
+			request(t, h, `,"loop_count":0`, "positive")
+			request(t, h, `,"loop_count":5`, "between 1 and 4")
+			request(t, h, `,"loop_cache":"shared"`, "last_loop")
+			request(t, newTestHandler(t, &fakeGenerator{}), `,"loop_count":1`, "no recurrent loop")
+			for i, fields := range []string{"", `,"loop_count":2,"loop_cache":"last_loop"`, `,"loop_count":4`, `,"loop_cache":"last_loop"`, ""} {
+				request(t, h, fields, "")
+				if len(g.ran) != i+1 || g.ran[i].LoopCount != []uint32{3, 2, 4, 3, 3}[i] ||
+					g.ran[i].LoopCache != []string{"per_loop", "last_loop", "per_loop", "last_loop", "per_loop"}[i] {
+					t.Fatalf("incorrect loop schedule at %s turn %d", route.path, i)
+				}
+			}
+		})
 		t.Run("speculation"+route.path, func(t *testing.T) {
 			g := &draftGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, &fakeGenerator{}), attached: true}
 			h := newTestHandler(t, g)

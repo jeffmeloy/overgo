@@ -9,6 +9,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/testcheck"
 )
 
 func TestCompileDeviceCacheTargetPlanPinsSlotsAndCapacity(t *testing.T) {
@@ -61,11 +62,8 @@ func TestCompileDeviceCacheTargetPlanPinsSlotsAndCapacity(t *testing.T) {
 		states[name] = model.CacheState[*tensor.Tensor]{Mode: model.CacheStateToken, Value: node}
 		outputs = append(outputs, node)
 	}
-	compiled, err := executor.Compile(outputs...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	plans, err := runner.compileDeviceCacheTargetPlans(
+	compiled := testcheck.Must(executor.Compile(outputs...))(t)
+	plans := testcheck.Must(heldForTest(runner).compileDeviceCacheTargetPlans(
 		compiled,
 		[]deviceBatchGraph{{
 			keys: []*tensor.Tensor{key}, values: []*tensor.Tensor{value},
@@ -73,10 +71,7 @@ func TestCompileDeviceCacheTargetPlanPinsSlotsAndCapacity(t *testing.T) {
 			pastTokens: fixturePastTokens, tokenCount: fixtureNewTokens,
 		}},
 		[]deviceBatchAppend{{}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	got := plans[0].layers[0]
 	wantCapacity := uint64(cachePageCapacity(
 		fixturePastTokens+fixtureNewTokens, fixtureContext, recipe.SessionCapacity,
@@ -86,14 +81,8 @@ func TestCompileDeviceCacheTargetPlanPinsSlotsAndCapacity(t *testing.T) {
 		got.value.capacity.Dims[tokenAxis] != wantCapacity {
 		t.Fatalf("cache target plan = %+v", got)
 	}
-	keyElements, err := got.key.capacity.Elements()
-	if err != nil {
-		t.Fatal(err)
-	}
-	valueElements, err := got.value.capacity.Elements()
-	if err != nil {
-		t.Fatal(err)
-	}
+	keyElements := testcheck.Must(got.key.capacity.Elements())(t)
+	valueElements := testcheck.Must(got.value.capacity.Elements())(t)
 	namedElements := (uint64(fixtureKeyWidth) + tensor.MaxDimensions) * wantCapacity
 	if got.key.offset != 0 || got.value.offset != keyElements || plans[0].elements != keyElements+valueElements+namedElements {
 		t.Fatalf("cache group overlaps or includes unused storage: %+v", plans[0])
@@ -102,14 +91,8 @@ func TestCompileDeviceCacheTargetPlanPinsSlotsAndCapacity(t *testing.T) {
 
 func TestDeviceCacheStorageViewsBoundEachLayer(t *testing.T) {
 	group := executor.DeviceValue{Pointer: driver.DevicePtr(4096), Shape: tensor.MustShape(16), CapacityBytes: 64}
-	key, err := deviceCacheStorageView(group, 0, tensor.MustShape(2, 2), dtype.F32)
-	if err != nil {
-		t.Fatal(err)
-	}
-	value, err := deviceCacheStorageView(group, 4, tensor.MustShape(3, 4), dtype.F32)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testcheck.Must(deviceCacheStorageView(group, 0, tensor.MustShape(2, 2), dtype.F32))(t)
+	value := testcheck.Must(deviceCacheStorageView(group, 4, tensor.MustShape(3, 4), dtype.F32))(t)
 	if key.Pointer != group.Pointer || key.CapacityBytes != 16 || value.Pointer != group.Pointer+16 || value.CapacityBytes != 48 {
 		t.Fatalf("cache views overlap or expose adjacent storage: key=%+v value=%+v", key, value)
 	}
@@ -147,9 +130,7 @@ func TestRebuildDeviceCachePagesCreatesPointerViews(t *testing.T) {
 		KeyPointer: fixtureKeyPointer, ValuePointer: fixtureValuePointer,
 	}
 	cache := fixture.cache()
-	if err := rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32))
 	fixturePageTokens := cachePageTokens(fixtureTokens, recipe.SessionCapacity)
 	wantPages := int((fixtureTokens + fixturePageTokens - 1) / fixturePageTokens)
 	if len(cache.Pages) != wantPages {
@@ -201,9 +182,7 @@ func TestRebuildDeviceCachePagesPreservesFixedState(t *testing.T) {
 		Keys: []executor.DeviceValue{fixed}, Values: []executor.DeviceValue{fixed},
 		Tokens: 3,
 	}
-	if err := rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32))
 	for index, page := range cache.Pages {
 		if page.Keys[0] != fixed || page.Values[0] != fixed {
 			t.Fatalf("page %d fixed state changed", index)
@@ -235,15 +214,11 @@ func BenchmarkRebuildDeviceCachePages(b *testing.B) {
 			Shape:   tensor.MustShape(keyWidth, keyHeads, uint64(cache.Tokens)),
 		}
 	}
-	if err := rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32); err != nil {
-		b.Fatal(err)
-	}
+	testcheck.NoError(b, rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if err := rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32); err != nil {
-			b.Fatal(err)
-		}
+		testcheck.NoError(b, rebuildDeviceCachePages(cache, recipe.SessionCapacity, dtype.F32))
 	}
 }
 
@@ -303,9 +278,7 @@ func TestShiftDeviceHybridCacheEditsOnlyTokenAlignedState(t *testing.T) {
 			},
 		},
 	}}
-	if err := runner.shiftDeviceCacheForAppendPolicy(cache, fixtureRemovedTokens, fixtureRemovedTokens); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, heldForTest(runner).shiftDeviceCacheForAppendPolicy(cache, fixtureRemovedTokens, fixtureRemovedTokens))
 	wantTokens := fixtureContextTokens - uint32(fixtureRemovedTokens)
 	wantKeyPointer := fixture.advanced(fixtureKeyPointer, fixtureKeyWidth, uint32(fixtureRemovedTokens))
 	wantValuePointer := fixture.advanced(fixtureValuePointer, fixtureValueWidth, uint32(fixtureRemovedTokens))

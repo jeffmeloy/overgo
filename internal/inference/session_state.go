@@ -144,7 +144,7 @@ func (r *Runner) sessionModelSignature() ([32]byte, error) {
 		}
 		copy(r.modelSignature[:], hasher.Sum(nil))
 	})
-	if r.modelSignatureErr != nil || len(r.loraAdapters) == 0 && r.control == nil {
+	if r.modelSignatureErr != nil || len(r.loraAdapters) == 0 && r.control == nil && r.spec.Loop == nil {
 		return r.modelSignature, r.modelSignatureErr
 	}
 	hasher := sha256.New()

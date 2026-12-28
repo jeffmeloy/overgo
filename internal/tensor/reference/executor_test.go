@@ -147,6 +147,20 @@ func TestExecuteClamp(t *testing.T) {
 	}
 }
 
+func TestCacheStoreRoundsAndWidensHalfRows(t *testing.T) {
+	t.Parallel()
+	b := tensor.NewBuilder()
+	x := b.Input("x", dtype.F32, tensor.MustShape(2, 2))
+	y := b.GroupSlice(b.StoreCache(x, dtype.F16), 0, 2, 1, 2)
+	testcheck.NoError(t, b.Err())
+	// Half-way between representable values, including the subnormal range.
+	v := testcheck.Must(NewValue(x.Shape, []float32{1 + 0x1p-11, 1 + 3*0x1p-11, -1 - 3*0x1p-11, 0x1p-25}))(t)
+	got := testcheck.Must(Execute([]*tensor.Tensor{y}, map[*tensor.Tensor]Value{x: v}))(t)
+	if y.Type != dtype.F32 || !slices.Equal(got[y].Data, []float32{1, 1 + 0x1p-9, -1 - 0x1p-9, 0}) {
+		t.Fatalf("widened half rows = %v", got[y])
+	}
+}
+
 func TestExecuteBF16Round(t *testing.T) {
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(6))

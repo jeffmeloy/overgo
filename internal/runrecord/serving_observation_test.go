@@ -39,12 +39,13 @@ func servingObservationFixture(t *testing.T) ServingObservation {
 
 func TestServingObservationContractAndIndexedQuery(t *testing.T) {
 	fixture := servingObservationFixture(t)
+	fixture.LoopCount, fixture.LoopCache = 3, "last_loop"
 	fixture.Version = artifact.InitialDocumentVersion
 	observation := testcheck.Must(servingObservationCodec().New(fixture))(t)
 	testcheck.NoError(t, servingObservationCodec().ValidateIdentity(observation))
 	content := testcheck.Must(observation.Content())(t)
 	parsed := testcheck.Must(servingObservationCodec().Parse(content.Data))(t)
-	if parsed.ID != observation.ID || parsed.Usage != fixture.Usage || parsed.Resources != fixture.Resources ||
+	if parsed.LoopCount != 3 || parsed.LoopCache != "last_loop" || parsed.ID != observation.ID || parsed.Usage != fixture.Usage || parsed.Resources != fixture.Resources ||
 		!slices.Equal(parsed.Phases, []PhaseMetric{{Phase: PhaseDecode, DurationNS: 11}, {Phase: PhasePrefill, DurationNS: 7}}) ||
 		!slices.Equal(parsed.Hardware, fixture.Hardware) {
 		t.Fatalf("parsed observation differs: %+v", parsed)
@@ -84,6 +85,9 @@ func TestServingObservationRefusesInvalidFacts(t *testing.T) {
 		{"environment", func(value *ServingObservation) { value.Environment = value.Model }},
 		{"operation", func(value *ServingObservation) { value.Operation = value.Environment }},
 		{"task", func(value *ServingObservation) { value.Task = recipe.Task("unknown") }},
+		{"missing loop count", func(value *ServingObservation) { value.LoopCache = "per_loop" }},
+		{"missing loop cache", func(value *ServingObservation) { value.LoopCount = 2 }},
+		{"unknown loop cache", func(value *ServingObservation) { value.LoopCount, value.LoopCache = 2, "shared" }},
 		{"start", func(value *ServingObservation) { value.StartedUnixNS = 0 }},
 		{"duration", func(value *ServingObservation) { value.MeasuredNS = math.MaxUint64 }},
 		{"outcome", func(value *ServingObservation) { value.Outcome = Outcome("unknown") }},

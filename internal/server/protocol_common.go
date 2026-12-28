@@ -66,6 +66,8 @@ type protocolGenerationPlan struct {
 }
 
 type resolvedRequestOptions struct {
+	loopCount uint32
+	loopCache string
 	// lora: the request's adapter scales, when it named them.
 	lora           []modelapi.LoRAScale
 	loraConfigured bool
@@ -187,6 +189,19 @@ func (h *Handler) acquireGenerationSession(response http.ResponseWriter, request
 		writeInvalidRequest(response, err)
 		return nil, resolvedRequestOptions{}, false
 	}
+	var count uint32
+	if parameters.LoopCount != nil {
+		count = *parameters.LoopCount
+		if count == 0 {
+			writeInvalidRequest(response, errors.New("loop_count must be positive"))
+			return nil, resolvedRequestOptions{}, false
+		}
+	}
+	count, cache, err := h.host.loops.Resolve(count, parameters.LoopCache)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return nil, resolvedRequestOptions{}, false
+	}
 	lease, acquired := h.acquireRequestSession(request.Context(), response, slot)
 	if !acquired {
 		return nil, resolvedRequestOptions{}, false
@@ -198,11 +213,12 @@ func (h *Handler) acquireGenerationSession(response http.ResponseWriter, request
 		return nil, resolvedRequestOptions{}, false
 	}
 
-	return lease, resolvedRequestOptions{control: control, lora: lora, loraConfigured: loraConfigured, speculative: speculative}, true
+	return lease, resolvedRequestOptions{loopCount: count, loopCache: cache, control: control, lora: lora, loraConfigured: loraConfigured, speculative: speculative}, true
 }
 
 func (o resolvedRequestOptions) apply(options *modelapi.GenerateOptions) {
 	options.LoRA, options.LoRAConfigured = o.lora, o.loraConfigured
+	options.LoopCount, options.LoopCache = o.loopCount, o.loopCache
 	options.Control = o.control
 	options.SpeculativeDecode, options.PlainDecode = o.speculative, !o.speculative
 }

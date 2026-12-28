@@ -54,6 +54,7 @@ type servedHost struct {
 	controlVectors                                      bool
 	// draftTokens and speculatesByDefault are the draft head the model declared at load (speculativeDraftAPI), which
 	// a park does not change; read live, a parked runner would declare none.
+	loops               modelapi.LoopProfile
 	draftTokens         int
 	speculatesByDefault bool
 
@@ -180,6 +181,9 @@ func heldOnCard[T any](sessions residentReader, read func() (T, error)) func() (
 func newServedHost(model, generation modelapi.Generator, sessions residentReader) servedHost {
 	var host servedHost
 	host.controlVectors = acceptsControl(generation)
+	if declared, ok := generation.(interface{ LoopProfile() modelapi.LoopProfile }); ok {
+		host.loops = declared.LoopProfile()
+	}
 	_, host.refusesText = model.(interface{ textGenerationRefused() })
 	_, host.ranks = model.(modelapi.Ranker)
 	if capability, ok := model.(modelapi.RankCapability); ok && host.ranks {

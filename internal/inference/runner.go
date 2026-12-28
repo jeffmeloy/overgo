@@ -213,6 +213,7 @@ type Runner struct {
 // heldRunner is the runner with its lock held, the one way code reaches its card state (cardState): only the lock's
 // takers (lockOpen, lockCard) make one, so no method of the runner reads the card without the lock.
 type heldRunner struct {
+	loops *loopSchedule
 	*Runner
 	*cardState
 }

@@ -146,7 +146,7 @@ func TestDeepSeek32NamedStateGraphBinding(t *testing.T) {
 		}},
 	}
 	var deviceFeeds tensor.InputBindings[driver.DevicePtr]
-	device := testcheck.Must(runner.deviceBatchLayerCacheInputs(
+	device := testcheck.Must(heldForTest(runner).deviceBatchLayerCacheInputs(
 		builder, "fixture.", 0, deviceCache, hostFeeds, &deviceFeeds,
 	))(t)
 	deviceIndexer := device.states[model.CacheStateIndexerKey]

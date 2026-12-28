@@ -20,10 +20,7 @@
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings.",
-          "depends_on": [
-            "dory/loops"
-          ]
+          "rationale": "Run Qwen3.5-4B, DR-Tulu2-4B and Dory Q8_0 at its default loop count on the AMI tasks under one frozen protocol: the tools step's bounds, each model's recommended sampling, no drafting. First drop, in runs apart from the judged ones, each task a model answers with media tools off or with none. Judge media-on against media-off per model by the exact grouped sign test, one meeting one group. Win: a model gains at falseGain over the model count. Where no outcome reaches that level: stop, add meetings."
         },
         {
           "id": "vectors",
@@ -307,24 +304,6 @@
       ]
     },
     {
-      "id": "dory",
-      "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
-      "steps": [
-        {
-          "id": "loops",
-          "title": "Serve the Q8_0 file with loop count and cache mode as request state.",
-          "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^loop-count$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^loops$'",
-          "files": [
-            "internal/modelapi",
-            "internal/inference",
-            "internal/server",
-            "internal/runrecord"
-          ],
-          "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size."
-        }
-      ]
-    },
-    {
       "id": "wan-spatial-mask",
       "title": "Measure how well Wan preserves the protected part of a clip before starting stereo work.",
       "steps": [
@@ -498,10 +477,7 @@
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test.",
-          "depends_on": [
-            "dory/loops"
-          ]
+          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test."
         },
         {
           "id": "lptune-savings",
@@ -543,10 +519,7 @@
             "internal/inference",
             "cmd/benchmark"
           ],
-          "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture.",
-          "depends_on": [
-            "dory/loops"
-          ]
+          "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture."
         },
         {
           "id": "dflash2",

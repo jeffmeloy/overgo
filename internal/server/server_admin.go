@@ -1054,6 +1054,7 @@ func (h *Handler) generate(
 		outcome, failure := executionOutcome(err)
 		observation := runrecord.ServingObservation{
 			Model: modelID, Recipe: recipeID, Task: recipe.TaskInference,
+			LoopCount: options.LoopCount, LoopCache: options.LoopCache,
 			Outcome: outcome, Failure: failure, StartedUnixNS: started.UnixNano(), MeasuredNS: wall,
 			Usage: runrecord.ServingUsage{
 				InputTokens: promptTokens.Load(), CachedTokens: min(cachedTokens.Load(), promptTokens.Load()), OutputTokens: outputTokens.Load(),

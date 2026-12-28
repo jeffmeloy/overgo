@@ -82,15 +82,6 @@
             "internal/server"
           ],
           "rationale": "Use one Go press helper for delayed controls. Preserve timeout failures. Report the error before multiline predicate source."
-        },
-        {
-          "id": "page",
-          "title": "Show the offending line and correction in every-tab violations.",
-          "verify": "go test -count=1 ./internal/webuilane -run '^TestPageRuleNamesLineAndEdit$'",
-          "files": [
-            "internal/webuilane"
-          ],
-          "rationale": "Report actionable locations for each page failure and retain the current coverage."
         }
       ]
     },

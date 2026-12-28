@@ -14,8 +14,8 @@ func TestTheLibraryAndDataTabsBuildNoControlByHand(t *testing.T) {
 		if !held {
 			t.Fatalf("the client holds no %s", name)
 		}
-		if counted, _, _ := scriptCensus(name, source); counted.HandBuiltControls != 0 {
-			t.Errorf("%s builds %d controls by hand; want each drawn by the builder", name, counted.HandBuiltControls)
+		if err := checkPageControls(name, source, 0, ""); err != nil {
+			t.Error(err)
 		}
 	}
 }

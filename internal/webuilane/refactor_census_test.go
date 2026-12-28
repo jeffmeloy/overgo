@@ -20,6 +20,7 @@ type Refactor struct {
 	// HandBuiltControls are the el("input"), el("select") and el("textarea") calls outside the parts file: a control
 	// whose label, help, error and width are decided where it is built.
 	HandBuiltControls int `json:"hand_built_controls"`
+	controlLines      []int
 	// TypedButtons are the el("button") calls outside the parts file: a button whose look is typed where it is built.
 	TypedButtons int `json:"typed_buttons"`
 	// FalseHeadings are the strings that give an element the section-title class: a heading that is no heading element.
@@ -64,7 +65,8 @@ func scriptCensus(name, source string) (Refactor, []string, []string) {
 		case token.is(jsIdentifier, "el") && next(code, index, "(") && index+2 < len(code) && code[index+2].kind == jsString && outsideParts:
 			switch element := code[index+2].value(); {
 			case slices.Contains(formControls, element):
-				counted.HandBuiltControls++
+				counted.controlLines = append(counted.controlLines, token.line+1)
+				counted.HandBuiltControls = len(counted.controlLines)
 			case element == "button":
 				counted.TypedButtons++
 			}

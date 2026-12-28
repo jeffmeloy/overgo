@@ -1,7 +1,9 @@
 package webuilane
 
 import (
+	"fmt"
 	"path"
+	"strings"
 	"testing"
 )
 
@@ -29,9 +31,39 @@ func TestNoTabBuildsAControlByHand(t *testing.T) {
 		if base := path.Base(name); base == partsFile || base == formsFile {
 			continue
 		}
-		counted, _, _ := scriptCensus(name, source)
-		if allowed := ownControls[name]; counted.HandBuiltControls != allowed.count {
-			t.Errorf("%s builds %d controls by hand; want %d (%s)", name, counted.HandBuiltControls, allowed.count, allowed.why)
+		allowed := ownControls[name]
+		if err := checkPageControls(name, source, allowed.count, allowed.why); err != nil {
+			t.Error(err)
 		}
+	}
+}
+
+func checkPageControls(name, source string, allowed int, why string) error {
+	counted, _, _ := scriptCensus(name, source)
+	if counted.HandBuiltControls == allowed {
+		return nil
+	}
+	if counted.HandBuiltControls < allowed {
+		return fmt.Errorf("%s:1: only %d hand-built controls remain, edit: lower the ownControls count from %d (%s)", name, counted.HandBuiltControls, allowed, why)
+	}
+	var locations []string
+	for _, line := range counted.controlLines {
+		locations = append(locations, fmt.Sprintf("%s:%d", name, line))
+	}
+	return fmt.Errorf("%s: %d hand-built controls, %d allowed, edit: use controlInput from forms.js for the extra controls", strings.Join(locations, ", "), counted.HandBuiltControls, allowed)
+}
+
+func TestPageRuleNamesLineAndEdit(t *testing.T) {
+	t.Parallel()
+	const source = "// el('input')\nconst hint = \"el('select')\";\nel('textarea');\nel /* choice */ ('select');\n"
+	err := checkPageControls("mod/sample.js", source, 0, "")
+	if err == nil || !strings.HasPrefix(err.Error(), "mod/sample.js:3, mod/sample.js:4:") || !strings.Contains(err.Error(), "controlInput from forms.js") {
+		t.Errorf("want both locations and a correction, got %v", err)
+	}
+	if err := checkPageControls("rail.js", source, 2, "shell fields"); err != nil {
+		t.Error(err)
+	}
+	if err := checkPageControls("rail.js", "", 2, "shell fields"); err == nil || !strings.Contains(err.Error(), "lower the ownControls count") {
+		t.Errorf("missing stale exception correction: %v", err)
 	}
 }

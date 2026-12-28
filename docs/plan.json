@@ -8,6 +8,53 @@
   },
   "items": [
     {
+      "id": "film-portability",
+      "title": "Reuse approved assets across projects and move film work safely between stores.",
+      "steps": [
+        {
+          "id": "bundle",
+          "title": "Round-trip a film, history and all referenced media between stores.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestFilmBundleRestoresHistoryAndAnalysis$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/overgodb",
+            "cmd/bookstudio",
+            "internal/artifact"
+          ],
+          "rationale": "One bundle includes revisions, takes, approvals, all referenced files and analysis children. Validate every digest and safe path before atomic import. Check two independent scratch stores, repeat import, missing and corrupt members and no partial publication. Keep approvals attached to their exact inputs."
+        },
+        {
+          "id": "peer",
+          "title": "Keep the local film authoritative while drawing on a declared peer.",
+          "verify": "go test -count=1 ./internal/server -run '^TestPeerDrawSurvivesDisconnect$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server",
+            "cmd/bookstudio",
+            "internal/apimanifest"
+          ],
+          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload.",
+          "depends_on": [
+            "film-portability/bundle"
+          ]
+        },
+        {
+          "id": "cast",
+          "title": "Save consented character and presenter packs in OvergoDB.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
+          "files": [
+            "internal/bookstudio",
+            "internal/server",
+            "internal/artifact"
+          ],
+          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs.",
+          "depends_on": [
+            "film-portability/bundle"
+          ]
+        }
+      ]
+    },
+    {
       "id": "research-agent",
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
@@ -170,53 +217,6 @@
           "rationale": "Use the accepted writer output from the same text. Verify the actual exported chapter, dialogue, staging, cuts and sound. Reuse completed shots.",
           "depends_on": [
             "bookstudio-writer/source"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "film-portability",
-      "title": "Reuse approved assets across projects and move film work safely between stores.",
-      "steps": [
-        {
-          "id": "bundle",
-          "title": "Round-trip a film, history and all referenced media between stores.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestFilmBundleRestoresHistoryAndAnalysis$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/overgodb",
-            "cmd/bookstudio",
-            "internal/artifact"
-          ],
-          "rationale": "One bundle includes revisions, takes, approvals, all referenced files and analysis children. Validate every digest and safe path before atomic import. Check two independent scratch stores, repeat import, missing and corrupt members and no partial publication. Keep approvals attached to their exact inputs."
-        },
-        {
-          "id": "peer",
-          "title": "Keep the local film authoritative while drawing on a declared peer.",
-          "verify": "go test -count=1 ./internal/server -run '^TestPeerDrawSurvivesDisconnect$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server",
-            "cmd/bookstudio",
-            "internal/apimanifest"
-          ],
-          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload.",
-          "depends_on": [
-            "film-portability/bundle"
-          ]
-        },
-        {
-          "id": "cast",
-          "title": "Save consented character and presenter packs in OvergoDB.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server",
-            "internal/artifact"
-          ],
-          "rationale": "Store description, portrait, outfits, voice sample or preset, saved looks and consent scope. Copy a versioned snapshot into a project with source ID. Enforce use and transfer restrictions. Verify future library edits leave existing films unchanged and restricted assets stay out of exports and peer jobs.",
-          "depends_on": [
-            "film-portability/bundle"
           ]
         }
       ]

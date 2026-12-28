@@ -17,15 +17,18 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
+	"overgo/internal/modelintake"
 	"overgo/internal/overgodb"
 	"overgo/internal/projector"
 	"overgo/internal/sampling"
+	"overgo/internal/tensor"
 	"overgo/internal/tokenizer"
 )
 
@@ -188,6 +191,9 @@ func run() error {
 	effectsPath := flag.String("effects", "", "with -clip-runtimes: the directory NVIDIA's Video Effects runtime is installed in")
 	imageThinking := flag.Bool("image-thinking", true, "retain Qwen3.5 thinking preamble for image prompts")
 	promptIDsFlag := flag.String("prompt-ids", "", "comma-separated prompt token IDs; bypasses tokenization (prompt argument optional)")
+	promptFile := flag.String("prompt-file", "", "read a long text prompt from this file instead of a prompt argument")
+	compact := flag.Bool("compact", false, "prefill a dense F32 cache, then select attention rows using the model's pinned LPCompact adapter")
+	ratio := flag.Int("compact-ratio", 0, "with -compact, use a supported retention divisor (zero uses the selector default)")
 	debugTopLogits := clioptions.IntOverride(flag.CommandLine, "debug-top-logits", "print top-N (id, logit) pairs per generated step to stderr; zero disables")
 	flag.Parse()
 	if *clipRuntimes {
@@ -198,15 +204,33 @@ func run() error {
 		return err
 	}
 	explicit := clioptions.ExplicitOverrides(flag.CommandLine)
-	if flag.NArg() != 2 && !(*promptIDsFlag != "" && flag.NArg() == 1) {
-		return errors.New("usage: generate [options] <model.gguf> <prompt>  (prompt optional with -prompt-ids)")
+	if *promptFile != "" && (*promptIDsFlag != "" || flag.NArg() != 1) {
+		return errors.New("generate: -prompt-file takes just a model and no prompt IDs")
+	}
+	if flag.NArg() != 2 && !((*promptIDsFlag != "" || *promptFile != "") && flag.NArg() == 1) {
+		return errors.New("usage: generate [options] <model> <prompt>  (prompt optional with -prompt-ids or -prompt-file)")
+	}
+	if *ratio < 0 || !*compact && *ratio != 0 {
+		return errors.New("generate: -compact-ratio requires -compact and a nonnegative value")
+	}
+	if _, lora := explicit["lora"]; lora && *compact {
+		return errors.New("generate: the selector requires the unmodified base model")
 	}
 	args := flag.Args()
 	prompt := ""
 	if len(args) > 1 {
 		prompt = args[1]
 	}
-	runner, err := modelFlags.OpenRunner(context.Background(), args[0])
+	if *promptFile != "" {
+		raw, err := os.ReadFile(*promptFile)
+		if err != nil {
+			return err
+		}
+		prompt = string(raw)
+	}
+	open := modelFlags.OpenOptions(tensor.UnitScale)
+	open.F32Cache = *compact
+	runner, err := modelFlags.OpenRunnerWithOptions(context.Background(), args[0], open)
 	if err != nil {
 		return err
 	}
@@ -452,7 +476,21 @@ func run() error {
 	}
 	var ids []tokenizer.TokenID
 	var text string
-	if runner.Spec().Profile().Forward.Session == model.ForwardSessionEncoderDecoder {
+	if *compact {
+		roots, resolveErr := dataroot.Resolve()
+		if resolveErr != nil {
+			return resolveErr
+		}
+		selector, openErr := modelintake.OpenCacheSelector(context.Background(), roots.ResolveModelPath(args[0]), runner.ModelID(), *ratio)
+		if openErr != nil {
+			return openErr
+		}
+		var reason string
+		ids, text, reason, err = runner.GenerateWithSelector(context.Background(), prompt, options, selector)
+		if reason != "" {
+			fmt.Fprintln(os.Stderr, reason)
+		}
+	} else if runner.Spec().Profile().Forward.Session == model.ForwardSessionEncoderDecoder {
 		ids, text, _, err = runner.GenerateEncoderDecoder(context.Background(), prompt, options)
 	} else {
 		ids, text, err = runner.Generate(context.Background(), prompt, options)

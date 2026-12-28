@@ -155,7 +155,7 @@ func TestUncachedProjectionAllocations(t *testing.T) {
 	measure := func(width int) float64 {
 		projected := modelapi.ProjectedInputs{VisualExpertBlocks: []modelapi.AttentionBlock{{Start: 0, End: 1}}, EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: make([]float32, width)}}}
 		options := modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1}, PlainDecode: true, ProjectedInputs: &projected}
-		return testing.AllocsPerRun(3, func() { _, _, err := r.generateHeld(t.Context(), "", options, nil); testcheck.NoError(t, err) })
+		return testing.AllocsPerRun(3, func() { _, _, err := r.generateHeld(t.Context(), "", options, nil, nil); testcheck.NoError(t, err) })
 	}
 	if small, wide := measure(1), measure(4096); wide > small {
 		t.Fatalf("uncached projection allocations grew with embedding width: %g to %g", small, wide)

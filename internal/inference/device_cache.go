@@ -431,6 +431,21 @@ func (r heldRunner) compactDeviceCacheForAppend(
 		}
 		return cache, nil
 	}
+	return r.copyDeviceCacheRows(ctx, cache, cache.Tokens-discard, func(value executor.DeviceValue, stored dtype.Type) (executor.DeviceCopy, error) {
+		return value.CopyWithoutLastAxisRange(stored, uint64(keep), uint64(discard), uint64(cache.Tokens))
+	})
+}
+
+func (r heldRunner) copyDeviceCacheRows(
+	ctx context.Context, cache *deviceKVCache, remaining uint32,
+	rows func(executor.DeviceValue, dtype.Type) (executor.DeviceCopy, error),
+) (*deviceKVCache, error) {
+	edit := func(value executor.DeviceValue, stored dtype.Type, mode CacheStateMode) (executor.DeviceCopy, error) {
+		if mode == CacheStateFixed {
+			return value.Copy(stored)
+		}
+		return rows(value, stored)
+	}
 	if len(cache.Keys) != len(r.weights.Layers) ||
 		len(cache.Values) != len(r.weights.Layers) {
 		return nil, errors.New("inference: device cache layer count differs")
@@ -444,7 +459,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 	stateTargets := make([]stateCopyTarget, 0)
 	stateCopies := make([]executor.DeviceCopy, 0)
 	for layerIndex := range cache.Keys {
-		recurrent := r.layerProgram(layerIndex).Layer().CacheMode == model.CacheStateFixed
+		mode := r.layerProgram(layerIndex).Layer().CacheMode
 		for _, item := range []struct {
 			label string
 			value executor.DeviceValue
@@ -452,12 +467,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 			{"key", cache.Keys[layerIndex]},
 			{"value", cache.Values[layerIndex]},
 		} {
-			copySpec, copyErr := item.value.Copy(r.cacheType)
-			if !recurrent {
-				copySpec, copyErr = item.value.CopyWithoutLastAxisRange(
-					r.cacheType, uint64(keep), uint64(discard), uint64(cache.Tokens),
-				)
-			}
+			copySpec, copyErr := edit(item.value, r.cacheType, mode)
 			if copyErr != nil {
 				return nil, fmt.Errorf(
 					"inference: layer %d device cache %s: %w",
@@ -471,12 +481,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 		if layerIndex < len(cache.States) && len(cache.States[layerIndex]) != 0 {
 			for _, stateName := range cache.States[layerIndex].SortedNames() {
 				state := cache.States[layerIndex][stateName]
-				copySpec, copyErr := state.Value.Copy(dtype.F32)
-				if state.Mode != CacheStateFixed {
-					copySpec, copyErr = state.Value.CopyWithoutLastAxisRange(
-						dtype.F32, uint64(keep), uint64(discard), uint64(cache.Tokens),
-					)
-				}
+				copySpec, copyErr := edit(state.Value, dtype.F32, state.Mode)
 				if copyErr != nil {
 					return nil, fmt.Errorf(
 						"inference: layer %d device cache state %q: %w",
@@ -500,7 +505,7 @@ func (r heldRunner) compactDeviceCacheForAppend(
 		Keys:     make([]executor.DeviceValue, len(cache.Keys)),
 		Values:   make([]executor.DeviceValue, len(cache.Values)),
 		States:   make([]deviceLayerStates, len(cache.States)),
-		Tokens:   cache.Tokens - discard,
+		Tokens:   remaining,
 		Position: cache.Position,
 	}
 	for index := range next.Keys {

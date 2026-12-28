@@ -12,16 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "selector",
-          "title": "Compact attention memory by a selector whose settings come from its config.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestSelectorKeepsWhatItsConfigNames$'",
-          "files": [
-            "internal/inference",
-            "internal/modelintake"
-          ],
-          "rationale": "Compact attention memory by an LPCompact selector on host and F32 or BF16 caches; cell runners refuse context shift. Every setting comes from its digest-bound config: protected ends, ratios, minimum positions, span rule, feature layers. Refuse a keep rule Overgo lacks. Compaction runs only on request; below the minimum the state is returned unchanged with a reason. Check: protected ends and selected spans kept, the rest removed; kept and next positions, recurrent and convolution state unchanged."
-        },
-        {
           "id": "midbatch-quant-product",
           "title": "Add a mid-width quantized product only if the records show products at those widths.",
           "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
@@ -1027,10 +1017,7 @@
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported.",
-          "depends_on": [
-            "saved-state-and-prefix/selector"
-          ]
+          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported."
         }
       ]
     },

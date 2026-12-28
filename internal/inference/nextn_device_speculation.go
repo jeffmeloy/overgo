@@ -162,7 +162,7 @@ func (r *Runner) readyHeldDecode(ctx context.Context) error {
 		if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 			return err
 		}
-		if _, _, err := held.generateHeld(ctx, ownDraftProbe, options, nil); err != nil {
+		if _, _, err := held.generateHeld(ctx, ownDraftProbe, options, nil, nil); err != nil {
 			return err
 		}
 	}
@@ -285,7 +285,7 @@ func (r heldRunner) probeDecodeRate(ctx context.Context, plain bool) (float64, b
 	if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 		return 0, false, err
 	}
-	if _, _, err := r.generateHeld(ctx, ownDraftProbe, options, nil); err != nil {
+	if _, _, err := r.generateHeld(ctx, ownDraftProbe, options, nil, nil); err != nil {
 		return 0, false, err
 	}
 	last := len(times) - 1

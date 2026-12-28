@@ -32,6 +32,34 @@ func (r *Runner) Generate(
 func (r *Runner) GenerateWithRoutes(
 	ctx context.Context, prompt string, options modelapi.GenerateOptions, routes *runrecord.StrataRoutes,
 ) ([]tokenizer.TokenID, string, error) {
+	return r.generate(ctx, prompt, options, routes, nil)
+}
+
+type cacheSelection struct {
+	selector CacheSelector
+	reason   string
+}
+
+// GenerateWithSelector selects the prompt cache once, before consuming the first generated token. It uses
+// private, plain decoding because prompt reuse and draft verification address the unabridged token sequence.
+func (r *Runner) GenerateWithSelector(
+	ctx context.Context, prompt string, options modelapi.GenerateOptions, selector CacheSelector,
+) ([]tokenizer.TokenID, string, string, error) {
+	if err := r.checkSelector(selector); err != nil {
+		return nil, "", "", err
+	}
+	if options.MaxNewTokens <= 0 || options.StrataRound || r.card.strataRound {
+		return nil, "", "", errors.New("inference: cache selection requires plain generation of at least one token")
+	}
+	options.CachePrompt, options.PlainDecode = false, true
+	selection := cacheSelection{selector: selector}
+	ids, text, err := r.generate(ctx, prompt, options, nil, &selection)
+	return ids, text, selection.reason, err
+}
+
+func (r *Runner) generate(
+	ctx context.Context, prompt string, options modelapi.GenerateOptions, routes *runrecord.StrataRoutes, selection *cacheSelection,
+) ([]tokenizer.TokenID, string, error) {
 	var collected *runrecord.StrataRoutes
 	if routes != nil {
 		*routes = runrecord.StrataRoutes{}
@@ -70,7 +98,7 @@ func (r *Runner) GenerateWithRoutes(
 		return nil, "", err
 	}
 	defer r.mu.Unlock()
-	ids, text, err := held.generateHeld(ctx, prompt, options, collected)
+	ids, text, err := held.generateHeld(ctx, prompt, options, collected, selection)
 	if err == nil && routes != nil {
 		*routes = *collected
 	}
@@ -83,6 +111,7 @@ func (r heldRunner) generateHeld(
 	prompt string,
 	options modelapi.GenerateOptions,
 	routes *runrecord.StrataRoutes,
+	selection *cacheSelection,
 ) (_ []tokenizer.TokenID, _ string, resultErr error) {
 	// A runner opened for Strata's round decodes every request it takes through it (strataRoundOn).
 	if r.card.strataRound && !r.strataTestOvergo {
@@ -314,6 +343,21 @@ func (r heldRunner) generateHeld(
 		}
 		if err != nil {
 			return nil, "", err
+		}
+		if selection != nil {
+			if useDeviceCache {
+				var next *deviceKVCache
+				next, selection.reason, err = r.selectDeviceCache(ctx, deviceCache, selection.selector)
+				if err == nil && next != deviceCache {
+					err = deviceCache.Release()
+					deviceCache = next
+				}
+			} else {
+				cache, selection.reason, err = r.SelectCache(ctx, cache, selection.selector)
+			}
+			if err != nil {
+				return nil, "", err
+			}
 		}
 		if options.CachePrompt && (options.ProjectedInputs == nil || cached < len(read)) {
 			nextPromptCache := &cachedPrompt{

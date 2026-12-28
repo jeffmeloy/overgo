@@ -284,7 +284,18 @@ func (r *Runner) RemoveCacheRange(
 			cache.Tokens,
 		)
 	}
-	remaining := cache.Tokens - discard
+	return r.copyCacheRows(cache, cache.Tokens-discard, func(value reference.Value) (reference.Value, error) {
+		return value.RemoveTrailingRange(uint64(start), uint64(discard))
+	})
+}
+
+func (r *Runner) copyCacheRows(cache *KVCache, remaining uint32, rows func(reference.Value) (reference.Value, error)) (*KVCache, error) {
+	edit := func(value reference.Value, mode CacheStateMode) (reference.Value, error) {
+		if mode == CacheStateFixed {
+			return value.Clone(), nil
+		}
+		return rows(value)
+	}
 	result := &KVCache{
 		controlSignature: cache.controlSignature,
 		Layers:           make([]LayerCache, len(cache.Layers)),
@@ -300,36 +311,25 @@ func (r *Runner) RemoveCacheRange(
 		if err != nil {
 			return nil, fmt.Errorf("inference: remove cache layer %d schema: %w", index, err)
 		}
-		states, err := editLayerStates(layer.States, start, discard)
-		if err != nil {
-			return nil, fmt.Errorf("inference: remove cache layer %d named states: %w", index, err)
+		states := layer.States.Clone()
+		for name, state := range states {
+			state.Value, err = edit(state.Value, state.Mode)
+			if err != nil {
+				return nil, fmt.Errorf("inference: edit cache layer %d state %q: %w", index, name, err)
+			}
+			states[name] = state
 		}
-		key, err := editPrimaryCacheValue(
-			layer.Key, schema.Primary.Key.Mode, start, discard,
-		)
+		key, err := edit(layer.Key, schema.Primary.Key.Mode)
 		if err != nil {
 			return nil, fmt.Errorf("inference: remove cache layer %d key range: %w", index, err)
 		}
-		value, err := editPrimaryCacheValue(
-			layer.Value, schema.Primary.Value.Mode, start, discard,
-		)
+		value, err := edit(layer.Value, schema.Primary.Value.Mode)
 		if err != nil {
 			return nil, fmt.Errorf("inference: remove cache layer %d value range: %w", index, err)
 		}
 		result.Layers[index] = LayerCache{Key: key, Value: value, States: states}
 	}
 	return result, nil
-}
-
-func editPrimaryCacheValue(
-	value reference.Value,
-	mode model.CacheStateMode,
-	start, discard uint32,
-) (reference.Value, error) {
-	if mode == model.CacheStateFixed {
-		return value.Clone(), nil
-	}
-	return value.RemoveTrailingRange(uint64(start), uint64(discard))
 }
 
 func (r *Runner) cacheForAppendKeeping(
@@ -479,25 +479,6 @@ func cloneCache(cache *KVCache) *KVCache {
 		}
 	}
 	return result
-}
-
-func editLayerStates(
-	states LayerStates,
-	start, discard uint32,
-) (LayerStates, error) {
-	if states == nil {
-		return nil, nil
-	}
-	result := make(LayerStates, len(states))
-	for name, state := range states {
-		value, err := editPrimaryCacheValue(state.Value, state.Mode, start, discard)
-		if err != nil {
-			return nil, fmt.Errorf("state %q: %w", name, err)
-		}
-		state.Value = value
-		result[name] = state
-	}
-	return result, nil
 }
 
 func marshalCache(cache *KVCache) ([]byte, error) {

@@ -54,6 +54,8 @@ type adapterRequest struct {
 }
 
 type adapterCandidate struct {
+	directory  string
+	pin        adapterRelease
 	batch      artifact.Batch
 	definition recipe.Definition
 }
@@ -318,5 +320,5 @@ func (profile adapterProfile) prepare(ctx context.Context, directory string, tar
 	}
 	batch.Contents = append(batch.Contents, content)
 	definition, err := modelrecipe.AdapterDefinition(target.Inventory.Manifest.ID, source.Inventory.Manifest.ID, inv.Manifest.ID, content.Descriptor.ID)
-	return adapterCandidate{batch: batch, definition: definition}, err
+	return adapterCandidate{batch: batch, definition: definition, directory: directory, pin: pin}, err
 }

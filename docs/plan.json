@@ -1029,25 +1029,6 @@
       ]
     },
     {
-      "id": "maintenance-on-touch",
-      "title": "Retire proven dead loop paths/unwritten schemas and fold single-owner packages only where replay proves net gain.",
-      "steps": [
-        {
-          "id": "build-width",
-          "title": "Reduce server and export rebuild width only where replay demonstrates a net gain.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestBuildWidthReplayPreservesCoverage$'",
-          "files": [
-            "internal/server",
-            "internal/modelbuilder",
-            "internal/export",
-            "internal/modelmerge",
-            "internal/landing"
-          ],
-          "rationale": "At the next relevant change replay matched revisions to price modelbuilder into server and modelmerge into export separately. Compare actual relink time, invalidation, binaries, test wall and reach. Fold only single-owner code with measured benefit and unchanged outputs. Keep the trainer packages, command ownership, distinct cancellation contracts and tests unless new evidence warrants action."
-        }
-      ]
-    },
-    {
       "id": "training-last",
       "title": "Train only after native parity and a measured gap, cheapest first.",
       "steps": [

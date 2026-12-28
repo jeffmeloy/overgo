@@ -521,3 +521,68 @@ func TestUnrelated(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildWidthReplayPreservesCoverage replays a leaf edit before and after
+// moving the leaf into its caller. Both users owe a run in either layout.
+// The independent operation should keep its pass even in the wider package.
+func TestBuildWidthReplayPreservesCoverage(t *testing.T) {
+	t.Parallel()
+	for _, leaf := range []string{"merge", "export"} {
+		t.Run(leaf, func(t *testing.T) {
+			root := t.TempDir()
+			git := fixtureGit(t, root)
+			git("init", "-q")
+			packages := []string{"./export"}
+			caller, prefix := "package export\n", ""
+			if leaf != "export" {
+				packages = append(packages, "./merge")
+				caller += "import \"fixture/merge\"\n"
+				prefix = "merge."
+			}
+			const tag = "//go:build modeltest\n\n"
+			path := leaf + "/merge.go"
+			source := "package " + leaf + "\nfunc Merge() int { return 1 }\n"
+			writeModule(t, root, map[string]string{
+				"go.mod":                      "module fixture\n\ngo 1.26\n",
+				path:                          source,
+				leaf + "/merge_model_test.go": tag + "package " + leaf + "\nimport \"testing\"\nfunc TestMerge(t *testing.T) { _ = Merge() }\n",
+				"export/write.go":             caller + "func Write() int { return " + prefix + "Merge() }\nfunc Size() int { return 2 }\n",
+				"export/write_model_test.go":  tag + "package export\nimport \"testing\"\nfunc TestWrite(t *testing.T) { _ = Write() }\nfunc TestSize(t *testing.T) { _ = Size() }\n",
+			})
+			git("add", "-A")
+			git("commit", "-qm", "base")
+			base, home := git("rev-parse", "HEAD"), trunkAt(t, root)
+			digest, machine := testcheck.Must(plan.CurrentDataDigest())(t), plan.MachineIdentity()
+			results := map[string]plan.TestResult{}
+			reach := map[string]plan.ExecutedReach{}
+			for key, functions := range map[string][]string{
+				plan.PassedTest("fixture/"+leaf, "TestMerge"):  {path + " Merge"},
+				plan.PassedTest("fixture/export", "TestWrite"): {"export/write.go Write", path + " Merge"},
+				plan.PassedTest("fixture/export", "TestSize"):  {"export/write.go Size"},
+			} {
+				results[key] = plan.TestResult{Commit: base, Lane: "models", DataDigest: digest, Ended: time.Now()}
+				reach[key] = plan.ExecutedReach{Commit: base, Machine: machine, Functions: functions}
+			}
+			testcheck.NoError(t, plan.RecordTestReaches(home, reach))
+			gate := landing{Options: Options{Repo: root}}
+			selected := func() []string {
+				t.Helper()
+				current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", home, results))(t)
+				got := testcheck.Must(gate.reachedTests(lane{name: "models", tags: "modeltest"}, packages, current))(t)
+				var tests []string
+				for _, pkg := range packages {
+					tests = append(tests, got[pkg]...)
+				}
+				slices.Sort(tests)
+				return tests
+			}
+			if got := selected(); len(got) != 0 {
+				t.Fatalf("unchanged tests due: %v", got)
+			}
+			testcheck.WriteTextFile(t, root, path, strings.Replace(source, "return 1", "return 3", 1))
+			if got := selected(); !slices.Equal(got, []string{"TestMerge", "TestWrite"}) {
+				t.Fatalf("leaf edit selected %v, want TestMerge and TestWrite", got)
+			}
+		})
+	}
+}

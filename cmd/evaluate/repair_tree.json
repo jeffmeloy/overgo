@@ -1,0 +1,133 @@
+{
+  "ID": "evidence:sha256:c28af54eec57e10cea4253083d8fdae76ebca2a4eda634ea2acb53c6fb9154ef",
+  "Set": {
+    "Policy": "profile:sha256:714c9498a21fef8d89954b53b86b07a918a3a990339dc17cb1799873edac5144",
+    "Reading": "evidence:sha256:1fe87e4da2780b9b832c97c9183e91b62e5b0f4f3c88e69d2366b78974045e2a",
+    "Audit": "evidence:sha256:439cb5fc68165b7fdbc5b85cd2e81fb7df0050f6d726b0318db354b94c516405",
+    "OutputTokens": 9006,
+    "Verified": 18,
+    "Wall": 180000000000,
+    "Controls": [
+      {
+        "Base": "8dfdc885795bc8affe66856f87c9be0c0137147e",
+        "Commit": "59128021e0e684be2955d72223afdcbc40ea3e03",
+        "Family": "internal/plan",
+        "Split": "scoring",
+        "Check": "go test -count=1 ./internal/plan -run '^TestAPinnedLanesRunHoldsTheCard$'",
+        "Neighbor": "go test -count=1 ./internal/plan -run ^TestACheckBuiltForTheDeviceIsOnTheCardOrRefused$",
+        "Assertion": "51d7141cab271730b88671b59c206fde437c55d2fd554edab2bf717b8a9c16b1",
+        "Input": "evidence:sha256:87f35861d8eb74e67ea7a62667597d0174c2110b635a78fc6c7af00ff188915f"
+      },
+      {
+        "Base": "c44eafee7c6b3b1eda99a547e95724ead04877b1",
+        "Commit": "cb954b9cc9c353943f7fa6fbbb5685e133ae50fa",
+        "Family": "internal/evaluation",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/evaluation -run '^TestNearestSameGroupCountsTheSiblingsThatAreNearest$'",
+        "Neighbor": "go test -count=1 ./internal/evaluation -run ^TestABudgetEndIsCalledOnlyWhereTheTokensRanOut$",
+        "Assertion": "7f161359464f8af6a47c2121465f13db5a9593eef14121d7c5df18b2ef3d31d1",
+        "Input": "evidence:sha256:67a639ee23c2c5b08fdd5faad50a1648b56e801c78ba42413c8a11ac60c202b4"
+      },
+      {
+        "Base": "8b8e35719f096a63de4f6a9cf572bbca07798ac1",
+        "Commit": "be914a70b19a7d5c80379d0119c95a749f6aba98",
+        "Family": "internal/gitauthority",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/gitauthority -run '^TestObjectsReadsManyInOneProcess$'",
+        "Neighbor": "go test -count=1 ./internal/gitauthority -run ^TestValidObjectID$",
+        "Assertion": "0f04d934cfd67decd475c1f4ee3170962c5d7db681f896ce7a67d8ed2b227f6e",
+        "Input": "evidence:sha256:732d215b06f41fdc111319146a7570f03fb4c9e6b67469655c2af0a97064ec0c"
+      },
+      {
+        "Base": "0a02c0aea1e5ce831ebd723a131a7d7b67e31f06",
+        "Commit": "8eef1fb0569fdd7696c70cdb52d74f6a89895b7d",
+        "Family": "internal/gguf",
+        "Split": "scoring",
+        "Check": "go test -count=1 ./internal/gguf -run '^TestLargeTensorReads$'",
+        "Neighbor": "go test -count=1 ./internal/gguf -run ^TestADirectoryOpensOnlyThroughTheOpenerItsCallerGives$",
+        "Assertion": "f2efc8fc820857e9d81d3a84de1e678688fedc8746b2d1ab47e3f7b868695615",
+        "Input": "evidence:sha256:ee36e2f56951b39acbf5999f665cc65ceb7b6323b61e891ce4297f1fe3d9c772"
+      },
+      {
+        "Base": "c9e993c0b6754995764a0d4817a1d74b961bb2e1",
+        "Commit": "38bd7175f150626819c16a1b97bedcbbca5ed75c",
+        "Family": "internal/landing",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/landing -run '^TestGoTestsFailFastCancelsSlowSiblings$'",
+        "Neighbor": "go test -count=1 ./internal/landing -run ^TestABuiltChildsExecutedCodeOwesItsTest$",
+        "Assertion": "732a546f02e0bc3db48466b7d1adfc143bc411650e82ce6096b41ca8b95bf89b",
+        "Input": "evidence:sha256:9293966d4addfe4adae34697a6bde1b24d47660beff6f60936b2373843ac6373"
+      },
+      {
+        "Base": "1ae586a4076419175b0dc2bb18ba482594a5c900",
+        "Commit": "6d212fb17e76abdb5e88dbd049d1d6f671455704",
+        "Family": "internal/latentimage",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/latentimage -run '^TestZImageResidentCaptionChange$'",
+        "Neighbor": "go test -count=1 ./internal/latentimage -run ^TestABlockWhoseTokenSkipsItsUpdateFailsAtThatToken$",
+        "Assertion": "c29ba407e2b1262c7cb99812d0125ba3251bab320451ff642f58c6d57b21cb86",
+        "Input": "evidence:sha256:6e6259634267f1dad92488b8513dbef44ae75b0b2bb3f9c5c163d9b24e9e6181"
+      },
+      {
+        "Base": "77460883f34c323aec2e81eee810a407eae2ae03",
+        "Commit": "ae6fd8a2f6120acf757eeec96aff0c15e0062040",
+        "Family": "internal/latentvideo",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/latentvideo -run '^TestFL2VAAudioConvolutionStaysPlanar$'",
+        "Neighbor": "go test -count=1 ./internal/latentvideo -run ^TestAFinishWithoutItsRuntimeIsRefusedBeforeAnythingIsDrawn$",
+        "Assertion": "483001c43cf543bcab9c4aaf69fff5ec690784e5cb0b6fe42422f1828f9989fe",
+        "Input": "evidence:sha256:e8fa47f68446b6376bde5807d4277aa58f4a7d74bfb090e2dd288f87e8b9c2c2"
+      },
+      {
+        "Base": "901e873a045c76c0fb0654538fbe902e01adb90a",
+        "Commit": "bbe0b9e606ed316e90df47a1abcacdac6d2e5684",
+        "Family": "internal/workflowruntime",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/workflowruntime -run '^TestBookStudioRecordIdentity$'",
+        "Neighbor": "go test -count=1 ./internal/workflowruntime -run ^TestAdapterEntrySerialized$",
+        "Assertion": "dcc0fef18c781da148e99040a25dd8b8ddc98ebe4bdbf9a9fd4ba3a715124c58",
+        "Input": "evidence:sha256:6b54f2b203a93eb8e7064c82eb2801940e1803b89adee069bcaca8bf4dadc7a6"
+      },
+      {
+        "Base": "270bc814f329a0342ce80a16d992b73fa9e43f5d",
+        "Commit": "c1903c70569e490a477ea7261abdf9108968faa6",
+        "Family": "internal/server",
+        "Split": "scoring",
+        "Check": "go test -count=1 ./internal/server -run '^TestNativeImageProtocolReturnsTheFinishedPicture$'",
+        "Neighbor": "go test -count=1 ./internal/server -run ^TestAChatToolRequestMayAskAThinkingDepth$",
+        "Assertion": "b32e9da7646cf53da5ad250f5d7085411d535690459888f37e94eeb73c463a64",
+        "Input": "evidence:sha256:4af29ed1f54752543a2f16d4f4e6baa03674c6c3d9b5c0a3f5b50a44ffe35e0b"
+      },
+      {
+        "Base": "1bf6d4c3d72120348b0e0fe7a446e0bd72a28b13",
+        "Commit": "20ecbe72c4c183f45dc0743c725b9ffe4e20363b",
+        "Family": "internal/speechsynth",
+        "Split": "scoring",
+        "Check": "go test -count=1 ./internal/speechsynth -run '^TestVoicePreparation$'",
+        "Neighbor": "go test -count=1 ./internal/speechsynth -run ^TestBackboneBackwardFiniteDifference$",
+        "Assertion": "ecd39826780ff7031bc63f8b508c6f96ec43d4b22bbb062a25915b4a70eded57",
+        "Input": "evidence:sha256:b3f4721e9754fe68ac4fc193b57a6fb7ed04691e301459aad55898f644b4e40c"
+      },
+      {
+        "Base": "41470613191c272abd4a1b4b55068067c93f9ab6",
+        "Commit": "4fdfffd6237170b7be1ad5ca224415a21a13a7bf",
+        "Family": "internal/bookstudio",
+        "Split": "development",
+        "Check": "go test -count=1 ./internal/bookstudio -run '^TestTheReviewFindsWhatWouldGoWrong$'",
+        "Neighbor": "go test -count=1 ./internal/bookstudio -run ^TestABookBecomesPlannedShots$",
+        "Assertion": "9959bbfa783ff8ad8b2aabb1373795e0228689fc8b7072e1a2a583543ec3e993",
+        "Input": "evidence:sha256:99d35ca2a3416807548dbaa3b4db42c4cc56da8309abea684dcea76ebdd4d57f"
+      },
+      {
+        "Base": "e4e156c947ab25c7884e85097e5e70374e5b0fc5",
+        "Commit": "9d5acc4ffc9043b877104a369f81929dac28c98e",
+        "Family": "internal/tensor/reference",
+        "Split": "scoring",
+        "Check": "go test -count=1 ./internal/tensor/reference -run '^TestQSAReferenceRows$'",
+        "Neighbor": "go test -count=1 ./internal/tensor/reference -run ^TestARoutedAttentionIsComfyKitchens$",
+        "Assertion": "2181a9742e9aab03e907def75650451c562d31ca0e7b65323cd127b708db75f2",
+        "Input": "evidence:sha256:c9230a0c6a113169e2b53b9922a0de6647480ec1276b6b60ea899a676a13458f"
+      }
+    ]
+  }
+}

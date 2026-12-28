@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
+	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -124,5 +126,69 @@ func TestTwo(t *testing.T) { if value < 2 { t.Fatal(`+message+`) } }
 	}
 	if got := string(testcheck.Must(os.ReadFile(filepath.Join(root, file)))(t)); got != "dirty checkout" {
 		t.Fatal("mutated checkout", got)
+	}
+}
+
+// The manifest ID pins the ordered commits and input hashes, including in
+// source archives without Git history. tree-replay rechecks the objects,
+// distinct row families and edits, and both trials before serving a split.
+func TestTreeRepairManifestHoldsItsSplits(t *testing.T) {
+	t.Parallel()
+	var manifest treeManifest
+	testcheck.NoError(t, jsonfile.DecodeStrict("repair_tree.json", &manifest))
+	commits := testcheck.Must(manifest.commits())(t)
+	set := manifest.Set
+	run := testcheck.Must(heldSearch())(t).Run
+	policy := testcheck.Must(artifact.JSONID(artifact.KindProfile, []string{treePolicy, judgePolicy, turnPolicy}))(t)
+	if run == nil || set.Reading != run.Receipt || set.Audit != run.Audit || set.Policy != policy || set.Wall != run.Protocol.Wall || set.Wall != 3*time.Minute || set.OutputTokens != 9006 || set.Verified != 18 {
+		t.Fatal("tree calibration changed")
+	}
+	// Measured on the pinned worker's host PromptReader in manifest order.
+	// Each pair counts turn one with tools, sorted paths and the failing
+	// name, first using repairRequest.excerpts, then path:1 and full files.
+	tokens := [...][2]int{
+		{14227, 54093}, {14772, 247630}, {4919, 4655}, {15749, 32786},
+		{15359, 176355}, {15740, 227597}, {15910, 195945}, {13516, 19081},
+		{15151, 265733}, {14439, 44014}, {16064, 115284}, {15882, 49489},
+	}
+	if manifest.ID.String() != "evidence:sha256:c28af54eec57e10cea4253083d8fdae76ebca2a4eda634ea2acb53c6fb9154ef" || len(commits) != len(tokens) || run.Protocol.Model != presenceModel || run.Protocol.Search.DigestHex() != freshWorker {
+		t.Fatal("ordered tree tasks or worker changed, remeasure context fit")
+	}
+	limit := run.Protocol.inputLimit()
+	type fit struct{ n, excerpts, full int }
+	splits := map[string]*fit{"development": {}, "scoring": {}}
+	seen := map[string]bool{}
+	for i, c := range set.Controls {
+		pkg, name, err := treeCheck(c.Check)
+		testcheck.NoError(t, err)
+		neighbor, other, err := treeCheck(c.Neighbor)
+		testcheck.NoError(t, err)
+		if pkg != c.Family || neighbor != pkg || name == other || c.Commit == c.Base || !gitauthority.ValidObjectID(c.Commit) || !gitauthority.ValidObjectID(c.Base) || !artifact.ValidHexDigest(c.Assertion) || c.Input.Kind() != artifact.KindEvidence {
+			t.Fatalf("invalid tree control %d", i)
+		}
+		for _, key := range []string{pkg, name, c.Base, c.Commit, c.Input.String()} {
+			if seen[key] {
+				t.Fatalf("reused tree control at %d", i)
+			}
+			seen[key] = true
+		}
+		f := splits[c.Split]
+		if f == nil || (c.Split == "scoring") != (artifact.SHA256Hex([]byte(pkg))[0] >= '8') {
+			t.Fatalf("reassigned family at %d", i)
+		}
+		f.n++
+		if tokens[i][0] <= limit {
+			f.excerpts++
+		}
+		if tokens[i][1] <= limit {
+			f.full++
+		}
+	}
+	for _, split := range []string{"development", "scoring"} {
+		f := splits[split]
+		t.Logf("%s SignPower=%+v, %d input tokens: excerpts %d/%d, whole packages %d/%d", split, evaluation.SignPower(f.n), limit, f.excerpts, f.n, f.full, f.n)
+		if f.n == 0 || f.excerpts != f.n {
+			t.Errorf("%s opening prompt does not fit", split)
+		}
 	}
 }

@@ -74,21 +74,6 @@
       ]
     },
     {
-      "id": "repair-evidence",
-      "title": "Host counts and one frozen task list for the repair worker.",
-      "steps": [
-        {
-          "id": "tree-manifest",
-          "title": "Commit one frozen tree-repair manifest with its development and scoring splits.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairManifestHoldsItsSplits$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the generator from e4dfc9f1a on first-parent commits after b5b1d6094 through 3c0aea69b. Keep each admitted single-package change with a distinct package, item family, test and patch in order. Include the 180 s wall from repair_search.json in the identity. Verify commits, identity and split isolation. Print SignPower and worker context fit per split before spending card time."
-        }
-      ]
-    },
-    {
       "id": "tool-turns",
       "title": "A tool call that fails, is cut off or starts inside reasoning is handled by its cause.",
       "steps": [

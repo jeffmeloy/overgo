@@ -793,28 +793,6 @@
           "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds."
         },
         {
-          "id": "research-vision",
-          "title": "Add image research tasks from labelled sets.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$/^visual$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/dataset"
-          ],
-          "rationale": "Add image tasks from MathNet and Monet-SFT-125K in the data root as a subtest of the research-task test. Distractors are items the corpus's own search ranks beside the target for the question's query, confirmed from the label to differ on the graded fact. Grade image items only; video stays in the corpus to search and open, out of graded scope with a counted reason unless a label is true by construction. Controls: media tools off, no tools, and whether search was needed at all."
-        },
-        {
-          "id": "research-long-audio",
-          "title": "Add long-recording research tasks.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$/^long-recordings$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/dataset"
-          ],
-          "rationale": "Add long-recording tasks from LibriSpeech and Marco LongSpeech, digest-pinned, as a subtest, on listen's speaker-attributed words. Grade where a passage is read by equality of the dataset's utterance and speaker ids; how it is read is asked only where LongSpeechQA's emotionQA labels it. Listen calls covering a recording once: its duration over the transcription window, rounded up. Drop questions a no-tools run answers; r clean runs bound a kept question's no-tools pass rate at 1 - falseGain^(1/r), reported."
-        },
-        {
           "id": "research-bookstudio",
           "title": "Add a BookStudio production's shots as research tasks.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$/^bookstudio$'",
@@ -824,8 +802,6 @@
           ],
           "rationale": "After a BookStudio production is pinned in this repository, add its shots as a subtest: index its book text and script, keep its review findings out of the index. Report agreement with BookStudio's recorded review findings as agreement, not as a score, and grade only shots whose finding a person checked. Shots of one production share a book and a style, so one production is one group. Read only: change no writer and no script.",
           "depends_on": [
-            "after-wins/research-vision",
-            "after-wins/research-long-audio",
             "bookstudio-writer/chapter"
           ]
         }
@@ -893,11 +869,7 @@
             "cmd/train",
             "internal/trainingworkflow"
           ],
-          "rationale": "GRPO reads the order of rewards, so the count of rubric items passed is the reward. Rollout length is the baseline's measured lengths; group size is the largest that fits the card at that length. Report the share of groups whose rewards are not all equal. One pass over training questions. Hold out one whole source, named in the frozen protocol. Win: exact grouped test on its questions against the untrained model, the media-off and no-tools controls kept; a claim about the method needs 5 of 5 paired seeds.",
-          "depends_on": [
-            "after-wins/research-vision",
-            "after-wins/research-long-audio"
-          ]
+          "rationale": "GRPO reads the order of rewards, so the count of rubric items passed is the reward. Rollout length is the baseline's measured lengths; group size is the largest that fits the card at that length. Report the share of groups whose rewards are not all equal. One pass over training questions. Hold out one whole source, named in the frozen protocol. Win: exact grouped test on its questions against the untrained model, the media-off and no-tools controls kept; a claim about the method needs 5 of 5 paired seeds."
         },
         {
           "id": "looped-scratch",

@@ -136,19 +136,22 @@ func CompareArms(source, exposure string, tasks []PairedTask) (ArmReading, error
 	}
 	r.Reference.finish()
 	r.Candidate.finish()
-	r.Power = SignPower(len(counts.nets))
 	r.Wins, r.Losses, r.Ties = counts.wins, counts.losses, counts.ties
-	test := counts.verdict(source)
-	r.GainTail = test.Tail
-	switch {
-	case r.Power.Wins == 0:
-		r.Verdict = "inapplicable"
-	case test.Gained():
-		r.Verdict = "gain"
-	case !test.Admitted:
-		r.Verdict = "loss"
-	default:
-		r.Verdict = fmt.Sprintf("no detected loss or gain, minimum detectable win probability %.8g", 0.5+r.Power.MDE)
-	}
+	r.Power, r.GainTail, r.Verdict = counts.compare(source)
 	return r, nil
+}
+
+func (counts pairedCount) compare(source string) (AuditPower, float64, string) {
+	power := SignPower(len(counts.nets))
+	test := counts.verdict(source)
+	switch {
+	case power.Wins == 0:
+		return power, test.Tail, "inapplicable"
+	case test.Gained():
+		return power, test.Tail, "gain"
+	case !test.Admitted:
+		return power, test.Tail, "loss"
+	default:
+		return power, test.Tail, fmt.Sprintf("no detected loss or gain, minimum detectable win probability %.8g", 0.5+power.MDE)
+	}
 }

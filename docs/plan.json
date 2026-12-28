@@ -12,16 +12,6 @@
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
         {
-          "id": "edit-forecast",
-          "title": "Score a proposer's forecast of each edit trial.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestForecastScoredAgainstPriorRate$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "The repair worker's frozen forecast is always no repair and the harness writes it. Let the proposer of an edit state a probability of success before the trial, stored before any outcome exists, in a new file; repair_presence.go hashes repair_worker.go. Success is the trial's own verdict. The first trial is counted, not scored; for a later trial t the baseline is the success rate before t. Compare per trial which squared error is smaller by the exact sign test; no verdict until SignPower finds a win count."
-        },
-        {
           "id": "tree-repairs",
           "title": "Generate replayable repair tasks from the local tree.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairsReproduceAndRecover$'",
@@ -81,7 +71,6 @@
           "rationale": "live-weights lets a model propose its own edits; none passed its sealed test. Add a builtin tool set beside repair.go: inspection tools over states, readout, continuation log-probability and routes (Strata round only: no control binds there), and one mutation tool: a control over the layers the scan admitted, at the operation's strengths. As now, a mutation needs a committed human decision. Restore: bit-equal outputs. The decision: the arm panel's exact test on prompts the proposing model never saw.",
           "depends_on": [
             "edit-evidence/layer-scan",
-            "edit-evidence/edit-forecast",
             "control-vectors/capability-preservation-check"
           ]
         }

@@ -346,6 +346,36 @@ type HiddenStateCapture interface {
 	ExtractLayerInputs(context.Context, []tokenizer.TokenID, []int32) (reference.Value, error)
 }
 
+// LayerReadout scores the final head's greedy next token after each prompt
+// position. The control changes only which position supplied the layer state.
+type LayerReadout struct {
+	Emitted          []tokenizer.TokenID `json:"emitted"`
+	ControlPositions []int               `json:"control_positions"`
+	Visits           int                 `json:"visits"`
+	Layers           []LayerPrediction   `json:"layers"`
+}
+
+// LayerPrediction identifies a zero-based block and its one-based visit.
+// Tokens are in prompt order. Rank starts at one and breaks ties by lower id.
+type LayerPrediction struct {
+	Layer            int               `json:"layer"`
+	Pass             int               `json:"pass"`
+	Agreement        float64           `json:"agreement"`
+	ControlAgreement float64           `json:"control_agreement"`
+	Tokens           []TokenPrediction `json:"tokens"`
+}
+
+type TokenPrediction struct {
+	Top            tokenizer.TokenID `json:"top"`
+	Rank           int               `json:"rank"`
+	LogProbability float64           `json:"log_probability"`
+}
+
+// LayerReadoutProvider projects each residual through the served output head.
+type LayerReadoutProvider interface {
+	ExtractLayerReadout(context.Context, []tokenizer.TokenID, int32) (reference.Value, *LayerReadout, error)
+}
+
 type HiddenStateCapability interface {
 	SupportsHiddenStateCapture() bool
 }

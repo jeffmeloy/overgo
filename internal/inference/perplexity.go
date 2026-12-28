@@ -11,7 +11,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
-	"overgo/internal/model"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -280,37 +279,34 @@ func (r heldRunner) logitsBatch(
 		return reference.Value{}, errors.New("inference: batched logits require embedding-by-token hidden states")
 	}
 	tokenCount := int(rows)
-	shape := tensor.MustShape(uint64(r.spec.VocabularySize), rows)
 	if !r.hasPreloadedWeights() {
+		shape := tensor.MustShape(uint64(r.spec.VocabularySize), rows)
 		capacity, valid := checked.MulInt(tokenCount, int(r.spec.VocabularySize))
 		if !valid {
 			return reference.Value{}, errors.New("inference: batched logits shape is too large")
 		}
 		result := make([]float32, 0, capacity)
 		for token := range tokenCount {
-			logits, err := model.DotRows(
-				ctx,
-				r.file,
-				outputInfo,
-				hidden.RowView(uint64(token)).Data,
-			)
+			// Use the served host head, including any active output adapter.
+			logits, err := r.logits(ctx, outputInfo, hidden.RowView(uint64(token)).Data)
 			if err != nil {
 				return reference.Value{}, err
 			}
-			if err := addOutputBias(logits, r.outputBias); err != nil {
-				return reference.Value{}, err
-			}
-			scaleLogits(logits, r.spec.OutputLogitMultiplier())
 			result = append(result, logits...)
 		}
-		return reference.Value{Shape: shape, Data: r.finalizeLogits(result)}, nil
+		return reference.Value{Shape: shape, Data: result}, nil
 	}
 	runtime := r.newInferenceGraphRuntime(ctx)
+	input := runtime.input("perplexity.logits.input", hidden)
+	return r.graphLogitsBatch(runtime, outputInfo, input, rows)
+}
+
+func (r heldRunner) graphLogitsBatch(runtime *inferenceGraphRuntime, outputInfo gguf.TensorInfo, input *tensor.Tensor, rows uint64) (reference.Value, error) {
+	shape := tensor.MustShape(uint64(r.spec.VocabularySize), rows)
 	table, err := runtime.weight(outputInfo)
 	if err != nil {
 		return reference.Value{}, err
 	}
-	input := runtime.input("perplexity.logits.input", hidden)
 	output := runtime.builder.MulMat(table, input)
 	if r.weights.OutputBias != nil {
 		bias, biasErr := runtime.weight(*r.weights.OutputBias)

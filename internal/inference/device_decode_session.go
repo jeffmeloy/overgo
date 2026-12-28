@@ -274,6 +274,9 @@ func decodeGraphOutputs(graph deviceBatchGraph, output deviceOutputPlan) []*tens
 	if graph.hidden != nil {
 		result = appendUniqueGraphOutputs(result, seen, graph.hidden)
 	}
+	if output.encoder != nil {
+		result = appendUniqueGraphOutputs(result, seen, output.encoder.residuals...)
+	}
 	return appendUniqueGraphOutputs(result, seen, output.graphOutputs(graph)...)
 }
 

@@ -1234,8 +1234,11 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	if err != nil {
 		return nil, errors.Join(err, releaseStorages(storages))
 	}
-	if plan.encoder != nil {
-		err := plan.encoder.collect(ctx, retained)
+	if encoder := plan.encoder; encoder != nil {
+		err := encoder.collect(ctx, retained)
+		if err == nil && encoder.readout != nil {
+			err = r.deviceLayerReadout(ctx, encoder, retained, int(graphs[0].tokenCount))
+		}
 		return nil, errors.Join(err, retained.Release(), releaseStorages(storages))
 	}
 	next, err := r.assembleDeviceBatchCaches(
@@ -1967,6 +1970,11 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		current = addDeepstackRows(builder, prefix+fmt.Sprintf("blk.%d.deepstack_output", layerIndex), current, plan.DeepstackAfter, projected.DeepstackEmbeddings, hostFeeds)
 		if encoder != nil {
 			encoder.tap(builder, r.spec, layerIndex+1, current)
+			if encoder.readout != nil && layerIndex+1 == len(layers) && r.spec.GatedHyper() {
+				if err := encoder.mixStreams(builder, r.spec, graphWeights); err != nil {
+					return fail(err)
+				}
+			}
 		}
 		keys[layerIndex], values[layerIndex] = result.Key, result.Value
 		// A prompt without a past writes its F32 keys and values to a BF16 cache as BF16; an append writes them so itself.

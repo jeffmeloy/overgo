@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/controlvector"
+	"overgo/internal/inference"
 	"overgo/internal/modelapi"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
@@ -273,4 +277,47 @@ func TestControlVectorServeAndExtract(t *testing.T) {
 		t.Fatal("another model's vector reached the picker")
 	}
 	invoke(chosen, http.StatusBadRequest)
+}
+
+func TestAnalyzeStatesReportsLayerReadout(t *testing.T) {
+	t.Parallel()
+	loaded := resolveHermeticGGUFWithPolicy(t, testutil.QuantizedLlamaGGUF(t, 4), recipe.PlacementHybrid, modelrecipe.DecodeSessionCapacity, recipe.ResidencyHostReference)
+	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
+	defer runner.Close()
+	handler := newTestHandler(t, runner)
+	defer handler.Close()
+	const body = `{"prompt":"abcdabcd","max_positions":4,"readout":true}`
+	post := func(body string) analyzeStatesResponse {
+		t.Helper()
+		response := serveTestRequest(handler, http.MethodPost, "/analyze/states", body)
+		requireStatus(t, response, http.StatusOK)
+		var result analyzeStatesResponse
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+		return result
+	}
+	result := post(body)
+	plain := post(`{"prompt":"abcdabcd","max_positions":4}`)
+	if !result.Truncated || result.Positions != 4 || len(result.Distance) != 4 || plain.Readout != nil || !reflect.DeepEqual(plain.Distance, result.Distance) {
+		t.Fatalf("structure or truncation changed: %+v", result)
+	}
+	// Layer zero hits one of four positions, as does its control. Its
+	// readout must be hidden even though the next layer beats its control.
+	got := result.Readout
+	if got == nil || !slices.Equal(got.Emitted, []tokenizer.TokenID{0, 5, 5, 1}) || !slices.Equal(got.ControlPositions, []int{1, 2, 3, 0}) || got.Visits != 4 || len(got.Layers) != 3 {
+		t.Fatalf("targets, control or visits: %+v", got)
+	}
+	first, last := got.Layers[0], got.Layers[2]
+	if first.Layer != 1 || first.Pass != 1 || first.Agreement != 0.75 || first.ControlAgreement != 0.5 || len(first.Tokens) != 4 || first.Tokens[0].Rank != 2 || first.Tokens[0].LogProbability >= 0 ||
+		last.Layer != 3 || last.Pass != 1 || last.Agreement != 1 || last.ControlAgreement != 0.25 || len(last.Tokens) != 4 {
+		t.Fatalf("visible layers: %+v", got.Layers)
+	}
+	for i, token := range last.Tokens {
+		if token.Rank != 1 || token.Top != got.Emitted[i] || token.LogProbability > 0 {
+			t.Fatalf("final position %d: %+v", i, token)
+		}
+	}
+	if flat := post(`{"prompt":"aaaa","readout":true}`).Readout; flat == nil || flat.Visits != 4 || flat.Layers == nil || len(flat.Layers) != 0 {
+		t.Fatalf("constant outputs should show no layers: %+v", flat)
+	}
+	requireStatus(t, serveTestRequest(newTestHandler(t, threeTokenStates()), http.MethodPost, "/analyze/states", body), http.StatusNotImplemented)
 }

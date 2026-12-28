@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
@@ -15,6 +16,7 @@ type analyzeStatesRequest struct {
 	Metric       string `json:"metric"`
 	MaxPositions int    `json:"max_positions"`
 	K            int    `json:"k"`
+	Readout      bool   `json:"readout"`
 }
 
 type analyzeStatesToken struct {
@@ -41,6 +43,8 @@ type analyzeStatesResponse struct {
 	LayoutIterations    int                  `json:"layout_iterations"`
 	LayoutMaxIterations int                  `json:"layout_max_iterations"`
 	LayoutTolerance     float64              `json:"layout_tolerance"`
+	// Only visits whose own positions beat the shifted control are shown.
+	Readout *modelapi.LayerReadout `json:"readout,omitempty"`
 }
 
 // analyzeStates: capture the residual-stream vectors at one layer over the
@@ -109,10 +113,33 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	value, err := capture.ExtractLayerInputs(request.Context(), tokens, []int32{int32(layer)})
+	var value reference.Value
+	var readout *modelapi.LayerReadout
+	if body.Readout {
+		reader, ok := capture.(modelapi.LayerReadoutProvider)
+		if !ok {
+			writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "layer readout is unavailable")
+			return
+		}
+		value, readout, err = reader.ExtractLayerReadout(request.Context(), tokens, int32(layer))
+		if errors.Is(err, errors.ErrUnsupported) {
+			writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, err.Error())
+			return
+		}
+		if err == nil && (readout == nil || len(readout.Emitted) != len(tokens) || readout.Visits == 0 || len(readout.Layers) != readout.Visits) {
+			err = errors.New("incomplete layer readout")
+		}
+	} else {
+		value, err = capture.ExtractLayerInputs(request.Context(), tokens, []int32{int32(layer)})
+	}
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, "capture_failed", err.Error())
 		return
+	}
+	if readout != nil {
+		readout.Layers = slices.DeleteFunc(readout.Layers, func(l modelapi.LayerPrediction) bool {
+			return l.Agreement <= l.ControlAgreement
+		})
 	}
 	vectors, width, err := reshapeSingleLayer(value, len(tokens))
 	if err != nil {
@@ -143,6 +170,7 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 	}
 
 	writeJSON(response, http.StatusOK, analyzeStatesResponse{
+		Readout:             readout,
 		Layer:               layer,
 		Block:               blockCount,
 		Positions:           len(tokens),

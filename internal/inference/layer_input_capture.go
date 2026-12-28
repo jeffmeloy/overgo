@@ -122,23 +122,29 @@ func (r *Runner) ExtractProjectedLayerInputs(ctx context.Context, ids []tokenize
 		_, _, rows, err := h.forwardCachedExtractLayerInputsHeld(ctx, ids, nil, layers, inputs)
 		return rows, err
 	}
-	if _, err := r.compileProjectedRequestPlan(len(ids), false, inputs); err != nil {
-		return reference.Value{}, err
-	}
 	capture, err := newLayerInputCapture(layers, len(r.weights.Layers)+1)
 	if err != nil {
 		return reference.Value{}, err
 	}
-	// Keep the prompt's product and placement policy but give neither the
-	// output head nor a speculative session any hidden rows or state.
-	plan := h.promptReadPlan(deviceOutputPlan{}, len(ids))
-	plan.streams = false
-	plan.encoder = &deviceEncoder{layerInputCapture: capture, limit: int(slices.Max(layers))}
-	request := deviceBatchAppend{Tokens: ids, Projected: &inputs}
-	if _, err := h.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{request}, plan); err != nil {
+	encoder := &deviceEncoder{layerInputCapture: capture, limit: int(slices.Max(layers))}
+	if err := h.captureDeviceLayers(ctx, ids, inputs, encoder); err != nil {
 		return reference.Value{}, err
 	}
 	return capture.result(int(r.spec.EmbeddingLength), len(ids))
+}
+
+func (h heldRunner) captureDeviceLayers(ctx context.Context, ids []tokenizer.TokenID, inputs modelapi.ProjectedInputs, encoder *deviceEncoder) error {
+	if _, err := h.compileProjectedRequestPlan(len(ids), false, inputs); err != nil {
+		return err
+	}
+	// Keep the prompt's product and placement policy. The encoder publishes
+	// only the requested taps and never seeds a speculative session.
+	plan := h.promptReadPlan(deviceOutputPlan{}, len(ids))
+	plan.streams = false
+	plan.encoder = encoder
+	request := deviceBatchAppend{Tokens: ids, Projected: &inputs}
+	_, err := h.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{request}, plan)
+	return err
 }
 
 // deviceEncoder keeps only the requested taps. The device reduces the
@@ -148,9 +154,16 @@ type deviceEncoder struct {
 	limit  int
 	nodes  []*tensor.Tensor
 	layers []int
+	// A readout retains post-block residuals on the card, before the
+	// structure view reduces streams to their mean.
+	readout   *modelapi.LayerReadout
+	residuals []*tensor.Tensor
 }
 
 func (e *deviceEncoder) tap(b *tensor.Builder, spec model.Spec, layer int, current *tensor.Tensor) {
+	if e.readout != nil && layer > 0 {
+		e.residuals = append(e.residuals, current)
+	}
 	if !e.wants(layer) || current == nil {
 		return
 	}
@@ -159,6 +172,19 @@ func (e *deviceEncoder) tap(b *tensor.Builder, spec model.Spec, layer int, curre
 	}
 	e.nodes = append(e.nodes, current)
 	e.layers = append(e.layers, layer)
+}
+
+// The last block already mixed its streams. Reuse its bound mixer for
+// earlier taps, so each retained output needs just one row per position.
+func (e *deviceEncoder) mixStreams(b *tensor.Builder, spec model.Spec, head model.LayerGraphWeights) error {
+	for i, streams := range e.residuals[:len(e.residuals)-1] {
+		mixed, err := model.BuildHyperDraftHeadInput(b, spec, streams, head.HyperHeadNorm, head.HyperHeadDown, head.HyperHeadUp)
+		if err != nil {
+			return err
+		}
+		e.residuals[i] = mixed
+	}
+	return nil
 }
 
 func (e *deviceEncoder) collect(ctx context.Context, retained *executor.RetainedOutputs) error {

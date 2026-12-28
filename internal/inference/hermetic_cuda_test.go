@@ -3,6 +3,7 @@
 package inference
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -543,6 +544,96 @@ func TestProjectedPrefixByPosition(t *testing.T) {
 			}
 			inputs = nil
 			check(0, false)
+		})
+	}
+}
+
+// Compare the final visit with the ordinary served span, and earlier
+// visits with the standalone residual taps. A stream mean is a deliberately
+// wrong head input for the gated fixture.
+func TestLayerReadoutRanksTheEmittedToken(t *testing.T) {
+	for _, fixture := range []struct {
+		name string
+		file func(*testing.T) string
+	}{
+		{"dense", func(t *testing.T) string { return testutil.QuantizedLlamaGGUF(t, 3) }},
+		{"gated", writeHermeticFlashNextGGUF},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			ctx := t.Context()
+			r := testcheck.Must(openF32FixtureRunner(t, fixture.file(t), OpenOptions{F32Cache: true}))(t)
+			defer r.Close()
+			if !r.persistentDeviceCache() {
+				t.Fatal("readout did not use the served device graph")
+			}
+			h := heldForTest(r)
+			ids := []tokenizer.TokenID{1, 4, 5, 6, 7}
+			span := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogitsSpan, ids, nil, nil))(t)
+			rows := span.SpanLogits
+			testcheck.NoError(t, span.Release())
+			structure, got, err := r.ExtractLayerReadout(ctx, ids, 1)
+			testcheck.NoError(t, err)
+			if len(rows) != len(ids) || len(got.Emitted) != len(ids) || len(got.Layers) != len(r.weights.Layers) || got.Visits != len(got.Layers) {
+				t.Fatalf("missing positions or layers: %+v", got)
+			}
+			for p, row := range rows {
+				if got.Emitted[p] != greedyToken(t, row) || got.ControlPositions[p] != (p+1)%len(ids) {
+					t.Fatalf("position %d target or control: %+v", p, got)
+				}
+			}
+			for i, layer := range got.Layers {
+				if layer.Layer != i || layer.Pass != 1 || len(layer.Tokens) != len(ids) {
+					t.Fatalf("visit %d: %+v", i, layer)
+				}
+				last := i+1 == len(got.Layers)
+				var tapped reference.Value
+				if !last {
+					state := testcheck.Must(r.ExtractLayerInputs(ctx, ids, []int32{int32(i + 1)}))(t)
+					if i == 0 && !reflect.DeepEqual(state, structure) {
+						t.Fatal("readout changed the structure tap")
+					}
+					hidden := testcheck.Must(h.runOutputNorm(ctx, state))(t)
+					tapped = testcheck.Must(h.projectAllLogits(ctx, hidden))(t)
+				}
+				var hits, control int
+				different := false
+				for p, tok := range layer.Tokens {
+					if tok.Top == got.Emitted[p] {
+						hits++
+					}
+					if layer.Tokens[(p+1)%len(ids)].Top == got.Emitted[p] {
+						control++
+					}
+					row := rows[p]
+					if !last {
+						row = tapped.RowView(uint64(p)).Data
+					}
+					target := int(got.Emitted[p])
+					order := make([]int, len(row))
+					for id := range row {
+						order[id] = id
+					}
+					slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(row[b], row[a]) })
+					// Normalize the independently tapped row in vocabulary order.
+					peak := float64(row[order[0]])
+					var sum float64
+					for _, x := range row {
+						sum += math.Exp(float64(x) - peak)
+					}
+					wantLogP := float64(row[target]) - (peak + math.Log(sum))
+					matches := tok.Top == tokenizer.TokenID(order[0]) && tok.Rank == 1+slices.Index(order, target) && tok.LogProbability == wantLogP
+					if !matches && (last || !r.spec.GatedHyper()) {
+						t.Fatalf("layer %d position %d token %d: %+v, order %v log probability %g", i, p, target, tok, order, wantLogP)
+					}
+					different = different || !matches
+				}
+				if !last && r.spec.GatedHyper() && !different {
+					t.Fatalf("layer %d read the stream mean", i)
+				}
+				if layer.Agreement != float64(hits)/float64(len(ids)) || layer.ControlAgreement != float64(control)/float64(len(ids)) {
+					t.Fatalf("layer %d hits %d control %d: %+v", i, hits, control, layer)
+				}
+			}
 		})
 	}
 }

@@ -12,17 +12,6 @@
       "title": "Read what each layer holds, inside Overgo's own process.",
       "steps": [
         {
-          "id": "readout",
-          "title": "Rank the emitted token at every layer through the model's own output head.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestLayerReadoutRanksTheEmittedToken$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAnalyzeStatesReportsLayerReadout$'",
-          "files": [
-            "internal/inference",
-            "internal/server",
-            "internal/apimanifest"
-          ],
-          "rationale": "Per layer and token, record rank and log-probability the output head gives the emitted token, from served-graph taps. Gated-hyper taps are stream means (layer_input_capture.go:154); the head reads a learned mix of streams, so tap streams and apply it. That it reads earlier layers is an assumption: report the share of positions where a layer's top token equals the output, beside the same from another position's state; show only layers above that. Looped models: name the pass. Add it to /analyze/states."
-        },
-        {
           "id": "route-record",
           "title": "Write out the per-token expert routes the verify window already holds.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestRouteRecordKeepsCommittedTokens$'",
@@ -328,7 +317,6 @@
           "depends_on": [
             "edit-evidence/layer-scan",
             "edit-evidence/edit-forecast",
-            "layer-reading/readout",
             "layer-reading/route-record",
             "control-vectors/capability-preservation-check"
           ]

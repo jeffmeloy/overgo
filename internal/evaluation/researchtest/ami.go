@@ -5,13 +5,16 @@ package researchtest
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +82,14 @@ func (c corpus) read(name string, target any) {
 	}
 }
 
+func openAMI(t testing.TB, roots dataroot.Roots) corpus {
+	data := testcheck.Must(artifact.ReadContentFile(roots.Dataset("ami-annotations", "ami_public_manual_1.6.2.zip")))(t)
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != annotations {
+		t.Fatal("AMI annotation archive differs")
+	}
+	return corpus{t, testcheck.Must(zip.NewReader(bytes.NewReader(data), int64(len(data))))(t)}
+}
+
 // AMI reads the pin before extracting any labels. The caller supplies the
 // protocol's generation and recording budgets. The visitor gets one WAV at
 // a time. Only the search documents and individual prompts go to the agent.
@@ -111,11 +122,7 @@ func ami(t testing.TB, roots dataroot.Roots, policy dataset.AudioInspectionPolic
 	if speakers && window > 1499*1280 {
 		length, stride = 1499*1280, 60*sampleRate
 	}
-	data := testcheck.Must(artifact.ReadContentFile(roots.Dataset("ami-annotations", "ami_public_manual_1.6.2.zip")))(t)
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != annotations {
-		t.Fatal("AMI annotation archive differs")
-	}
-	c := corpus{t, testcheck.Must(zip.NewReader(bytes.NewReader(data), int64(len(data))))(t)}
+	c := openAMI(t, roots)
 	var roster struct {
 		Meetings []struct {
 			ID         string `xml:"observation,attr"`
@@ -234,31 +241,25 @@ type span struct {
 	Child link   `xml:"child"`
 }
 
-func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, window, stride uint64, maxTokens int, counts *Counts) []evaluation.GeneratedAnswerCase {
-	stem := id + "." + agent
-	var stream struct {
-		Words []struct {
-			XMLName     xml.Name
-			ID          string `xml:"id,attr"`
-			Text        string `xml:",chardata"`
-			Punctuation bool   `xml:"punc,attr"`
-			Truncated   bool   `xml:"trunc,attr"`
-		} `xml:",any"`
-	}
-	var segments struct {
-		Spans []span `xml:"segment"`
-	}
-	var entities struct {
-		Spans []span `xml:"named-entity"`
-	}
+type transcript struct {
+	Words []struct {
+		XMLName     xml.Name
+		Start       string `xml:"starttime,attr"`
+		ID          string `xml:"id,attr"`
+		Text        string `xml:",chardata"`
+		Punctuation bool   `xml:"punc,attr"`
+		Truncated   bool   `xml:"trunc,attr"`
+	} `xml:",any"`
+}
+
+func (c corpus) transcript(stem string) (transcript, func(span) (int, int)) {
+	var stream transcript
 	c.read("words/"+stem+".words.xml", &stream)
-	c.read("segments/"+stem+".segments.xml", &segments)
-	c.read("namedEntities/"+stem+".ne.xml", &entities)
 	positions := map[string]int{}
 	for i, w := range stream.Words {
 		positions[w.ID] = i
 	}
-	bounds := func(s span) (int, int) {
+	return stream, func(s span) (int, int) {
 		ref, local := strings.CutPrefix(s.Child.Href, stem+".words.xml#id(")
 		ref, closed := strings.CutSuffix(ref, ")")
 		first, last, pair := strings.Cut(ref, ")..id(")
@@ -272,6 +273,20 @@ func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, wind
 		}
 		return lo, hi + 1
 	}
+
+}
+
+func (c corpus) questions(id, agent string, parts []dataset.SearchDocument, window, stride uint64, maxTokens int, counts *Counts) []evaluation.GeneratedAnswerCase {
+	stem := id + "." + agent
+	stream, bounds := c.transcript(stem)
+	var segments struct {
+		Spans []span `xml:"segment"`
+	}
+	var entities struct {
+		Spans []span `xml:"named-entity"`
+	}
+	c.read("segments/"+stem+".segments.xml", &segments)
+	c.read("namedEntities/"+stem+".ne.xml", &entities)
 	owner := make([]int, len(stream.Words))
 	for i, seg := range segments.Spans {
 		lo, hi := bounds(seg)
@@ -371,4 +386,124 @@ func recordings(t testing.TB, id string, audio []byte, window, stride uint64, to
 		}
 	}
 	return docs
+}
+
+// RetrievalSet holds transcript pages separately from the human summaries
+// and their references. Ranking gets only the page text and query.
+type RetrievalSet struct {
+	Group     string
+	Documents []dataset.SearchDocument
+	Queries   []string
+	IDs       []string
+	Relevant  []map[string]bool
+}
+
+// RetrievalMeetings fixes the first four independent phase-a teams per
+// site outside the listening panel. Never split a team between arms.
+func RetrievalMeetings(t testing.TB, roots dataroot.Roots) []RetrievalSet {
+	c := openAMI(t, roots)
+	var sets []RetrievalSet
+	for _, id := range []string{"ES2002a", "ES2003a", "ES2005a", "ES2006a", "IS1000a", "IS1001a", "IS1003a", "IS1004a", "TS3003a", "TS3004a", "TS3005a", "TS3006a"} {
+		sets = append(sets, c.retrieval(id))
+	}
+	return sets
+}
+
+func (c corpus) retrieval(id string) RetrievalSet {
+	type act struct {
+		at          time.Duration
+		label, text string
+	}
+	pages := map[int][]act{}
+	locations := map[string]string{}
+	for _, speaker := range []string{"A", "B", "C", "D"} {
+		stem := id + "." + speaker
+		stream, bounds := c.transcript(stem)
+		var dialogue struct {
+			Acts []span `xml:"dact"`
+		}
+		c.read("dialogueActs/"+stem+".dialog-act.xml", &dialogue)
+		for _, d := range dialogue.Acts {
+			lo, hi := bounds(d)
+			var words []string
+			var at time.Duration
+			for _, w := range stream.Words[lo:hi] {
+				if w.XMLName.Local != "w" || w.Punctuation || strings.TrimSpace(w.Text) == "" {
+					continue
+				}
+				if len(words) == 0 {
+					at = testcheck.Must(time.ParseDuration(w.Start + "s"))(c.TB)
+				}
+				words = append(words, w.Text)
+			}
+			if len(words) == 0 {
+				continue
+			}
+			page := int(at/(30*time.Second)) + 1
+			pages[page] = append(pages[page], act{at, d.ID, strings.Join(words, " ")})
+		}
+	}
+	set := RetrievalSet{Group: id}
+	for _, page := range slices.Sorted(maps.Keys(pages)) {
+		items := pages[page]
+		slices.SortFunc(items, func(a, b act) int { return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.label, b.label)) })
+		name := fmt.Sprintf("%s/%03d", id, page)
+		doc := dataset.SearchDocument{Name: name, Title: "Transcript"}
+		for _, item := range items {
+			doc.Passages = append(doc.Passages, dataset.Passage{Label: item.label, Text: item.text, Page: uint64(page)})
+			locations[item.label] = name
+		}
+		set.Documents = append(set.Documents, doc)
+	}
+	var labels struct {
+		Links []struct {
+			Pointers []struct {
+				Role string `xml:"role,attr"`
+				Href string `xml:"href,attr"`
+			} `xml:"pointer"`
+		} `xml:"summlink"`
+	}
+	c.read("extractive/"+id+".summlink.xml", &labels)
+	relevant := map[string]map[string]bool{}
+	for _, l := range labels.Links {
+		var sentence, page string
+		for _, p := range l.Pointers {
+			_, key, ok := strings.Cut(p.Href, "#id(")
+			if !ok || !strings.HasSuffix(key, ")") {
+				c.Fatal("bad summary link", p.Href)
+			}
+			key = strings.TrimSuffix(key, ")")
+			switch p.Role {
+			case "extractive":
+				page = locations[key]
+			case "abstractive":
+				sentence = key
+			}
+		}
+		if sentence == "" || page == "" {
+			c.Fatalf("unresolved summary %s: %+v", id, l)
+		}
+		if relevant[sentence] == nil {
+			relevant[sentence] = map[string]bool{}
+		}
+		relevant[sentence][page] = true
+	}
+	var summary struct {
+		Sentences []struct {
+			ID   string `xml:"id,attr"`
+			Text string `xml:",chardata"`
+		} `xml:"abstract>sentence"`
+	}
+	c.read("abstractive/"+id+".abssumm.xml", &summary)
+	for _, s := range summary.Sentences {
+		if pages := relevant[s.ID]; len(pages) > 0 {
+			set.Queries = append(set.Queries, strings.Join(strings.Fields(s.Text), " "))
+			set.IDs = append(set.IDs, s.ID)
+			set.Relevant = append(set.Relevant, pages)
+		}
+	}
+	if len(set.Queries) == 0 || len(set.Documents) < 3 {
+		c.Fatal("missing retrieval cases", id)
+	}
+	return set
 }

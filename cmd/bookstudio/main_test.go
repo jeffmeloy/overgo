@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
 	"overgo/internal/dataroot"
 	"overgo/internal/modelrecipe"
@@ -15,6 +17,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/server"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestFilmsAreMadeFromATerminal does BookStudio's operations against a server that asks for a key: a film is started of a
@@ -107,5 +110,37 @@ func TestLocalFilmTransfer(t *testing.T) {
 	testcheck.NoError(t, run([]string{"restore", "from=" + path}, &said))
 	if !strings.Contains(said.String(), `"film":"river"`) {
 		t.Fatal(said.String())
+	}
+}
+
+func TestPeerDrawPreview(t *testing.T) {
+	roots, db := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	st := bookstudio.Studio{Store: db, Folder: roots.Films()}
+	model := testutil.ArtifactID(t, artifact.KindRecipe, "harbour")
+	film := testcheck.Must(st.Create(t.Context(), bookstudio.Film{
+		Script: bookstudio.Script{Title: "Sea", Places: []bookstudio.Place{{ID: "cove", Look: "green harbour"}}},
+		Models: bookstudio.Models{Draw: model.String()},
+	}, "unrelated story"))(t)
+	t.Setenv("OVERGO_DRAW_PEER_KEY", "private-key")
+	t.Setenv("OVERGO_API_KEY", "local-key")
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/images/generations" || r.Header.Get("Authorization") != "Bearer private-key" {
+			t.Error("wrong endpoint or key")
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer peer.Close()
+	t.Setenv("OVERGO_DRAW_PEER", string(testcheck.Must(json.Marshal(bookstudio.DrawPeer{Name: "lab", Server: peer.URL, Recipe: model}))(t)))
+	args := []string{"peer-draw", "film=" + film.ID, "of=cove", "peer=lab"}
+	var preview strings.Builder
+	testcheck.NoError(t, run(args, &preview))
+	var p bookstudio.PeerDraw
+	testcheck.NoError(t, json.Unmarshal([]byte(preview.String()), &p))
+	if p.Approval == "" || strings.Contains(preview.String(), "-key") || strings.Contains(preview.String(), "unrelated story") || !strings.Contains(preview.String(), "green harbour") {
+		t.Fatal(preview.String())
+	}
+	if err := run(append(args, "approve="+p.Approval), &preview); err == nil || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("redirect was not refused: %v", err)
 	}
 }

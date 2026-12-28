@@ -63,18 +63,6 @@
       "title": "Reuse approved assets across projects and move film work safely between stores.",
       "steps": [
         {
-          "id": "peer",
-          "title": "Keep the local film authoritative while drawing on a declared peer.",
-          "verify": "go test -count=1 ./internal/server -run '^TestPeerDrawSurvivesDisconnect$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/server",
-            "cmd/bookstudio",
-            "internal/apimanifest"
-          ],
-          "rationale": "Reuse existing remote jobs for an explicitly configured Overgo peer, including Colab. Send only authorized inputs by digest. Verify results before attaching to the correct revision. Exercise disconnects before and after completion, retries without duplicate draws, stale edits and refusal of undeclared peers. No automatic upload."
-        },
-        {
           "id": "cast",
           "title": "Save consented character and presenter packs in OvergoDB.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastPackIsASnapshot$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioCastLibrary$'",

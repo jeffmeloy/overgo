@@ -146,7 +146,7 @@ func (h *Handler) lookupCapabilityTool(ctx context.Context, name string) (agentt
 			if _, err := validateWorkflowInput(c.Controls, input); err != nil {
 				return nil, err
 			}
-			status, err := h.waitNativeWorkflow(ctx, c, input)
+			status, err := h.waitNativeWorkflow(ctx, c, input, "")
 			if err != nil {
 				return nil, err
 			}

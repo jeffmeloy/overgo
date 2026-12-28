@@ -72,7 +72,7 @@ func (h *Handler) nativeAudioTranscriptions(response http.ResponseWriter, reques
 		writeInvalidRequest(response, err)
 		return
 	}
-	status, err := h.waitNativeWorkflow(request.Context(), capability, input)
+	status, err := h.waitNativeWorkflow(request.Context(), capability, input, "")
 	if err != nil {
 		writeGenerationError(response, err)
 		return

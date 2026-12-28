@@ -23,6 +23,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
 	"overgo/internal/overgodb"
+	"overgo/internal/strictjson"
 )
 
 func main() {
@@ -61,9 +62,9 @@ func run(args []string, output io.Writer) error {
 	}
 	from := studio{address: strings.TrimSuffix(*at, "/"), key: strings.TrimSpace(os.Getenv("OVERGO_API_KEY"))}
 	ctx := context.Background()
-	if name := flags.Arg(0); name == "bundle" || name == "restore" {
+	if name := flags.Arg(0); name == "bundle" || name == "restore" || name == "peer-draw" {
 		if flags.NFlag() != 0 {
-			return errors.New("bundle and restore use the local OVERGO_DATA_ROOT, omit -server")
+			return errors.New("local operations use OVERGO_DATA_ROOT, omit -server")
 		}
 		return transfer(ctx, name, given, output)
 	}
@@ -104,13 +105,44 @@ func usage(flags *flag.FlagSet) {
 		}
 	}
 	fmt.Fprint(to, "\nsave: Writes what a film gives to a file.\n  film     \n  part     film, subtitles, or export, a zip archive for an editing program.\n  to       The file.\n")
-	fmt.Fprint(to, "\nLocal operations use OVERGO_DATA_ROOT without a server.\n  bundle film=ID to=project.zip\n  restore from=project.zip\n")
+	fmt.Fprint(to, "\nLocal operations use OVERGO_DATA_ROOT without a server.\n  bundle film=ID to=project.zip\n  restore from=project.zip\n"+
+		"  peer-draw peer=NAME film=ID of=SUBJECT [outfit=NAME] [approve=DIGEST]\n"+
+		"    Set OVERGO_DRAW_PEER to JSON with name, server (HTTPS origin) and recipe (the film's draw or redraw recipe ID).\n"+
+		"    Set OVERGO_DRAW_PEER_KEY for authentication. Review the offline preview, then repeat with approve= to upload only the listed inputs.\n")
 }
 
 func transfer(ctx context.Context, name string, given url.Values, output io.Writer) (err error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		return err
+	}
+	if name == "peer-draw" {
+		for k, v := range given {
+			if len(v) != 1 || v[0] == "" || (k != "peer" && k != "film" && k != "of" && k != "outfit" && k != "approve") {
+				return fmt.Errorf("invalid peer-draw argument %q", k)
+			}
+		}
+		var peer bookstudio.DrawPeer
+		if err := strictjson.DecodeBytes([]byte(os.Getenv("OVERGO_DRAW_PEER")), &peer); err != nil {
+			return fmt.Errorf("OVERGO_DRAW_PEER: %w", err)
+		}
+		peer.Key = strings.TrimSpace(os.Getenv("OVERGO_DRAW_PEER_KEY"))
+		open := overgodb.OpenReadOnly
+		if given.Get("approve") != "" {
+			open = overgodb.Open
+		}
+		db, err := open(roots.Store)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, db.Close()) }()
+		st := bookstudio.Studio{Store: db, Folder: roots.Films()}
+		pic := bookstudio.Picture{Of: given.Get("of"), Outfit: given.Get("outfit")}
+		draw, err := st.DrawOnPeer(ctx, peer, given.Get("peer"), given.Get("film"), pic, given.Get("approve"))
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(draw)
 	}
 	if name == "bundle" {
 		if len(given) != 2 || given.Get("film") == "" || given.Get("to") == "" {

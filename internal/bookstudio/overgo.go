@@ -66,9 +66,12 @@ func (st *Studio) send(ctx context.Context, path, contentType string, body io.Re
 	if err != nil {
 		return nil, nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, artifact.MaxContentBytes))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, artifact.MaxContentBytes+1))
 	if err := errors.Join(err, response.Body.Close()); err != nil {
 		return nil, nil, err
+	}
+	if len(raw) > artifact.MaxContentBytes {
+		return nil, nil, errors.New("server response exceeds the artifact limit")
 	}
 	if response.StatusCode != http.StatusOK {
 		err := fmt.Errorf("%s answered %s: %s", path, response.Status, raw)

@@ -61,10 +61,18 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		writeInvalidRequestMessage(response, "response_format must be url")
 		return
 	}
+	var number string
 	accept := videoOutput
 	refs := nativeReferences{h: h, ctx: request.Context()}
 	if task == recipe.TaskImageGen {
 		accept = func(kind string) bool { return strings.HasPrefix(kind, "image/") }
+		if _, numbered := fields["request"]; numbered {
+			number, err = takeNativeString(fields, "request")
+			if err != nil || !validRequestID(number) {
+				writeInvalidRequestMessage(response, "invalid image request number")
+				return
+			}
+		}
 		err = nativeImageFields(capability.Controls, fields)
 	} else {
 		err = refs.videoFields(capability.Controls, fields)
@@ -82,7 +90,7 @@ func (h *Handler) nativeVisualGeneration(response http.ResponseWriter, request *
 		return
 	}
 	savesTail := string(bytes.TrimSpace(fields["save_tail"])) == "true"
-	status, ok := h.runNativeWorkflow(response, request, capability, input)
+	status, ok := h.runNativeWorkflow(response, request, capability, input, number)
 	if !ok {
 		return
 	}
@@ -178,7 +186,7 @@ func (h *Handler) nativeAudioSpeech(response http.ResponseWriter, request *http.
 		h.speechOutputStream(response, request, capability, workflowRequest{Task: capability.Task, Recipe: capability.Recipe, Input: input})
 		return
 	}
-	status, ok := h.runNativeWorkflow(response, request, capability, input)
+	status, ok := h.runNativeWorkflow(response, request, capability, input, "")
 	if !ok {
 		return
 	}
@@ -301,8 +309,9 @@ func (h *Handler) runNativeWorkflow(
 	request *http.Request,
 	capability WorkflowCapability,
 	input json.RawMessage,
+	number string,
 ) (operation.Status, bool) {
-	status, err := h.waitNativeWorkflow(request.Context(), capability, input)
+	status, err := h.waitNativeWorkflow(request.Context(), capability, input, number)
 	if err != nil {
 		writeGenerationError(response, err)
 		return operation.Status{}, false
@@ -314,8 +323,15 @@ func (h *Handler) runNativeWorkflow(
 	return status, true
 }
 
-func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage) (operation.Status, error) {
-	id, err := h.submitWorkflow(ctx, workflowGeneration, capability, input, nil)
+func (h *Handler) waitNativeWorkflow(ctx context.Context, capability WorkflowCapability, input json.RawMessage, number string) (operation.Status, error) {
+	// Only a numbered submission can be recovered after the caller disconnects.
+	run := ctx
+	if number != "" {
+		run = context.WithoutCancel(ctx)
+	}
+	id, _, err := h.startWorkflow(run, ctx, workflowGeneration, capability, workflowRequest{
+		Task: capability.Task, Recipe: capability.Recipe, Input: input, Request: number,
+	})
 	if err != nil {
 		return operation.Status{}, err
 	}

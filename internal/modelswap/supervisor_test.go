@@ -432,10 +432,19 @@ func TestSwitchProtectsRunningJobs(t *testing.T) {
 	var delay atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/runtime/sessions" {
+			t.Errorf("job probe followed a redirect to %s", r.URL.Path)
 			http.NotFound(w, r)
 			return
 		}
+		if r.Header.Get("Authorization") != "Bearer child-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		result := reply.Load().(string)
+		if result == "redirect" {
+			http.Redirect(w, r, "/other", http.StatusFound)
+			return
+		}
 		if delay.Swap(false) {
 			close(probe)
 			<-resume
@@ -444,7 +453,7 @@ func TestSwitchProtectsRunningJobs(t *testing.T) {
 	}))
 	defer server.Close()
 	defer release()
-	child := &jobChild{serverProcess: serverProcess{url: server.URL}}
+	child := &jobChild{serverProcess: serverProcess{url: server.URL, apiKey: "child-key"}}
 	s := testcheck.Must(New(&jobLauncher{child: child}, time.Hour))(t)
 	defer s.Close()
 	a, b := Servable{Name: "alpha"}, Servable{Name: "beta"}
@@ -474,7 +483,7 @@ func TestSwitchProtectsRunningJobs(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "resource_busy") || child.stopped.Load() {
 		t.Fatalf("running job lost its model: %d %s", response.Code, response.Body)
 	}
-	for _, bad := range []string{"{}", "invalid", `{"swap_ready":true} broken`} {
+	for _, bad := range []string{"redirect", "{}", "invalid", `{"swap_ready":true} broken`} {
 		reply.Store(bad)
 		if _, err := s.Acquire(t.Context(), b); err == nil || child.stopped.Load() {
 			t.Fatalf("swapped on unreadable status %q", bad)

@@ -135,7 +135,15 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 		close(exited)
 		close(ended)
 	}()
-	return &serverProcess{supervised: supervised, exited: exited, ended: ended, announced: announced.Line(), url: "http://" + address}, nil
+	// Match serverKey on the environment actually passed at launch. Health
+	// is public, but the job probe uses the child's protected sessions route.
+	child := &serverProcess{supervised: supervised, exited: exited, ended: ended, announced: announced.Line(), url: "http://" + address}
+	for _, entry := range env {
+		if key, ok := strings.CutPrefix(entry, "OVERGO_API_KEY="); ok {
+			child.apiKey = strings.TrimSpace(key)
+		}
+	}
+	return child, nil
 }
 
 type serverProcess struct {
@@ -148,6 +156,7 @@ type serverProcess struct {
 	// announced delivers the child's listening line once its socket is bound.
 	announced <-chan string
 	url       string
+	apiKey    string
 }
 
 // URL is the child's loopback base address.
@@ -190,7 +199,12 @@ func (p *serverProcess) CheckIdle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	response, err := http.DefaultClient.Do(request)
+	if p.apiKey != "" {
+		request.Header.Set("Authorization", "Bearer "+p.apiKey)
+	}
+	// Only this child may receive the credential or declare itself idle.
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
 	if err != nil {
 		return fmt.Errorf("model swap: checking child jobs: %w", err)
 	}

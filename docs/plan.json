@@ -1458,20 +1458,6 @@
       "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
       "steps": [
         {
-          "id": "suite-target",
-          "title": "Support an owner-declared scorecard partition with a finite confirmation budget as a training target.",
-          "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainingTargetRequiresDeclaredPartitionAndBudget$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestAnObjectiveRunChargesExposureBeforeItReads$'",
-          "files": [
-            "internal/trainingworkflow",
-            "internal/runrecord",
-            "internal/dataset",
-            "internal/evaluation",
-            "cmd/loop",
-            "cmd/train"
-          ],
-          "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate."
-        },
-        {
           "id": "reward-group-report",
           "title": "Share a pre-run report of informative reward groups across all reward routes.",
           "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRewardPoolReportSeparatesTiedGroups$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestRewardSessionPassesATiedGroupAcrossACheckpoint$'",
@@ -1534,10 +1520,7 @@
             "cmd/overgodb",
             "cmd/loop"
           ],
-          "rationale": "Audit improvement_loop.go, seam-align -drive, AdmissionBinding and each shrink-only exception against production reach, CLI contracts and stored records. Delete only proven unused paths with their tests. Keep historical decoding and budgeted partitions. Verify old data and active routes still round-trip. Report remaining cases with readers and costs. No blanket removal of schemas or training routes.",
-          "depends_on": [
-            "training-prep/suite-target"
-          ]
+          "rationale": "Audit improvement_loop.go, seam-align -drive, AdmissionBinding and each shrink-only exception against production reach, CLI contracts and stored records. Delete only proven unused paths with their tests. Keep historical decoding and budgeted partitions. Verify old data and active routes still round-trip. Report remaining cases with readers and costs. No blanket removal of schemas or training routes."
         },
         {
           "id": "build-width",
@@ -1571,7 +1554,6 @@
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
             "claims/lptune-savings",
-            "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]
         },
@@ -1588,8 +1570,7 @@
           "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain. Other counts reported.",
           "depends_on": [
             "dory/parity",
-            "claims/dory-loop-cost",
-            "training-prep/suite-target"
+            "claims/dory-loop-cost"
           ]
         },
         {
@@ -1607,7 +1588,6 @@
             "research-agent/baseline",
             "after-wins/research-vision",
             "after-wins/research-long-audio",
-            "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]
         },
@@ -1624,8 +1604,7 @@
           ],
           "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
           "depends_on": [
-            "claims/dory-loop-cost",
-            "training-prep/suite-target"
+            "claims/dory-loop-cost"
           ]
         },
         {
@@ -1642,7 +1621,6 @@
           ],
           "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
           "depends_on": [
-            "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]
         }

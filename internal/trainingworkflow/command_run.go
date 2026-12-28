@@ -22,9 +22,9 @@ import (
 const rewardStepsEnvironment = "OVERGO_TRAIN_REWARD_STEPS"
 
 // handRewardSteps writes a finished run's reward steps to the file its
-// starter named (handoffFile). The file must be new: one already there is another run's.
+// starter named (handoffValue). The file must be new: one already there is another run's.
 func handRewardSteps(ctx context.Context, steps []trainingprogram.GRPOObservation) error {
-	path := handoffFile(ctx, rewardStepsEnvironment)
+	path := handoffValue(ctx, rewardStepsEnvironment)
 	if path == "" {
 		return nil
 	}

@@ -14,10 +14,11 @@ import (
 
 // SessionAuthority binds recipe topology and optimizer policy.
 type SessionAuthority struct {
-	use       *inputUse
-	Program   recipe.Program
-	Objective trainingprogram.ObjectiveKind
-	Optimizer trainingprogram.OptimizerPolicy
+	use          *inputUse
+	confirmation suiteConfirmation
+	Program      recipe.Program
+	Objective    trainingprogram.ObjectiveKind
+	Optimizer    trainingprogram.OptimizerPolicy
 }
 
 // trainableStatuses are the lifecycle states a training run may train a
@@ -67,6 +68,7 @@ func ResolveSessionAuthority(ctx context.Context, repository artifact.Reader, mo
 	// objective it cannot produce is refused, never silently downgraded
 	// to module-chain inference.
 	var source artifact.ID
+	var confirmation suiteConfirmation
 	if objectiveID, bound := program.Definition().PrimaryDependency(recipe.DependencyObjective); bound {
 		document, loadErr := trainingprogram.LoadObjective(ctx, repository, objectiveID)
 		if loadErr != nil {
@@ -74,6 +76,10 @@ func ResolveSessionAuthority(ctx context.Context, repository artifact.Reader, mo
 		}
 		objective, err = document.Kind, nil
 		source = document.Dataset
+		confirmation, err = readSuiteTarget(ctx, repository, document, model)
+		if err != nil {
+			return SessionAuthority{}, err
+		}
 		if membership, found, err := dataset.LoadMembership(ctx, repository, document.Split); err != nil {
 			return SessionAuthority{}, err
 		} else if found && (membership.Source != source || membership.Partition != dataset.UseTrain) {
@@ -91,5 +97,5 @@ func ResolveSessionAuthority(ctx context.Context, repository artifact.Reader, mo
 	if err != nil {
 		return SessionAuthority{}, err
 	}
-	return SessionAuthority{use: use, Program: program, Objective: objective, Optimizer: policy}, nil
+	return SessionAuthority{use: use, confirmation: confirmation, Program: program, Objective: objective, Optimizer: policy}, nil
 }

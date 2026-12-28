@@ -274,3 +274,112 @@ func canonicalizeBudgetCharge(value *BudgetCharge) error {
 	}
 	return nil
 }
+
+// ConfirmationGrant reads the partition and grant pinned by an objective's
+// evidence. Other evidence alone describes an ordinary, unbudgeted objective.
+// A partial declaration must never fall back to counting unlimited reads.
+func ConfirmationGrant(ctx context.Context, reader artifact.Reader, evidence []artifact.ID) (SplitPartition, artifact.ID, error) {
+	var partition, grant artifact.ID
+	for _, id := range evidence {
+		desc, _, err := reader.Artifact(ctx, id)
+		if err != nil {
+			return SplitPartition{}, artifact.ID{}, err
+		}
+		switch desc.Schema {
+		case SplitPartitionSchema:
+			if partition.Valid() {
+				return SplitPartition{}, artifact.ID{}, errors.New("run record: multiple target partitions")
+			}
+			partition = id
+		case BudgetSchema:
+			if grant.Valid() {
+				return SplitPartition{}, artifact.ID{}, errors.New("run record: multiple confirmation grants")
+			}
+			grant = id
+		}
+	}
+	if !partition.Valid() && !grant.Valid() {
+		return SplitPartition{}, artifact.ID{}, nil
+	}
+	if !partition.Valid() || !grant.Valid() {
+		return SplitPartition{}, artifact.ID{}, errors.New("run record: a training target requires both partition and confirmation grant")
+	}
+	p, err := splitPartitionCodec().Require(ctx, reader, partition)
+	return p, grant, err
+}
+
+// CheckSuite checks all four v1 roles against the suite's stored content,
+// including the memberships the trainer must never open for examples.
+func (p SplitPartition) CheckSuite(ctx context.Context, reader artifact.Reader, training, heldout dataset.Membership) error {
+	if p.Dataset != training.Source || p.Selection != training.ID || p.Promotion != heldout.ID {
+		return errors.New("run record: target partition differs from the objective's suite or split")
+	}
+	assigned, err := dataset.InventoryFamilyViews(ctx, reader, p.Dataset)
+	if err != nil {
+		return err
+	}
+	views := []dataset.Membership{training, heldout}
+	for role, id := range p.views() {
+		var view dataset.Membership
+		switch role {
+		case dataset.SliceViewFit:
+			view = training
+		case dataset.SliceViewComparison:
+			view = heldout
+		default:
+			var found bool
+			view, found, err = dataset.LoadMembership(ctx, reader, id)
+			if err != nil || !found {
+				return errors.Join(err, fmt.Errorf("run record: no %s membership for target suite", role))
+			}
+			views = append(views, view)
+		}
+		// Session admission requires "train". A two-part objective split
+		// commonly calls the comparison membership "heldout".
+		name := role
+		if role == dataset.SliceViewFit {
+			name = dataset.UseTrain
+		}
+		if view.Partition != name && !(role == dataset.SliceViewComparison && view.Partition == "heldout") {
+			return fmt.Errorf("run record: target %s membership named %q", role, view.Partition)
+		}
+		if len(view.Records) == 0 || !slices.Equal(view.Records, assigned[role]) {
+			return fmt.Errorf("run record: target %s differs from its content assignment", role)
+		}
+	}
+	return dataset.ValidateSplitIsolation(views)
+}
+
+// CheckPriorExposure prevents another grant on the same membership from
+// resetting confirmations or concealing an observation of the audit.
+func (p SplitPartition) CheckPriorExposure(ctx context.Context, reader artifact.Reader, grant artifact.ID) error {
+	for _, split := range []artifact.ID{p.Promotion, p.Audit} {
+		edges, err := reader.Children(ctx, split)
+		if err != nil {
+			return err
+		}
+		for _, edge := range edges {
+			if edge.Relation != artifact.RelationDependsOn || edge.Child == grant || edge.Child.Kind() != artifact.KindEvidence {
+				continue
+			}
+			desc, _, err := reader.Artifact(ctx, edge.Child)
+			if err != nil {
+				return err
+			}
+			if desc.Schema != BudgetSchema {
+				continue
+			}
+			budget, charges, err := BudgetCharges(ctx, reader, edge.Child)
+			if err != nil {
+				return err
+			}
+			if err := ValidateBlinding(p, budget, charges); err != nil {
+				return err
+			}
+			if len(charges) != 0 {
+				return fmt.Errorf("run record: prior exposure of %s on grant %s", split, budget.ID)
+			}
+		}
+	}
+	return nil
+}

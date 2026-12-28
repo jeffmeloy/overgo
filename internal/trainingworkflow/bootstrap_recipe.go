@@ -418,7 +418,7 @@ func bootstrapRecipeForObjective(
 	if _, _, err := modelrecipe.PublishCandidate(ctx, store, "training/bootstrap/candidate/"+definition.ID.String(), definition); err != nil {
 		return artifact.ID{}, err
 	}
-	fmt.Printf("training recipe published: %s (model %s); the first run under it that succeeds verifies and activates it\n", definition.ID, modelID)
+	fmt.Printf("training recipe published as a candidate: %s (model %s)\n", definition.ID, modelID)
 	return definition.ID, nil
 }
 

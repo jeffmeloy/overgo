@@ -229,7 +229,7 @@ func atCodeRevision(ctx context.Context, commit string, unnamed error) context.C
 }
 
 // handingOffTo is ctx with the runs under it handing their starter what variable carries in the file at path
-// (handoffFile), as a starter names it in the environment of the command it starts. Each test's runs hand off to
+// (handoffValue), as a starter names it in the environment of the command it starts. Each test's runs hand off to
 // their own file, so tests that read a handoff run at once.
 func handingOffTo(ctx context.Context, variable, path string) context.Context {
 	return context.WithValue(ctx, handoffKey(variable), path)

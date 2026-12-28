@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
@@ -48,7 +49,7 @@ type trainAttempt struct {
 	// objective resolves the alias the run names to the objective the store binds it to.
 	objective func(ctx context.Context, store *overgodb.Store, alias string) (artifact.ID, error)
 	// launch runs cmd/train with the target's arguments and returns as it ends.
-	launch func(ctx context.Context, arguments []string) error
+	launch func(ctx context.Context, target string, arguments []string) error
 	output io.Writer
 }
 
@@ -67,12 +68,10 @@ func trainAttemptCommand(ctx context.Context, trunk processlock.Trunk, reference
 	world := trainAttempt{
 		plan: plan.Path, store: roots.Store, targets: scorecard.DeclaredTrainingTargets(), system: machine.OS, root: loopWorktree,
 		process: process, processStart: processStart, held: func() string { return cardHeldBy(trunk) }, running: processcontrol.Running, now: time.Now,
-		objective: func(ctx context.Context, store *overgodb.Store, alias string) (artifact.ID, error) {
-			bound, _, err := store.ResolveAlias(ctx, alias)
-			return bound, err
-		},
-		launch: func(ctx context.Context, arguments []string) error {
-			return runToolEnv(ctx, loopEnvironment(), nil, os.Stdout, os.Stderr, append([]string{"go", "run", "./cmd/train"}, arguments...)...)
+		objective: evaluation.CheckTrainingTarget,
+		launch: func(ctx context.Context, target string, arguments []string) error {
+			env := append(loopEnvironment(), evaluation.TrainingTargetEnvironment+"="+target)
+			return runToolEnv(ctx, env, nil, os.Stdout, os.Stderr, append([]string{"go", "run", "./cmd/train"}, arguments...)...)
 		},
 		output: output,
 	}
@@ -150,7 +149,7 @@ func (world trainAttempt) start(ctx context.Context, reference, model, out strin
 		}
 		return err
 	}
-	ran := world.launch(ctx, arguments)
+	ran := world.launch(ctx, target.GapKey(), arguments)
 	// A run a signal ended is closed and read as any other.
 	return errors.Join(ran, world.reconcile(context.WithoutCancel(ctx), target, reference, true))
 }

@@ -108,14 +108,7 @@ type ObjectiveData struct {
 // LoadObjectiveAlias loads the objective an alias names, refusing an alias
 // the store does not bind.
 func LoadObjectiveAlias(ctx context.Context, reader artifact.Reader, alias string) (trainingprogram.ObjectiveDocument, error) {
-	id, bound, err := reader.ResolveAlias(ctx, alias)
-	if err != nil {
-		return trainingprogram.ObjectiveDocument{}, err
-	}
-	if !bound {
-		return trainingprogram.ObjectiveDocument{}, fmt.Errorf("training workflow: objective alias %q is absent", alias)
-	}
-	return trainingprogram.LoadObjective(ctx, reader, id)
+	return evaluation.LoadObjectiveAlias(ctx, reader, alias)
 }
 
 // RunHeldout trains through run.Train on the objective's training
@@ -159,8 +152,12 @@ func resolveHeldoutAuthority(ctx context.Context, store *overgodb.Store, modelPa
 	return modelID, objective, session, nil
 }
 
-// runHeldout uses authority fixed before model execution, without re-resolving a mutable alias.
+// runHeldout uses the objective fixed before model execution. A moved alias
+// invalidates a scorecard attempt and never changes its objective.
 func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, modelID artifact.ID, objective trainingprogram.ObjectiveDocument, session SessionAuthority) (HeldoutResult, error) {
+	if run.Proof && session.confirmation.Grant.Valid() {
+		return HeldoutResult{}, errors.New("training target: an approved attempt must publish a verdict")
+	}
 	recipeID := session.Program.Definition().ID
 	training, heldout, err := objectiveMemberships(ctx, store, objective)
 	if err != nil {
@@ -219,6 +216,11 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 			return HeldoutResult{}, err
 		}
 	}
+	if session.confirmation.Grant.Valid() {
+		if _, err := session.confirmation.confirm(ctx, store, nil); err != nil {
+			return HeldoutResult{}, err
+		}
+	}
 	observer, err := NewObserver(store, run.Host)
 	if err != nil {
 		return HeldoutResult{}, err
@@ -239,7 +241,12 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 	if run.Proof {
 		return HeldoutResult{Observation: observation, Trained: trained.ID()}, observer.Verify(ctx, recipeID, observation, trained.ID())
 	}
-	reads, err := evaluation.ChargeHeldoutRead(ctx, store, objective, heldout.ID, trained.ID())
+	var reads uint64
+	if session.confirmation.Grant.Valid() {
+		reads, err = session.confirmation.confirm(ctx, store, artifact.IDPointer(trained.ID()))
+	} else {
+		reads, err = evaluation.ChargeHeldoutRead(ctx, store, objective, heldout.ID, trained.ID())
+	}
 	if err != nil {
 		return HeldoutResult{}, err
 	}
@@ -255,6 +262,10 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 		return HeldoutResult{}, err
 	}
 	result.Reads, result.Shared = reads, shared
+	if session.confirmation.Grant.Valid() {
+		// A scorecard attempt ends at its verdict. Activation is separate.
+		return result, nil
+	}
 	return result, observer.Verify(ctx, recipeID, observation, trained.ID(), result.Verdict)
 }
 
@@ -336,18 +347,7 @@ func publishHeldout(
 // objectiveMemberships loads the objective's training membership and the
 // held-out membership its published split pairs it with.
 func objectiveMemberships(ctx context.Context, reader artifact.Reader, objective trainingprogram.ObjectiveDocument) (dataset.Membership, dataset.Membership, error) {
-	training, found, err := dataset.LoadMembership(ctx, reader, objective.Split)
-	if err != nil {
-		return dataset.Membership{}, dataset.Membership{}, err
-	}
-	if !found {
-		return dataset.Membership{}, dataset.Membership{}, fmt.Errorf("training workflow: objective %q names no committed training membership", objective.Name)
-	}
-	heldout, err := dataset.SplitPartner(ctx, reader, training.ID)
-	if err != nil {
-		return dataset.Membership{}, dataset.Membership{}, fmt.Errorf("training workflow: objective %q: %w", objective.Name, err)
-	}
-	return training, heldout, nil
+	return evaluation.ObjectiveMemberships(ctx, reader, objective)
 }
 
 // ObjectiveExamples materializes both of the objective's memberships through

@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/overgodb"
@@ -91,7 +92,10 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 				return made.clock
 			},
 			objective: func(context.Context, *overgodb.Store, string) (artifact.ID, error) { return made.bound, nil },
-			launch: func(_ context.Context, arguments []string) error {
+			launch: func(_ context.Context, key string, arguments []string) error {
+				if key != target.GapKey() {
+					t.Errorf("launched target %q, want %q", key, target.GapKey())
+				}
 				// The start is in the store before the run is launched.
 				if _, started, err := runrecord.ResolveTrainingAttempt(t.Context(), store(t), target.GapKey()); err != nil || !started {
 					t.Errorf("the run is launched with no start recorded (%v)", err)
@@ -146,6 +150,9 @@ func TestOneApprovedAttemptCannotBeStartedTwice(t *testing.T) {
 			"an objective bound elsewhere": {func(world *trainAttempt, _, _ *string) {
 				world.objective = func(context.Context, *overgodb.Store, string) (artifact.ID, error) { return other, nil }
 			}, "the target declares"},
+			"no registered suite objective": {func(world *trainAttempt, _, _ *string) {
+				world.objective = evaluation.CheckTrainingTarget
+			}, "is absent"},
 			"an objective that cannot be read": {func(world *trainAttempt, _, _ *string) {
 				world.objective = func(context.Context, *overgodb.Store, string) (artifact.ID, error) {
 					return target.Objective, errors.New("the alias cannot be read")

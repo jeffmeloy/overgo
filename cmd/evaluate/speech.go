@@ -43,15 +43,19 @@ func (r speechRuntime) RoundTrip(ctx context.Context, text, voice string, seed i
 	if err != nil {
 		return "", err
 	}
-	heard, err := media.ResampleTo(ctx, audio.PCM, audio.SampleRate, r.recognizer.SampleRate())
+	return listenToTake(ctx, r.recognizer, audio.PCM, audio.SampleRate)
+}
+
+func listenToTake(ctx context.Context, recognizer *speechrecognition.Recognizer, samples []float32, rate int) (string, error) {
+	heard, err := media.ResampleTo(ctx, samples, rate, recognizer.SampleRate())
 	if err != nil {
 		return "", err
 	}
-	recording, err := media.EncodeWAVPCM16(heard, r.recognizer.SampleRate())
+	recording, err := media.EncodeWAVPCM16(heard, recognizer.SampleRate())
 	if err != nil {
 		return "", err
 	}
-	return r.recognizer.Transcribe(ctx, speechrecognition.TranscriptionRequest{
+	return recognizer.Transcribe(ctx, speechrecognition.TranscriptionRequest{
 		Audio: recording, MaximumSamples: uint64(len(heard)), MemoryBytes: speechJudgeMemoryBytes,
 	})
 }

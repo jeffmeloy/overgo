@@ -207,11 +207,10 @@ func evaluateSpeechRoundTrip(
 			if err != nil {
 				return speechRoundTripObservation{}, fmt.Errorf("evaluation: speech-round-trip case %q: %w", testCase.Name, err)
 			}
-			reference := strings.Fields(normalizeTranscription(testCase.Text, compiled.normalization))
-			heard := strings.Fields(normalizeTranscription(transcript, compiled.normalization))
+			edits, words := spokenWords(testCase.Text, transcript, compiled.normalization)
 			observation := speechRoundTripObservation{
 				Name: testCase.Name, Transcript: strings.ToValidUTF8(transcript, string(unicode.ReplacementChar)),
-				Errors: uint64(sequenceEditDistance(reference, heard)), Words: uint64(len(reference)),
+				Errors: uint64(edits), Words: uint64(words),
 			}
 			report.Errors += observation.Errors
 			report.Words += observation.Words

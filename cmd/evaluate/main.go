@@ -147,6 +147,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	heldMedia        bool
 	lossyReference   string
 	auditPower       bool
 	auditTask        string
@@ -203,6 +204,7 @@ type evaluationTools struct {
 // toolFlags binds the additional options for mixed requests.
 func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	tools := &evaluationTools{evaluationOptions: o}
+	flags.BoolVar(&tools.heldMedia, "held-media", false, "score the frozen Wan, H3 and Drama 3 pilot without rendering again")
 	flags.StringVar(&tools.lossyReference, "lossy-reference", "", "compare -model-path with this local reference on frozen teacher-forced passages, repeating the reference")
 	flags.StringVar(&tools.importCache, "import-hf-cache", "", "scan a HuggingFace dataset cache root, import every recognized benchmark, and publish the active catalog")
 	flags.BoolVar(&tools.listSuites, "list-derived-suites", false, "compile the store's benchmark catalog into suites and list their descriptors")
@@ -341,6 +343,17 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 // evaluate dispatches offline requests before resolving the local store.
 func (o *evaluationTools) evaluate(ctx context.Context) error {
 	given := clioptions.ExplicitOverrides(flag.CommandLine)
+	if given.Has("held-media") {
+		if !o.heldMedia || len(given) != 1 || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -held-media")
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		report, err := readHeldMedia(ctx, roots)
+		return errors.Join(err, clioptions.WritePrettyJSON(os.Stdout, report))
+	}
 	if given.Has("lossy-reference") {
 		if len(given) != 2 || flag.NArg() != 0 || o.modelPath == "" || o.lossyReference == "" {
 			return errors.New("usage: evaluate -lossy-reference reference -model-path candidate")

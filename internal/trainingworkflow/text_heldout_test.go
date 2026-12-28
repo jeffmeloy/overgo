@@ -80,8 +80,8 @@ func TestTextObjectivePacksTrainingRecordsIntoWindows(t *testing.T) {
 		steps  = 9
 	)
 	var documents []string
-	for index := range 10 {
-		documents = append(documents, strings.Repeat("abcd", 3)[:2+index])
+	for index := range 12 {
+		documents = append(documents, strings.Repeat("abcd", 3)[index/6:2+index%6+index/6])
 	}
 	text := registerTextObjective(t, documents, trainingprogram.MetricTokenAccuracy)
 	ctx := t.Context()
@@ -171,11 +171,7 @@ func TestTextObjectivePacksTrainingRecordsIntoWindows(t *testing.T) {
 func TestTextObjectiveReportsEachStep(t *testing.T) {
 	t.Parallel()
 	const steps = 5
-	var documents []string
-	for index := range 8 {
-		documents = append(documents, strings.Repeat("abcd", 3)[:4+index])
-	}
-	text := registerTextObjective(t, documents, trainingprogram.MetricTokenAccuracy)
+	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	var progress strings.Builder
 	if _, err := RunTextHeldout(t.Context(), text.store, TextHeldoutRequest{
 		Alias: text.alias, ModelDirectory: text.model, OutputDirectory: filepath.Join(text.root, "trained"),
@@ -204,11 +200,7 @@ func TestTextObjectiveReportsEachStep(t *testing.T) {
 // workflow's session records its own; the recipe's load time reads it.
 func TestTextObjectiveSessionRecordsItsLoad(t *testing.T) {
 	t.Parallel()
-	var documents []string
-	for index := range 8 {
-		documents = append(documents, strings.Repeat("abcd", 3)[:4+index])
-	}
-	text := registerTextObjective(t, documents, trainingprogram.MetricTokenAccuracy)
+	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	ctx := t.Context()
 	result := testcheck.Must(RunTextHeldout(ctx, text.store, TextHeldoutRequest{
 		Alias: text.alias, ModelDirectory: text.model, OutputDirectory: filepath.Join(text.root, "trained"),
@@ -278,11 +270,7 @@ func TestFrozenLexicalTextRunRecordsItsFrozenPlan(t *testing.T) {
 func TestTextObjectiveProofReverifiesWithoutAVerdict(t *testing.T) {
 	t.Parallel()
 	resultPath := filepath.Join(t.TempDir(), "verification.json")
-	var documents []string
-	for index := range 8 {
-		documents = append(documents, strings.Repeat("abcd", 3)[:4+index])
-	}
-	text := registerTextObjective(t, documents, trainingprogram.MetricTokenAccuracy)
+	text := registerTextObjective(t, averageDocuments(), trainingprogram.MetricTokenAccuracy)
 	ctx := handingOffTo(atCodeRevision(t.Context(), strings.Repeat("e7", 20), nil), VerificationOutputEnvironment, resultPath)
 	run := func(output string, steps int, proof bool) HeldoutResult {
 		t.Helper()

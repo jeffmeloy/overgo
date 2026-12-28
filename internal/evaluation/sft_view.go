@@ -2,6 +2,7 @@ package evaluation
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -39,6 +40,33 @@ type SFTEvaluationView struct {
 	Records            []dataset.Record                 `json:"records"`
 }
 
+// CheckHeldoutDesign admits a new comparison before training or scoring.
+// Historical views still compile with their original, identity-ordered
+// prefix so even an underpowered verdict can be reconstructed.
+func CheckHeldoutDesign(heldout dataset.Membership, bound uint32) error {
+	scored := heldoutRecords(heldout, bound)
+	groups := make(map[string]bool)
+	for _, r := range scored {
+		groups[r.Group] = true
+	}
+	for _, r := range heldout.Records[len(scored):] {
+		if groups[r.Group] {
+			return fmt.Errorf("evaluation: held-out record cap %d cuts group %q", bound, r.Group)
+		}
+	}
+	if p := HeldoutPower(len(groups), 0); p.Wins == 0 {
+		return fmt.Errorf("evaluation: %d held-out records in %d groups, need at least %d independent groups at alpha %g: %s", len(scored), len(groups), MinimumHeldoutGroups(), p.Alpha, p.Reason)
+	}
+	return nil
+}
+
+func heldoutRecords(heldout dataset.Membership, bound uint32) []dataset.Record {
+	if bound > 0 && uint64(bound) < uint64(len(heldout.Records)) {
+		return heldout.Records[:bound]
+	}
+	return heldout.Records
+}
+
 // CompileSFTEvaluationView binds an objective to isolated training and held-out datasets.
 func CompileSFTEvaluationView(
 	objective trainingprogram.ObjectiveDocument,
@@ -63,10 +91,7 @@ func CompileSFTEvaluationView(
 	// A bounded objective is judged on its first held-out records by
 	// identity, the order a membership keeps them in: a subset no score
 	// chose.
-	records := slices.Clone(heldout.Records)
-	if bound := int(objective.HeldoutRecords); bound > 0 {
-		records = records[:min(bound, len(records))]
-	}
+	records := slices.Clone(heldoutRecords(heldout, objective.HeldoutRecords))
 	return sftEvaluationViewCodec().NewInitial(SFTEvaluationView{
 		Objective: objective.ID, Dataset: objective.Dataset,
 		TrainingMembership: training.ID, HeldoutMembership: heldout.ID,

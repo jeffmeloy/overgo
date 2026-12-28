@@ -139,7 +139,7 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 }
 
 // TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames runs the codec route on
-// the installed bridged pair from clips to a verdict. It cuts six clips'
+// the installed bridged pair from clips to a verdict. It cuts twelve clips'
 // first frames into pictures of the pair's size, which register as a dataset
 // split under a picture objective; the route then takes one Muon step on the
 // training pictures and publishes a held-out verdict that scores the
@@ -151,7 +151,7 @@ func TestCodecRouteTrainsADecoderOrNamesTheMissingOperator(t *testing.T) {
 func TestCodecRouteJudgesATrainedBridgeOnHeldOutFrames(t *testing.T) {
 	liveRoots := testcheck.Must(dataroot.Resolve())(t)
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(liveRoots.Store))
-	const frames = 6
+	const frames = 12 // Six independent clips on the held-out side of the equal split.
 	pair, manifest := installedBridgedPair(t, liveRoots, roots, frames)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	ctx := t.Context()

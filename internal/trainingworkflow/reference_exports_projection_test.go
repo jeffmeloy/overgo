@@ -47,11 +47,7 @@ type conversationRow struct {
 // conversationRows binds each record of the inventory, registered as source, to its materializer identity and the
 // partition conversationSplit, the split a run's objective publishes, admits it to, in inventory order.
 func conversationRows(source artifact.ID, inventory conversationInventory) ([]conversationRow, error) {
-	groups, err := conversationGroups(inventory.records)
-	if err != nil {
-		return nil, err
-	}
-	plan, _, err := conversationSplit(source, groups)
+	plan, _, err := conversationSplit(source, inventory.groups, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +60,7 @@ func conversationRows(source artifact.ID, inventory conversationInventory) ([]co
 	rows := make([]conversationRow, len(inventory.records))
 	for index := range rows {
 		id := dataset.RecordID(source, dataset.InventoryAssetName, uint64(index))
-		rows[index] = conversationRow{ID: id, Partition: partitions[id], Group: groups[index], Sources: inventory.sources[index]}
+		rows[index] = conversationRow{ID: id, Partition: partitions[id], Group: inventory.groups[index], Sources: inventory.sources[index]}
 	}
 	return rows, nil
 }

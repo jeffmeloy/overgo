@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -318,6 +319,14 @@ func TestAVerdictNeedsAGainItsCasesSupport(t *testing.T) {
 		if verdict.Passed != test.passed || gain.Supported != test.supported || gain.Cases != len(test.misses) {
 			t.Errorf("%s: passed %t, gain %+v; want passed %t, supported %t", test.name, verdict.Passed, gain, test.passed, test.supported)
 		}
+		retention := verdict.retention("forecast", base, candidate)
+		required := retention.Power.Wins
+		if (required > 0 && int(gain.Signs.Wins) >= required && gain.Gain > gain.Detectable) != gain.Supported {
+			t.Errorf("%s: required wins %d disagree with verdict %+v", test.name, required, gain)
+		}
+		if retention.Power != HeldoutPower(len(test.misses), int(gain.Signs.Ties)) || retention.UnitLosses.Pairs != gain.Signs.Pairs {
+			t.Errorf("%s: retention power %+v differs from verdict signs %+v", test.name, retention.Power, gain.Signs)
+		}
 	}
 	forecast := newHeldoutFixture(t, trainingprogram.MetricForecastMAE)
 	observation := heldoutTraining(t, nil, forecast.objective.Dataset, forecast.view.TrainingMembership)
@@ -496,4 +505,39 @@ func TestHeldoutBaseRequiresCompleteEvidence(t *testing.T) {
 	session.Passes.Comparison = testutil.ArtifactID(t, artifact.KindProfile, "partial")
 	publish("incomplete", omitted)
 	refuse(store, session, "does not rescore")
+}
+
+func TestHeldoutPowerMatchesExactVerdict(t *testing.T) {
+	t.Parallel()
+	// The approval test uses the one-sided normal tail at two standard
+	// errors. Its exact sign count drops ties, unlike the 5% audit.
+	for _, tc := range []struct{ groups, ties, required int }{
+		{5, 0, 0}, {6, 0, 6}, {6, 1, 0}, {7, 1, 6}, {7, 7, 0}, {11, 2, 8},
+	} {
+		p := HeldoutPower(tc.groups, tc.ties)
+		if p.Alpha != gainTail || p.Pairs != tc.groups-tc.ties || p.Wins != tc.required || p.Power != 0.8 {
+			t.Fatalf("%+v gave %+v", tc, p)
+		}
+		if p.Wins == 0 && (p.Reason == "" || !strings.Contains(p.WinDesign(), "least_detectable_win_rate=unknown")) {
+			t.Fatalf("impossible design %s", p.WinDesign())
+		}
+		if p.Wins == 6 && (math.Pow(0.5+p.MDE, 6) < p.Power || math.Pow(math.Nextafter(0.5+p.MDE, 0), 6) >= p.Power || !strings.Contains(p.WinDesign(), "required_wins=6 least_detectable_win_rate=0.96")) {
+			t.Fatalf("six unanimous wins require rate 0.8^(1/6), got %s", p.WinDesign())
+		}
+	}
+	if MinimumHeldoutGroups() != 6 || SignPower(5).Wins != 5 {
+		t.Fatal("the held-out design and audit lost their distinct thresholds")
+	}
+
+	var rows []dataset.Record
+	for i := range 7 {
+		rows = append(rows, dataset.Record{ID: fmt.Sprint(i), Group: fmt.Sprint(i)})
+	}
+	// An existing bounded objective must also use whole independent groups.
+	rows = append(rows, dataset.Record{ID: "7", Group: "0"})
+	m := dataset.Membership{Records: rows}
+	if CheckHeldoutDesign(m, 6) == nil || CheckHeldoutDesign(m, 0) != nil ||
+		CheckHeldoutDesign(dataset.Membership{Records: rows[:5]}, 0) == nil {
+		t.Fatal("the scoring boundary must preserve whole openings and enough signs")
+	}
 }

@@ -327,7 +327,10 @@ func TestExportReadersPreserveAllFourWireAndTokenBoundaries(t *testing.T) {
 	}
 	registered := testcheck.Must(registerRecords(ctx, store, filepath.Join(roots.Datasets, "work"), inventory.records))(t)
 	rows := testcheck.Must(conversationRows(registered.Dataset, inventory))(t)
-	alias := testcheck.Must(publishConversationObjective(ctx, store, registered, testcheck.Must(conversationGroups(inventory.records))(t)))(t)
+	// This three-record projection exercises the reader only. It cannot support a verdict.
+	plan, split, err := conversationSplit(registered.Dataset, inventory.groups, 1)
+	testcheck.NoError(t, err)
+	alias := testcheck.Must(publishConversationObjective(ctx, store, plan, split.RecordCap))(t)
 	objective := testcheck.Must(LoadObjectiveAlias(ctx, store, alias))(t)
 	// A seeded order lists the records the run trains on, so the training side is read from the run's own order.
 	data, opened, err := textObjectiveData(ctx, store, objective, tokens, conversationWindow, true, 1)

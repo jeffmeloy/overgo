@@ -34,7 +34,14 @@ const (
 // what the document holds.
 func TestTrainingSamplesRunInStepOrder(t *testing.T) {
 	t.Parallel()
-	run := registerConversations(t, periodic(12))
+	// Give every training opening the same unambiguous next token, so
+	// changing which six openings are held out cannot reverse the signal.
+	conversations := periodic(12)
+	for _, c := range conversations {
+		answer := &c.Messages[1]
+		answer.Content = strings.Repeat("d", len(answer.Content))
+	}
+	run := registerConversations(t, conversations)
 	ctx := t.Context()
 	// One order for both callbacks: each report is kept with how many updates
 	// the run had reported when it arrived.

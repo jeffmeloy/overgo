@@ -18,8 +18,8 @@ import (
 )
 
 // AuditPower is the fixed-look, one-sided sign design. A win means strict
-// improvement on the paired family or repeat. Ties and losses both count
-// against it. The effect is excess win probability above half, not a change
+// improvement on the paired family or repeat. Pairs counts the trials of
+// the particular test. The effect is excess win probability above half, not a change
 // in mean accuracy. The binomial model assumes independent, identically
 // sampled pairs. As in Klein's design the target power is four in five.
 type AuditPower struct {
@@ -31,10 +31,30 @@ type AuditPower struct {
 	Reason string  `json:"reason,omitempty"`
 }
 
-// SignPower inverts the exact binomial tail twice, first for the rejection
-// count under exchangeability, then for the least detectable win probability.
+// SignPower is the audit design. Ties and losses both count against a win.
 func SignPower(pairs int) AuditPower {
-	p := AuditPower{Pairs: pairs, Alpha: falseGain, Power: 0.8}
+	return signPower(pairs, falseGain)
+}
+
+// HeldoutPower uses ReadGain's one-sided tail and conditions on discordant
+// groups. Before scoring, zero ties gives the best possible sample size.
+func HeldoutPower(groups, ties int) AuditPower {
+	if ties < 0 || ties > groups {
+		return AuditPower{Alpha: gainTail, Reason: "invalid held-out group or tie count"}
+	}
+	return signPower(groups-ties, gainTail)
+}
+
+// MinimumHeldoutGroups is the first n for which unanimous wins can pass:
+// the chance of n wins in n fair trials is 2^-n.
+func MinimumHeldoutGroups() int {
+	return int(math.Ceil(-math.Log2(gainTail)))
+}
+
+// signPower inverts the exact binomial tail twice, first for the rejection
+// count under exchangeability, then for the least detectable win probability.
+func signPower(pairs int, alpha float64) AuditPower {
+	p := AuditPower{Pairs: pairs, Alpha: alpha, Power: 0.8}
 	if pairs <= 0 {
 		p.Reason = "no paired samples recorded"
 		return p
@@ -59,6 +79,16 @@ func SignPower(pairs int) AuditPower {
 	}
 	p.MDE = hi - 0.5
 	return p
+}
+
+// WinDesign reports conditional win probability, including the null half.
+// An impossible design has no rate and no attainable win count.
+func (p AuditPower) WinDesign() string {
+	summary := fmt.Sprintf("sign_trials=%d alpha=%g power=%g", p.Pairs, p.Alpha, p.Power)
+	if p.Wins == 0 {
+		return fmt.Sprintf("%s required_wins=unattainable least_detectable_win_rate=unknown reason=%q", summary, p.Reason)
+	}
+	return fmt.Sprintf("%s required_wins=%d least_detectable_win_rate=%.8g", summary, p.Wins, 0.5+p.MDE)
 }
 
 // RepeatShift returns the exclusive lower bound on a constant improvement in

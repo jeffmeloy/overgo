@@ -30,7 +30,11 @@ type Retention struct {
 // loss for the checkpoint. Power is for a strict loss on an independent unit.
 func (r *Retention) lossTest(signs tensorstats.PairedBinary) {
 	r.UnitLosses = tensorstats.ExactPairedBinary(signs.Losses, signs.Wins, signs.Ties)
-	r.Power = SignPower(int(signs.Pairs))
+	if r.Verdict.Valid() {
+		r.Power = HeldoutPower(int(signs.Pairs), int(signs.Ties))
+	} else {
+		r.Power = SignPower(int(signs.Pairs))
+	}
 }
 
 // The target reports have already been rescored against the same plan.

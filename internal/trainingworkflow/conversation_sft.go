@@ -1,39 +1,45 @@
 package trainingworkflow
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
+	"overgo/internal/trainingdata"
 	"overgo/internal/trainingprogram"
 )
 
-// The shape of a conversation fine-tuning run. A run holds out a tenth of the
-// conversations, never more than scoring can afford: held-out scoring runs on
-// the host, about 13 minutes a pass for 56 records of 512 tokens. Training
-// windows are 512 tokens, the length of the measured fine-tuning runs.
+//go:embed conversation_scoring.json
+var conversationScoring []byte
+
+// Aim for a tenth of the records, taking enough whole openings to support
+// the verdict. A host pass measured about 13 minutes for 56 records of 512
+// tokens. Preserve the previous 16-record allowance as its estimated time
+// per pass, rounded to the nearest second. Budget both passes independently
+// even when the base turns out to be reusable.
 const (
 	conversationHeldoutShare   = 10
 	conversationHeldoutRecords = 16
 	conversationWindow         = 512
-	// conversationMinimum is the fewest distinct conversations a run takes: one
-	// held out to judge the rest by, and one to train on.
+	// Even a reader projection needs two records for disjoint memberships.
+	// A judged run must also meet the independent group minimum.
 	conversationMinimum = 2
 	// conversationNameDigits is how many hex digits of a digest name the
 	// directory a run renders into and the alias its objective publishes under.
@@ -139,11 +145,16 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	groups, err := conversationGroups(records)
+	plan, split, err := conversationSplit(registered.Dataset, inventory.groups, evaluation.MinimumHeldoutGroups())
 	if err != nil {
 		return HeldoutResult{}, err
 	}
-	alias, err := publishConversationObjective(ctx, store, registered, groups)
+	if request.Progress != nil {
+		p := evaluation.HeldoutPower(split.HeldoutGroups, 0)
+		fmt.Fprintf(request.Progress, "held-out design records=%d/%d groups=%d/%d record_cap=%d oversize_groups=%d oversize_records=%d assuming_ties=0 %s\n",
+			len(split.Heldout), len(records), split.HeldoutGroups, split.Groups, split.RecordCap, split.OversizeGroups, split.OversizeRecords, p.WinDesign())
+	}
+	alias, err := publishConversationObjective(ctx, store, plan, split.RecordCap)
 	if err != nil {
 		return HeldoutResult{}, err
 	}
@@ -177,6 +188,7 @@ type rendering struct {
 type conversationInventory struct {
 	items   map[int][]TrainingItem
 	records [][]byte
+	groups  []string
 	sources [][]string
 	skipped []SkippedConversation
 }
@@ -251,6 +263,11 @@ func conversationRecords(ctx context.Context, store *overgodb.Store, source arti
 			continue
 		}
 		seen[string(record)] = len(inventory.records)
+		group, err := conversationGroup(doc.Messages, segments)
+		if err != nil {
+			return conversationInventory{}, err
+		}
+		inventory.groups = append(inventory.groups, group)
 		inventory.records = append(inventory.records, record)
 		inventory.sources = append(inventory.sources, []string{filepath.Base(file)})
 	}
@@ -371,11 +388,9 @@ func registerRecords(ctx context.Context, store *overgodb.Store, work string, re
 // publishConversationObjective publishes the token-prediction objective over
 // the registered text, its held-out conversations chosen by the order of
 // their record identities' digests, and binds it to an alias of its own.
-func publishConversationObjective(ctx context.Context, store *overgodb.Store, registered dataset.RegisteredDataset, groups []string) (string, error) {
-	plan, training, err := conversationSplit(registered.Dataset, groups)
-	if err != nil {
-		return "", err
-	}
+func publishConversationObjective(ctx context.Context, store *overgodb.Store, plan dataset.SplitPlan, recordCap int) (string, error) {
+	training := plan.Memberships[1] // train, second by partition name
+	var err error
 	derived := func(kind artifact.Kind, role string) (artifact.ID, error) {
 		return artifact.IdentifyBytes(kind, []byte(conversationDerived+role))
 	}
@@ -394,16 +409,16 @@ func publishConversationObjective(ctx context.Context, store *overgodb.Store, re
 	}
 	objective, err := trainingprogram.NewObjective(trainingprogram.ObjectiveSpec{
 		Name: "conversation-sft", Kind: trainingprogram.ObjectiveTokenPrediction, Signature: textSignature,
-		Dataset: registered.Dataset, Split: training.ID, Processors: []artifact.ID{processor},
+		Dataset: training.Source, Split: training.ID, Processors: []artifact.ID{processor},
 		Loss: loss, Evaluation: evaluation, Metric: trainingprogram.MetricTokenAccuracy,
-		HeldoutRecords: conversationHeldoutRecords, Evidence: []artifact.ID{evidence},
+		HeldoutRecords: uint32(recordCap), Evidence: []artifact.ID{evidence},
 		// Declared: the run measures the objective; it is not asserted here.
 		Authority: trainingprogram.ObjectiveDeclared,
 	})
 	if err != nil {
 		return "", err
 	}
-	alias := conversationAliasPrefix + registered.Dataset.DigestHex()[:conversationNameDigits]
+	alias := conversationAliasPrefix + training.Source.DigestHex()[:conversationNameDigits]
 	// The same conversations rendered the same way make the same objective, which the
 	// first run published with its alias.
 	if _, held, err := store.Artifact(ctx, objective.ID); err != nil {
@@ -438,70 +453,56 @@ func publishConversationObjective(ctx context.Context, store *overgodb.Store, re
 	return alias, nil
 }
 
-// conversationGroups names the group each record belongs to: the digest of how its conversation
-// opens, the text before its first reply when it learns replies (the system prompt and the
-// opening turns), or its first window when it learns every token, so the variants of one chat (a
-// prefix and its continuation, conversations that differ only in a reply) share a group.
-func conversationGroups(records [][]byte) ([]string, error) {
-	groups := make([]string, len(records))
-	for index, data := range records {
-		var record conversationRecord
-		if err := json.Unmarshal(data, &record); err != nil || len(record.Segments) == 0 {
-			return nil, fmt.Errorf("training workflow: conversation record %d is unreadable: %w", index, errors.Join(err, errors.New("no segments")))
+// conversationGroup uses the rendered prompt before the first learned
+// reply. When learning prompts the entire chat is one trained segment, so
+// use the original opening turns instead. This also works for templates
+// that cannot render a prefix. Only a chat without a reply falls back to
+// the first window of its text.
+func conversationGroup(messages []dataset.ChatMessage, segments []conversationSegment) (string, error) {
+	opening := segments[0].Text
+	if segments[0].Trained {
+		opening = opening[:min(len(opening), conversationWindow)]
+		for i, message := range messages {
+			if message.Role == assistantRole {
+				prefix, err := json.Marshal(messages[:i])
+				if err != nil {
+					return "", err
+				}
+				opening = string(prefix)
+				break
+			}
 		}
-		opening := record.Segments[0].Text
-		if record.Segments[0].Trained {
-			opening = opening[:min(len(opening), conversationWindow)]
-		}
-		sum := sha256.Sum256([]byte(opening))
-		groups[index] = hex.EncodeToString(sum[:])
 	}
-	return groups, nil
+	sum := sha256.Sum256([]byte(opening))
+	return hex.EncodeToString(sum[:]), nil
 }
 
-// conversationSplit divides the dataset's records into a training and a held-out membership,
-// by group: the held-out groups are the first by the digest of their first record, taken whole
-// until a tenth of the records, at most the cap, are held out, so a dataset always splits the same way,
-// no conversation's variants sit on both sides of the verdict, and neither side is ever empty.
-func conversationSplit(source artifact.ID, groups []string) (dataset.SplitPlan, dataset.Membership, error) {
-	count := len(groups)
-	members := map[string][]dataset.Record{}
-	for index, group := range groups {
-		id := dataset.RecordID(source, dataset.InventoryAssetName, uint64(index))
-		members[group] = append(members[group], dataset.Record{ID: id, Group: group})
+// conversationSplit assigns records by their rendered opening, then seals
+// the canonical memberships. A reader projection can request one group
+// without training or claiming a verdict.
+func conversationSplit(source artifact.ID, groups []string, minimum int) (dataset.SplitPlan, trainingdata.GroupSplit, error) {
+	records := make([]dataset.Record, len(groups))
+	for i, group := range groups {
+		records[i] = dataset.Record{ID: dataset.RecordID(source, dataset.InventoryAssetName, uint64(i)), Group: group}
 	}
-	byDigest := func(left, right dataset.Record) int {
-		leftDigest, rightDigest := sha256.Sum256([]byte(left.ID)), sha256.Sum256([]byte(right.ID))
-		return bytes.Compare(leftDigest[:], rightDigest[:])
+	var measured struct {
+		Minutes, Records, Window int
 	}
-	// A group sorts by its first record's digest, so conversations that all open differently
-	// are held out in the order their records' digests give, as they were before groups.
-	for _, records := range members {
-		slices.SortFunc(records, byDigest)
+	if err := json.Unmarshal(conversationScoring, &measured); err != nil {
+		return dataset.SplitPlan{}, trainingdata.GroupSplit{}, err
 	}
-	order := slices.Collect(maps.Keys(members))
-	slices.SortFunc(order, func(left, right string) int { return byDigest(members[left][0], members[right][0]) })
-	target := min(max(count/conversationHeldoutShare, 1), conversationHeldoutRecords)
-	var held, kept []dataset.Record
-	for _, group := range order {
-		// A group joins the held-out side while the side is short of its share and the training side keeps a record.
-		if len(held) < target && count-len(held)-len(members[group]) > 0 {
-			held = append(held, members[group]...)
-		} else {
-			kept = append(kept, members[group]...)
-		}
+	if measured.Window != conversationWindow || measured.Records <= 0 || measured.Minutes <= 0 {
+		return dataset.SplitPlan{}, trainingdata.GroupSplit{}, fmt.Errorf("training workflow: invalid conversation scoring measurement")
 	}
-	if len(held) == 0 || len(kept) == 0 {
-		return dataset.SplitPlan{}, dataset.Membership{}, fmt.Errorf("training workflow: the conversations open in %d distinct way(s), too few to hold one out to judge the rest", len(order))
-	}
-	slices.SortFunc(held, byDigest)
-	slices.SortFunc(kept, byDigest)
-	// Partitions list by name, the order a split canonicalizes them in.
-	plan, err := dataset.SplitOf(source, 0, []dataset.PartitionRecords{
-		{Name: conversationHeldout, Records: held}, {Name: conversationTrain, Records: kept},
-	})
+	cost := (time.Duration(measured.Minutes)*time.Minute + time.Duration(measured.Records-1)) / time.Duration(measured.Records)
+	budget := trainingdata.SplitBudget{PerRecord: cost, PerPass: (cost * conversationHeldoutRecords).Round(time.Second),
+		Target: len(groups) / conversationHeldoutShare, MinimumGroups: minimum}
+	split, err := budget.AssignSplit(records)
 	if err != nil {
-		return dataset.SplitPlan{}, dataset.Membership{}, err
+		return dataset.SplitPlan{}, split, fmt.Errorf("training workflow: the conversations open in %d distinct ways: %w", split.Groups, err)
 	}
-	return plan, plan.Memberships[1], nil // the training partition, the second by name
+	plan, err := dataset.SplitOf(source, 0, []dataset.PartitionRecords{
+		{Name: conversationHeldout, Records: split.Heldout}, {Name: conversationTrain, Records: split.Training},
+	})
+	return plan, split, err
 }

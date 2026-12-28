@@ -166,6 +166,11 @@ func runHeldout(ctx context.Context, store *overgodb.Store, run HeldoutRun, mode
 	if err != nil {
 		return HeldoutResult{}, err
 	}
+	if !run.Proof {
+		if err := evaluation.CheckHeldoutDesign(heldout, objective.HeldoutRecords); err != nil {
+			return HeldoutResult{}, err
+		}
+	}
 	trainingExamples, err := membershipExamples(training, run.Data)
 	if err != nil {
 		return HeldoutResult{}, err

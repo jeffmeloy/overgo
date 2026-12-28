@@ -44,6 +44,9 @@ func JudgePreferenceHeldout(ctx context.Context, store artifact.Repository, requ
 	if err != nil {
 		return HeldoutResult{}, false, err
 	}
+	if err := evaluation.CheckHeldoutDesign(heldout, objective.HeldoutRecords); err != nil {
+		return HeldoutResult{}, false, err
+	}
 	view, err := evaluation.CompileSFTEvaluationView(objective, training, heldout)
 	if err != nil {
 		return HeldoutResult{}, false, err

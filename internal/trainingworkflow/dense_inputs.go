@@ -9,10 +9,11 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/evaluation"
 	"overgo/internal/trainingprogram"
 )
 
-func (s SessionAuthority) checkDense(ctx context.Context, reader artifact.Reader, raw []byte, prepared densePrepared) error {
+func (s SessionAuthority) checkDense(ctx context.Context, reader artifact.Reader, raw []byte, prepared densePrepared, proof bool) error {
 	if prepared.data.Dataset != s.use.dataset {
 		return errors.New("training input: prepared stream differs from authorized dataset")
 	}
@@ -82,7 +83,7 @@ func (s SessionAuthority) checkDense(ctx context.Context, reader artifact.Reader
 				}
 			}
 		}
-		_, split, err := recipeObjective(ctx, reader, s.Program.Definition())
+		objective, split, err := recipeObjective(ctx, reader, s.Program.Definition())
 		if err != nil {
 			return err
 		}
@@ -91,6 +92,11 @@ func (s SessionAuthority) checkDense(ctx context.Context, reader artifact.Reader
 			partner, err := dataset.SplitPartner(ctx, reader, split.ID)
 			if err != nil {
 				return err
+			}
+			if !proof && objective.Kind == trainingprogram.ObjectiveDPO {
+				if err := evaluation.CheckHeldoutDesign(partner, objective.HeldoutRecords); err != nil {
+					return err
+				}
 			}
 			for _, r := range partner.Records {
 				outside[r.ID] = true

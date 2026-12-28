@@ -1095,19 +1095,6 @@
       "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
       "steps": [
         {
-          "id": "powered-split-assigner",
-          "title": "Use one grouped split assigner and refuse a held-out design that cannot support its declared verdict.",
-          "verify": "go test -count=1 ./internal/trainingdata -run '^TestSplitAssignerChecksGroupPower$'",
-          "files": [
-            "internal/trainingdata",
-            "internal/dataset",
-            "internal/trainingworkflow",
-            "internal/evaluation",
-            "cmd/train"
-          ],
-          "rationale": "Keep openings together. Count independent groups and records. Derive the record cap from measured scoring cost and budget, including oversize groups. Use the actual verdict tail and tie convention in the power calculation, extending SignPower. Show required wins and detectable rate. Test the current 0.02275 five versus six boundary, ties, an oversized opening and impossible budgets. Never split a group or silently raise the budget."
-        },
-        {
           "id": "suite-target",
           "title": "Support an owner-declared scorecard partition with a finite confirmation budget as a training target.",
           "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestTrainingTargetRequiresDeclaredPartitionAndBudget$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestAnObjectiveRunChargesExposureBeforeItReads$'",
@@ -1119,10 +1106,7 @@
             "cmd/loop",
             "cmd/train"
           ],
-          "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate.",
-          "depends_on": [
-            "training-prep/powered-split-assigner"
-          ]
+          "rationale": "Use FamilyView to assign content. Keep the existing SplitPartition and budget documents readable. Check development, selection, promotion and audit isolation. Require an owner-declared suite, partition, objective, paired power and remaining finite budget before training. Reject contamination, repeated or exhausted confirmation and stale authorization. Verify against actual stored records. Support this in code before any target is chosen. Activation stays separate."
         },
         {
           "id": "reward-group-report",
@@ -1224,7 +1208,6 @@
           "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
           "depends_on": [
             "claims/lptune-savings",
-            "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]
@@ -1243,7 +1226,6 @@
           "depends_on": [
             "dory/parity",
             "claims/dory-loop-cost",
-            "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
         },
@@ -1262,7 +1244,6 @@
             "research-agent/baseline",
             "after-wins/research-vision",
             "after-wins/research-long-audio",
-            "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]
@@ -1281,7 +1262,6 @@
           "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
           "depends_on": [
             "claims/dory-loop-cost",
-            "training-prep/powered-split-assigner",
             "training-prep/suite-target"
           ]
         },
@@ -1299,7 +1279,6 @@
           ],
           "rationale": "Only on an established gap. Start with the smallest supported Qwen3.5, check a GPU update against a CPU reference and reload the base-bound adapter. One pass with frozen budget and split. Require held grouped improvement against base and matched control. Record cost and retention, keep activation explicit and never replace the base.",
           "depends_on": [
-            "training-prep/powered-split-assigner",
             "training-prep/suite-target",
             "training-prep/reward-group-report"
           ]

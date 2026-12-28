@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
 	"overgo/internal/trainingworkflow"
 )
@@ -147,9 +148,9 @@ func reportJudged(ctx context.Context, store *overgodb.Store, output io.Writer, 
 
 func reportVerdict(output io.Writer, result trainingworkflow.HeldoutResult) error {
 	gain, signs := result.Gain, result.Gain.Signs
-	_, err := fmt.Fprintf(output, "held-out verdict %s passed=%t gain=%g detectable=%g cases=%d reads=%d shared=%d groups=%d wins=%d losses=%d ties=%d sign_tail=%g observation=%s trained=%s view=%s plan=%s baseline=%s candidate=%s base_ns=%d base_reused=%t candidate_ns=%d reference_ns=%d\n",
+	_, err := fmt.Fprintf(output, "held-out verdict %s passed=%t gain=%g detectable=%g cases=%d reads=%d shared=%d groups=%d wins=%d losses=%d ties=%d sign_tail=%g %s observation=%s trained=%s view=%s plan=%s baseline=%s candidate=%s base_ns=%d base_reused=%t candidate_ns=%d reference_ns=%d\n",
 		result.Verdict, result.Passed, gain.Gain, gain.Detectable, gain.Cases, result.Reads, result.Shared,
-		signs.Pairs, signs.Wins, signs.Losses, signs.Ties, signs.Tail,
+		signs.Pairs, signs.Wins, signs.Losses, signs.Ties, signs.Tail, evaluation.HeldoutPower(int(signs.Pairs), int(signs.Ties)).WinDesign(),
 		result.Observation, result.Trained, result.View, result.Plan, result.Baseline, result.Candidate,
 		result.Passes.BaseNS, result.Passes.BaseSource.Valid(), result.Passes.CandidateNS, result.Passes.ReferenceNS)
 	return err
@@ -183,7 +184,7 @@ func reportRetention(ctx context.Context, store *overgodb.Store, output io.Write
 			continue
 		}
 		p := r.Power
-		fmt.Fprintf(&report, " units=%d loss_tail=%g units_lost=%d units_gained=%d units_tied=%d alpha=%g power=%g", p.Pairs, r.UnitLosses.Tail, r.UnitLosses.Wins, r.UnitLosses.Losses, r.UnitLosses.Ties, p.Alpha, p.Power)
+		fmt.Fprintf(&report, " units=%d loss_tail=%g units_lost=%d units_gained=%d units_tied=%d alpha=%g power=%g", r.UnitLosses.Pairs, r.UnitLosses.Tail, r.UnitLosses.Wins, r.UnitLosses.Losses, r.UnitLosses.Ties, p.Alpha, p.Power)
 		if p.Wins == 0 {
 			fmt.Fprintf(&report, " least_detectable_loss_rate=unknown reason=%q\n", p.Reason)
 		} else {

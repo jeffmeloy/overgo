@@ -178,10 +178,10 @@ func (run preparer) prepare(t *testing.T, ctx context.Context, source artifact.I
 	var prepared preparation
 	prepared.inventory = testcheck.Must(conversationRecords(ctx, run.store, source, run.render, run.prompts, run.tokens))(t)
 	prepared.registered = testcheck.Must(registerRecords(ctx, run.store, run.work, prepared.inventory.records))(t)
-	groups := testcheck.Must(conversationGroups(prepared.inventory.records))(t)
-	prepared.alias = testcheck.Must(publishConversationObjective(ctx, run.store, prepared.registered, groups))(t)
+	plan, split, err := conversationSplit(prepared.registered.Dataset, prepared.inventory.groups, 1)
+	testcheck.NoError(t, err)
+	prepared.alias = testcheck.Must(publishConversationObjective(ctx, run.store, plan, split.RecordCap))(t)
 	objective := testcheck.Must(LoadObjectiveAlias(ctx, run.store, prepared.alias))(t)
-	var err error
 	prepared.data, prepared.opened, err = textObjectiveData(ctx, run.store, objective, run.tokens, conversationWindow, true, 1)
 	testcheck.NoError(t, err)
 	return prepared

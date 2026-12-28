@@ -85,7 +85,7 @@ func periodic(count int) []dataset.Conversation {
 
 // TestConversationSFTTrainsOnRenderedConversations fine-tunes a tiny dense
 // model on twelve conversations: each renders through the supplied template
-// into one text record of a registered dataset, one record is held out
+// into one text record of a registered dataset, six records are held out
 // before the rest train, the objective publishes under an alias of its own
 // beside the shared one, and the run publishes the trained model and a
 // held-out verdict. Running the same conversations again registers the same
@@ -137,8 +137,8 @@ func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
 		t.Fatalf("objective = %+v (%v), want token prediction judged by token accuracy", objective, err)
 	}
 	training, found, err := dataset.LoadMembership(ctx, run.store, objective.Split)
-	if err != nil || !found || len(training.Records) != 11 {
-		t.Fatalf("training membership holds %d records (found %t, %v), want eleven with one held out", len(training.Records), found, err)
+	if err != nil || !found || len(training.Records) != 6 {
+		t.Fatalf("training membership holds %d records (found %t, %v), want six with six held out", len(training.Records), found, err)
 	}
 	if _, found, err := run.store.ResolveAlias(ctx, "objective.registered.text-text"); err != nil || found {
 		t.Fatalf("the shared text objective alias bound (%t, %v) by a conversation run", found, err)
@@ -155,7 +155,7 @@ func TestConversationSFTTrainsOnRenderedConversations(t *testing.T) {
 // TestConversationRunSkipsAnUnusableConversationAndSaysSo holds a run to the records it
 // can learn from: a conversation with no assistant reply and one whose reply lies
 // beyond the window are each left out, named with the reason in the result and on the
-// run's progress, the run trains and is judged on the six that remain; a dataset none
+// run's progress, the run trains and is judged on the twelve that remain; a dataset none
 // of whose conversations can be learned from is refused, with the first reason.
 func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
 	t.Parallel()
@@ -164,24 +164,24 @@ func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
 		{Role: "user", Content: strings.Repeat("ab", conversationWindow)},
 		{Role: "assistant", Content: "cd"},
 	}}
-	run := registerConversations(t, append(periodic(6), userOnly, overlong))
+	run := registerConversations(t, append(periodic(12), userOnly, overlong))
 	var progress strings.Builder
 	result, err := RunConversationSFT(t.Context(), run.store, ConversationSFT{
 		Dataset: run.source, Render: letters, ModelDirectory: run.model, WorkDirectory: run.work,
 		OutputDirectory: filepath.Join(run.root, "trained"), Steps: 2, Progress: &progress,
 	})
 	if err != nil || !result.Verdict.Valid() {
-		t.Fatalf("a dataset of six usable conversations and two unusable ran as (%v, %v)", result.Verdict, err)
+		t.Fatalf("a dataset of twelve usable conversations and two unusable ran as (%v, %v)", result.Verdict, err)
 	}
-	if len(result.Skipped) != 2 || result.Skipped[0].File != "07.json" || !strings.Contains(result.Skipped[0].Reason, "no assistant reply") ||
-		result.Skipped[1].File != "08.json" || !strings.Contains(result.Skipped[1].Reason, "learns no token") {
+	if len(result.Skipped) != 2 || result.Skipped[0].File != "13.json" || !strings.Contains(result.Skipped[0].Reason, "no assistant reply") ||
+		result.Skipped[1].File != "14.json" || !strings.Contains(result.Skipped[1].Reason, "learns no token") {
 		t.Fatalf("skipped = %+v, want the user-only conversation and the overlong one, each with its reason", result.Skipped)
 	}
-	if !strings.Contains(progress.String(), "skipped 2 of 8 conversations") {
-		t.Errorf("progress %q does not say two of eight were skipped", progress.String())
+	if !strings.Contains(progress.String(), "skipped 2 of 14 conversations") {
+		t.Errorf("progress %q does not say two of fourteen were skipped", progress.String())
 	}
-	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 6 {
-		t.Errorf("rendered %d records (%v), want the six usable ones", len(files), err)
+	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 12 {
+		t.Errorf("rendered %d records (%v), want the twelve usable ones", len(files), err)
 	}
 
 	none := registerConversations(t, []dataset.Conversation{userOnly, {Messages: []dataset.ChatMessage{{Role: "user", Content: "ba"}}}})
@@ -202,34 +202,44 @@ func TestConversationRunSkipsAnUnusableConversationAndSaysSo(t *testing.T) {
 func TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict(t *testing.T) {
 	t.Parallel()
 	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, []byte("chats")))(t)
-	record := func(opening, reply string) []byte {
-		data := testcheck.Must(json.Marshal(conversationRecord{Segments: []conversationSegment{
-			{Text: opening}, {Text: reply, Trained: true},
-		}}))(t)
-		return data
-	}
-	// Twenty conversations in ten openings, two replies to each: a tenth held out is two records.
-	var records [][]byte
+	// Twenty conversations in ten openings, two replies to each: six whole groups must fit.
+	var groups []string
 	for index := range 10 {
-		opening := strings.Repeat("a", 1+index)
-		records = append(records, record(opening, "cd"), record(opening, "dc"))
+		var prompts []string
+		for _, reply := range []string{"cd", "dc"} {
+			messages := []dataset.ChatMessage{{Role: "user", Content: strings.Repeat("a", index+1)}, {Role: "assistant", Content: reply}}
+			for _, learnPrompts := range []bool{false, true} {
+				segments := testcheck.Must(segmentConversation(messages, letters, learnPrompts))(t)
+				group := testcheck.Must(conversationGroup(messages, segments))(t)
+				if learnPrompts {
+					prompts = append(prompts, group)
+				} else {
+					groups = append(groups, group)
+				}
+			}
+		}
+		if prompts[0] != prompts[1] {
+			t.Fatal("learning prompts separated replies to the same opening")
+		}
 	}
-	groups := testcheck.Must(conversationGroups(records))(t)
-	for index := 0; index < len(records); index += 2 {
+	for index := 0; index < len(groups); index += 2 {
 		if groups[index] != groups[index+1] {
 			t.Fatalf("records %d and %d open alike and are in groups %.12s and %.12s", index, index+1, groups[index], groups[index+1])
 		}
 	}
-	_, training, err := conversationSplit(source, groups)
+	plan, split, err := conversationSplit(source, groups, 6)
 	testcheck.NoError(t, err)
+	if split.HeldoutGroups != 6 || len(plan.Memberships[0].Records) != 12 || split.RecordCap != 16 {
+		t.Fatalf("held out %d records in %d groups under cap %d", len(plan.Memberships[0].Records), split.HeldoutGroups, split.RecordCap)
+	}
 	trained := map[string]bool{}
-	for _, member := range training.Records {
+	for _, member := range plan.Memberships[1].Records {
 		trained[member.ID] = true
 	}
-	if len(trained) == 0 || len(trained) >= len(records) {
-		t.Fatalf("training holds %d of %d records, want some held out and some kept", len(trained), len(records))
+	if len(trained) == 0 || len(trained) >= len(groups) {
+		t.Fatalf("training holds %d of %d records, want some held out and some kept", len(trained), len(groups))
 	}
-	for index := 0; index < len(records); index += 2 {
+	for index := 0; index < len(groups); index += 2 {
 		first := trained[dataset.RecordID(source, dataset.InventoryAssetName, uint64(index))]
 		second := trained[dataset.RecordID(source, dataset.InventoryAssetName, uint64(index+1))]
 		if first != second {
@@ -238,8 +248,8 @@ func TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict(t *testing.T) {
 	}
 
 	// One opening for every conversation leaves nothing to hold out apart from the rest.
-	alike := testcheck.Must(conversationGroups([][]byte{record("ab", "cd"), record("ab", "dc")}))(t)
-	if _, _, err := conversationSplit(source, alike); err == nil || !strings.Contains(err.Error(), "distinct way") {
+	alike := groups[:2]
+	if _, _, err := conversationSplit(source, alike, 6); err == nil || !strings.Contains(err.Error(), "distinct way") {
 		t.Errorf("conversations that all open one way: err = %v, want them refused", err)
 	}
 }
@@ -251,7 +261,7 @@ func TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict(t *testing.T) {
 // of the same objective, which published it, goes on.
 func TestObjectiveSFTAliasNeedsItsConversations(t *testing.T) {
 	t.Parallel()
-	run := registerConversations(t, periodic(4))
+	run := registerConversations(t, periodic(12))
 	ctx := t.Context()
 	if _, err := RunConversationSFT(ctx, run.store, ConversationSFT{
 		Dataset: run.source, Render: letters, ModelDirectory: run.model, WorkDirectory: run.work,
@@ -280,21 +290,21 @@ func TestObjectiveSFTAliasNeedsItsConversations(t *testing.T) {
 }
 
 // TestConversationSFTDropsRepeatedConversations: conversations that render
-// the same register one record, so a dataset of six conversations, three of
-// them one repeated, trains on four records with one held out.
+// the same register one record, so a dataset of fourteen conversations, three of
+// them one repeated, leaves twelve records with six held out.
 func TestConversationSFTDropsRepeatedConversations(t *testing.T) {
 	t.Parallel()
-	conversations := periodic(4)
+	conversations := periodic(12)
 	run := registerConversations(t, append(conversations, conversations[0], conversations[0]))
 	result, err := RunConversationSFT(t.Context(), run.store, ConversationSFT{
 		Dataset: run.source, Render: letters, ModelDirectory: run.model, WorkDirectory: run.work,
 		OutputDirectory: filepath.Join(run.root, "trained"), Steps: 2,
 	})
 	if err != nil || !result.Verdict.Valid() {
-		t.Fatalf("six conversations of four distinct ran as (%v, %v)", result.Verdict, err)
+		t.Fatalf("fourteen conversations of twelve distinct ran as (%v, %v)", result.Verdict, err)
 	}
-	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 4 {
-		t.Fatalf("rendered %d records (%v), want the four distinct ones", len(files), err)
+	if files, err := filepath.Glob(filepath.Join(run.work, "sft-*/*/*.txt")); err != nil || len(files) != 12 {
+		t.Fatalf("rendered %d records (%v), want the twelve distinct ones", len(files), err)
 	}
 }
 

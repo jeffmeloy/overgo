@@ -300,7 +300,7 @@ func (session denseSession) run(inputs SessionAuthority) (Result, error) {
 			return Result{}, err
 		}
 	}
-	if err := inputs.checkDense(session.ctx, session.request.Repository, session.raw, prepared); err != nil {
+	if err := inputs.checkDense(session.ctx, session.request.Repository, session.raw, prepared, session.request.Proof); err != nil {
 		return Result{}, err
 	}
 	result, state, err := session.execute(prepared, plan)

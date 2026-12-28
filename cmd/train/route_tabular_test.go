@@ -123,7 +123,7 @@ func approveTableObjective(t *testing.T, metric trainingprogram.EvaluationMetric
 	if !strings.Contains(output.String(), "groups=6 wins=6 losses=0 ties=0 sign_tail=0.015625") {
 		t.Fatalf("missing paired evidence for six independent wins in %q", output.String())
 	}
-	for _, want := range []string{"training_overlap=0", "paired=6 lost=0 gained=6 tied=0", "units=6 loss_tail=1", "least_detectable_loss_rate=0."} {
+	for _, want := range []string{"sign_trials=6 alpha=0.02275", "required_wins=6 least_detectable_win_rate=0.96", "training_overlap=0", "paired=6 lost=0 gained=6 tied=0", "units=6 loss_tail=1", "least_detectable_loss_rate=0."} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("missing %q in %q", want, output.String())
 		}

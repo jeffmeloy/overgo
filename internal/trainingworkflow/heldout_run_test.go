@@ -69,6 +69,25 @@ func TestHeldoutRunTrainsOnlyOnTrainingRecords(t *testing.T) {
 			return HeldoutPrediction{Values: []float64{level, level}}, nil
 		},
 	}
+	t.Run("budget leaves only five signs", func(t *testing.T) {
+		roots, store := overgodbtest.DataRoot(t)
+		commitSeriesSplit(t, ctx, store, source, 12)
+		spec := objective.ObjectiveSpec
+		spec.HeldoutRecords = 5
+		limited := run
+		limited.ModelPath, _ = registerObjective(t, ctx, store, roots.Models, testcheck.Must(trainingprogram.NewObjective(spec))(t), alias)
+		limited.Train = func(context.Context, artifact.ID, []HeldoutExample) (trainingprogram.Checkpoint, error) {
+			t.Fatal("underpowered comparison reached training")
+			return trainingprogram.Checkpoint{}, nil
+		}
+		limited.Predict = func(HeldoutExample) (HeldoutPrediction, error) {
+			t.Fatal("underpowered comparison reached scoring")
+			return HeldoutPrediction{}, nil
+		}
+		if _, err := RunHeldout(ctx, store, limited); err == nil || !strings.Contains(err.Error(), "5 held-out records in 5 groups") {
+			t.Fatalf("a cap of five on six independent groups gave %v", err)
+		}
+	})
 	missing := run
 	missing.Data.Examples = map[string]HeldoutExample{}
 	for id, example := range examples {

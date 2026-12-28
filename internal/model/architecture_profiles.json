@@ -540,6 +540,23 @@
   }
  },
  {
+  "CacheFallback": 1,
+  "Capabilities": 1572874,
+  "DenseWeights": {
+   "SkipFeedForwardNorm": true
+  },
+  "FeedForward": 4,
+  "LayerTopology": 13,
+  "Name": "dory2",
+  "RecurrentCache": 8,
+  "RecurrentMixer": 8,
+  "Runtime": {
+   "Recurrent": {
+    "KeyNormEpsilon": 0.000001
+   }
+  }
+ },
+ {
   "Capabilities": 75497476,
   "DenseStages": {
    "QK": {

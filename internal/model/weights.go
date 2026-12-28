@@ -219,6 +219,7 @@ func (p encoderDecoderCatalogPlan) loadLayer(
 
 // Weights: validated model tensor catalog
 type Weights struct {
+	Loop                    *loopWeights[gguf.TensorInfo]
 	TokenEmbedding          gguf.TensorInfo
 	TokenTypeEmbedding      *gguf.TensorInfo
 	PositionEmbedding       *gguf.TensorInfo
@@ -488,6 +489,10 @@ func (l *layerCatalogLoader) loadModelCatalog(result Weights) (Weights, error) {
 	if err != nil {
 		return Weights{}, err
 	}
+	if spec.Loop != nil {
+		result.Loop = new(loopWeights[gguf.TensorInfo])
+		bindings = append(bindings, spec.loopBindings(result.Loop)...)
+	}
 	if err := bindTensorProgram(catalog, "", bindings); err != nil {
 		return Weights{}, err
 	}
@@ -577,6 +582,11 @@ func (l *layerCatalogLoader) loadLayerCatalogs(result Weights) (Weights, error) 
 			}
 		}
 		layer := &result.Layers[i]
+		if spec.Loop != nil && block >= spec.Loop.InputLayers {
+			if err := bindTensorProgram(catalog, prefix, spec.modulationBindings(layer)); err != nil {
+				return Weights{}, err
+			}
+		}
 		if profile.LayerTopology == layerTopologyGatedHyper {
 			if err := bindGatedHyperWeights(catalog, prefix, spec, layer, block); err != nil {
 				return Weights{}, err

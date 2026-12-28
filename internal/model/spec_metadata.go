@@ -924,6 +924,9 @@ func compileArchitectureCoreProgram(profile ArchitectureProfile) []metadataOp {
 	}
 	program = append(program, opKeepF32.at("attention.scale", func(spec *Spec) *float32 { return &spec.AttentionScale }), metadataOp{kind: metadataOpDefaults})
 	program = append(program, coreAttentionPrograms[validation.Attention]...)
+	if profile.LayerTopology == layerTopologyLoop {
+		program = append(program, ssmProgram(true)...)
+	}
 	for _, entry := range coreFlagPrograms {
 		if profile.readsMetadata(entry.flag) {
 			program = append(program, entry.program...)

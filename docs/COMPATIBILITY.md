@@ -109,6 +109,7 @@ A prototype is structural architecture support guarded by strict metadata/catalo
 | `deepseek32` | bounded-host, f32-preload, native-quantized-weights | pending-fixture | - |
 | `deepseek4` | bounded-host-hyper-connections-and-compressed-attention, f32-preload, native-quantized-experts | pending-fixture | - |
 | `dflash` | bounded-host, f32-preload, native-quantized-linear-weights | pending-fixture | explicit-prefix-sync-recomputes-target-prefix, real-model-pair-pending |
+| `dory2` | bounded-host | pending-fixture | - |
 | `dots1` | bounded-host, f32-preload, native-quantized-experts | pending-fixture | - |
 | `dream` | bounded-host, f32-preload, native-quant | pending-fixture | - |
 | `eagle3` | bounded-host, f32-preload, native-quantized-linear-weights | pending-fixture | real-model-pair-pending |

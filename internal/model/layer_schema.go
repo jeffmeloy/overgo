@@ -16,6 +16,10 @@ import (
 // the three views share field names and indexes by construction and cannot
 // diverge. A nil slot means the tensor is absent for the architecture.
 type layerTensorSchema[T any] struct {
+	LoopGamma, LoopGammaBias, LoopBeta, LoopBetaBias             *T
+	LoopGate, LoopGateBias, LoopAdapterGate, LoopAdapterGateBias *T
+	LoopAdapterDown, LoopAdapterUp                               *T
+
 	Recurrent                   bool
 	AttentionNorm               *T
 	AttentionNormBias           *T

@@ -1526,6 +1526,15 @@
     "env-gated-real-pair-coordinator"
    ]
   },
+  "dory2": {
+   "execution": [
+    "bounded-host"
+   ],
+   "validation": [
+    "synthetic-looped-block"
+   ],
+   "real_model_validation": "pending-fixture"
+  },
   "dots1": {
    "execution": [
     "bounded-host",

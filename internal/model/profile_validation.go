@@ -42,7 +42,7 @@ func ValidateArchitectureProfile(profile ArchitectureProfile) error {
 		validateProfileOrdinal("Cache", profile.Cache, CacheCompressedAttention),
 		validateProfileOrdinal("RecurrentCache", profile.RecurrentCache, CacheCompressedAttention),
 		validateProfileOrdinal("CacheFallback", profile.CacheFallback, cacheFallbackMissingKV),
-		validateProfileOrdinal("LayerTopology", profile.LayerTopology, layerTopologyGatedHyper),
+		validateProfileOrdinal("LayerTopology", profile.LayerTopology, layerTopologyLoop),
 		validateProfileOrdinal("RecurrentMixer", profile.RecurrentMixer, recurrentMixerKeyedDelta),
 		validateProfileOrdinal("DenseStages.QK.Projection", profile.DenseStages.QK.Projection, qkNormRMS),
 		validateProfileOrdinal("DenseStages.QK.Heads", profile.DenseStages.QK.Heads, qkNormRMS),
@@ -129,6 +129,12 @@ func ValidateArchitectureProfile(profile ArchitectureProfile) error {
 		}
 	}
 	recurrent := profile.Runtime.Recurrent
+	if profile.LayerTopology == layerTopologyLoop && (profile.RecurrentMixer != recurrentMixerGatedDelta ||
+		profile.RecurrentCache != cacheGatedDelta || profile.CacheFallback != cacheFallbackFeedForward ||
+		profile.FeedForward != feedForwardSquaredReLU || !profile.Has(architectureRoPEDisabled) ||
+		!positiveFinite(recurrent.KeyNormEpsilon)) {
+		return fmt.Errorf("architecture profile %q: incomplete looped block policy", profile.Name)
+	}
 	switch profile.Validation.Recurrent {
 	case recurrentValidationUngroupedStateSpace, recurrentValidationStateSpaceAttentionExperts,
 		recurrentValidationGroupedStateSpaceOptionalExperts:

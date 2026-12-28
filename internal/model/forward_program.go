@@ -77,7 +77,7 @@ func compileForwardProgram(spec Spec, profile ArchitectureProfile) ForwardProgra
 			NormalizationEpsilon:  spec.RMSNormEpsilon,
 		}
 	}
-	forward.continuousBatch = cached
+	forward.continuousBatch = cached && spec.Loop == nil
 	forward.persistentDeviceCache = cached && !forward.AlternateStates() && !profile.Has(architectureLatent)
 	forward.layerCapture = cached && !forward.AlternateStates()
 	forward.deviceBatchSelection = profile.Attention == AttentionGatedDelta

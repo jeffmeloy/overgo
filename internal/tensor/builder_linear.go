@@ -64,8 +64,24 @@ func (b *Builder) MulMat(left, right *Tensor) *Tensor {
 	return b.MulMatWithCompute(left, right, b.mulMatCompute)
 }
 
+// SetBF16ProjectionInputs selects the matrices that consume BF16-rounded
+// rows, even when the host materializes their weights in F32. The caller
+// keeps the name set immutable for the life of this graph.
+func (b *Builder) SetBF16ProjectionInputs(names map[string]bool) {
+	b.bf16Projections = names
+	b.bf16Inputs = make(map[*Tensor]*Tensor)
+}
+
 // MulMatWithCompute declares backend arithmetic for one projection.
 func (b *Builder) MulMatWithCompute(left, right *Tensor, compute MulMatCompute) *Tensor {
+	if b.bf16Projections != nil && left != nil && right != nil && b.bf16Projections[left.Name] {
+		rounded := b.bf16Inputs[right]
+		if rounded == nil {
+			rounded = b.BF16Round(right)
+			b.bf16Inputs[right] = rounded
+		}
+		right = rounded
+	}
 	result := b.mulMat(left, right, compute)
 	if result == nil || left == nil || left.Name == "" {
 		return result

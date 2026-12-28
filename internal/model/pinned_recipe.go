@@ -200,8 +200,7 @@ type Recipe struct {
 // HeaderOnly reports whether the release was pinned without an execution profile.
 func (r Recipe) HeaderOnly() bool { return r.pin.HeaderOnly }
 
-// Spec returns the trunk geometry when available. During intake a checked
-// checkpoint can supply dimensions without supplying an execution profile.
+// Spec returns the trunk geometry when an execution profile is available.
 func (r Recipe) Spec() Spec { return r.spec }
 
 // Paths lists the trunk shards in split order, then any projector and external drafter.
@@ -220,6 +219,12 @@ func (r Recipe) Layers() []RecipeLayer {
 		return []RecipeLayer{}
 	}
 	layers := make([]RecipeLayer, 0, r.spec.BlockCount+r.spec.NextNPredictLayers)
+	if loop := r.spec.Loop; loop != nil {
+		for _, block := range loop.Schedule(loop.DefaultLoops) {
+			layers = append(layers, RecipeLayer{Block: block, Recurrent: r.spec.IsRecurrentLayer(block)})
+		}
+		return layers
+	}
 	for block := range r.spec.BlockCount {
 		layers = append(layers, RecipeLayer{Block: block, Recurrent: r.spec.IsRecurrentLayer(block)})
 	}

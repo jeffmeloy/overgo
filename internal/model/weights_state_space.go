@@ -98,12 +98,27 @@ func loadRecurrentMixerLayer(
 			return true, itemErr
 		}
 	} else if mixer == recurrentMixerGatedDelta {
+		if spec.Loop != nil && !recurrent {
+			return false, nil
+		}
 		layer.Recurrent = recurrent
 		var bindings []tensorBinding
 		if layer.Recurrent {
 			keyDimension := uint64(spec.SSMStateSize) * uint64(spec.SSMGroupCount)
 			valueDimension := uint64(spec.SSMInnerSize)
-			if plan.AttentionGraph.deltaProjection == gatedDeltaInterleavedProjections {
+			normWidth := uint64(spec.SSMStateSize)
+			if spec.Loop != nil {
+				embed, heads, updates := uint64(spec.EmbeddingLength), uint64(spec.SSMTimeStepRank), uint64(spec.Loop.Householders)
+				normWidth = valueDimension
+				bindings = append(bindings,
+					requiredTensorPointer(attentionQueryWeightTensor, &layer.AttentionQ, embed, keyDimension),
+					requiredTensorPointer(attentionKeyWeightTensor, &layer.AttentionK, embed, updates*keyDimension),
+					requiredTensorPointer(attentionValueWeightTensor, &layer.AttentionV, embed, updates*valueDimension),
+					requiredTensorPointer("attn_gate.weight", &layer.AttentionGate, embed, valueDimension),
+					requiredTensorPointer("ssm_alpha.weight", &layer.SSMAlpha, embed, heads),
+					requiredTensorPointer("ssm_beta.weight", &layer.SSMBeta, embed, updates*heads),
+				)
+			} else if plan.AttentionGraph.deltaProjection == gatedDeltaInterleavedProjections {
 				bindings = append(bindings,
 					requiredTensorPointer("ssm_ba.weight", &layer.SSMBetaAlpha,
 						uint64(spec.EmbeddingLength), tensor.PairedExtent*uint64(spec.SSMTimeStepRank)),
@@ -134,10 +149,10 @@ func loadRecurrentMixerLayer(
 			}
 			bindings = append(bindings,
 				requiredTensorPointer("ssm_conv1d.weight", &layer.SSMConv1D,
-					uint64(spec.SSMConvKernel), keyDimension*tensor.PairedExtent+valueDimension),
+					uint64(spec.SSMConvKernel), spec.deltaChannels()),
 				requiredTensorPointer("ssm_dt.bias", &layer.SSMTimeStep, uint64(spec.SSMTimeStepRank)),
 				requiredTensorPointer("ssm_a", &layer.SSMA, uint64(spec.SSMTimeStepRank)),
-				requiredTensorPointer("ssm_norm.weight", &layer.SSMNorm, uint64(spec.SSMStateSize)),
+				requiredTensorPointer("ssm_norm.weight", &layer.SSMNorm, normWidth),
 				requiredTensorPointer("ssm_out.weight", &layer.SSMOutput, valueDimension, uint64(spec.EmbeddingLength)),
 			)
 		} else {

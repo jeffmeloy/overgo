@@ -206,6 +206,7 @@ const (
 	layerTopologyKeyedDeltaHybrid
 	layerTopologyCompressedHyper
 	layerTopologyGatedHyper
+	layerTopologyLoop
 )
 
 // outputHeadPolicy: compiled terminal projection source.
@@ -312,7 +313,7 @@ func (s Spec) planLayer(profile ArchitectureProfile, layer uint32, recurrent boo
 	cache := cachePolicy(s, profile, layer, recurrent)
 	mixer := compileRecurrentMixer(profile, recurrent)
 	composition := layerCompositionStandard
-	if mixer == recurrentMixerSparseGroupedSelectiveScan {
+	if mixer == recurrentMixerSparseGroupedSelectiveScan || profile.LayerTopology == layerTopologyLoop {
 		switch {
 		case recurrent:
 			composition = layerCompositionRecurrentOnly
@@ -529,6 +530,7 @@ func auxiliaryFlow(s Spec, profile ArchitectureProfile, layer uint32) (Auxiliary
 
 // ModelPlan: immutable model and per-layer execution contract.
 type ModelPlan struct {
+	loop          *loopProgram
 	spec          Spec
 	profile       ArchitectureProfile
 	layers        []LayerPlan
@@ -586,6 +588,11 @@ func CompileModelPlanWithProfile(spec Spec, weights Weights, profile Architectur
 		)
 	}
 	spec = spec.withProfile(profile)
+	if spec.Loop != nil {
+		if err := spec.validateLoop(); err != nil {
+			return ModelPlan{}, err
+		}
+	}
 	profile = spec.Profile()
 	layers := spec.BlockCount
 	if profile.Forward.Session == ForwardSessionEncoderDecoder && spec.DecoderBlockCount > layers {
@@ -597,6 +604,7 @@ func CompileModelPlanWithProfile(spec Spec, weights Weights, profile Architectur
 	}
 	forward := compileForwardProgram(spec, profile)
 	plan := ModelPlan{
+		loop: compileLoop(weights),
 		spec: spec, profile: profile, layers: make([]LayerPlan, layers), cacheLayers: cacheLayers,
 		normalization: profile.Runtime.normalizationPlan(spec, profile),
 		terminal:      terminalPlan{Normalization: profile.OutputNorm},
@@ -874,6 +882,7 @@ func (p ModelPlan) DraftLayer(offset uint32) (LayerPlan, error) {
 
 // CompiledLayerProgram: sealed executable layer contract.
 type CompiledLayerProgram struct {
+	loop  *loopProgram
 	spec  Spec
 	plan  LayerPlan
 	draft DraftPlan
@@ -893,7 +902,7 @@ func (p ModelPlan) LayerProgram(layer uint32) (CompiledLayerProgram, error) {
 	if err != nil {
 		return CompiledLayerProgram{}, err
 	}
-	return CompiledLayerProgram{spec: p.spec, plan: compiled}, nil
+	return CompiledLayerProgram{spec: p.spec, plan: compiled, loop: p.loop}, nil
 }
 
 func (p ModelPlan) sequenceProgram(layer uint32, decoder bool) (CompiledLayerProgram, error) {
@@ -1056,7 +1065,7 @@ func compileLayerProgram(plan LayerPlan, profile ArchitectureProfile) (layerProg
 			layerStage(layerOperatorFeedForwardPostNorm), layerStage(layerOperatorResidual),
 		)
 	}
-	if plan.Mixer == recurrentMixerSparseGroupedSelectiveScan {
+	if plan.Mixer == recurrentMixerSparseGroupedSelectiveScan || profile.LayerTopology == layerTopologyLoop {
 		switch composition {
 		case layerCompositionRecurrentOnly:
 			return newLayerProgram(

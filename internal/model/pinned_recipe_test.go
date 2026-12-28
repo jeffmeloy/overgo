@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
+	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 )
 
@@ -107,8 +108,17 @@ func TestPinnedHyperTrunkBindsWithoutDraftExecution(t *testing.T) {
 			t.Fatalf("trunk tensor %s missing or changed", info.Name)
 		}
 	}
-	for _, name := range []string{"blk.0.hc_attn_down_inject.weight", "blk.0.hc_ffn_down_inject.weight",
-		"blk.0.attn_qkv_gate.weight", "blk.0.ssm_beta_alpha.weight", "blk.40.nextn.eh_proj.weight"} {
+	checkWrongShapes(t, file, spec, "blk.0.hc_attn_down_inject.weight", "blk.0.hc_ffn_down_inject.weight",
+		"blk.0.attn_qkv_gate.weight", "blk.0.ssm_beta_alpha.weight", "blk.40.nextn.eh_proj.weight")
+	file.Tensors = append(file.Tensors, tensorInfo("blk.0.attn_gate.weight", 2048, 4096))
+	if _, err := ReadWeights(file, spec); err == nil || !strings.Contains(err.Error(), "blk.0.attn_gate.weight") {
+		t.Fatalf("ambiguous projection layout returned %v", err)
+	}
+}
+
+func checkWrongShapes(t *testing.T, file *gguf.File, spec Spec, names ...string) {
+	t.Helper()
+	for _, name := range names {
 		i := slices.IndexFunc(file.Tensors, func(info gguf.TensorInfo) bool { return info.Name == name })
 		if i < 0 {
 			t.Fatalf("missing test tensor %s", name)
@@ -119,10 +129,6 @@ func TestPinnedHyperTrunkBindsWithoutDraftExecution(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatalf("wrong shape for %s returned %v", name, err)
 		}
-	}
-	file.Tensors = append(file.Tensors, tensorInfo("blk.0.attn_gate.weight", 2048, 4096))
-	if _, err := ReadWeights(file, spec); err == nil || !strings.Contains(err.Error(), "blk.0.attn_gate.weight") {
-		t.Fatalf("ambiguous projection layout returned %v", err)
 	}
 }
 
@@ -171,9 +177,6 @@ func checkLoopHeaders(t *testing.T) {
 	files := readHeaders(t, path)
 	root := layOutRecipe(t, t.TempDir(), "base", pin, files, nil)
 	bound := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
-	if !bound.HeaderOnly() || len(bound.Paths()) != 1 || len(bound.Layers()) != 0 {
-		t.Fatal("expected one header-only trunk")
-	}
 	t.Run("Q8_0", func(t *testing.T) {
 		if pin.Quantization == nil || pin.Quantization.Target != "Q8_0" {
 			t.Fatal("missing Q8_0 conversion")
@@ -214,6 +217,12 @@ func checkLoopHeaders(t *testing.T) {
 		}
 	})
 	spec := bound.Spec()
+	if bound.HeaderOnly() || len(bound.Paths()) != 1 || spec.Loop == nil ||
+		len(bound.Layers()) != int(bound.Loop.InputLayers+bound.Loop.RecurrentLayers*bound.Loop.DefaultLoops+bound.Loop.OutputLayers) ||
+		spec.Loop.DefaultLoops != bound.Loop.DefaultLoops || spec.Loop.MaxLoops != bound.Loop.MaxLoops ||
+		spec.HiddenActivation != "relu2" || spec.VocabularySize != 131072 {
+		t.Fatal("loop profile differs from the checkpoint")
+	}
 	for key, got := range map[string]uint32{
 		"block_count": spec.BlockCount, "embedding_length": spec.EmbeddingLength,
 		"attention.head_count_kv": spec.HeadCountKV, "ssm.inner_size": spec.SSMInnerSize,
@@ -223,10 +232,24 @@ func checkLoopHeaders(t *testing.T) {
 		}
 	}
 
-	// Leave the tensor table and receipt intact. A mismatch must be detected
-	// by the checkpoint comparison itself, even before hashing the weights.
 	file := testcheck.Must(gguf.Open(bound.Paths()[0]))(t)
 	defer func() { testcheck.NoError(t, file.Close()) }()
+	weights := testcheck.Must(ReadWeights(file, spec))(t)
+	if got := len(weights.TensorInfos()); got != len(file.Tensors) {
+		t.Fatalf("profile bound %d of %d tensors", got, len(file.Tensors))
+	}
+	plan := testcheck.Must(CompileModelPlanWithProfile(spec, weights, spec.Profile()))(t)
+	if !plan.HasCacheSchemas() || plan.LayerCount() != len(bound.Loop.LayerTypes) {
+		t.Fatal("missing physical layer programs or cache schemas")
+	}
+	for _, count := range bound.Loop.Counts {
+		checkLoopGraph(t, plan, weights, count)
+	}
+	checkWrongShapes(t, file, spec, "state_update.weight", "loop_cond_up.weight", "blk.14.loop_adapter_down.weight",
+		"blk.0.ssm_conv1d.weight", "blk.0.ssm_beta.weight", "blk.51.loop_gate.weight")
+
+	// Leave the tensor table and receipt intact. A mismatch must be detected
+	// by the checkpoint comparison itself, even before hashing the weights.
 	for i, item := range file.Metadata {
 		if !strings.HasPrefix(item.Key, pin.Architecture+".") && !strings.HasPrefix(item.Key, "general.sampling.") {
 			continue
@@ -249,6 +272,41 @@ func checkLoopHeaders(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), item.Key) {
 			t.Errorf("changed %s returned %v", item.Key, err)
 		}
+	}
+}
+
+// The header fixture supplies real storage types and extents without
+// materializing any parameter. The same graph must reach the logits for
+// each declared count, with one binding per shared physical tensor.
+func checkLoopGraph(t *testing.T, plan ModelPlan, weights Weights, count uint32) {
+	t.Helper()
+	b := tensor.NewBuilder()
+	bind := func(info gguf.TensorInfo) (*tensor.Tensor, error) {
+		return b.Input(info.Name, info.Type, tensor.MustShape(info.Extents()...)), b.Err()
+	}
+	g := &LoopContext{Count: count, Bind: bind}
+	layers := bindLoopLayers(t, weights, g)
+	spec := plan.Spec()
+	x := floatInput(b, "embedded", uint64(spec.EmbeddingLength), 2)
+	for i, layer := range spec.Loop.Schedule(count) {
+		program := testcheck.Must(plan.LayerProgram(layer))(t)
+		c := CachedBlockContext{Builder: b, Input: x, Layer: layer, Recurrent: program.Layer().Recurrent, Loop: g, Positions: []uint32{0, 1}}
+		if c.Recurrent {
+			schema := testcheck.Must(plan.CacheSchema(layer, 2))(t).Primary
+			if !tensor.HasDimensions(schema.Key.Value.Shape, 3, 11264) || !tensor.HasDimensions(schema.Value.Value.Shape, 64, 32, 96, 1) {
+				t.Fatalf("invalid convolution or delta product cache at layer %d", layer)
+			}
+			c.PastKey = floatInput(b, fmt.Sprintf("conv%d", i), schema.Key.Value.Shape.Slice()...)
+			c.PastValue = floatInput(b, fmt.Sprintf("state%d", i), schema.Value.Value.Shape.Slice()...)
+		}
+		x = testcheck.Must(program.Build(c, layers[layer]))(t).Output
+	}
+	x = b.WeightedRMSNorm(x, testcheck.Must(bind(weights.OutputNorm))(t), spec.RMSNormEpsilon)
+	logits := b.MulMat(testcheck.Must(bind(*weights.Output))(t), x)
+	testcheck.NoError(t, b.Err())
+	testcheck.Must(tensor.CompileProgram(logits))(t)
+	if !tensor.HasDimensions(logits.Shape, uint64(spec.VocabularySize), 2) || len(g.States) != int(count) || len(g.Conditions) != int(count) {
+		t.Fatalf("incomplete %d-pass graph", count)
 	}
 }
 

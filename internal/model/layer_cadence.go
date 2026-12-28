@@ -51,6 +51,9 @@ func (p layerCadencePolicy) recurrent(spec Spec, block uint32) bool {
 	if block >= spec.BlockCount {
 		return false
 	}
+	if spec.Loop != nil {
+		return spec.Loop.is(block, 'M')
+	}
 	if len(spec.RecurrentLayers) == int(spec.BlockCount) {
 		return spec.RecurrentLayers[block]
 	}

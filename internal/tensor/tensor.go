@@ -542,6 +542,8 @@ type Builder struct {
 	hooks            map[string]LowRankHook
 	cacheAppend      *CacheAppendPlan
 	mulMatCompute    MulMatCompute
+	bf16Projections  map[string]bool
+	bf16Inputs       map[*Tensor]*Tensor
 	promptExperts    bool
 	groupedQ8Columns uint64
 	// freshPromptCells is the policy SetFreshPromptCells sets.
@@ -702,6 +704,21 @@ func (b *Builder) Hook(name string) (LowRankHook, bool) {
 	return hook, held
 }
 
+// EmbeddedInput gives an F32 input its graph-owned default feed. The
+// caller transfers the slice to the graph and must leave it immutable.
+func (b *Builder) EmbeddedInput(name string, shape Shape, data []float32) *Tensor {
+	elements, err := shape.Elements()
+	if err != nil || elements != uint64(len(data)) {
+		b.setError(fmt.Errorf("embedded input %q has invalid dimensions", name))
+		return nil
+	}
+	input := b.Input(name, dtype.F32, shape)
+	if input != nil {
+		input.Attrs = EmbeddedInputAttributes{Data: data}
+	}
+	return input
+}
+
 func (b *Builder) loraInput(name string, shape Shape, data []float32) *Tensor {
 	if input := b.loraInputs[name]; input != nil {
 		if !input.Shape.Equal(shape) {
@@ -710,7 +727,7 @@ func (b *Builder) loraInput(name string, shape Shape, data []float32) *Tensor {
 		}
 		return input
 	}
-	input := b.add(name, dtype.F32, shape, OpInput, nil, EmbeddedInputAttributes{Data: data})
+	input := b.EmbeddedInput(name, shape, data)
 	b.loraInputs[name] = input
 	return input
 }

@@ -104,19 +104,10 @@ func (r *Recipe) bindLoop(file *gguf.File, pin loopDeclaration) error {
 	if err := c.matchHeader(file); err != nil {
 		return err
 	}
-	r.Loop = &c.LoopRecipe
-	r.spec = Spec{
-		CommonSpec: CommonSpec{
-			Architecture: c.Architecture, BlockCount: c.Blocks, ContextLength: c.Context,
-			EmbeddingLength: c.Width, FeedForwardLength: c.FeedForward, HiddenActivation: c.Activation,
-			RMSNormEpsilon: c.Epsilon, VocabularySize: c.Vocabulary,
-		},
-		AttentionSpec: AttentionSpec{HeadCount: c.Heads, HeadCountKV: c.KVHeads, KeyLength: c.HeadWidth, ValueLength: c.HeadWidth},
-		RecurrentSpec: RecurrentSpec{
-			SSMConvKernel: c.Conv, SSMInnerSize: c.ValueHeads * c.ValueWidth, SSMStateSize: c.KeyWidth,
-			SSMTimeStepRank: c.ValueHeads, SSMGroupCount: c.KeyHeads,
-		},
+	if c.Activation != "relu2" {
+		return fmt.Errorf("unsupported recurrent block activation %q", c.Activation)
 	}
+	r.Loop = &c.LoopRecipe
 	return nil
 }
 

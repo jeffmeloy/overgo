@@ -9,6 +9,7 @@ import (
 
 // CachedBlockContext: scheduler-owned layer state.
 type CachedBlockContext struct {
+	Loop             *LoopContext
 	Builder          *tensor.Builder
 	Input            *tensor.Tensor
 	Positions        []uint32
@@ -53,9 +54,13 @@ func (p CompiledLayerProgram) Build(
 	weights LayerGraphWeights,
 ) (DenseBlockResult, error) {
 	plan := p.plan
-	return executeCompiledLayer(blockDispatchOptions{
+	options := blockDispatchOptions{
 		Context: context, Spec: p.spec, Weights: weights, Plan: &plan,
-	})
+	}
+	if p.spec.Loop != nil {
+		return p.buildLoopLayer(options)
+	}
+	return executeCompiledLayer(options)
 }
 
 func executeCompiledLayer(options blockDispatchOptions) (DenseBlockResult, error) {
@@ -136,6 +141,7 @@ func resolveLayerOperands(
 }
 
 type layerExecution struct {
+	loopGate        *tensor.Tensor
 	residual        *tensor.Tensor
 	current         *tensor.Tensor
 	attentionInput  *tensor.Tensor
@@ -323,6 +329,9 @@ func executeRecurrentOperator(
 			operands.caches[runtimeCachePrimaryKey], operands.caches[runtimeCachePrimaryValue],
 		)
 	case recurrentMixerGatedDelta:
+		if options.Spec.Loop != nil {
+			return buildDeltaProductMix(c, execution.current, options.Spec, options.Weights)
+		}
 		return buildGatedDeltaMixCached(
 			c.Builder, execution.current, options.Spec, options.Weights,
 			c.Positions, c.Sequences,
@@ -415,6 +424,9 @@ func executeLayerInstruction(
 			c.Builder, execution.current, options.Weights.AttentionNorm,
 			options.Weights.AttentionNormBias,
 		)
+		if options.Spec.Loop != nil && c.Layer >= options.Spec.Loop.InputLayers {
+			execution.current, execution.loopGate = c.Loop.modulate(c.Builder, execution.current, options.Weights)
+		}
 		return c.Builder.Err()
 	case layerOperatorCrossAttentionNorm:
 		if options.Weights.CrossAttentionNorm == nil {
@@ -601,6 +613,9 @@ func executeLayerInstruction(
 	case layerOperatorResidual:
 		if execution.current == nil || execution.residual == nil {
 			return errors.New("compiled residual stage is invalid")
+		}
+		if execution.loopGate != nil {
+			execution.current = c.Builder.Multiply(execution.current, execution.loopGate)
 		}
 		execution.current = options.Spec.Arithmetic.round(c.Builder, c.Builder.Add(execution.residual, execution.current))
 		execution.residual = execution.current

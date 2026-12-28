@@ -397,18 +397,6 @@
       "title": "Serve Dory2.0 4B as Q8_0 with the loop count chosen per request.",
       "steps": [
         {
-          "id": "loop-block",
-          "title": "Express the looped recurrent block as profile fields.",
-          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",
-          "files": [
-            "internal/model",
-            "internal/tensor",
-            "internal/modelrecipe",
-            "compatibility.json"
-          ],
-          "rationale": "Add the dory2 profile and express the loop as profile fields read from the config: an input block run once; a recurrent block run k times, each pass re-injecting the input block's output and moving the state by a learned per-token, per-channel step; an output block; the conditioning per pass and count. Serving code names no architecture. Synthetic model, NVIDIA's stated identity: at the conditioning's initial value every count gives the one-pass output. dory/parity holds the vectors to the captured ones."
-        },
-        {
           "id": "parity",
           "title": "Match BF16 to the reference at every loop count, then describe Q8_0 against BF16.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$'",
@@ -420,10 +408,7 @@
             "internal/evaluation",
             "internal/dataset"
           ],
-          "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count.",
-          "depends_on": [
-            "dory/loop-block"
-          ]
+          "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count."
         },
         {
           "id": "loops",
@@ -1324,7 +1309,6 @@
           ],
           "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
           "depends_on": [
-            "dory/loop-block",
             "claims/dory-loop-cost",
             "training-prep/powered-split-assigner",
             "training-prep/suite-target"

@@ -252,7 +252,8 @@
     "layerTopologyDynamicWKV7",
     "layerTopologyKeyedDeltaHybrid",
     "layerTopologyCompressedHyper",
-    "layerTopologyGatedHyper"
+    "layerTopologyGatedHyper",
+    "layerTopologyLoop"
   ],
   "LogitScalePolicy": [
     "logitScaleReciprocal",

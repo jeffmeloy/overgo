@@ -420,12 +420,14 @@ func recurrentCacheSchema(
 		if err != nil {
 			return tensor.Shape{}, tensor.Shape{}, false, "", err
 		}
-		channels := uint64(spec.SSMInnerSize) +
-			tensor.PairedExtent*uint64(spec.SSMStateSize)*uint64(spec.SSMGroupCount)
+		valueWidth := spec.SSMStateSize
+		if spec.Loop != nil {
+			valueWidth = spec.SSMInnerSize / spec.SSMTimeStepRank
+		}
 		return recurrentCachePair(
-			"gated-delta recurrence", []uint64{previous, channels},
+			"gated-delta recurrence", []uint64{previous, spec.deltaChannels()},
 			[]uint64{
-				uint64(spec.SSMStateSize), uint64(spec.SSMStateSize),
+				uint64(spec.SSMStateSize), uint64(valueWidth),
 				uint64(spec.SSMTimeStepRank), tensor.SingletonExtent,
 			},
 		)

@@ -182,6 +182,7 @@ type MoESpec struct {
 
 // RecurrentSpec: state-space and recurrent metadata.
 type RecurrentSpec struct {
+	Loop                  *LoopSpec `json:",omitempty"`
 	ShortConvCacheLength  uint32
 	SSMConvKernel         uint32
 	SSMInnerSize          uint32

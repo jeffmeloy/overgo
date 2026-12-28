@@ -573,6 +573,11 @@ func (m specMetadata) readExpertMetadata(spec Spec, state specReadState) (Spec, 
 }
 
 func (m specMetadata) readRuntimeMetadata(spec Spec, _ specReadState) (Spec, error) {
+	if m.profile.LayerTopology == layerTopologyLoop {
+		if err := m.readLoop(&spec); err != nil {
+			return Spec{}, err
+		}
+	}
 	if err := m.readNGram(&spec); err != nil {
 		return Spec{}, err
 	}
@@ -609,18 +614,25 @@ func layerValue[T any](values []T, layer uint32, fallback T) T {
 	return fallback
 }
 
+func (s Spec) layerWidth(block uint32, kind byte, layers []uint32, fallback uint32) uint32 {
+	if s.Loop != nil && !s.Loop.is(block, kind) {
+		return 0
+	}
+	return layerValue(layers, block, fallback)
+}
+
 // LayerHeadCount: per-layer query heads; scalar fallback.
 func (s Spec) LayerHeadCount(block uint32) uint32 {
-	return layerValue(s.LayerHeadCounts, block, s.HeadCount)
+	return s.layerWidth(block, '*', s.LayerHeadCounts, s.HeadCount)
 }
 
 // LayerKVHeadCount: per-layer KV heads; scalar fallback.
 func (s Spec) LayerKVHeadCount(block uint32) uint32 {
-	return layerValue(s.LayerKVHeadCounts, block, s.HeadCountKV)
+	return s.layerWidth(block, '*', s.LayerKVHeadCounts, s.HeadCountKV)
 }
 
 func (s Spec) LayerFeedForwardLength(block uint32) uint32 {
-	return layerValue(s.LayerFeedForward, block, s.FeedForwardLength)
+	return s.layerWidth(block, '-', s.LayerFeedForward, s.FeedForwardLength)
 }
 
 func (s Spec) LayerHasAttention(block uint32) bool {
@@ -757,6 +769,9 @@ func (s Spec) validate() error {
 		return err
 	}
 	if err := s.validateBaseMetadata(); err != nil {
+		return err
+	}
+	if err := s.validateLoop(); err != nil {
 		return err
 	}
 	if err := s.validateNGram(); err != nil {

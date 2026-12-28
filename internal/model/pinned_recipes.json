@@ -147,7 +147,6 @@
         "source": "https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF.git",
         "revision": "a08b6fd522cfca5b2a5d63cb075073da944125c9",
         "architecture": "dory2",
-        "header_only": true,
         "file_type": 32,
         "quantization": {
           "source_sha256": "9cbc59e3100d768affe4372fb0cc5cbc2ed28c3e19529171aadd254f344ccd17",

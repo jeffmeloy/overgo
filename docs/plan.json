@@ -75,15 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "derive",
-          "title": "Let derivation refresh contested generator outputs.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestGeneratedConflictsAreDerived$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Take the trunk copy only when every conflict is a known generated output, then derive. Preserve ordinary changes and refuse mixed conflicts."
-        },
-        {
           "id": "reach",
           "title": "Identify the missing live draw pairing and the entering package in reach failures.",
           "verify": "go test -count=1 ./internal/landing -run '^TestReachFailureNamesTheRepair$'",

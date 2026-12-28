@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -187,12 +188,35 @@ func (l *landing) integrate(ctx context.Context) error {
 			return err
 		}
 		contested, _, _ = strings.Cut(contested, "\n\n")
-		settle := fmt.Sprintf("bring the trunk's %.12s into this worktree and settle them, then commit again", tip)
-		if l.From != "" {
-			settle = fmt.Sprintf("rebase %s onto the trunk's %.12s where it was written and settle them (git rebase %.12s in that clone, after git fetch of the trunk), then land it again", l.From, tip, tip)
+		outputs, findErr := l.generated()
+		if findErr != nil {
+			return errors.Join(err, findErr)
 		}
-		return fmt.Errorf("land: the trunk %s changed since %.12s, %s, files this change also changes: %s; %s",
-			l.onto, head, writtenOn, strings.ReplaceAll(contested, "\n", ", "), settle)
+		paths := strings.Split(contested, "\n")
+		if slices.ContainsFunc(paths, func(path string) bool { return !slices.Contains(outputs, path) }) {
+			settle := fmt.Sprintf("bring the trunk's %.12s into this worktree and settle them, then commit again", tip)
+			if l.From != "" {
+				settle = fmt.Sprintf("rebase %s onto the trunk's %.12s where it was written and settle them (git rebase %.12s in that clone, after git fetch of the trunk), then land it again", l.From, tip, tip)
+			}
+			return fmt.Errorf("land: the trunk %s changed since %.12s, %s, files this change also changes: %s; %s",
+				l.onto, head, writtenOn, strings.ReplaceAll(contested, "\n", ", "), settle)
+		}
+		// Leave the candidate index and its stat data intact for read-tree -u.
+		// Resolve only the generated outputs in a separate index.
+		const index = "merge-index"
+		if _, err := l.indexCommand(ctx, index, "read-tree", tree); err != nil {
+			return err
+		}
+		if _, err := l.indexCommand(ctx, index, append([]string{"restore", "--staged", "--source=" + tip, "--"}, paths...)...); err != nil {
+			return err
+		}
+		resolved, err := l.indexCommand(ctx, index, "write-tree")
+		if err != nil {
+			return err
+		}
+		tree = strings.TrimSpace(resolved)
+		l.refreshDesign = slices.Contains(paths, workbenchDesign)
+		fmt.Fprintf(l.Log, "land: using the trunk copies of %s for derivation\n", strings.Join(paths, ", "))
 	}
 	if _, err := l.staged(ctx, "read-tree", "-m", "-u", candidate, tree); err != nil {
 		return err

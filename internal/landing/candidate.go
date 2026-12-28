@@ -128,13 +128,14 @@ func (l *landing) derive(ctx context.Context) error {
 			return err
 		}
 	}
-	if slices.Contains(l.paths, workbenchStylesheet) && slices.Contains(outputs, workbenchDesign) {
+	design := l.refreshDesign || slices.Contains(l.paths, workbenchStylesheet)
+	if design && slices.Contains(outputs, workbenchDesign) {
 		if _, err := l.runIn(ctx, l.tree, nil, "go", "test", "-count=1", "./internal/webuilane", "-run", "^TestDesignDocumentMatchesStylesheet$", "-args", "-update"); err != nil {
 			return err
 		}
 	}
 	for _, name := range outputs {
-		if name == workbenchDesign && !slices.Contains(l.paths, workbenchStylesheet) {
+		if name == workbenchDesign && !design {
 			continue
 		}
 		derived, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(name)))

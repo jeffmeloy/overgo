@@ -487,3 +487,50 @@ func TestALandingTakesACleanRefDirectly(t *testing.T) {
 		leftBehind()
 	}
 }
+
+func TestGeneratedConflictsAreDerived(t *testing.T) {
+	t.Parallel()
+	const generator = `package main
+
+import "os"
+
+func main() {
+	a, _ := os.ReadFile("a.txt")
+	b, _ := os.ReadFile("b.txt")
+	os.WriteFile("docs/api_manifest.json", append(a, b...), 0o644)
+}
+`
+	const output = "docs/api_manifest.json"
+	for _, mixed := range []bool{true, false} {
+		f := newCheckedFixture(t, map[string]string{
+			"cmd/api-manifest/main.go": generator, output: "base\n",
+			"a.txt": "base\n", "b.txt": "base\n",
+		}, "grep -q candidate a.txt && grep -q trunk b.txt")
+		f.git("branch", "-M", "trunk")
+		f.git("switch", "-q", "-c", "candidate")
+		f.write("a.txt", "candidate\n")
+		f.write(output, "stale candidate\n")
+		f.git("commit", "-qam", "candidate")
+		f.git("switch", "-q", "trunk")
+		f.write("b.txt", "trunk\n")
+		f.write(output, "stale trunk\n")
+		if mixed {
+			f.write("a.txt", "contested\n")
+		}
+		f.git("commit", "-qam", "trunk moves")
+		tip := f.git("rev-parse", "HEAD")
+		commit, err := Run(t.Context(), Options{Repo: f.repo, Ref: "row/do", From: "candidate", Log: io.Discard,
+			Message: []byte("Regenerate the manifest\n\nCause: concurrent changes.\nPredicted effect: first-output holds.\n")})
+		if mixed {
+			if err == nil || !strings.Contains(err.Error(), "a.txt") || !strings.Contains(err.Error(), output) ||
+				commit != "" || f.git("rev-parse", "HEAD") != tip || f.git("status", "--porcelain") != "" {
+				t.Fatalf("mixed conflict should leave the trunk untouched: %q, %v", commit, err)
+			}
+			continue
+		}
+		if err != nil || commit == "" || f.git("show", "HEAD:"+output) != "candidate\ntrunk" ||
+			f.git("show", "candidate:"+output) != "stale candidate" || f.git("status", "--porcelain") != "" {
+			t.Fatalf("expected output derived from both inputs, got %q, %v, manifest %q", commit, err, f.read(output))
+		}
+	}
+}

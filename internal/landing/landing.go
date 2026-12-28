@@ -123,9 +123,10 @@ type landing struct {
 	scoped, leftNamed bool
 	// derived holds the bytes each generator derived in the candidate worktree (derive), staged directly into the
 	// candidate without writing into the live checkout before commit (SQA-563).
-	derived     map[string][]byte
-	measured    []string
-	shapeCounts []string
+	derived       map[string][]byte
+	refreshDesign bool
+	measured      []string
+	shapeCounts   []string
 	// details say what a stage measured beyond its time: the packages the
 	// test stage ran rather than replayed, what the scorecard slice found.
 	details map[string]string
@@ -1990,7 +1991,11 @@ func Authored(ctx context.Context, repo string) error {
 
 // staged runs git over the landing's private index.
 func (l *landing) staged(ctx context.Context, arguments ...string) (string, error) {
-	environment := append(gitauthority.RepositoryEnvironment(), "GIT_INDEX_FILE="+filepath.Join(l.scratch, "index"))
+	return l.indexCommand(ctx, "index", arguments...)
+}
+
+func (l *landing) indexCommand(ctx context.Context, index string, arguments ...string) (string, error) {
+	environment := append(gitauthority.RepositoryEnvironment(), "GIT_INDEX_FILE="+filepath.Join(l.scratch, index))
 	return l.run(ctx, environment, "git", gitauthority.WriterArguments(arguments...)...)
 }
 

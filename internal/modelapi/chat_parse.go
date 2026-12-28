@@ -64,6 +64,13 @@ func ParseChatOutput(
 	if err != nil {
 		return ChatMessage{}, err
 	}
+	if markers.open == selfHeader {
+		stream := NewChatOutputStream(template, tools)
+		if _, err := stream.Accept(output); err != nil {
+			return ChatMessage{}, err
+		}
+		return stream.Finish()
+	}
 	reasoning, body, _, closed, err := markers.split(output, true)
 	if err != nil {
 		return ChatMessage{}, err
@@ -151,6 +158,7 @@ func chatReasoningMarkers(template string) (reasoningMarkers, error) {
 	legacy := reasoningMarkers{"<think>", "</think>"}
 	formats := [...]reasoningMarkers{
 		legacy,
+		{selfHeader, messageEnd},
 		{"<|channel>thought", "<channel|>"},
 		{"<|content_thinking|>", "<|content_text|>"},
 	}
@@ -293,6 +301,10 @@ func parseHermesToolCall(
 	if err != nil {
 		return ChatToolCall{}, err
 	}
+	return parameterCall(name, parameters, tools)
+}
+
+func parameterCall(name string, parameters map[string]any, tools []ChatTool) (ChatToolCall, error) {
 	if err := validateParsedToolArguments(name, parameters, tools); err != nil {
 		return ChatToolCall{}, err
 	}

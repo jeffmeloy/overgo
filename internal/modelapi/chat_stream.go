@@ -72,6 +72,13 @@ func NewChatOutputStream(
 	tools []ChatTool,
 ) ChatOutputStream {
 	markers, err := chatReasoningMarkers(template)
+	if err == nil && markers.open == selfHeader {
+		stream, err := NewChatOutputStreamForPrompt(template, "", tools)
+		if err != nil {
+			return &chatOutputStream{markerErr: err}
+		}
+		return stream
+	}
 	return &chatOutputStream{
 		template:  template,
 		hermes:    newHermesStream(template),
@@ -90,6 +97,9 @@ func NewChatOutputStreamForPrompt(template, prompt string, tools []ChatTool) (Ch
 	if err != nil {
 		return nil, err
 	}
+	if channel.recipients != nil {
+		channel.recipients.tools = tools
+	}
 	return &chatOutputStream{template: template, hermes: newHermesStream(template), tools: slices.Clone(tools), channel: channel, prefixSent: true}, nil
 }
 
@@ -105,6 +115,9 @@ func NewChatOutputStreamForVocabulary(template, prompt string, tools []ChatTool,
 	stream := output.(*chatOutputStream)
 	var delimiters []string
 	markers := stream.channel.markers
+	if stream.channel.recipients != nil {
+		delimiters = append(delimiters, assistantPrefix, messageStart, messageEnd, turnEnd)
+	}
 	if strings.Contains(template, markers.open) && strings.Contains(template, markers.close) {
 		delimiters = append(delimiters, markers.open, markers.close)
 	}
@@ -235,10 +248,19 @@ func (s *chatOutputStream) Finish() (ChatMessage, error) {
 		reasoning, content := s.channel.accept("", true)
 		s.reasoning.WriteString(reasoning)
 		s.body.WriteString(content)
-		if len(s.tools) != 0 {
-			return finishToolOutput(s.template, s.body.String(), s.tools, s.reasoning.String(), s.channel.closed)
+		message := ChatMessage{Role: ChatRoleAssistant, Content: s.body.String(), ReasoningContent: s.reasoning.String(), ReasoningClosed: s.channel.closed}
+		if r := s.channel.recipients; r != nil {
+			if r.err != nil {
+				return ChatMessage{}, r.err
+			}
+			if r.awaitingCall {
+				return ChatMessage{}, &IncompleteToolCall{Prefix: message}
+			}
+			message.ToolCalls = r.calls
+		} else if len(s.tools) != 0 {
+			return finishToolOutput(s.template, message.Content, s.tools, message.ReasoningContent, message.ReasoningClosed)
 		}
-		return ChatMessage{Role: ChatRoleAssistant, Content: s.body.String(), ReasoningContent: s.reasoning.String(), ReasoningClosed: s.channel.closed}, nil
+		return message, nil
 	}
 	return ParseChatOutput(s.template, s.output.String(), s.tools)
 }
@@ -247,6 +269,21 @@ func (s *chatOutputStream) acceptChannel(piece string) ([]ChatToolCallDelta, err
 	reasoning, content := s.channel.accept(piece, false)
 	s.reasoning.WriteString(reasoning)
 	s.body.WriteString(content)
+	if r := s.channel.recipients; r != nil {
+		if r.err != nil {
+			return nil, r.err
+		}
+		var deltas []ChatToolCallDelta
+		if reasoning != "" || content != "" {
+			deltas = append(deltas, ChatToolCallDelta{ReasoningContent: reasoning, Content: content})
+		}
+		for s.toolIndex < len(r.calls) {
+			f := r.calls[s.toolIndex].Function
+			deltas = append(deltas, ChatToolCallDelta{Index: s.toolIndex, Started: true, Name: f.Name, Arguments: f.Arguments})
+			s.toolIndex++
+		}
+		return deltas, nil
+	}
 	body := s.body.String()
 	prefix := body
 	if len(s.tools) != 0 {

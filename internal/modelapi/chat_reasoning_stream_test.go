@@ -26,6 +26,7 @@ func TestReasoningChannelStream(t *testing.T) {
 		name, template, prompt, output, reasoning, content string
 		closed                                             bool
 	}{
+		{"muse-glimmer", "<|start|>assistant to=self<|message|><|eom|>", "<|start|>assistant", " to=self<|message|>確認 🙂<|eom|><|start|>assistant to=user<|message|>Mercury<|eot|>", "確認 🙂", "Mercury", true},
 		{"explicit", template, "assistant", "<|channel>thought\n確認 🙂\n<channel|>réponse π", "確認 🙂", "réponse π", true},
 		{"unicode_leading_space", template, "assistant", "\u2003<|channel>thought\nreason<channel|>answer", "reason", "answer", true},
 		{"think", "<think></think>", "assistant", "<think>reason</think>answer", "reason", "answer", true},

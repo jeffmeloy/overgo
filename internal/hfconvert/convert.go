@@ -231,7 +231,7 @@ func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.R
 	if err := json.Unmarshal(encoded, &file); err != nil {
 		return nil, fmt.Errorf("HF converter: parse tokenizer: %w", err)
 	}
-	pre, err := preTokenizerName(file.PreTokenizer)
+	pre, err := preTokenizerName(file.PreTokenizer, file.Model.IgnoreMerges)
 	if err != nil {
 		return nil, err
 	}
@@ -388,6 +388,7 @@ const (
 )
 
 var splitRegexPre = map[string]string{
+	tokenizer.BPEPatternGPT4O:                 "gpt-4o",
 	tokenizer.BPEPatternGPT2:                  "gpt-2",
 	tokenizer.BPEPatternQwen2:                 "qwen2",
 	tokenizer.BPEPatternQwen35:                "qwen35",
@@ -444,7 +445,7 @@ func validateKimiRankDeclaration(file tokenizerFile) error {
 // rules cut: Splits that keep what they match and the rest, then one ByteLevel
 // that adds no space. Anything else is refused: the model's own tokenizer may
 // cut it otherwise, and a wrong name encodes text to IDs the model never saw.
-func preTokenizerName(raw json.RawMessage) (string, error) {
+func preTokenizerName(raw json.RawMessage, ignoreMerges bool) (string, error) {
 	if !strictjson.HasValue(raw) {
 		return "gpt-2", nil
 	}
@@ -473,6 +474,11 @@ func preTokenizerName(raw json.RawMessage) (string, error) {
 	pre, ok := splitRegexPre[strings.Join(regexes, "\n")]
 	if !ok {
 		return "", fmt.Errorf("HF converter: unsupported pre-tokenizer split sequence %q", regexes)
+	}
+	// The split alone is shared. Inkling 2 checks a whole-piece token
+	// before trying ordinary BPE merges (llama.cpp b13584, llama-vocab.cpp).
+	if pre == "gpt-4o" && ignoreMerges {
+		return "inkling2", nil
 	}
 	return pre, nil
 }

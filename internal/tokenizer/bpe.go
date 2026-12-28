@@ -570,7 +570,35 @@ func preTokenizeGPT4O(text string) []string { return splitMarkedWords(text, fals
 // case classes after the Unicode letter/mark test.
 func preTokenizeTekken(text string) []string { return splitMarkedWords(text, true) }
 
+func o200kWordEnd(values []rune, letterStart int) int {
+	// The o200k alternatives try upper* lower+ before upper+ lower*.
+	// Marks, modifiers and uncased letters belong to both sets.
+	// If the upper run ends without a lowercase letter, backtrack
+	// to the last shared character before trying the second branch.
+	position := letterStart
+	shared := letterStart
+	for position < len(values) && isLetterOrMark(values[position]) && !unicode.IsLower(values[position]) {
+		if !unicode.IsUpper(values[position]) && !unicode.IsTitle(values[position]) {
+			shared = position + 1
+		}
+		position++
+	}
+	if position < len(values) && unicode.IsLower(values[position]) {
+		for position < len(values) && isLetterOrMark(values[position]) && !unicode.IsUpper(values[position]) && !unicode.IsTitle(values[position]) {
+			position++
+		}
+	} else if shared > letterStart {
+		position = shared
+	}
+
+	return position + contractionLength(values[position:], true)
+}
+
 func splitMarkedWords(text string, tekken bool) []string {
+	nonWord := isNonWord
+	if tekken {
+		nonWord = isQwen35NonWord
+	}
 	values := []rune(text)
 	output := make([]string, 0, len(values)/3+1)
 	for position := 0; position < len(values); {
@@ -591,10 +619,7 @@ func splitMarkedWords(text string, tekken bool) []string {
 					position++
 				}
 			} else {
-				for position < len(values) && isLetterOrMark(values[position]) {
-					position++
-				}
-				position += contractionLength(values[position:], true)
+				position = o200kWordEnd(values, letterStart)
 			}
 			output = append(output, string(values[start:position]))
 			continue
@@ -611,12 +636,12 @@ func splitMarkedWords(text string, tekken bool) []string {
 		if values[position] == ' ' {
 			content++
 		}
-		if content < len(values) && isQwen35NonWord(values[content]) {
+		if content < len(values) && nonWord(values[content]) {
 			position = content + 1
-			for position < len(values) && isQwen35NonWord(values[position]) {
+			for position < len(values) && nonWord(values[position]) {
 				position++
 			}
-			for position < len(values) && (values[position] == '\r' || values[position] == '\n' || tekken && values[position] == '/') {
+			for position < len(values) && (values[position] == '\r' || values[position] == '\n' || values[position] == '/') {
 				position++
 			}
 			output = append(output, string(values[start:position]))

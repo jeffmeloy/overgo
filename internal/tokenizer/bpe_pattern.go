@@ -10,6 +10,8 @@ import (
 // stages are partial matches and preserve unmatched spans as separate pieces.
 // CompileBPESplit recognizes artifact syntax, not model names.
 const (
+	// BPEPatternGPT4O splits o200k words by case before the merge policy applies.
+	BPEPatternGPT4O = `[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+`
 	// BPEPatternGPT2 is the default byte-level split expression declared by HF.
 	BPEPatternGPT2 = `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`
 	// BPEPatternQwen2 splits digits individually and groups adjacent letters.
@@ -32,6 +34,8 @@ const (
 // cover every input rune. Unknown expressions never acquire another scanner.
 func CompileBPESplit(pattern string) (func(string) []string, bool, error) {
 	switch pattern {
+	case BPEPatternGPT4O:
+		return preTokenizeGPT4O, true, nil
 	case BPEPatternGPT2:
 		return preTokenizeGPT2, true, nil
 	case BPEPatternQwen35:

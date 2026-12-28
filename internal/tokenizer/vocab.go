@@ -430,6 +430,7 @@ var preTokenizers = map[string]preTokenizerPolicy{
 	"tekken":           {split: preTokenizeTekken, addBOS: true, ignoreMerges: true},
 	"gpt-4o":           {split: preTokenizeGPT4O},
 	"llama4":           {split: preTokenizeGPT4O},
+	"inkling2":         {split: preTokenizeGPT4O, ignoreMerges: true},
 	"kanana2":          {split: preTokenizeGPT4O},
 	"talkie":           {split: preTokenizeGPT4O},
 }

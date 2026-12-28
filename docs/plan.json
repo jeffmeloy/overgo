@@ -568,18 +568,6 @@
           "rationale": "Add the muse-glimmer profile from file keys on afmoe's attention parts: attention pattern, RoPE where the reference has it, gated attention output, QK norm, post-norm, logit scale, softcap. In no key (muse-glimmer.cpp:64, 70): post-norm epsilon 1e-8, an unweighted RMS norm after the embedding. Smallest synthetic model for every branch: one pattern period plus one layer, 2 K/V heads with 16 query heads each, a context longer than its window. Compare with the host reference under the counted rounding bound."
         },
         {
-          "id": "text",
-          "title": "Add the inkling2 pre-tokenizer and the reasoning and tool channels.",
-          "verify": "go test -count=1 ./internal/tokenizer -run '^TestPreTokenizerFixturesByRule$/^inkling2$' \u0026\u0026 go test -count=1 ./internal/modelapi -run '^TestReasoningChannelStream$/^muse-glimmer$' \u0026\u0026 go test -count=1 ./internal/modelapi -run '^TestChannelToolCallsParse$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/modelapi",
-            "internal/hfconvert",
-            "fixtures/pre_tokenizer"
-          ],
-          "rationale": "Q6_K and its drafter declare llama4, BOS 200000 enabled. Verify both against b13584. Add inkling2 separately with ignoreMerges and BOS from metadata. Register in preTokenizers and hfconvert. Rebuild the missing fixture script against the pinned publisher tokenizer, one TestPreTokenizerFixturesByRule subtest per rule. Use captured channel markers and calls in chatReasoningMarkers and parseChatToolOutput."
-        },
-        {
           "id": "parity",
           "title": "Match the reference record stage by stage on the served graph.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$'",
@@ -591,8 +579,7 @@
           ],
           "rationale": "Create the model's one served test, each stage a subtest; later steps add subtests, so it loads once. Run the record's stages through parity.Campaign: equal token ids and rendering, taps and teacher-forced logits within each stage's recorded bound. Require the reference's token wherever its lead exceeds twice the logit bound and count the positions below that. Report cold and warm load, peak device bytes, time to first token and decode speed. Record its real-model validation in compatibility.json only then.",
           "depends_on": [
-            "muse-glimmer/profile",
-            "muse-glimmer/text"
+            "muse-glimmer/profile"
           ]
         },
         {

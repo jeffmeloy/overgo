@@ -35,18 +35,24 @@ func TestConverterNamesASplittingRuleByTheFileThatHoldsIt(t *testing.T) {
 	for _, fixture := range fixtures {
 		raw := testcheck.Must(os.ReadFile(fixture))(t)
 		var reference struct {
+			IgnoreMerges bool            `json:"ignore_merges"`
 			Rule         string          `json:"rule"`
 			PreTokenizer json.RawMessage `json:"pre_tokenizer"`
 		}
 		if err := json.Unmarshal(raw, &reference); err != nil || len(reference.PreTokenizer) == 0 {
 			t.Fatalf("%s holds no pre-tokenizer: %v", fixture, err)
 		}
-		name, err := preTokenizerName(reference.PreTokenizer)
+		name, err := preTokenizerName(reference.PreTokenizer, reference.IgnoreMerges)
 		if err != nil || name != reference.Rule {
 			t.Errorf("the converter names the pre-tokenizer of %s %q, and the rule held to it is %q: %v", filepath.Base(fixture), name, reference.Rule, err)
 		}
+		if reference.Rule == "inkling2" {
+			if plain, err := preTokenizerName(reference.PreTokenizer, false); err != nil || plain != "gpt-4o" {
+				t.Fatalf("ordinary BPE: %s, %v", plain, err)
+			}
+		}
 		// One character more in a split is another rule, and has no name.
-		if name, err := preTokenizerName(json.RawMessage(strings.Replace(string(reference.PreTokenizer), "{1,3}", "{1,4}", 1))); err == nil {
+		if name, err := preTokenizerName(json.RawMessage(strings.Replace(string(reference.PreTokenizer), "{1,3}", "{1,4}", 1)), reference.IgnoreMerges); err == nil {
 			t.Errorf("a sequence of splits the converter does not know was named %q", name)
 		}
 	}
@@ -99,7 +105,7 @@ func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 	}
 	testcheck.NoError(t, json.Unmarshal(raw, &reference))
 	held := string(reference.PreTokenizer)
-	if name, err := preTokenizerName(reference.PreTokenizer); err != nil || name != "deepseek-v3" {
+	if name, err := preTokenizerName(reference.PreTokenizer, false); err != nil || name != "deepseek-v3" {
 		t.Fatalf("the held declaration is named %q, so a change to it proves nothing: %v", name, err)
 	}
 	unsaidInvert := keptSplit(declared2)
@@ -144,7 +150,7 @@ func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 		refusals = append(refusals, struct{ what, declared string }{change.what, changed})
 	}
 	for _, refused := range refusals {
-		if name, err := preTokenizerName(json.RawMessage(refused.declared)); err == nil {
+		if name, err := preTokenizerName(json.RawMessage(refused.declared), false); err == nil {
 			t.Errorf("%s was named %q", refused.what, name)
 		}
 	}
@@ -179,7 +185,7 @@ func TestConverterKeepsTheRuleOfADeclarationItKnows(t *testing.T) {
 		{"digit runs then the Llama 3 split", declaration(t, keptSplit(digitSplitRegex), keptSplit(llama3SplitRegex), byteLevelStep(false)), "llama-bpe"},
 		{"the Kimi split", declaration(t, keptSplit(tokenizer.BPEPatternKimi), byteLevelStep(false)), "kimi"},
 	} {
-		if name, err := preTokenizerName(known.declared); err != nil || name != known.want {
+		if name, err := preTokenizerName(known.declared, false); err != nil || name != known.want {
 			t.Errorf("%s is named %q, and its rule is %q: %v", known.what, name, known.want, err)
 		}
 	}

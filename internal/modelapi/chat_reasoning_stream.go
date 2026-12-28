@@ -9,12 +9,13 @@ import (
 // reasoningChannelStream retains undecided marker/UTF-8 fragments and trim
 // whitespace. The caller owns completed output and tool parsing.
 type reasoningChannelStream struct {
-	markers   reasoningMarkers
-	pending   string
-	atStart   bool
-	thinking  bool
-	closed    bool
-	trimStart bool
+	recipients *recipientStream
+	markers    reasoningMarkers
+	pending    string
+	atStart    bool
+	thinking   bool
+	closed     bool
+	trimStart  bool
 }
 
 func newReasoningChannelStream(template, prompt string) (*reasoningChannelStream, error) {
@@ -23,6 +24,14 @@ func newReasoningChannelStream(template, prompt string) (*reasoningChannelStream
 		return nil, err
 	}
 	stream := &reasoningChannelStream{markers: markers}
+	if markers.open == selfHeader {
+		stream.recipients = &recipientStream{}
+		stream.atStart = !strings.HasSuffix(prompt, selfHeader)
+		if !stream.atStart {
+			stream.recipients.name = "self"
+		}
+		return stream, nil
+	}
 	declared := strings.Contains(template, markers.open) && strings.Contains(template, markers.close)
 	if !declared {
 		return stream, nil
@@ -41,6 +50,9 @@ func newReasoningChannelStream(template, prompt string) (*reasoningChannelStream
 
 func (s *reasoningChannelStream) accept(piece string, final bool) (reasoning, content string) {
 	s.pending += piece
+	if s.recipients != nil {
+		return s.receive(final)
+	}
 	if s.atStart {
 		if !final {
 			known := reasoningUTF8Prefix(s.pending)

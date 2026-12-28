@@ -11,6 +11,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
+	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -39,14 +40,7 @@ func TestControlVectorRanksAmongRealControls(t *testing.T) {
 	// Match the existing projection fixture's single tap pending layer-scan.
 	layer := 2 * depth / 3
 	t.Logf("development path=%s layer=%d preservation=%s k=%d real controls=%d alpha=%g", path, layer, keep.Source, len(keep.Cases), n, alpha)
-	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, func(ctx context.Context, text string, taps []int32) ([]float32, error) {
-		ids := testcheck.Must(r.TokenizeText(text, true, false))(t)
-		rows, err := r.ExtractLayerInputs(ctx, ids, taps)
-		if err != nil {
-			return nil, err
-		}
-		return rows.LastRowView().Data, nil
-	})
+	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, panelCapture(t, r))
 
 	measure := developmentScorer(t, r, draw(2), draw(3))
 	var scores []panelScore
@@ -118,4 +112,105 @@ func developmentScorer(t *testing.T, r *inference.Runner, draws ...evaluation.Gr
 		seen[program.Signature()] = s
 		return s
 	}
+}
+
+func panelCapture(t *testing.T, r *inference.Runner) func(context.Context, string, []int32) ([]float32, error) {
+	return func(ctx context.Context, text string, taps []int32) ([]float32, error) {
+		ids := testcheck.Must(r.TokenizeText(text, true, false))(t)
+		rows, err := r.ExtractLayerInputs(ctx, ids, taps)
+		if err != nil {
+			return nil, err
+		}
+		return rows.LastRowView().Data, nil
+	}
+}
+
+// Scan with the unprotected direction. Pick one layer before comparing
+// preservation choices and controls on fresh draws. Removing the only layer
+// is the stock arm. Reserve further development draws for one final test.
+func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
+	// Serial. Compare each intervention on the same resident model.
+	r, reading := openCalibrated4B(t)
+	testcheck.NoError(t, r.ServeProjections(t.Context(), inference.ProjectionPath{Products: inference.NativeProducts, Cache: inference.F32Cache}))
+	spec := r.Spec()
+	depth, width := int(spec.BlockCount), int(spec.EmbeddingLength)
+	capture := panelCapture(t, r)
+	direction := testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, 1, depth-1, panelContrasts(0), nil, capture))(t)
+	direction.Mode = "project-pos"
+	if !r.SupportsControlVectors() {
+		t.Fatal("control programs unavailable")
+	}
+	draw := func(index int) evaluation.GroupedChoiceSuite {
+		return testcheck.Must(evaluation.TextCalibrationDraw(reading.Model, reading.Selected, index))(t)
+	}
+	measure := developmentScorer(t, r, draw(4), draw(5))
+	stock := measure(nil)
+	if stock.total == stock.retained || stock.retained == 0 {
+		t.Logf("no scope to demonstrate both correction and retention: %+v", stock)
+		return
+	}
+	var chosen int
+	changed := false
+	var top panelScore
+	for layer := 1; layer < depth; layer++ {
+		config := controlvector.Config{Maps: []controlvector.Map{direction}, Mode: direction.Mode, First: layer, Last: layer, Strength: 1}
+		forward := measure(testcheck.Must(controlvector.Compile(config, spec.Architecture, depth, width))(t))
+		row := direction.Directions[layer]
+		for i := range row {
+			row[i] = -row[i]
+		}
+		reverse := measure(testcheck.Must(controlvector.Compile(config, spec.Architecture, depth, width))(t))
+		t.Logf("layer %d forward %+v reverse %+v", layer, forward, reverse)
+		changed = changed || forward != stock || reverse != stock
+		if forward.improves() && comparePanel(forward, reverse) > 0 && (chosen == 0 || comparePanel(forward, top) > 0) {
+			chosen, top = layer, forward
+		}
+	}
+	if !changed {
+		t.Fatal("all forward and reverse interventions were inert")
+	}
+	t.Logf("stock %+v selected layer %d", stock, chosen)
+	if chosen == 0 {
+		t.Log("no qualifying single layer on development draws, no confirmation attempted")
+		return
+	}
+	keep := draw(1)
+	alpha := evaluation.SignPower(len(keep.Cases)).Alpha
+	n := panelControls(alpha)
+	arms, zero := panelArms(t, spec.Architecture, depth, width, chosen, keep, capture)
+	rankOn := developmentScorer(t, r, draw(6), draw(7))
+	rankOn(zero)
+	var scores []panelScore
+	for _, a := range arms {
+		scores = append(scores, rankOn(a.program))
+	}
+	best, rank, freeze, err := panelVerdict(scores, n)
+	testcheck.NoError(t, err)
+	t.Logf("layer %d rank %d/%d preservation %s score %+v freeze %t", chosen, rank, n+1, arms[best].preservation, scores[best], freeze)
+	if !freeze {
+		return
+	}
+	groups := map[string][]evaluation.GroupedChoiceSuite{}
+	for index := 8; index < 16; index++ {
+		d := draw(index)
+		for _, q := range d.Cases {
+			one := d
+			one.Cases = []evaluation.DemonstratedChoice{q}
+			groups[q.Group] = append(groups[q.Group], one)
+		}
+	}
+	var nets []int64
+	lost := 0
+	for _, q := range keep.Cases {
+		held := developmentScorer(t, r, groups[q.Group]...)
+		base, edited := held(zero), held(arms[best].program)
+		if base.total != 8 || edited.total != base.total {
+			t.Fatal("incomplete held panel", q.Group)
+		}
+		t.Logf("template %s layer removed %+v selected %+v", q.Group, base, edited)
+		nets = append(nets, int64(edited.fixed-edited.lost))
+		lost += edited.lost
+	}
+	tail := tensorstats.GroupedSignTail(nets)
+	t.Logf("held gains %v p=%g losses=%d qualifies=%t", nets, tail, lost, lost == 0 && tail <= alpha)
 }

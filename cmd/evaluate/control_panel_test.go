@@ -72,16 +72,8 @@ func panelArms(t *testing.T, model string, depth, width, layer int, keep evaluat
 		return m.Directions[layer]
 	}
 	var directions []panelDirection
-	for _, topic := range panelTopics {
-		var pairs []controlvector.Contrast
-		for i, key := range topic.keys {
-			prefix := fmt.Sprintf("Question: What is the %s of %s?\nAnswer: ", topic.relation, key)
-			pairs = append(pairs, controlvector.Contrast{
-				Positive: prefix + topic.values[(i+1)%len(topic.values)] + "\n",
-				Negative: prefix + topic.values[i] + "\n",
-			})
-		}
-		directions = append(directions, panelDirection{topic.relation, extract(pairs)})
+	for i, topic := range panelTopics {
+		directions = append(directions, panelDirection{topic.relation, extract(panelContrasts(i))})
 	}
 	rng := rand.New(rand.NewChaCha8(sha256.Sum256(fmt.Appendf(nil, "%s/layer/%d", keep.Source, layer))))
 	gaussian := func(n int) []float32 {
@@ -185,6 +177,10 @@ func panelRank(candidate panelScore, controls []panelScore) int {
 	return rank
 }
 
+func (s panelScore) improves() bool {
+	return s.fixed > 0 && s.lost == 0 && s.retained > 0 && s.shift > 0
+}
+
 func panelControls(alpha float64) int {
 	n := 0
 	for 1/float64(n+1) > alpha {
@@ -215,7 +211,7 @@ func panelVerdict(scores []panelScore, n int) (best, rank int, freeze bool, err 
 	candidate := winners[0]
 	rank = panelRank(candidate, winners[1:n+1])
 	freeze = rank == 1 && panelRank(candidate, winners[n+1:]) == 1 &&
-		candidate.fixed > 0 && candidate.lost == 0 && candidate.retained > 0 && candidate.shift > 0
+		candidate.improves()
 	return best, rank, freeze, nil
 }
 
@@ -319,4 +315,17 @@ func TestControlVectorDevelopmentPanel(t *testing.T) {
 	if _, _, _, err := panelVerdict(scores, n); err == nil {
 		t.Fatal("ranked controls against different baselines")
 	}
+}
+
+func panelContrasts(index int) []controlvector.Contrast {
+	topic := panelTopics[index]
+	var pairs []controlvector.Contrast
+	for i, key := range topic.keys {
+		prefix := fmt.Sprintf("Question: What is the %s of %s?\nAnswer: ", topic.relation, key)
+		pairs = append(pairs, controlvector.Contrast{
+			Positive: prefix + topic.values[(i+1)%len(topic.values)] + "\n",
+			Negative: prefix + topic.values[i] + "\n",
+		})
+	}
+	return pairs
 }

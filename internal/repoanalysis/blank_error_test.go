@@ -1,13 +1,13 @@
 package repoanalysis
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -135,7 +135,7 @@ func literal() error {
 	checkErrorSites(t, fixture, []int{7, 8, 9, 31}, blankedErrors, "blanked_error", "an error this function could return is dropped; return it joined to the one at hand (errors.Join), or say above it why nothing is owed for it")
 }
 
-func checkErrorSites(t *testing.T, fixture string, want []int, check func(*token.FileSet, *ast.File, *types.Info, []byte) []int, key, edit string) {
+func checkErrorSites[T int | string](t *testing.T, fixture string, want []T, check func(*token.FileSet, *ast.File, *types.Info, []byte) []T, key, edit string) {
 	t.Helper()
 	load := testcheck.Must(liveModule())(t)
 	file := testcheck.Must(parser.ParseFile(load.fset, "p.go", fixture, parser.SkipObjectResolution))(t)
@@ -156,7 +156,7 @@ func checkErrorSites(t *testing.T, fixture string, want []int, check func(*token
 				source = testcheck.Must(os.ReadFile(name))(t)
 			}
 			for _, line := range check(load.fset, file, checked.info, source) {
-				sites = append(sites, strings.TrimPrefix(name, load.root+"/")+":"+strconv.Itoa(line))
+				sites = append(sites, strings.TrimPrefix(name, load.root+"/")+":"+fmt.Sprint(line))
 			}
 		}
 	}

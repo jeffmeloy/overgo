@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -8,14 +9,14 @@ import (
 	"testing"
 )
 
-// errorConditionDrops are the lines of the if statements of a file whose condition drops an error of type error: one
+// errorConditionDrops are the lines and expressions of the if statements of a file whose condition drops an error of type error: one
 // compared with nil by == anywhere among conditions joined by && and ||, which the branch not taken loses, and one
 // asked err != nil && X, where X reads nothing of the error, which an X that turns the error away loses (a partial read
 // accepted). An error the statement's else names, or that its function reads after the statement, is not lost: the
 // else or what follows answers it. A read is a use of the error's variable that does not only assign it, so an error
 // overwritten after the statement is lost as surely as one never read again. info is the file's package's types.
-func errorConditionDrops(fset *token.FileSet, file *ast.File, info *types.Info, _ []byte) []int {
-	var lines []int
+func errorConditionDrops(fset *token.FileSet, file *ast.File, info *types.Info, _ []byte) []string {
+	var lines []string
 	var functions []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch typed := node.(type) {
@@ -24,11 +25,11 @@ func errorConditionDrops(fset *token.FileSet, file *ast.File, info *types.Info, 
 		case *ast.FuncDecl, *ast.FuncLit:
 			functions = append(functions, typed)
 		case *ast.IfStmt:
-			if dropped := droppedErrors(typed.Cond, info); slices.ContainsFunc(dropped, func(compared ast.Expr) bool {
-				return !answeredAround(typed, enclosingFunction(functions, typed), compared, info) && !returnedResult(functions, typed, compared, info) &&
-					!capturedAndRead(functions, typed, compared, info)
-			}) {
-				lines = append(lines, fset.Position(typed.Pos()).Line)
+			for _, compared := range droppedErrors(typed.Cond, info) {
+				if !answeredAround(typed, enclosingFunction(functions, typed), compared, info) && !returnedResult(functions, typed, compared, info) &&
+					!capturedAndRead(functions, typed, compared, info) {
+					lines = append(lines, fmt.Sprintf("%d: %s", fset.Position(typed.Pos()).Line, types.ExprString(compared)))
+				}
 			}
 		}
 		return true
@@ -44,13 +45,31 @@ func droppedErrors(cond ast.Expr, info *types.Info) []ast.Expr {
 		return nil
 	}
 	switch compared.Op {
-	case token.LAND, token.LOR:
-		dropped := slices.Concat(droppedErrors(compared.X, info), droppedErrors(compared.Y, info))
-		if compared.Op == token.LAND {
-			for _, pair := range [][2]ast.Expr{{compared.X, compared.Y}, {compared.Y, compared.X}} {
-				if failure, asked := nilCompared(pair[0], token.NEQ, info); asked && !readsError(pair[1], failure, info, token.NoPos, token.NoPos) {
+	case token.LOR:
+		return slices.Concat(droppedErrors(compared.X, info), droppedErrors(compared.Y, info))
+	case token.LAND:
+		// Check a guard against all its siblings, including calls such as
+		// errors.Is at the far end of the conjunction.
+		var terms, dropped []ast.Expr
+		var flatten func(ast.Expr)
+		flatten = func(expr ast.Expr) {
+			if pair, ok := ast.Unparen(expr).(*ast.BinaryExpr); ok && pair.Op == token.LAND {
+				flatten(pair.X)
+				flatten(pair.Y)
+				return
+			}
+			terms = append(terms, expr)
+		}
+		flatten(cond)
+		for _, term := range terms {
+			if failure, asked := nilCompared(term, token.NEQ, info); asked {
+				if !slices.ContainsFunc(terms, func(other ast.Expr) bool {
+					return other != term && readsError(other, failure, info, token.NoPos, token.NoPos)
+				}) {
 					dropped = append(dropped, failure)
 				}
+			} else {
+				dropped = append(dropped, droppedErrors(term, info)...)
 			}
 		}
 		return dropped
@@ -71,23 +90,29 @@ func nilCompared(expr ast.Expr, op token.Token, info *types.Info) (ast.Expr, boo
 	if isNil(failure) {
 		failure, other = other, failure
 	}
+	// A record's error field describes its state, as in joinedErrorDrops.
+	if field, ok := ast.Unparen(failure).(*ast.SelectorExpr); ok && info.Selections[field] != nil {
+		return nil, false
+	}
 	typed, known := info.Types[failure]
 	return failure, isNil(other) && known && typed.Type != nil && types.Identical(typed.Type, types.Universe.Lookup("error").Type()) && !contextState(failure, info)
 }
 
-// contextState says failure is a context's Err, which says whether it is done, a state to act on and no failure to
-// answer.
+// contextState recognizes the standard context cancellation queries.
 func contextState(failure ast.Expr, info *types.Info) bool {
-	call, isCall := ast.Unparen(failure).(*ast.CallExpr)
-	if !isCall || len(call.Args) != 0 {
+	call, ok := ast.Unparen(failure).(*ast.CallExpr)
+	if !ok {
 		return false
 	}
-	method, isMethod := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !isMethod {
-		return false
+	var name *ast.Ident
+	switch fn := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		name = fn
+	case *ast.SelectorExpr:
+		name = fn.Sel
 	}
-	function, isFunction := info.Uses[method.Sel].(*types.Func)
-	return isFunction && function.FullName() == "(context.Context).Err"
+	fn, ok := info.Uses[name].(*types.Func)
+	return ok && (fn.FullName() == "(context.Context).Err" || fn.FullName() == "context.Cause")
 }
 
 // isNil says expr is the identifier nil.
@@ -282,7 +307,7 @@ func enclosingFunction(functions []ast.Node, statement ast.Node) ast.Node {
 func TestNoErrorConditionDropsTheError(t *testing.T) {
 	t.Parallel()
 	const fixture = `package p
-
+import "context"
 func load() (int, error) { return 0, nil }
 func is(err error) bool  { return err != nil }
 
@@ -377,6 +402,18 @@ func joined() (err error) {
 	_, err = load()
 	return err
 }
+func conditions(ctx context.Context, enabled bool, r struct{ Err error }) {
+	if _, err := load(); err != nil && enabled && !is(err) {}
+	if _, err := load(); enabled && (err != nil && !is(err)) {}
+	if context.Cause(ctx) == nil && enabled {}
+	if ctx.Err() == nil {}
+	if r.Err == nil {}
+	if _, bad := load(); enabled && (bad != nil && strict()) {}
+	if _, bad := load(); bad != nil && enabled && strict() {}
+	if _, first := load(); first != nil && (enabled || strict()) {}
+	if _, second := load(); second != nil && enabled && !strict() {}
+}
 `
-	checkErrorSites(t, fixture, []int{11, 26, 30, 45, 53}, errorConditionDrops, "dropping_error_condition", "an error condition drops its error; name it in the else or after, or ask what it means of it (errors.Is)")
+	checkErrorSites(t, fixture, []string{"11: statErr", "26: ignored", "30: err", "45: lateErr", "53: err",
+		"103: bad", "104: bad", "105: first", "106: second"}, errorConditionDrops, "dropping_error_condition", "an error condition drops its error; name it in the else or after, or ask what it means of it (errors.Is)")
 }

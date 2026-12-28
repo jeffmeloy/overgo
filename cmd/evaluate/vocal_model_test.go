@@ -126,18 +126,7 @@ func TestNativeGuideMatchesPinnedSeparator(t *testing.T) {
 		-0.0504969545, 0.0109599419,
 	}
 	testcheck.RequireWithin(t, "reconstructed guide", probe, wave, step*math.Abs(float64(slices.Min(wave))))
-	// Compare to the clean speech over +/- one STFT hop on a common span.
-	const hop = 512
-	best, lag := math.Inf(-1), 0
-	for shift := -hop; shift <= hop; shift++ {
-		var dot float64
-		for i := hop; i < n-hop; i++ {
-			dot += float64(voice[i]) * float64(out.Samples[i+shift])
-		}
-		if dot > best {
-			best, lag = dot, shift
-		}
-	}
+	lag := vocalLag(voice, out.Samples)
 	if lag != 0 || peak != 17127 {
 		t.Fatalf("vocal lag %d samples, peak %d", lag, peak)
 	}
@@ -172,4 +161,21 @@ func TestNativeGuideMatchesPinnedSeparator(t *testing.T) {
 		track.Mix[0].File != recording || track.Guide[0].File != candidate || track.Guides["reader"][0].File != candidate {
 		t.Fatalf("manual guide lost alignment or replaced the mix: %+v", track)
 	}
+}
+
+// Search one STFT hop either way on a common span. Leave all scores
+// on the original clock even when the best shift is nonzero.
+func vocalLag(voice, guide []float32) int {
+	const hop = 512
+	best, lag := math.Inf(-1), 0
+	for shift := -hop; shift <= hop; shift++ {
+		var dot float64
+		for i := hop; i < len(voice)-hop; i++ {
+			dot += float64(voice[i]) * float64(guide[i+shift])
+		}
+		if dot > best {
+			best, lag = dot, shift
+		}
+	}
+	return lag
 }

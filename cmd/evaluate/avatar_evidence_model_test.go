@@ -17,17 +17,21 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/media"
+	"overgo/internal/mediacapability"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
-// TestStudioVocalGuideAgainstMix compares the installed FFmpeg dialogue
-// filter with a plain downmix on known sources, before any portrait draw.
+// Compare the center filter, native separator and manual guides on the
+// same known sources before spending a portrait draw.
 // The center of a stereo image need not be the selected presenter.
 func TestStudioVocalGuideAgainstMix(t *testing.T) {
-	root := testcheck.Must(dataroot.Resolve())(t).RoleRoot(dataroot.RoleExperiments)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	root := roots.RoleRoot(dataroot.RoleExperiments)
 	line := filepath.Join(root, "h3-video", "studio-whisper-30f98825e", "late.wav")
 	other := filepath.Join(root, "drama3", "served-0.wav")
 	pinShotFixtures(t, map[string]string{
@@ -129,6 +133,47 @@ func TestStudioVocalGuideAgainstMix(t *testing.T) {
 			}
 		} else if after <= before || newGap >= oldGap {
 			t.Fatal("no center separation", name)
+		}
+
+		// The native model takes six seconds. Use seconds [1,7) for
+		// every arm, including the last quarter second of the silent
+		// lead-in and the end of the whisper. No gain or delay fit.
+		const from, to = inesRate, inesRate + modelrecipe.VocalWindow
+		target := voice[from:to]
+		var input media.DecodedAudio
+		input.Format.Channels, input.Format.SampleRate = 2, inesRate
+		input.Samples = slices.Clone(stereo[2*from : 2*to])
+		start := time.Now()
+		vocal := testcheck.Must(mediacapability.SeparateVocal(t.Context(), filepath.Join(roots.Models, "Mini-BS-RoFormer-18M"), input))(t).Samples
+		if len(vocal) != len(target) || !slices.Equal(input.Samples, stereo[2*from:2*to]) {
+			t.Fatal("separator changed the clock or original mix")
+		}
+		t.Logf("%s native window %d samples, elapsed %v, lag %d samples", name, len(vocal), time.Since(start), vocalLag(target, vocal))
+		left, right, difference := make([]float32, len(target)), make([]float32, len(target)), make([]float32, len(target))
+		for i := range target {
+			left[i], right[i] = input.Samples[2*i], input.Samples[2*i+1]
+			difference[i] = (left[i] - right[i]) / 2
+		}
+		for _, arm := range []struct {
+			label string
+			pcm   []float32
+		}{{"mix", mix[from:to]}, {"center", guide[from:to]}, {"left", left}, {"right", right}, {"difference", difference}, {"native", vocal}, {"isolated", target}} {
+			const tail = modelrecipe.VocalWindow - inesRate/5
+			score := db(arm.pcm, target)
+			t.Logf("%s %s target %.2f dB, final 200 ms %.2f dB, pause RMS %.6f", name, arm.label, score, db(arm.pcm[tail:], target[tail:]), rms(arm.pcm[:pause-from]))
+			if name != "noise" {
+				// The voices have different energy in this window. Compare
+				// their normalized correlations, independent of guide gain.
+				wanted := evaluation.Cosine(arm.pcm, target)
+				other := evaluation.Cosine(arm.pcm, interference[from:to])
+				reject := !(wanted > max(0, other))
+				t.Logf("%s %s target %.4f competing %.4f reject %t", name, arm.label, wanted, other, reject)
+				// The isolated track is always right. In the first layout
+				// L-R contains only the competitor, in the second only the target.
+				if arm.label == "isolated" && reject || arm.label == "difference" && reject != (name == "competing left") {
+					t.Fatal("voice comparison failed on a known isolated source")
+				}
+			}
 		}
 	}
 }

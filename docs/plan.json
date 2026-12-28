@@ -102,15 +102,6 @@
           "rationale": "Cover a changed line reusing a constant and a new deciding number. Print one finding per line with the shared correction once at the end."
         },
         {
-          "id": "moves",
-          "title": "Carry checks over package moves without losing test names or flags.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestChangedCheckPreservesAcceptedObligations$'",
-          "files": [
-            "internal/landing"
-          ],
-          "rationale": "Accept the move with Changed-Check, retain old and new checks, and name any missing obligation precisely."
-        },
-        {
           "id": "derive",
           "title": "Let derivation refresh contested generator outputs.",
           "verify": "go test -count=1 ./internal/landing -run '^TestGeneratedConflictsAreDerived$'",

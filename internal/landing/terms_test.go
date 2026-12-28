@@ -296,17 +296,25 @@ func TestALandingValidatesNewAndChangedChecks(t *testing.T) {
 func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 	t.Parallel()
 	const (
-		one  = "go test ./p -count=1 -run '^TestA$'"
-		two  = "go test ./p -count=1 -run '^(TestA|TestB)$'"
-		both = one + " && go test ./p -count=1 -run '^TestB$'"
-		gap  = "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041"
+		moved = "go test ./q -count=1 -run '^TestA$'"
+		one   = "go test ./p -count=1 -run '^TestA$'"
+		two   = "go test ./p -count=1 -run '^(TestA|TestB)$'"
+		both  = one + " && go test ./p -count=1 -run '^TestB$'"
+		gap   = "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041"
 	)
 	for _, tc := range []struct {
 		name, prior, next, refused string
 	}{
 		{"subset", two, one, "TestB"},
 		{"broad check discarded", "go test ./strict", "true", "go test ./strict"},
-		{"other package", one, strings.Replace(one, "./p", "./q", 1), "TestA"},
+		{"package moved", one, moved, ""},
+		{"split across packages", two, moved + " && go test ./p -count=1 -run '^TestB$'", ""},
+		{"move loses name", two, moved, "TestB"},
+		{"move loses flag", one, strings.Replace(moved, "-count=1 ", "", 1), "-count=1"},
+		{"move changes build", one, moved + " -tags=wholetree", "TestA"},
+		{"move to wildcard", one, strings.Replace(moved, "./q", "./...", 1), "TestA"},
+		{"two obligations collapsed", one + " && " + moved, moved + " && " + moved, "TestA"},
+		{"multiple packages narrowed", strings.Replace(one, "./p", "./p ./q", 1), moved, "TestA"},
 		{"different build", one, "OVERGO_CUDA_TEST=1 " + one, "TestA"},
 		{"short", one, one + " -short", "TestA"},
 		{"skip", two, two + " -skip TestB", "TestA"},
@@ -339,6 +347,15 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		})
 	}
 
+	t.Run("package move records both commands", func(t *testing.T) {
+		t.Parallel()
+		f := newCheckedFixture(t, map[string]string{"a.txt": "before\n"}, one)
+		editPlan(t, f, func(d *plan.Plan) { d.Items[0].Steps[0].Verify = moved })
+		want := "Changed-Check: row/do: \"" + one + "\" -> \"" + moved + "\""
+		if got := f.candidateOf(PlanOnlyRef).changedTerms; !slices.Contains(got, want) {
+			t.Errorf("want %q in %q", want, got)
+		}
+	})
 	t.Run("a retirement earns no pass", func(t *testing.T) {
 		t.Parallel()
 		fixture := newCheckedFixture(t, nil, two)

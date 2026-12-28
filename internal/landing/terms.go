@@ -2,6 +2,7 @@ package landing
 
 import (
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -112,7 +113,8 @@ func answeredCheck(before, after plan.Plan, step plan.Ref, check string) bool {
 	return false
 }
 
-// carriedCheck allows literal tests to be split or grouped at the same packages and build settings.
+// carriedCheck allows literal tests to be split, grouped or moved between
+// concrete packages. The commit records both commands through termsChanged.
 // A gap's key identifies its cell and direction. Keep its complete command, including any restoration target.
 func carriedCheck(prior, next string) error {
 	old, err := verifycmd.ParseVerify(prior)
@@ -145,21 +147,39 @@ func carriedCheck(prior, next string) error {
 			}
 			continue
 		}
-		found := map[string]bool{}
-		for _, s := range now.Segments {
-			if s.Kind != verifycmd.SegmentGoTest || s.Target == nil || s.Short != required.Short || !slices.Equal(s.Env, required.Env) ||
-				!slices.Equal(s.Packages, required.Packages) || !slices.Equal(s.Flags, required.Flags) || !slices.Equal(testArguments(s), testArguments(required)) {
-				continue
+		for _, name := range required.Target.Names {
+			want := testPackages(old, required, name)
+			if got := testPackages(now, required, name); got < want {
+				return fmt.Errorf("keep %s in %d distinct package selections with the environment, flags and arguments of %q (found %d)", name, want, required.Source, got)
 			}
-			for _, name := range s.Target.Names {
-				found[name] = true
-			}
-		}
-		if err := required.Target.RequireNames(found); err != nil {
-			return err
 		}
 	}
 	return nil
+}
+
+// testPackages counts each package only once. Two packages holding TestA
+// cannot be replaced with two invocations of the same TestA in one package.
+// Multi-package selectors and patterns keep their exact scope.
+func testPackages(command verifycmd.VerifyCommand, required verifycmd.VerifySegment, name string) int {
+	concrete := func(packages []string) bool {
+		if len(packages) != 1 {
+			return false
+		}
+		path, local := strings.CutPrefix(packages[0], "./")
+		return local && path != "." && fs.ValidPath(path) && !strings.Contains(path, "...") && !strings.HasSuffix(path, ".go")
+	}
+	found := map[string]bool{}
+	for _, s := range command.Segments {
+		if s.Kind != verifycmd.SegmentGoTest || s.Target == nil || !slices.Contains(s.Target.Names, name) ||
+			s.Short != required.Short || !slices.Equal(s.Env, required.Env) || !slices.Equal(s.Flags, required.Flags) ||
+			!slices.Equal(testArguments(s), testArguments(required)) {
+			continue
+		}
+		if slices.Equal(s.Packages, required.Packages) || concrete(s.Packages) && concrete(required.Packages) {
+			found[strings.Join(s.Packages, " ")] = true
+		}
+	}
+	return len(found)
 }
 
 // testArguments returns the arguments passed to the test binary after Go stops parsing flags.

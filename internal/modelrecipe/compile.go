@@ -22,6 +22,7 @@ const (
 	ModuleInjectRepresentation recipe.ModuleID = "model.inject-representation"
 	// moduleDraftTokens drafts the tokens a model's decoding verifies with the draft layer the speculation recipe binds.
 	moduleDraftTokens         recipe.ModuleID = "model.draft-tokens"
+	moduleStateAdapter        recipe.ModuleID = "model.state-adapter"
 	ModuleThoughtBankGenerate recipe.ModuleID = "model.thoughtbank-generate"
 	// ModuleForecastSeries: host forward for series-forecast capability
 	// packages; input series tensor, output quantile-forecast tensor.
@@ -264,6 +265,23 @@ func DraftDefinition(modelID, draftID artifact.ID) (recipe.Definition, error) {
 		[]recipe.Input{{Name: "tokens", Data: recipe.DataTokens, Target: recipe.Endpoint{Node: "draft", Port: "tokens"}}},
 		[]recipe.Output{{Name: "drafts", Data: recipe.DataTokens, Source: recipe.Endpoint{Node: "draft", Port: "drafts"}}},
 	)
+}
+
+var stateAdapter = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{
+	{node: "adapt", module: moduleStateAdapter, input: "state", output: "adapted", inputData: recipe.DataTensor, outData: recipe.DataTensor},
+}}
+
+// AdapterDefinition projects saved state for the target. Only a directional
+// bridge also names a source model, in slot one.
+func AdapterDefinition(target, source, adapter, profile artifact.ID) (recipe.Definition, error) {
+	deps := []recipe.Dependency{
+		{Role: recipe.DependencyAdapter, Artifact: adapter},
+		{Role: recipe.DependencyProfile, Artifact: profile},
+	}
+	if source.Valid() {
+		deps = append(deps, recipe.Dependency{Role: recipe.DependencyModel, Slot: 1, Artifact: source})
+	}
+	return stateAdapter.definition(recipe.TaskProjection, target, deps...)
 }
 
 // ProjectionDefinition returns one exact projector bundle with one branch per supported modality.
@@ -665,13 +683,15 @@ func compileRecipe(definition recipe.Definition) (recipe.Program, error) {
 }
 
 // definitionCatalog chooses the modules for compilation and validation.
-// Representation bridges use model modules even though their task is projection.
+// State adapters and representation bridges project through model modules.
 func definitionCatalog(definition recipe.Definition) *recipe.Catalog {
 	if definition.Task == recipe.TaskInference {
 		return inferenceCatalog()
 	}
-	bridge := slices.ContainsFunc(definition.Nodes, func(node recipe.Node) bool { return node.Module == ModuleCaptureRepresentation })
-	if !bridge && (definition.Task == recipe.TaskProjection || definition.Task == recipe.TaskTraining) {
+	modelProjection := slices.ContainsFunc(definition.Nodes, func(node recipe.Node) bool {
+		return node.Module == ModuleCaptureRepresentation || node.Module == moduleStateAdapter
+	})
+	if !modelProjection && (definition.Task == recipe.TaskProjection || definition.Task == recipe.TaskTraining) {
 		return workflowrecipe.Catalog()
 	}
 	return catalog()
@@ -891,6 +911,7 @@ func mustCatalog() *recipe.Catalog {
 	} {
 		modules = append(modules, linearCapabilities[task].modules(task)...)
 	}
+	modules = append(modules, stateAdapter.modules(recipe.TaskProjection)...)
 	modules = append(modules, audioTaskModules()...)
 	for _, capability := range []linearCapability{latentImageCapability, oscillatorImageCapability, diffusionImageCapability, routedImageCapability, raeImageCapability} {
 		modules = append(modules, capability.modules(recipe.TaskImageGen)...)

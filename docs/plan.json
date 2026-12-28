@@ -12,17 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "adapters",
-          "title": "Publish a state adapter bound to its base by digest.",
-          "verify": "go test -count=1 ./internal/modelintake -run '^TestAdapterCandidateBindsItsBase$'",
-          "files": [
-            "internal/modelintake",
-            "internal/modelrecipe",
-            "internal/artifact"
-          ],
-          "rationale": "LatentPort's LPTune, LPCompact and LPBridge files (cards at 45d1c54: Apache-2.0) bind to exact base revisions; pin each by revision and digest. Overgo binds a projector and a draft to a base by its artifact ID (projection.go:143). Add an adapter candidate as a third caller of publishPairCandidate, refusing a base whose digest differs. Derive the axis map from Overgo's recurrence and record it; a square state passes a shape check either way, so test a bias that differs under transposition and head reversal."
-        },
-        {
           "id": "selector",
           "title": "Compact attention memory by a selector whose settings come from its config.",
           "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestSelectorKeepsWhatItsConfigNames$'",
@@ -30,10 +19,7 @@
             "internal/inference",
             "internal/modelintake"
           ],
-          "rationale": "Compact attention memory by an LPCompact selector on host and F32 or BF16 caches; cell runners refuse context shift. Every setting comes from its digest-bound config: protected ends, ratios, minimum positions, span rule, feature layers. Refuse a keep rule Overgo lacks. Compaction runs only on request; below the minimum the state is returned unchanged with a reason. Check: protected ends and selected spans kept, the rest removed; kept and next positions, recurrent and convolution state unchanged.",
-          "depends_on": [
-            "saved-state-and-prefix/adapters"
-          ]
+          "rationale": "Compact attention memory by an LPCompact selector on host and F32 or BF16 caches; cell runners refuse context shift. Every setting comes from its digest-bound config: protected ends, ratios, minimum positions, span rule, feature layers. Refuse a keep rule Overgo lacks. Compaction runs only on request; below the minimum the state is returned unchanged with a reason. Check: protected ends and selected spans kept, the rest removed; kept and next positions, recurrent and convolution state unchanged."
         },
         {
           "id": "midbatch-quant-product",
@@ -988,7 +974,6 @@
           ],
           "rationale": "Apply an LPTune edit to recurrent state as request state, on the schedule its config names (once, before the first generated token is consumed), no other. Scale, epsilon and strength are read from that config. Strength zero skips the edit, so identity is exact; the edit is computed in F32 and cast to the state's type. Host against CUDA under the counted rounding bound, on states with zero-RMS rows and the largest magnitude recorded from a served model. An edited state never matches an unedited cache.",
           "depends_on": [
-            "saved-state-and-prefix/adapters",
             "dory/deltaproduct"
           ]
         },
@@ -1471,10 +1456,7 @@
             "internal/inference",
             "internal/modelintake"
           ],
-          "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds.",
-          "depends_on": [
-            "saved-state-and-prefix/adapters"
-          ]
+          "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds."
         },
         {
           "id": "research-vision",

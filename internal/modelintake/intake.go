@@ -44,6 +44,8 @@ type Candidate struct {
 	Inventory  modelartifact.Inventory
 	Resolved   modelrecipe.ResolvedModelDefinition
 	Definition recipe.Definition
+	// A view named by a memo still needs proof when binding an adapter.
+	readSource modelartifact.SourceClaim
 }
 
 // PrepareInferenceCandidate reads a GGUF, resolves it against the
@@ -92,16 +94,36 @@ func PrepareInferenceCandidate(
 	if err != nil {
 		return Candidate{}, err
 	}
-	return Candidate{Inventory: inventory, Resolved: resolved, Definition: definition}, nil
+	candidate := Candidate{Inventory: inventory, Resolved: resolved, Definition: definition}
+	if len(claims) == 0 && len(inventory.Claims) == 1 {
+		candidate.readSource = inventory.Claims[0]
+	}
+	return candidate, nil
 }
 
 // RegisterCandidate publishes the model's resolved facts and, when the
 // candidate recipe is not yet published, the candidate itself: the model
 // is then known to the store as a candidate, not yet servable.
 func RegisterCandidate(ctx context.Context, store artifact.Repository, candidate Candidate) error {
-	return modelrecipe.PublishDerivation(ctx, store, modelrecipe.Derivation{
+	return registerCandidate(ctx, store, candidate, adapterReleases)
+}
+
+func registerCandidate(ctx context.Context, store artifact.Repository, candidate Candidate, pins []byte) error {
+	adapters, err := prepareAdapters(ctx, candidate, pins)
+	if err != nil {
+		return err
+	}
+	if err := modelrecipe.PublishDerivation(ctx, store, modelrecipe.Derivation{
 		Inventory: candidate.Inventory, Resolved: candidate.Resolved, Definition: candidate.Definition,
-	})
+	}); err != nil {
+		return err
+	}
+	for _, adapter := range adapters {
+		if err := publishPairCandidate(ctx, store, adapter.batch, adapter.definition); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RecordExactSuite generates each prompt greedily and records what the

@@ -1,0 +1,185 @@
+{
+  "bases": {
+    "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a": {
+      "config": "ddc63e1c717afa86c865bb5e01313d89d72bb53b97ad4a8a03ba8510c0621670",
+      "shards": "793047537dbd64e585963a9d418d1d00e5e76a7cdd5ec9f3b5d2236600f189dd",
+      "gguf": [
+        "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "920bf434a7bf646732c39af9c8df09df12ff367cbb8a7672b6ad5784429c8579"
+      ]
+    },
+    "Qwen/Qwen3.5-9B@c202236235762e1c871ad0ccb60c8ee5ba337b9a": {
+      "config": "d0883072e01861ed0b2d47be3c16c36a8e81c224c7ffaa310c6558fb3f932b05",
+      "shards": "06a2e057e165e337fa05ba0bf105a7032644eb85109b2ff8bcf979f55e0c37ad",
+      "gguf": [
+        "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+      ]
+    },
+    "Qwen/Qwen3.8-27B@1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0": {
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "shards": "689bb9b48fefff46579ed40f96c748bc69d25bea69ca35c79701b278c7445830",
+      "gguf": [
+        "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529"
+      ]
+    },
+    "meta-models/Muse-Glimmer-1.5-30B@4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa": {
+      "config": "31b40c168a3f00c9ad4c4c480733b3329a11223fdd50b95d286350b3098cb30e",
+      "shards": "f5ac1ad6d4d6822ef5f473aa4a9d493af5e9b616787bac34546fb501208d21ce",
+      "gguf": [
+        "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91"
+      ]
+    },
+    "Qwen/Qwen3-14B@40c069824f4251a91eefaf281ebe4c544efd3e18": {
+      "config": "e73c3664ca09b10a673fef0c22e8a6b456201d49bd4713c9691f775720e8857a",
+      "shards": "779033286876acff467af469a77ef798dcede7e1f88f9ae1f583b5494f3e6783"
+    },
+    "Qwen/Qwen3.6-35B-A3B@345d467b117d1fd5eda9b879a5988de9ae5f47a7": {
+      "config": "93a4693fa9d8392fbfccd4b3c9873f4bfdcb14fdede978b123d07d19675efe99",
+      "shards": "f2a760a0526b61e12e785a1cdeb7cfbbbc034f7c613b28731d2d6af2957c6077",
+      "gguf": [
+        "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
+        "d1a395809f65a43a13ad119eb4e7acdef1ac6d68120f39902c8ab96e72794a59"
+      ]
+    },
+    "Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0": {
+      "config": "191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab",
+      "shards": "689bb9b48fefff46579ed40f96c748bc69d25bea69ca35c79701b278c7445830"
+    },
+    "Qwen/Qwen3.8-Flash-Next@812d96e10a0dd82b69d749e68693698cf6c36daa": {
+      "config": "889658f2508e8c61d409b02e70e0d78d8d4452ec65aaafbe129805d213d2e74b",
+      "shards": "40216807420deb6e1fa6a6df3490a9ebf3ff97ccbc4f6b92170ca2b2856a35a6"
+    },
+    "Qwen/Qwen4-35B-A3B@849378c8db0d4537b7c6731738147378729d8920": {
+      "config": "14f1a7430d1af641c545ad54bff3c0541994dc5a8061cd58245ff6f484a0b1ba",
+      "shards": "de5aadeecfc11a111d2d190e4eb9429f060604ff936c876386d928ef61a14038",
+      "gguf": [
+        "8b2eaf5b9fb060196e0ad2132b87083beb7b66889a4a757ef3d83fdb0b708e9e"
+      ]
+    },
+    "Qwen/Qwen4-35B-A3B@c93e56b88723044caa5fb44d752795e41f7a0cc8": {
+      "config": "14f1a7430d1af641c545ad54bff3c0541994dc5a8061cd58245ff6f484a0b1ba",
+      "shards": "800c689172f8e85ecd2800c9695527c3b5bc126bc48c0fdb89a1463babb5598e"
+    },
+    "google/gemma-4-31B-it@842da3794eaa0b77d5f08bae87a17459d91ff475": {
+      "config": "e967dd38bc5cfd38bd09a995a7bf4a754075df2b46aba68f7fbb5a791e6d8dd1",
+      "shards": "46dcb3dd1349e2076c8961e95f75111d2459f5b82755072f2566f1e872d1b952"
+    }
+  },
+  "releases": {
+    "latentport/LPBridge-Qwen3.5-4b-Qwen3.5-9b@664f3f506e7dea5764446c657cfc34c9b4cb6f39": {
+      "license": "apache-2.0",
+      "source": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "target": "Qwen/Qwen3.5-9B@c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+      "files": {
+        "latentport.json": "8f1e2b7f52a7882d0780b860722b7303ac4e6372c3837c1d3ba05d1e73db5245",
+        "configs/geometry.json": "f1f80e2f3e94b58467210b30e17953ed3de46ad74f003fba8104e922d2313201",
+        "bridge_config.json": "40ed18889d5d2978a19fae475c991b1454023c7d29d402175b4155da060980b2",
+        "step0064.safetensors": "7a2ae07911662520dc38a59b11f1e49917942777563beb0d10f9809c5c1679cd"
+      }
+    },
+    "latentport/LPBridge-Qwen3.5-4b-Qwen3.8-27b@e37ef2d5e4d5581406ea30037b37271544ae2fff": {
+      "license": "apache-2.0",
+      "source": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "target": "Qwen/Qwen3.8-27B@1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
+      "files": {
+        "latentport.json": "3528acf86dd8dc3e74d385cd57963496b71636c1f293d6d19f074c2f82215c89",
+        "bridge/compact.safetensors": "2282fd4df363707352a9bc3f18f314fb34aeee5dd16c76b80d82138433b1f5fc",
+        "bridge/h.safetensors": "e760eb1cd6306b997ceddbc3ee9057ffa099e96fc16007f9def3a57d555e5df5",
+        "bridge/parent.safetensors": "63492c2f3bbe6bebb396a3369f787f4df4e35329d753f200a3268826a1304a44",
+        "bridge_config.json": "38a4894d597bc966693fd38aea6b16e51090652814f2dc5dc266caa6be8cfe81",
+        "configs/architecture_v2.json": "c719e04d698eabef4c26f570450a28790497cf4a7c4bb24b3ff9f9357f9e5bcb",
+        "configs/calibration.json": "1bef55cbaaeb8dc12e71aeb8c8dc0af96ec8ec95b5d8e218ba7b2ab3020ab513",
+        "configs/geometry.json": "2e29bac4647ee57dd16eb72bff2a306f02b89558b00a725a3a4738b4f3001c5c",
+        "constants/population_means.safetensors": "364b7d729e225cd2b08cc64afbbdb204d44cd4f2b431c938158db333da7366af"
+      }
+    },
+    "latentport/LPCompact-Gemma-4-31B-it@3d1353a256691c8e8718522d840b1f5295a9f1b8": {
+      "license": "apache-2.0",
+      "target": "google/gemma-4-31B-it@842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "files": {
+        "config.json": "7408c2955372dfee4baf3c2d5fa220122dd773166c78a1451b9d9088b90361a7",
+        "model.safetensors": "1c2228668e7f641b69347fac135994ba0c34f3ceafd667e39858b40574be9e23"
+      }
+    },
+    "latentport/LPCompact-Muse-Glimmer-1.5-30B@4acb3841a0497bbf7a28991f786ab81d6bf3dae6": {
+      "license": "apache-2.0",
+      "target": "meta-models/Muse-Glimmer-1.5-30B@4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa",
+      "files": {
+        "config.json": "a55c37ee0a4edef00ac586253275ab1677f170318e50195ae4f771b7aa5da585",
+        "model.safetensors": "e1478f118fd12de2a787c9e6831f50c99073bd67ef6ea911977c67f0bdcd8783"
+      }
+    },
+    "latentport/LPCompact-Qwen3-14B@b8387f5dedec19de0e903815801efcab80833830": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3-14B@40c069824f4251a91eefaf281ebe4c544efd3e18",
+      "files": {
+        "config.json": "fe3a65e195dde4ac0a6544d171cb95be50e373f8c076ae74e83e80a94d6f22bb",
+        "model.safetensors": "f720d8a8b64f24423bafc7d7fd639dbf394e9c2639a826679423b2008f92e182"
+      }
+    },
+    "latentport/LPCompact-Qwen3.5-4B@17cea72ba75116c4f4cd553a97fe99aa494c3048": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "files": {
+        "config.json": "06f72f16ff9be95f23e3b5693e942ddd92e620444f0a1535cbe1ffd005cd86bc",
+        "model.safetensors": "074e8822236c2d1b78f2ae0aef566a65a31af8ef69121501d66acbee8fd7f4d6"
+      }
+    },
+    "latentport/LPCompact-Qwen3.5-9B@dae5691996e1810f62466a355f3b23cec9c39dad": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.5-9B@c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+      "files": {
+        "config.json": "bda9655affc8321ce3b1939f0361917c4e32e9e548727a1bd07ffc3f41f6dd91",
+        "model.safetensors": "0edabb5e8053ed322ff68278e192841231a3c46516692e1194c871f85b62b3e6"
+      }
+    },
+    "latentport/LPCompact-Qwen3.6-35B-A3B@fbcd59080695f134bfab8629e9e1b93379da4b33": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.6-35B-A3B@345d467b117d1fd5eda9b879a5988de9ae5f47a7",
+      "files": {
+        "config.json": "77060b0f4edc04470347c50e3083a36520917ed128fdcdd2dbd38ad613fa6538",
+        "model.safetensors": "be082411a6601b91b84b401c2716266a9091b837dbbcaf79e781d346287a34e5"
+      }
+    },
+    "latentport/LPCompact-Qwen3.8-27B@45b2f084c2795edfe828cf87e140b857c3bd33c4": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+      "files": {
+        "config.json": "1b907baddf9e3b244555f414c86bf2bf7444ece1da0cbe59ef1101ae1a806730",
+        "model.safetensors": "f81c6e3bd780674aff0a1be0842d018a4c6816e3374be59ce32be8a482741d49"
+      }
+    },
+    "latentport/LPCompact-Qwen3.8-Flash-Next@22dc3207c7546fc4b4c757defff3f72fa5b5ec17": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.8-Flash-Next@812d96e10a0dd82b69d749e68693698cf6c36daa",
+      "files": {
+        "config.json": "53fcb7096520f02ab3312496b1a5df7ebf04656234adb76cc3eb9c01a6f6398a",
+        "model.safetensors": "fa53b071e0fb8b90af673e1a1678faceb54033a81bbc3dc6fc64490b90a0a581"
+      }
+    },
+    "latentport/LPCompact-Qwen4-35B-A3B@71e860d683e1ebd5c4576bcc7e6da0d4362102c8": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen4-35B-A3B@849378c8db0d4537b7c6731738147378729d8920",
+      "files": {
+        "config.json": "589c18b665b172f7285b5ddc445bd4925e8e30f62b47c571115b0ea04383f88c",
+        "model.safetensors": "cad805dc9ecec1b440a92dbad2fd232bee8c97d2311e5abca67e3f567ec97694"
+      }
+    },
+    "latentport/LPTune-Qwen3.8-27b-Efficient@dc335539f7319036751ce7e835b8dc7dab208a95": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen3.8-27B@37561816e66b5b9153b1b64c10968c18c1e6f4a0",
+      "files": {
+        "config.json": "5dd5bb2ec6b961cb5e3bdabacde5aac4c92ffe070a5510893840c1dcf26f97a6",
+        "lptune.safetensors": "2f7da371c4c2ed3d7c440b36f830f39e708ab0a90a58930f6c43777384adb195"
+      }
+    },
+    "latentport/LPTune-Qwen4-35b-Efficient@4c782d92f9afd2bd4e2cd2da260e316d19972e90": {
+      "license": "apache-2.0",
+      "target": "Qwen/Qwen4-35B-A3B@c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "files": {
+        "config.json": "314cc44fb2488398b748f3ed39b0fedf724af279f1cab84664f9bae8fc63068c",
+        "lptune.safetensors": "8614f0cfdfc876b8bc3d4d9bb8e64223b96bce10ad52cf31ecadc74b2280c6b8"
+      }
+    }
+  }
+}

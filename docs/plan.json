@@ -613,6 +613,16 @@
           "depends_on": [
             "acestep-serving-and-fantasi/mediacapability-and-http"
           ]
+        },
+        {
+          "id": "switch-output",
+          "title": "Keep child server output separate from the model-switch proxy logger.",
+          "verify": "go test -count=1 ./internal/modelswap -run '^TestChildFailureCarriesItsOwnError$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestParkedRestoreAgainstPageCache$'",
+          "files": [
+            "internal/modelswap",
+            "cmd/evaluate/parked_restore_model_test.go"
+          ],
+          "rationale": "The authenticated microphone journey changed models successfully but normal server output tripped the parent transport logger after the restore measurement. Keep the child diagnostic tail, preserve stderr, and capture only the replacement process in the timing comparison. Rerun the native microphone journey on the clean commit."
         }
       ]
     },

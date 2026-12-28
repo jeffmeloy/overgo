@@ -19,6 +19,7 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/parity"
+	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -47,7 +48,10 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 	testcheck.NoError(t, pin.VerifyDigests(ctx))
 	var host struct {
 		Date    string
-		Prompts []struct{ Name, Rendered, IDs string }
+		Prompts []struct {
+			Name, Rendered, IDs string
+			Strength            int
+		}
 	}
 	var card struct {
 		Host         string
@@ -240,6 +244,81 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 			})
 		}
 	})
+	t.Run("chat", func(t *testing.T) {
+		testcheck.NoError(t, r.ServeProjections(t.Context(), ProjectionPath{NativeProducts, F32Cache}))
+		for i, p := range card.Prompts {
+			if p.Name != "plain" && p.Name != "tool" && p.Name != "tool-result" && p.Name != "reasoning" {
+				continue
+			}
+			t.Run(p.Name, func(t *testing.T) {
+				messages, opts := glimmerPrompt(t, p.Name, host.Date)
+				prompt := testcheck.Must(r.FormatChatWithOptions(messages, opts))(t)
+				ids := testcheck.Must(r.TokenizeText(prompt, true, true))(t)
+				if !strings.Contains(prompt, fmt.Sprintf("Reasoning strength: %d.", host.Prompts[i].Strength)) {
+					t.Fatal("template strength differs")
+				}
+				checkGlimmerChat(t, r, prompt, ids, opts.Tools, p, host.Prompts[i].Strength)
+			})
+		}
+	})
+}
+
+// First replay the captured token IDs including the turn terminator. Then
+// sample the same request, keeping its generation cap separate from the
+// numeric strength rendered by the template.
+func checkGlimmerChat(t *testing.T, r *Runner, prompt string, ids []tokenizer.TokenID, tools []modelapi.ChatTool, ref glimmerTrace, strength int) {
+	for _, live := range []bool{false, true} {
+		stream := testcheck.Must(r.NewChatOutputStreamForPrompt(prompt, ids, tools))(t)
+		decode := stream.(modelapi.ChatOutputTokenDecoder).TokenEventDecoder()
+		var reasoning, body strings.Builder
+		var calls int
+		accept := func(event modelapi.TokenEvent) error {
+			deltas, err := stream.Accept(event.Piece)
+			for _, d := range deltas {
+				reasoning.WriteString(d.ReasoningContent)
+				body.WriteString(d.Content)
+				if d.Started {
+					calls++
+				}
+			}
+			return err
+		}
+		tokens := ref.Greedy
+		limit := len(tokens)
+		if live {
+			limit = 384
+			sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 1, TopP: 0.95, TopK: 64, Seed: 42}))(t)
+			out, _, err := r.Generate(t.Context(), "", modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: limit, PlainDecode: true, Sampler: sampler, OnToken: accept, TokenEventDecoder: decode})
+			testcheck.NoError(t, err)
+			tokens = out[len(ids):]
+		} else {
+			for _, id := range tokens {
+				testcheck.NoError(t, accept(modelapi.TokenEvent{ID: id, Piece: testcheck.Must(decode(id))(t)}))
+			}
+		}
+		msg := testcheck.Must(stream.Finish())(t)
+		end := len(tokens) > 0 && r.vocab.IsEOG(tokens[len(tokens)-1])
+		t.Logf("live=%t strength=%d limit=%d produced=%d end=%t reasoning=%t content=%t calls=%d", live, strength, limit, len(tokens), end, reasoning.Len() != 0, body.Len() != 0, calls)
+		if msg.ReasoningContent != reasoning.String() || msg.Content != body.String() || len(msg.ToolCalls) != calls || reasoning.Len() == 0 {
+			t.Fatal("recipient deltas differ from complete message")
+		}
+		if !live && ref.Name == "reasoning" {
+			if end || msg.Content != "" || calls != 0 {
+				t.Fatal("the truncated trace ended as an answer")
+			}
+			continue
+		}
+		if !end {
+			t.Fatal("no end of turn")
+		}
+		if ref.Name == "tool" {
+			if calls != 1 || msg.ToolCalls[0].Function.Name != "lookup_gate" || msg.ToolCalls[0].Function.Arguments != `{"flight":"AP42"}` {
+				t.Fatal("flight lookup differs")
+			}
+		} else if calls != 0 || body.Len() == 0 || ref.Name == "plain" && !strings.Contains(msg.Content, "Mercury") || ref.Name == "tool-result" && !strings.Contains(msg.Content, "B9") {
+			t.Fatal("missing visible reply or unexpected call")
+		}
+	}
 }
 
 func glimmerLead(logits []float32, id int) float64 {

@@ -83,6 +83,7 @@ func (g *declaredReasoningGenerator) NewChatOutputStreamForPrompt(prompt string,
 
 func TestChatReasoningDeclaredChannels(t *testing.T) {
 	t.Parallel()
+	t.Run("muse-glimmer", checkRecipientRoutes)
 	const gemma = "<|channel>thought\n<channel|>"
 	t.Run("token_event_decoder_reaches_generation", func(t *testing.T) {
 		for _, streaming := range []bool{false, true} {
@@ -399,6 +400,75 @@ func TestChatSchemaAfterThinking(t *testing.T) {
 			testcheck.NoError(t, sampler.AcceptToken(answer))
 			testcheck.NoError(t, sampler.AcceptToken(answer+2))
 
+		}
+	}
+}
+
+// Split recipient headers and ATEM across token boundaries. Both wire
+// formats must keep the thought separate from visible text and calls.
+func checkRecipientRoutes(t *testing.T) {
+	const template = "<|start|>assistant to=self<|message|><|eom|><atem:function_calls>"
+	const settings = `,"temperature":1,"top_p":0.95,"top_k":64,"seed":42`
+	const tool = `"name":"lookup_gate","parameters":{"type":"object","properties":{"flight":{"type":"string"}}}`
+	const args = `{"flight":"AP42"}`
+	for _, call := range []bool{false, true} {
+		for _, stream := range []bool{false, true} {
+			pieces := []string{" to=self<|mess", "age|>checking<|eom|><|start|>assistant to="}
+			chatFields := settings + `,"chat_template_kwargs":{"reasoning_effort":"high"}`
+			responseFields := settings + `,"reasoning":{"effort":"high","summary":"auto"}`
+			if call {
+				chatFields += `,"tools":[{"type":"function","function":{` + tool + `}}]`
+				responseFields = settings + `,"reasoning":{"effort":"high"},"tools":[{"type":"function",` + tool + `}]`
+				pieces = append(pieces, `lookup_gate<|message|><atem:function_calls><atem:invoke name="lookup_gate"><atem:parameter name="flight">AP`, `42</atem:parameter></atem:invoke></atem:function_calls><|eot|>`)
+			} else {
+				pieces = append(pieces, "user<|message|>B", "9<|eot|>")
+			}
+			generator := func() *declaredReasoningGenerator {
+				return &declaredReasoningGenerator{fakeGenerator: &fakeGenerator{pieces: pieces}, template: template, prompt: "<|start|>assistant"}
+			}
+			check := func(g *declaredReasoningGenerator) {
+				if g.sampling.Temperature != 1 || g.sampling.TopP != 0.95 || g.sampling.TopK != 64 || g.sampling.Seed != 42 || g.chatOptions.TemplateKwargs["reasoning_effort"] != "high" {
+					t.Fatalf("lost sampling or effort: %+v %+v", g.sampling, g.chatOptions.TemplateKwargs)
+				}
+			}
+			g := generator()
+			msg, finish, _ := runDeclaredReasoningRequest(t, newTestHandler(t, g), stream, len(pieces)+1, chatFields)
+			check(g)
+			if msg.ReasoningContent != "checking" || call && (finish != "tool_calls" || msg.Content != "" || len(msg.ToolCalls) != 1 || msg.ToolCalls[0].Function.Name != "lookup_gate" || msg.ToolCalls[0].Function.Arguments != args) ||
+				!call && (finish != "stop" || msg.Content != "B9" || len(msg.ToolCalls) != 0) {
+				t.Fatalf("chat stream=%t call=%t: %s %+v", stream, call, finish, msg)
+			}
+			g = generator()
+			body := fmt.Sprintf(`{"input":"question","max_output_tokens":%d,"store":false,"stream":%t%s}`, len(pieces)+1, stream, responseFields)
+			res := serveTestRequest(newTestHandler(t, g), http.MethodPost, "/v1/responses", body)
+			requireStatus(t, res, http.StatusOK)
+			check(g)
+			var result responsesResponse
+			if stream {
+				for line := range strings.SplitSeq(res.Body.String(), "\n") {
+					if data, ok := strings.CutPrefix(line, "data: "); ok && data != "[DONE]" {
+						var event struct {
+							Type     string
+							Response responsesResponse
+						}
+						testcheck.NoError(t, json.Unmarshal([]byte(data), &event))
+						if event.Type == "response.completed" {
+							result = event.Response
+						}
+					}
+				}
+			} else {
+				testcheck.NoError(t, json.Unmarshal(res.Body.Bytes(), &result))
+			}
+			if result.Status != "completed" || call && len(result.Output) != 1 ||
+				!call && (len(result.Output) != 2 || result.Output[0].Type != "reasoning" || len(result.Output[0].Summary) != 1 || result.Output[0].Summary[0].Text != "checking") {
+				t.Fatalf("response stream=%t call=%t: %s", stream, call, res.Body)
+			}
+			item := result.Output[len(result.Output)-1]
+			if call && (item.Type != "function_call" || item.Name != "lookup_gate" || item.Arguments != args || item.CallID == "") ||
+				!call && (item.Type != "message" || len(item.Content) != 1 || item.Content[0].Text != "B9") {
+				t.Fatalf("response stream=%t call=%t: %+v", stream, call, item)
+			}
 		}
 	}
 }

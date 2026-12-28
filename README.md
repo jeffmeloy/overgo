@@ -108,6 +108,17 @@ the template and sampling they declare. The catalog, each response and each
 attempt's record say whether it is verified. Directories run for the `llama`,
 `qwen2` and `qwen3_5` model types; other architectures run from a GGUF file.
 
+For Muse Glimmer 1.5 30B, select `Muse-Glimmer-1.5-30B-Q6_K.gguf`. The
+verified chat settings are `temperature: 1`, `top_p: 0.95` and `top_k: 64`.
+Set `chat_template_kwargs.reasoning_effort` on `/v1/chat/completions` or
+`reasoning.effort` on `/v1/responses`. The template maps low, medium and
+high to strengths 8, 32 and 256. Set the output token limit separately.
+The server uses full-precision KV by default. The experimental int8 cache
+saved memory but changed two close token choices in the initial comparison.
+The [reference checks](docs/COMPATIBILITY.md) cover output accuracy.
+The [Glimmer Forge RTX 3090 targets](internal/parity/testdata/glimmer_forge.json)
+remain performance goals.
+
 The server binds to loopback by default; see [SECURITY.md](SECURITY.md) for
 authentication and network settings.
 

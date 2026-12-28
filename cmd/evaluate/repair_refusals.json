@@ -1,0 +1,184 @@
+{
+  "Receipt": "evidence:sha256:1fe87e4da2780b9b832c97c9183e91b62e5b0f4f3c88e69d2366b78974045e2a",
+  "Attempts": 73,
+  "Submitted": 198,
+  "Tested": 144,
+  "Exposures": {
+    "fresh stage one": {
+      "Attempts": 12,
+      "Reused": 12,
+      "Tested": 7,
+      "Verified": 5,
+      "Withdrawn": 1
+    },
+    "fresh stage two": {
+      "Attempts": 12,
+      "Reused": 0,
+      "Tested": 11,
+      "Verified": 3,
+      "Withdrawn": 0
+    },
+    "spent": {
+      "Attempts": 24,
+      "Reused": 24,
+      "Tested": 19,
+      "Verified": 5,
+      "Withdrawn": 2
+    },
+    "unseen": {
+      "Attempts": 25,
+      "Reused": 0,
+      "Tested": 19,
+      "Verified": 8,
+      "Withdrawn": 0
+    }
+  },
+  "Outcomes": {
+    "interrupted": 1,
+    "no progress": 30,
+    "verified": 21,
+    "wall limit": 21
+  },
+  "ByCause": {
+    "already tested": {
+      "no progress": {
+        "Turns": 4,
+        "OutputTokens": 2701
+      },
+      "wall limit": {
+        "Turns": 1,
+        "OutputTokens": 3962
+      }
+    },
+    "assertion failed": {
+      "no progress": {
+        "Turns": 28,
+        "OutputTokens": 23230
+      },
+      "verified": {
+        "Turns": 10,
+        "OutputTokens": 11110
+      },
+      "wall limit": {
+        "Turns": 44,
+        "OutputTokens": 56293
+      }
+    },
+    "build or incomplete": {
+      "no progress": {
+        "Turns": 18,
+        "OutputTokens": 11927
+      },
+      "verified": {
+        "Turns": 4,
+        "OutputTokens": 3661
+      },
+      "wall limit": {
+        "Turns": 19,
+        "OutputTokens": 32905
+      }
+    },
+    "inspection": {
+      "no progress": {
+        "Turns": 758,
+        "OutputTokens": 105728
+      },
+      "verified": {
+        "Turns": 102,
+        "OutputTokens": 13154
+      },
+      "wall limit": {
+        "Turns": 583,
+        "OutputTokens": 81568
+      }
+    },
+    "inspection refused": {
+      "no progress": {
+        "Turns": 17,
+        "OutputTokens": 1947
+      },
+      "verified": {
+        "Turns": 6,
+        "OutputTokens": 808
+      },
+      "wall limit": {
+        "Turns": 9,
+        "OutputTokens": 1453
+      }
+    },
+    "invalid call count or batch": {
+      "no progress": {
+        "Turns": 9,
+        "OutputTokens": 9306
+      },
+      "verified": {
+        "Turns": 3,
+        "OutputTokens": 1211
+      },
+      "wall limit": {
+        "Turns": 7,
+        "OutputTokens": 6766
+      }
+    },
+    "malformed below output limit": {
+      "no progress": {
+        "Turns": 6,
+        "OutputTokens": 3197
+      },
+      "verified": {
+        "Turns": 1,
+        "OutputTokens": 29
+      },
+      "wall limit": {
+        "Turns": 11,
+        "OutputTokens": 11203
+      }
+    },
+    "missing old": {
+      "wall limit": {
+        "Turns": 1,
+        "OutputTokens": 5956
+      }
+    },
+    "no recorded call or result": {
+      "interrupted": {
+        "Turns": 1,
+        "OutputTokens": 0
+      },
+      "wall limit": {
+        "Turns": 21,
+        "OutputTokens": 62187
+      }
+    },
+    "old not found": {
+      "no progress": {
+        "Turns": 10,
+        "OutputTokens": 11281
+      },
+      "verified": {
+        "Turns": 4,
+        "OutputTokens": 3588
+      },
+      "wall limit": {
+        "Turns": 11,
+        "OutputTokens": 14800
+      }
+    },
+    "unchanged replacement": {
+      "no progress": {
+        "Turns": 16,
+        "OutputTokens": 14006
+      },
+      "wall limit": {
+        "Turns": 7,
+        "OutputTokens": 9553
+      }
+    },
+    "verified": {
+      "verified": {
+        "Turns": 21,
+        "OutputTokens": 20552
+      }
+    }
+  }
+}

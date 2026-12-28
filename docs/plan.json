@@ -78,15 +78,6 @@
       "title": "Host counts and one frozen task list for the repair worker.",
       "steps": [
         {
-          "id": "edit-refusals",
-          "title": "Count refused and malformed edit turns in the stored first-wave repair attempts by cause, and commit the record.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestRepairEditRefusalsByCause$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Use only the 73 stored first-wave attempts named by repair_search.json. Keep the original exposure counts. Reconcile 198 submissions and 144 tested with separate counts for tool refusals, malformed calls, test failures and unknowns. Count turns and output tokens by cause and outcome, separating malformed turns at the output limit. Keep missing evidence visible. Commit the aggregate from cmd/evaluate and check it against the stored search totals."
-        },
-        {
           "id": "tree-manifest",
           "title": "Commit one frozen tree-repair manifest with its development and scoring splits.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestTreeRepairManifestHoldsItsSplits$'",

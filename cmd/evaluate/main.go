@@ -573,6 +573,9 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 		if !misused && slices.Equal(flag.Args(), []string{"scope"}) {
 			return readScopes(ctx)
 		}
+		if !misused && slices.Equal(flag.Args(), []string{"edit-refusals"}) {
+			return readEditRefusals(ctx)
+		}
 		if !misused && slices.Equal(flag.Args(), []string{"lessons"}) {
 			return distillLessons(ctx)
 		}
@@ -616,7 +619,7 @@ func (o *evaluationTools) repair(ctx context.Context) error {
 				}
 				choices = append(choices, r.name+" tests"+suffix)
 			}
-			return fmt.Errorf("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | tree <full commits...> | tree-replay <manifest> <development|scoring> | fresh | panel | panel2 | scope | reach | lessons | fresh1 tests | fresh2 tests | search tests | %s (per task); forfeit charges a dead run's attempt as interrupted", strings.Join(choices, " | "))
+			return fmt.Errorf("usage: evaluate -worker-presence -budget 3m [original] [output|tests] | tree <full commits...> | tree-replay <manifest> <development|scoring> | fresh | panel | panel2 | scope | reach | lessons | edit-refusals | fresh1 tests | fresh2 tests | search tests | %s (per task); forfeit charges a dead run's attempt as interrupted", strings.Join(choices, " | "))
 		}
 		return workerPresence(ctx, o.budget, original, fresh, search, scoped, shows, forfeit, action, func() (context.Context, context.CancelFunc) {
 			return clioptions.Limited(ctx, o.budget, errors.New("worker attempt exhausted its budget"))

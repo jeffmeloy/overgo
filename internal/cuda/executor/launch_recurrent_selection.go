@@ -3,6 +3,7 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
@@ -278,14 +279,15 @@ func launchRecurrentSelection(
 			return launchDeltaChunk(state, functions, blas, node, pointers)
 		}
 		valueDimensions := shapeDimensions32(node.Inputs[2].Shape)
-		size, heads, tokens, sequences := valueDimensions[0], valueDimensions[1], valueDimensions[2], valueDimensions[3]
+		valueWidth, heads, steps, sequences := valueDimensions[0], valueDimensions[1], valueDimensions[2], valueDimensions[3]
+		keyWidth, tokens := uint32(node.Inputs[0].Shape.Dims[0]), uint32(node.Inputs[0].Shape.Dims[2])
+		updates := steps / tokens
 		qHeads, kHeads := uint32(node.Inputs[0].Shape.Dims[1]), uint32(node.Inputs[1].Shape.Dims[1])
 		gateWidth := uint32(node.Inputs[3].Shape.Dims[0])
 		if uint64(heads)*uint64(sequences) > uint64(^uint32(0)) {
 			return errors.New("GatedDeltaNet launch count exceeds uint32")
 		}
 		count := heads * sequences
-		const gatedDeltaNetThreads = uint32(1024)
 		repeatInterleave := kernelBool(attributes.RepeatInterleave)
 		query := pointers.input(0)
 		key := pointers.input(1)
@@ -293,31 +295,32 @@ func launchRecurrentSelection(
 		gate := pointers.input(3)
 		beta := pointers.input(4)
 		stateInput := pointers.input(5)
-		if perKey := heads / max(kHeads, 1); perKey >= 1 && perKey <= uint32(len(gatedDeltaNetKeyheadKernels)) && size == gatedDeltaNetKeyheadSize &&
+		single := updates == 1 && keyWidth == valueWidth
+		if perKey := heads / max(kHeads, 1); single && perKey >= 1 && perKey <= uint32(len(gatedDeltaNetKeyheadKernels)) && keyWidth == gatedDeltaNetKeyheadSize &&
 			gateWidth == 1 && qHeads == kHeads && heads%kHeads == 0 && tokens >= gatedDeltaNetKeyheadTokens {
 			return launchGridABI(
 				state, functions[gatedDeltaNetKeyheadKernels[perKey-1]],
-				driver.Dim3{X: kHeads * (size / gatedDeltaNetKeyheadColumns) * sequences, Y: 1, Z: 1},
+				driver.Dim3{X: kHeads * (keyWidth / gatedDeltaNetKeyheadColumns) * sequences, Y: 1, Z: 1},
 				driver.Dim3{X: gatedDeltaNetKeyheadColumns, Y: gatedDeltaNetKeyheadGroups, Z: 1},
 				&query, &key, &value, &gate, &beta, &stateInput, &output,
 				&kHeads, &heads, &tokens, &sequences, &repeatInterleave,
 			)
 		}
-		if size <= gatedDeltaNetRowColumns*gatedDeltaNetWarpWidth {
+		// Grid Y counts blocks of value rows. The general kernel strides
+		// over any remaining rows beyond CUDA's grid Y limit.
+		grid := driver.Dim3{X: count, Y: min((valueWidth-1)/gatedDeltaNetBlockRows+1, math.MaxUint16), Z: 1}
+		block := driver.Dim3{X: gatedDeltaNetBlockRows * gatedDeltaNetWarpWidth, Y: 1, Z: 1}
+		if single && keyWidth <= gatedDeltaNetRowColumns*gatedDeltaNetWarpWidth {
 			return launchGridABI(
-				state, functions[kernelGatedDeltaNetRowsF32],
-				driver.Dim3{X: count, Y: (size-1)/gatedDeltaNetBlockRows + 1, Z: 1},
-				driver.Dim3{X: gatedDeltaNetBlockRows * gatedDeltaNetWarpWidth, Y: 1, Z: 1},
+				state, functions[kernelGatedDeltaNetRowsF32], grid, block,
 				&query, &key, &value, &gate, &beta, &stateInput, &output,
-				&size, &qHeads, &kHeads, &heads, &tokens, &sequences, &gateWidth, &repeatInterleave,
+				&keyWidth, &qHeads, &kHeads, &heads, &tokens, &sequences, &gateWidth, &repeatInterleave,
 			)
 		}
 		return launchGridABI(
-			state, functions[kernelGatedDeltaNetF32],
-			driver.Dim3{X: count, Y: 1, Z: 1},
-			driver.Dim3{X: gatedDeltaNetThreads, Y: 1, Z: 1},
+			state, functions[kernelGatedDeltaNetF32], grid, block,
 			&query, &key, &value, &gate, &beta, &stateInput, &output,
-			&size, &qHeads, &kHeads, &heads, &tokens, &sequences, &gateWidth, &repeatInterleave,
+			&keyWidth, &valueWidth, &updates, &qHeads, &kHeads, &heads, &tokens, &sequences, &gateWidth, &repeatInterleave,
 		)
 	case tensor.OpGatedLinearAttention:
 		keyDimensions := shapeDimensions32(node.Inputs[0].Shape)

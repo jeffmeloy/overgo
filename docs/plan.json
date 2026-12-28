@@ -424,20 +424,6 @@
           "rationale": "Owner decision of 2026-12-26: Dory is served as Q8_0. Make it from the pinned BF16 file with gguf quantize; Q8_0 needs no importance matrix. Metadata survives (quantize.go:161-175). Open: tensor selection. defaultQuantizeTensor converts every row-aligned tensor of rank 2 or more. State that rule, check it on a looped-block fixture and record which tensors it converted. An exception is a later step, only if dory/parity's Q8_0 report is traced to a tensor. Record the file's digest beside its source's."
         },
         {
-          "id": "deltaproduct",
-          "title": "Generalize Gated DeltaNet to Gated DeltaProduct in the one existing path.",
-          "verify": "go test -count=1 ./internal/tensor/reference -run '^TestExecuteGatedDeltaProduct$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorGatedDeltaNetMatchesReference$/^delta-product$'",
-          "files": [
-            "internal/tensor",
-            "internal/tensor/reference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Generalize the Gated DeltaNet host reference and CUDA kernel to n Householder updates per token and a non-square state. One update stays bit-identical to today's output, so Qwen3.5 and Qwen3.8 do not change. Bound for more: counted roundings. Chunked prefill equals token-by-token decode bit for bit where operation order is the same. That Dory's step is this update repeated is an assumption dory/parity checks."
-        },
-        {
           "id": "loop-block",
           "title": "Express the looped recurrent block as profile fields.",
           "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",
@@ -447,10 +433,7 @@
             "internal/modelrecipe",
             "compatibility.json"
           ],
-          "rationale": "Add the dory2 profile and express the loop as profile fields read from the config: an input block run once; a recurrent block run k times, each pass re-injecting the input block's output and moving the state by a learned per-token, per-channel step; an output block; the conditioning per pass and count. Serving code names no architecture. Synthetic model, NVIDIA's stated identity: at the conditioning's initial value every count gives the one-pass output. dory/parity holds the vectors to the captured ones.",
-          "depends_on": [
-            "dory/deltaproduct"
-          ]
+          "rationale": "Add the dory2 profile and express the loop as profile fields read from the config: an input block run once; a recurrent block run k times, each pass re-injecting the input block's output and moving the state by a learned per-token, per-channel step; an output block; the conditioning per pass and count. Serving code names no architecture. Synthetic model, NVIDIA's stated identity: at the conditioning's initial value every count gives the one-pass output. dory/parity holds the vectors to the captured ones."
         },
         {
           "id": "parity",
@@ -466,7 +449,6 @@
           ],
           "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count.",
           "depends_on": [
-            "dory/deltaproduct",
             "dory/loop-block",
             "dory/q8"
           ]
@@ -660,10 +642,7 @@
             "internal/inference",
             "internal/modelapi"
           ],
-          "rationale": "Apply an LPTune edit to recurrent state as request state, on the schedule its config names (once, before the first generated token is consumed), no other. Scale, epsilon and strength are read from that config. Strength zero skips the edit, so identity is exact; the edit is computed in F32 and cast to the state's type. Host against CUDA under the counted rounding bound, on states with zero-RMS rows and the largest magnitude recorded from a served model. An edited state never matches an unedited cache.",
-          "depends_on": [
-            "dory/deltaproduct"
-          ]
+          "rationale": "Apply an LPTune edit to recurrent state as request state, on the schedule its config names (once, before the first generated token is consumed), no other. Scale, epsilon and strength are read from that config. Strength zero skips the edit, so identity is exact; the edit is computed in F32 and cast to the state's type. Host against CUDA under the counted rounding bound, on states with zero-RMS rows and the largest magnitude recorded from a served model. An edited state never matches an unedited cache."
         },
         {
           "id": "muse-glimmer-standing",

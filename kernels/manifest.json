@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 87,
+  "abiVersion": 88,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -132,7 +132,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_recurrent.cuh",
-          "sha256": "166e57c4395ceb47cf5a1dd196bbc7b56c70b8c1e8967bda65db6f4336b29aa9"
+          "sha256": "d35e5a30cef14308782e37c46345e623ff5a790edbd3ca3f4147ad1608fc2c3c"
         },
         {
           "path": "kernels/cuda/ops_f32_routing.cuh",
@@ -176,9 +176,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "03e93e86f1194f21a25c0bbbf6d83fed6ec657ba1c77f1369ac878a598a65ce0",
+      "assetSha256": "395485d5d1e18e6b982a9ed71cc24cc3a80e798cdf30707ac735da204b0d9f6f",
       "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
-      "sm80AssetSha256": "c03d6e6a928339d62d2460e7de4db72b1b86bbacd1fad55ccb70c9f4956a00f9",
+      "sm80AssetSha256": "2b982349730323b2d8b5b36a32b085483da5e463885b8384b8863f92f087dfb3",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -1259,11 +1259,12 @@
             ".u32",
             ".u32",
             ".u32",
+            ".u32",
+            ".u32",
             ".u32"
           ],
           "functions": [
-            "gated_delta_net_f32",
-            "gated_delta_net_rows_f32"
+            "gated_delta_net_f32"
           ]
         },
         {
@@ -1310,6 +1311,28 @@
           ],
           "functions": [
             "gated_delta_net_rows_backward_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32"
+          ],
+          "functions": [
+            "gated_delta_net_rows_f32"
           ]
         },
         {

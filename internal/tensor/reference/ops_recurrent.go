@@ -93,72 +93,76 @@ func gatedDeltaNet(
 	}
 	q, k, v := inputs[0], inputs[1], inputs[2]
 	gate, beta, state := inputs[3], inputs[4], inputs[5]
-	size, heads, tokens, sequences := dims4(v.Shape)
-	qHeads := int(q.Shape.Dims[1])
+	keyWidth, qHeads, tokens, sequences := dims4(q.Shape)
+	valueWidth, heads, steps, _ := dims4(v.Shape)
 	kHeads := int(k.Shape.Dims[1])
 	gateWidth := int(gate.Shape.Dims[0])
-	if size <= 0 || heads <= 0 || tokens <= 0 || sequences <= 0 ||
-		qHeads <= 0 || kHeads <= 0 ||
-		(gateWidth != 1 && gateWidth != size) {
+	if keyWidth <= 0 || valueWidth <= 0 || heads <= 0 || tokens <= 0 || sequences <= 0 ||
+		steps <= 0 || steps%tokens != 0 || qHeads <= 0 || kHeads <= 0 ||
+		(gateWidth != 1 && gateWidth != keyWidth) {
 		return Value{}, errors.New("invalid GatedDeltaNet dimensions")
 	}
 	if attributes.Chunked {
 		return gatedDeltaChunk(shape, inputs, attributes)
 	}
 
-	attentionElements := size * heads * tokens * sequences
-	stateElements := size * size * heads * sequences
-	output := make([]float32, attentionElements+stateElements)
-	scale := float32(1 / math.Sqrt(float64(size)))
+	updates := steps / tokens
+	attentionElements := valueWidth * heads * tokens * sequences
+	stateElements := keyWidth * valueWidth
+	output := make([]float32, attentionElements+stateElements*heads*sequences)
+	current := output[attentionElements:]
+	copy(current, state.Data)
+	scale := float32(1 / math.Sqrt(float64(keyWidth)))
 	for sequence := range sequences {
 		for head := range heads {
-			stateBase := attentionElements + (sequence*heads+head)*size*size
-			inputStateBase := (sequence*heads + head) * size * size
-			copy(
-				output[stateBase:stateBase+size*size],
-				state.Data[inputStateBase:inputStateBase+size*size],
-			)
+			queryHead, keyHead := head%qHeads, head%kHeads
+			if attributes.RepeatInterleave {
+				queryHead = head / (heads / qHeads)
+				keyHead = head / (heads / kHeads)
+			}
+			matrix := current[(sequence*heads+head)*stateElements:][:stateElements]
 			for token := range tokens {
-				valueBase := ((sequence*tokens+token)*heads + head) * size
-				queryHead := head % qHeads
-				keyHead := head % kHeads
-				if attributes.RepeatInterleave {
-					queryHead = head / (heads / qHeads)
-					keyHead = head / (heads / kHeads)
-				}
-				queryBase := ((sequence*tokens+token)*qHeads + queryHead) * size
-				keyBase := ((sequence*tokens+token)*kHeads + keyHead) * size
-				gateBase := ((sequence*tokens+token)*heads + head) * gateWidth
-				betaValue := beta.Data[(sequence*tokens+token)*heads+head]
-
+				time := sequence*tokens + token
+				gateBase := (time*heads + head) * gateWidth
 				if gateWidth == 1 {
 					gateScale := float32(math.Exp(float64(gate.Data[gateBase])))
-					for index := range size * size {
-						output[stateBase+index] *= gateScale
+					for index := range matrix {
+						matrix[index] *= gateScale
 					}
 				} else {
-					for row := range size {
-						for column := range size {
-							gateScale := float32(math.Exp(float64(gate.Data[gateBase+column])))
-							output[stateBase+row*size+column] *= gateScale
+					for column := range keyWidth {
+						gateScale := float32(math.Exp(float64(gate.Data[gateBase+column])))
+						for row := range valueWidth {
+							matrix[row*keyWidth+column] *= gateScale
 						}
 					}
 				}
 
-				attentionBase := valueBase
-				for row := range size {
-					stateRow := stateBase + row*size
+				// llama.cpp c7a2009584dc, build_gdp: only the first update
+				// gets the decay, only the last contributes a readout.
+				for update := range updates {
+					step := time*updates + update
+					keyBase := (step*kHeads + keyHead) * keyWidth
+					valueBase := (step*heads + head) * valueWidth
+					betaValue := beta.Data[step*heads+head]
+					for row := range valueWidth {
+						stateRow := matrix[row*keyWidth:][:keyWidth]
+						var dot float32
+						for column, x := range stateRow {
+							dot += x * k.Data[keyBase+column]
+						}
+						delta := (v.Data[valueBase+row] - dot) * betaValue
+						for column := range stateRow {
+							stateRow[column] += delta * k.Data[keyBase+column]
+						}
+					}
+				}
+				queryBase := (time*qHeads + queryHead) * keyWidth
+				attentionBase := (time*heads + head) * valueWidth
+				for row := range valueWidth {
 					var dot float32
-					for column := range size {
-						dot += output[stateRow+column] * k.Data[keyBase+column]
-					}
-					delta := (v.Data[valueBase+row] - dot) * betaValue
-					for column := range size {
-						output[stateRow+column] += delta * k.Data[keyBase+column]
-					}
-					dot = 0
-					for column := range size {
-						dot += output[stateRow+column] * q.Data[queryBase+column]
+					for column, x := range matrix[row*keyWidth:][:keyWidth] {
+						dot += x * q.Data[queryBase+column]
 					}
 					output[attentionBase+row] = dot * scale
 				}

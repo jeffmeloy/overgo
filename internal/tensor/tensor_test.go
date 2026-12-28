@@ -649,6 +649,30 @@ func TestBuilderGatedDeltaNet(t *testing.T) {
 	}
 }
 
+func TestGatedDeltaProductRejectsInconsistentUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		keySteps, valueSteps, betaSteps, decays uint64
+	}{
+		{"partial-token", 5, 5, 5, 2},
+		{"missing-key", 5, 6, 6, 2},
+		{"one-beta-per-token", 6, 6, 2, 2},
+		{"decay-per-update", 6, 6, 6, 6},
+	} {
+		b := NewBuilder()
+		q := b.Input("q", dtype.F32, MustShape(4, 1, 2, 1))
+		k := b.Input("k", dtype.F32, MustShape(4, 1, tc.keySteps, 1))
+		v := b.Input("v", dtype.F32, MustShape(2, 2, tc.valueSteps, 1))
+		gate := b.Input("gate", dtype.F32, MustShape(1, 2, tc.decays, 1))
+		beta := b.Input("beta", dtype.F32, MustShape(1, 2, tc.betaSteps, 1))
+		state := b.Input("state", dtype.F32, MustShape(4, 2, 2, 1))
+		testcheck.NoError(t, b.Err())
+		if b.GatedDeltaNet(q, k, v, gate, beta, state) != nil || b.Err() == nil {
+			t.Errorf("accepted %s", tc.name)
+		}
+	}
+}
+
 func TestBuilderGatedLinearAttention(t *testing.T) {
 	builder := NewBuilder()
 	vectors := MustShape(2, 1, 3, 1)

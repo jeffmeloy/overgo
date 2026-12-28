@@ -75,7 +75,7 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1559
+lines: 1561
 functions: 11
 packages: 4
 constants: 77
@@ -118,7 +118,7 @@ row: the entry of each operation and, as a column, the kernel each elementwise o
 table: yes
 
 switch: internal/cuda/executor/launch_recurrent_selection.go#launchRecurrentSelection
-lines: 271
+lines: 273
 constants: 19
 clauses: 20
 dispatch-lines: 23

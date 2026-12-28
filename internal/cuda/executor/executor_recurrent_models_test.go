@@ -365,6 +365,7 @@ func TestExecutorJambaRecurrentMoEBlockMatchesReference(t *testing.T) {
 }
 
 func TestExecutorGatedDeltaNetMatchesReference(t *testing.T) {
+	t.Run("delta-product", checkDeltaProduct)
 	for _, repeatInterleave := range []bool{false, true} {
 		for _, gateWidth := range []uint64{1, 4} {
 			t.Run(fmt.Sprintf("gate_width_%d/repeat_%t", gateWidth, repeatInterleave), func(t *testing.T) {

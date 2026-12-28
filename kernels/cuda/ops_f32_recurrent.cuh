@@ -133,6 +133,112 @@ extern "C" __global__ void gated_delta_chunk_f32(
     }
 }
 
+#define GATED_DELTA_NET_ROW_COLUMNS 8
+
+// One warp owns a value row. Lane l carries key columns l, l+32, ...
+// in registers, or in the final-state buffer for wider keys. Both use
+// the same reduction tree and round the decay before the first update.
+template <bool in_registers>
+__device__ __forceinline__ void gated_delta_net_row(
+        const float * query, const float * key, const float * value,
+        const float * gate, const float * beta, const float * input_state, float * output,
+        unsigned int key_width, unsigned int value_width, unsigned int updates,
+        unsigned int query_heads, unsigned int key_heads, unsigned int heads,
+        unsigned int tokens, unsigned int sequences, unsigned int gate_width,
+        unsigned int repeat_interleave, unsigned int row) {
+    const unsigned int index = blockIdx.x;
+    const unsigned int head = index % heads;
+    const unsigned int sequence = index / heads;
+    const unsigned int lane = threadIdx.x % CUDA_WARP_WIDTH;
+    const size_t attention_elements = (size_t) value_width * heads * tokens * sequences;
+    const size_t offset = ((size_t) index * value_width + row) * key_width;
+    float * state_row = output + attention_elements + offset;
+    const float scale = rsqrtf((float) key_width);
+    const unsigned int query_head = repeat_interleave ? head / (heads / query_heads) : head % query_heads;
+    const unsigned int key_head = repeat_interleave ? head / (heads / key_heads) : head % key_heads;
+    float local[GATED_DELTA_NET_ROW_COLUMNS];
+    float * state = in_registers ? local : state_row;
+    const unsigned int parts = in_registers ? GATED_DELTA_NET_ROW_COLUMNS : (key_width - 1) / CUDA_WARP_WIDTH + 1;
+#pragma unroll
+    for (unsigned int part = 0; part < parts; ++part) {
+        const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+        if (column < key_width) {
+            state[in_registers ? part : column] = input_state[offset + column];
+        }
+    }
+    for (unsigned int token = 0; token < tokens; ++token) {
+        const size_t time = (size_t) sequence * tokens + token;
+        const size_t gate_base = (time * heads + head) * gate_width;
+        const size_t query_base = (time * query_heads + query_head) * key_width;
+        if (gate_width == 1) {
+            const float decay = expf(gate[gate_base]);
+#pragma unroll
+            for (unsigned int part = 0; part < parts; ++part) {
+                const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+                if (column < key_width) {
+                    state[in_registers ? part : column] *= decay;
+                }
+            }
+        } else {
+#pragma unroll
+            for (unsigned int part = 0; part < parts; ++part) {
+                const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+                if (column < key_width) {
+                    state[in_registers ? part : column] *= expf(gate[gate_base + column]);
+                }
+            }
+        }
+        for (unsigned int update = 0; update < updates; ++update) {
+            const size_t step = time * updates + update;
+            const size_t key_base = (step * key_heads + key_head) * key_width;
+            const size_t value_head = step * heads + head;
+            float dot = 0.0f;
+#pragma unroll
+            for (unsigned int part = 0; part < parts; ++part) {
+                const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+                if (column < key_width) {
+                    dot += state[in_registers ? part : column] * key[key_base + column];
+                }
+            }
+            for (unsigned int distance = CUDA_WARP_WIDTH / 2; distance > 0; distance /= 2) {
+                dot += __shfl_down_sync(0xffffffff, dot, distance);
+            }
+            dot = __shfl_sync(0xffffffff, dot, 0);
+            const float delta = (value[value_head * value_width + row] - dot) * beta[value_head];
+#pragma unroll
+            for (unsigned int part = 0; part < parts; ++part) {
+                const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+                if (column < key_width) {
+                    state[in_registers ? part : column] += delta * key[key_base + column];
+                }
+            }
+        }
+        float dot = 0.0f;
+#pragma unroll
+        for (unsigned int part = 0; part < parts; ++part) {
+            const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+            if (column < key_width) {
+                dot += state[in_registers ? part : column] * query[query_base + column];
+            }
+        }
+        for (unsigned int distance = CUDA_WARP_WIDTH / 2; distance > 0; distance /= 2) {
+            dot += __shfl_down_sync(0xffffffff, dot, distance);
+        }
+        if (lane == 0) {
+            output[(time * heads + head) * value_width + row] = dot * scale;
+        }
+    }
+    if (in_registers) {
+#pragma unroll
+        for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
+            const unsigned int column = lane + part * CUDA_WARP_WIDTH;
+            if (column < key_width) {
+                state_row[column] = local[part];
+            }
+        }
+    }
+}
+
 extern "C" __global__ void gated_delta_net_f32(
         const float * query,
         const float * key,
@@ -141,7 +247,7 @@ extern "C" __global__ void gated_delta_net_f32(
         const float * beta,
         const float * input_state,
         float * output,
-        unsigned int size,
+        unsigned int key_width, unsigned int value_width, unsigned int updates,
         unsigned int query_heads,
         unsigned int key_heads,
         unsigned int heads,
@@ -149,89 +255,19 @@ extern "C" __global__ void gated_delta_net_f32(
         unsigned int sequences,
         unsigned int gate_width,
         unsigned int repeat_interleave) {
-    const unsigned int index = blockIdx.x;
-    const unsigned int count = heads * sequences;
-    if (index >= count) {
-        return;
-    }
-    const unsigned int head = index % heads;
-    const unsigned int sequence = index / heads;
-    const unsigned int attention_elements =
-        size * heads * tokens * sequences;
-    const unsigned int state_elements = size * size;
-    float * state = output + attention_elements + index * state_elements;
-    const float * source_state = input_state + index * state_elements;
-    const float scale = rsqrtf((float) size);
-    const unsigned int lane = threadIdx.x % CUDA_WARP_WIDTH;
-    const unsigned int warp = threadIdx.x / CUDA_WARP_WIDTH;
     const unsigned int warps = blockDim.x / CUDA_WARP_WIDTH;
-    for (unsigned int row = warp; row < size; row += warps) {
-        float * state_row = state + row * size;
-        const float * source_row = source_state + row * size;
-        for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-            state_row[column] = source_row[column];
-        }
-        for (unsigned int token = 0; token < tokens; ++token) {
-            const unsigned int value_base =
-                ((sequence * tokens + token) * heads + head) * size;
-            const unsigned int query_head = repeat_interleave
-                ? head / (heads / query_heads)
-                : head % query_heads;
-            const unsigned int key_head = repeat_interleave
-                ? head / (heads / key_heads)
-                : head % key_heads;
-            const unsigned int query_base =
-                ((sequence * tokens + token) * query_heads + query_head) * size;
-            const unsigned int key_base =
-                ((sequence * tokens + token) * key_heads + key_head) * size;
-            const unsigned int gate_base =
-                ((sequence * tokens + token) * heads + head) * gate_width;
-            const float beta_value =
-                beta[(sequence * tokens + token) * heads + head];
-            if (gate_width == 1) {
-                const float gate_scale = expf(gate[gate_base]);
-                for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-                    state_row[column] *= gate_scale;
-                }
-            } else {
-                for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-                    state_row[column] *= expf(gate[gate_base + column]);
-                }
-            }
-            float dot = 0.0f;
-            for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-                dot += state_row[column] * key[key_base + column];
-            }
-            for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
-                dot += __shfl_down_sync(0xffffffff, dot, offset);
-            }
-            dot = __shfl_sync(0xffffffff, dot, 0);
-            const float delta =
-                (value[value_base + row] - dot) * beta_value;
-            for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-                state_row[column] += delta * key[key_base + column];
-            }
-            dot = 0.0f;
-            for (unsigned int column = lane; column < size; column += CUDA_WARP_WIDTH) {
-                dot += state_row[column] * query[query_base + column];
-            }
-            for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
-                dot += __shfl_down_sync(0xffffffff, dot, offset);
-            }
-            if (lane == 0) {
-                output[value_base + row] = dot * scale;
-            }
+    for (size_t row = blockIdx.y * warps + threadIdx.x / CUDA_WARP_WIDTH; row < value_width; row += gridDim.y * warps) {
+        if (key_width <= GATED_DELTA_NET_ROW_COLUMNS * CUDA_WARP_WIDTH) {
+            gated_delta_net_row<true>(query, key, value, gate, beta, input_state, output, key_width, value_width, updates,
+                    query_heads, key_heads, heads, tokens, sequences, gate_width, repeat_interleave, row);
+        } else {
+            gated_delta_net_row<false>(query, key, value, gate, beta, input_state, output, key_width, value_width, updates,
+                    query_heads, key_heads, heads, tokens, sequences, gate_width, repeat_interleave, row);
         }
     }
 }
 
-#define GATED_DELTA_NET_ROW_COLUMNS 8
-
-// gated_delta_net_rows_f32 computes gated_delta_net_f32's outputs and final
-// state with the same operations in the same order, a warp a state row with
-// the row in registers: a lane holds the columns lane, lane + 32, ..., as the
-// per-head kernel's lane reads them, so each dot product and update keeps its
-// order, and the blocks of a head's rows spread across the card.
+// Square single-update specialization shared with frozen training.
 extern "C" __global__ void gated_delta_net_rows_f32(
         const float * query,
         const float * key,
@@ -248,94 +284,10 @@ extern "C" __global__ void gated_delta_net_rows_f32(
         unsigned int sequences,
         unsigned int gate_width,
         unsigned int repeat_interleave) {
-    const unsigned int index = blockIdx.x;
-    if (index >= heads * sequences) {
-        return;
-    }
-    const unsigned int lane = threadIdx.x % CUDA_WARP_WIDTH;
     const unsigned int row = blockIdx.y * (blockDim.x / CUDA_WARP_WIDTH) + threadIdx.x / CUDA_WARP_WIDTH;
-    if (row >= size) {
-        return;
-    }
-    const unsigned int head = index % heads;
-    const unsigned int sequence = index / heads;
-    const unsigned int attention_elements = size * heads * tokens * sequences;
-    const unsigned int state_elements = size * size;
-    float * state_row = output + attention_elements + index * state_elements + row * size;
-    const float * source_row = input_state + index * state_elements + row * size;
-    const float scale = rsqrtf((float) size);
-    const unsigned int query_head = repeat_interleave ? head / (heads / query_heads) : head % query_heads;
-    const unsigned int key_head = repeat_interleave ? head / (heads / key_heads) : head % key_heads;
-    float state[GATED_DELTA_NET_ROW_COLUMNS];
-#pragma unroll
-    for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-        const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-        state[part] = column < size ? source_row[column] : 0.0f;
-    }
-    for (unsigned int token = 0; token < tokens; ++token) {
-        const unsigned int value_base = ((sequence * tokens + token) * heads + head) * size;
-        const unsigned int query_base = ((sequence * tokens + token) * query_heads + query_head) * size;
-        const unsigned int key_base = ((sequence * tokens + token) * key_heads + key_head) * size;
-        const unsigned int gate_base = ((sequence * tokens + token) * heads + head) * gate_width;
-        const float beta_value = beta[(sequence * tokens + token) * heads + head];
-        if (gate_width == 1) {
-            const float gate_scale = expf(gate[gate_base]);
-#pragma unroll
-            for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-                if (lane + part * CUDA_WARP_WIDTH < size) {
-                    state[part] *= gate_scale;
-                }
-            }
-        } else {
-#pragma unroll
-            for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-                const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-                if (column < size) {
-                    state[part] *= expf(gate[gate_base + column]);
-                }
-            }
-        }
-        float dot = 0.0f;
-#pragma unroll
-        for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-            const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-            if (column < size) {
-                dot += state[part] * key[key_base + column];
-            }
-        }
-        for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
-            dot += __shfl_down_sync(0xffffffff, dot, offset);
-        }
-        dot = __shfl_sync(0xffffffff, dot, 0);
-        const float delta = (value[value_base + row] - dot) * beta_value;
-#pragma unroll
-        for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-            const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-            if (column < size) {
-                state[part] += delta * key[key_base + column];
-            }
-        }
-        dot = 0.0f;
-#pragma unroll
-        for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-            const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-            if (column < size) {
-                dot += state[part] * query[query_base + column];
-            }
-        }
-        for (unsigned int offset = CUDA_WARP_WIDTH / 2; offset > 0; offset /= 2) {
-            dot += __shfl_down_sync(0xffffffff, dot, offset);
-        }
-        if (lane == 0) {
-            output[value_base + row] = dot * scale;
-        }
-    }
-#pragma unroll
-    for (unsigned int part = 0; part < GATED_DELTA_NET_ROW_COLUMNS; ++part) {
-        const unsigned int column = lane + part * CUDA_WARP_WIDTH;
-        if (column < size) {
-            state_row[column] = state[part];
-        }
+    if (row < size) {
+        gated_delta_net_row<true>(query, key, value, gate, beta, input_state, output, size, size, 1,
+                query_heads, key_heads, heads, tokens, sequences, gate_width, repeat_interleave, row);
     }
 }
 

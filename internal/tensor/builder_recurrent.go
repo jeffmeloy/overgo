@@ -93,11 +93,12 @@ func (b *Builder) SSMScan(state, x, dt, a, beta, c *Tensor) *Tensor {
 	return b.add("", dtype.F32, shape, OpSSMScan, inputs, nil)
 }
 
-// GatedDeltaNet: applies llama.cpp's fused K=1 recurrent delta-net update
-// Q/K/V are [state, heads, tokens, sequences], scalar or vector gate has
-// [1|state, valueHeads, tokens, sequences], beta is [1,valueHeads,tokens,
-// sequences], and state is [state,state,valueHeads,sequences]; output
-// packs attention values followed by newest state snapshot
+// GatedDeltaNet applies one decay, then one or more ordered delta updates,
+// then one readout per token. Q and gate have tokens on axis 2. K, V and
+// beta have updates*tokens there, updates contiguous within each token.
+// Q/K have keyWidth channels, gate has 1 or keyWidth, beta has 1 and V
+// has valueWidth. Output packs the readouts followed by the final state
+// [keyWidth, valueWidth, valueHeads, sequences].
 func (b *Builder) GatedDeltaNet(q, k, v, gate, beta, state *Tensor) *Tensor {
 	return b.gatedDeltaNet(q, k, v, gate, beta, state, GatedDeltaNetAttributes{})
 }
@@ -134,28 +135,31 @@ func (b *Builder) gatedDeltaNet(
 			return nil
 		}
 	}
-	size := v.Shape.Dims[0]
+	keyWidth, valueWidth := q.Shape.Dims[0], v.Shape.Dims[0]
 	heads := v.Shape.Dims[1]
-	tokens := v.Shape.Dims[2]
+	tokens, steps := q.Shape.Dims[2], v.Shape.Dims[2]
 	sequences := v.Shape.Dims[3]
-	if q.Shape.Dims[0] != size || k.Shape.Dims[0] != size ||
-		q.Shape.Dims[2] != tokens || k.Shape.Dims[2] != tokens ||
+	if k.Shape.Dims[0] != keyWidth || steps%tokens != 0 || k.Shape.Dims[2] != steps ||
 		q.Shape.Dims[3] != sequences || k.Shape.Dims[3] != sequences ||
 		heads%q.Shape.Dims[1] != 0 || heads%k.Shape.Dims[1] != 0 {
 		b.setError(errors.New("GatedDeltaNet Q/K/V shapes are incompatible"))
 		return nil
 	}
-	if (gate.Shape.Dims[0] != 1 && gate.Shape.Dims[0] != size) ||
+	if attributes.Chunked && (steps != tokens || keyWidth != valueWidth) {
+		b.setError(errors.New("chunked GatedDeltaNet requires a square state and one update per token"))
+		return nil
+	}
+	if (gate.Shape.Dims[0] != 1 && gate.Shape.Dims[0] != keyWidth) ||
 		gate.Shape.Dims[1] != heads || gate.Shape.Dims[2] != tokens ||
 		gate.Shape.Dims[3] != sequences ||
 		beta.Shape.Dims[0] != 1 || beta.Shape.Dims[1] != heads ||
-		beta.Shape.Dims[2] != tokens || beta.Shape.Dims[3] != sequences ||
-		state.Shape.Dims[0] != size || state.Shape.Dims[1] != size ||
+		beta.Shape.Dims[2] != steps || beta.Shape.Dims[3] != sequences ||
+		state.Shape.Dims[0] != keyWidth || state.Shape.Dims[1] != valueWidth ||
 		state.Shape.Dims[2] != heads || state.Shape.Dims[3] != sequences {
 		b.setError(errors.New("GatedDeltaNet gate/beta/state shapes are incompatible"))
 		return nil
 	}
-	shape, err := NewShape(size*heads, tokens*sequences+size*sequences)
+	shape, err := NewShape(valueWidth*heads, tokens*sequences+keyWidth*sequences)
 	if err != nil {
 		b.setError(err)
 		return nil

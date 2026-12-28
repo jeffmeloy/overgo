@@ -43,6 +43,15 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
+          "id": "worker-width",
+          "title": "Restore the measured Qwen repair width without changing unrelated model recipes.",
+          "verify": "go test -count=1 ./internal/modelrecipe -run '^TestProfileDocumentsBeforeALaterFact$'",
+          "files": [
+            "internal/modelrecipe"
+          ],
+          "rationale": "Keep the published Qwen recipe and its measured width of 12 when optional Glimmer facts are unused. Preserve earlier documents and reject missing active provenance. Check TestPanelAtWidthReproducesSequentialOutputs against all 1,152 sequential choices and TestXMemTransferMatchesPublishedBackboneAndContinuations against its existing pins."
+        },
+        {
           "id": "lookup-bursts",
           "title": "Offer longer lookup drafts where measured tokens per second rise.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
@@ -661,6 +670,15 @@
       "id": "later-integration",
       "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
       "steps": [
+        {
+          "id": "authenticated-switch",
+          "title": "Authenticate the idle check during protected model switches.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/audioparity -run '^TestASRLiveOperationsAcceptance$'",
+          "files": [
+            "internal/modelswap"
+          ],
+          "rationale": "Use the launched child's key for the protected sessions request and keep it off redirects. Verify a live authenticated switch while preserving unkeyed operation and refusing to replace a busy child."
+        },
         {
           "id": "chapter",
           "title": "Run the fault report on the actual exported Overgo chapter.",

@@ -20,6 +20,8 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/server"
+	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 )
 
@@ -35,6 +37,7 @@ func run(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("agent-tool", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	manualsPath := flags.String("manuals", "", "JSON manual declarations ({manuals:[...]})")
+	research := flags.String("research", "", "publish, -inspect or -invoke offline research tools with a pinned corpus, index, context and permissions in protocol JSON")
 	openAPIPath := flags.String("openapi", "", "compile one bounded OpenAPI JSON document into inactive candidate manuals")
 	baseURL := flags.String("base-url", "", "exact endpoint base used with -openapi")
 	stage := flags.Bool("stage", false, "with -openapi, commit an inactive candidate catalog")
@@ -51,6 +54,19 @@ func run(args []string, output io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("usage: agent-tool -manuals <file> [-inspect] | -resolve <name>")
+	}
+	if *research != "" {
+		var conflict bool
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "research", "inspect", "invoke", "arguments":
+			default:
+				conflict = true
+			}
+		})
+		if conflict || *inspect && *invoke != "" {
+			return errors.New("usage: agent-tool -research protocol.json [-inspect | -invoke name -arguments JSON]")
+		}
 	}
 	if path := strings.TrimSpace(*openAPIPath); path != "" {
 		file, err := os.Open(path)
@@ -162,8 +178,14 @@ func run(args []string, output io.Writer) error {
 		if err := agenttool.CheckArgvAuthority(ctx, store, manual); err != nil {
 			return err
 		}
-		executor := agenttool.NewOperatorExecutor()
-		if err := agenttool.RegisterStandardBuiltins(executor, store); err != nil {
+		var executor *agenttool.Executor
+		if *research != "" {
+			executor, _, err = researchTools(ctx, store, roots, *research)
+		} else {
+			executor = agenttool.NewOperatorExecutor()
+			err = agenttool.RegisterStandardBuiltins(executor, store)
+		}
+		if err != nil {
 			return err
 		}
 		result, err := executor.Invoke(ctx, manual, json.RawMessage(*arguments))
@@ -173,7 +195,17 @@ func run(args []string, output io.Writer) error {
 		_, err = fmt.Fprintf(output, "%s\n", result)
 		return err
 	}
-	manuals, err := loadManuals(*manualsPath)
+	var manuals []agenttool.Manual
+	if *research != "" {
+		store, openErr := overgodb.OpenReadOnly(root)
+		if openErr != nil {
+			return openErr
+		}
+		_, manuals, err = researchTools(context.Background(), store, roots, *research)
+		err = errors.Join(err, store.Close())
+	} else {
+		manuals, err = loadManuals(*manualsPath)
+	}
 	if err != nil {
 		return err
 	}
@@ -217,6 +249,26 @@ func run(args []string, output io.Writer) error {
 		publication.Coverage.Registered, publication.Coverage.Published,
 		publication.Changed, publication.Commit)
 	return err
+}
+
+func researchTools(ctx context.Context, store artifact.Reader, roots dataroot.Roots, path string) (*agenttool.Executor, []agenttool.Manual, error) {
+	data, err := artifact.ReadContentFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	var protocol agenttool.ResearchProtocol
+	if err := strictjson.DecodeBytes(data, &protocol); err != nil {
+		return nil, nil, err
+	}
+	var window uint64
+	if len(protocol.Listen) != 0 {
+		policy, err := server.LoadTranscriptionPolicy(roots.File(dataroot.TranscriptionPolicy))
+		if err != nil {
+			return nil, nil, err
+		}
+		window = policy.Inspection.MaximumSamples
+	}
+	return agenttool.NewResearchTools(ctx, store, protocol, window, speechrecognition.RequireHeardWords)
 }
 
 // loadManuals returns the standard store-inspection manuals plus any

@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/agenttool"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataset"
+	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
 
@@ -55,7 +59,7 @@ func TestAgentToolPublishInspectResolve(t *testing.T) {
 }
 
 func TestAgentToolInvokesStandardBuiltin(t *testing.T) {
-	setTempDataRoot(t)
+	roots := setTempDataRoot(t)
 	var published bytes.Buffer
 	testcheck.NoError(t, run([]string{"-manuals", ""}, &published))
 	var invoked bytes.Buffer
@@ -64,6 +68,30 @@ func TestAgentToolInvokesStandardBuiltin(t *testing.T) {
 		t.Fatalf("invoke output = %q", invoked.String())
 	}
 	testcheck.NoError(t, run([]string{"-invoke", "store.alias", "-arguments", `{"name":"tool.registered.store.head"}`}, &invoked))
+	t.Run("research grant", func(t *testing.T) {
+		db := testcheck.Must(overgodb.Open(roots.Store))(t)
+		report := testcheck.Must(curation.SearchDocuments(t.Context(), db, curation.SearchRequest{
+			Documents: []dataset.SearchDocument{{Name: "report", Title: "Slides", Passages: []dataset.Passage{{Label: "cover", Page: 1, Text: "Annual review"}}}},
+			Queries:   []string{"review"},
+		}))(t)
+		testcheck.NoError(t, db.Close())
+		p := agenttool.ResearchProtocol{Corpus: report.Corpus, Index: report.Index, Context: 1024, Prompt: 128, Answer: 128, Calls: 2}
+		path := filepath.Join(t.TempDir(), "protocol.json")
+		save := func() { testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(p))(t), 0600)) }
+		save()
+		testcheck.NoError(t, run([]string{"-research", path}, &published))
+		args := []string{"-research", path, "-invoke", "search", "-arguments", `{"query":"review"}`}
+		invoked.Reset()
+		testcheck.NoError(t, run(args, &invoked))
+		if !strings.Contains(invoked.String(), "local://"+report.Sources["report"][0].Revision.DigestHex()) {
+			t.Fatal(invoked.String())
+		}
+		p.View = true
+		save()
+		if err := run(args, &invoked); err == nil {
+			t.Fatal("changed permissions reused a published grant")
+		}
+	})
 }
 
 func TestAgentToolCompilesOpenAPICandidatesWithoutRepository(t *testing.T) {

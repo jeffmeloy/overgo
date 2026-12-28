@@ -297,28 +297,31 @@ func TestTurnUsesOnlyBoundManuals(t *testing.T) {
 		}
 	}
 	s := &Session{ID: "reader:mixed"}
-	if _, err := c.Turn(ctx, s, "reader", history, fixed("probe.read", "probe.write")); err == nil || s.Steps != 0 {
+	if _, err := c.Turn(ctx, s, "reader", history, false, fixed("probe.read")); err == nil || s.Steps != 0 {
+		t.Fatalf("plain chat admitted an unoffered inspection: %v", err)
+	}
+	if _, err := c.Turn(ctx, s, "reader", history, true, fixed("probe.read", "probe.write")); err == nil || s.Steps != 0 {
 		t.Fatalf("forged batch admitted: %v", err)
 	}
-	if _, err := c.Turn(ctx, s, "plain", history, fixed("probe.read")); err == nil || s.Steps != 0 {
+	if _, err := c.Turn(ctx, s, "plain", history, true, fixed("probe.read")); err == nil || s.Steps != 0 {
 		t.Fatalf("unbound inspection admitted: %v", err)
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if _, err := c.Turn(cancelled, s, "reader", history, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+	if _, err := c.Turn(cancelled, s, "reader", history, true, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		cancel()
 		return calls("probe.read"), nil
 	}); !errors.Is(err, context.Canceled) || s.Steps != 0 {
 		t.Fatalf("cancelled turn executed: %v", err)
 	}
-	testcheck.Must(c.Turn(ctx, nil, "reader", history, func(_ context.Context, _ []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+	testcheck.Must(c.Turn(ctx, nil, "reader", history, true, func(_ context.Context, _ []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		if len(tools) != 0 {
 			t.Fatalf("sessionless turn received tools: %v", tools)
 		}
 		return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "plain"}, nil
 	}))(t)
 	round := 0
-	answer := testcheck.Must(c.Turn(ctx, s, "reader", history, func(_ context.Context, messages []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+	answer := testcheck.Must(c.Turn(ctx, s, "reader", history, true, func(_ context.Context, messages []modelapi.ChatMessage, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		round++
 		if len(tools) != 1 || tools[0].Function.Name != "probe.read" || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != string(prompt) {
 			t.Fatalf("wrong generator input: %v %v", messages, tools)
@@ -339,21 +342,27 @@ func TestTurnUsesOnlyBoundManuals(t *testing.T) {
 	if err != nil || !ok || stimulus.Manual != read.ID || stimulus.Ceiling != ceiling {
 		t.Fatalf("wrong tool authority: %+v %v", stimulus, err)
 	}
-	if _, err := c.Turn(ctx, s, "reader", history, fixed("probe.read")); err == nil || !strings.Contains(err.Error(), "step bound") {
+	if _, err := c.Turn(ctx, s, "reader", history, true, fixed("probe.read")); err == nil || !strings.Contains(err.Error(), "step bound") {
 		t.Fatalf("step bound: %v", err)
 	}
-	if _, err := c.Turn(ctx, &Session{ID: "writer:spent", Steps: c.maxSteps}, "writer", history, fixed("probe.write")); err == nil || !strings.Contains(err.Error(), "step bound") {
+	if _, err := c.Turn(ctx, &Session{ID: "writer:spent", Steps: c.maxSteps}, "writer", history, true, fixed("probe.write")); err == nil || !strings.Contains(err.Error(), "step bound") {
 		t.Fatalf("offered a write after the step bound: %v", err)
 	}
 	w := &Session{ID: "writer:pending"}
-	pending := testcheck.Must(c.Turn(ctx, w, "writer", history, fixed("probe.read", "probe.write")))(t)
+	pending := testcheck.Must(c.Turn(ctx, w, "writer", history, true, fixed("probe.read", "probe.write")))(t)
 	if len(pending.ToolCalls) != 1 || pending.ToolCalls[0].Function.Name != "probe.write" || w.Steps != 1 {
 		t.Fatalf("undecided mutation: %v, %d steps", pending, w.Steps)
 	}
-	if _, err := c.Turn(ctx, w, "writer", history, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
+	if _, err := c.Turn(ctx, w, "writer", history, true, func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		testcheck.Must(authority.Pause(ctx, "pause/writer", "writer", decision("pause")))(t)
 		return calls("probe.read"), nil
 	}); err == nil || w.Steps != 1 {
 		t.Fatalf("paused agent executed: %v", err)
+	}
+	read.Description = "Revised inspection"
+	read = testcheck.Must(agenttool.NewManual(read))(t)
+	testcheck.Must(agenttool.PublishManualCatalog(ctx, store, []agenttool.Manual{read}))(t)
+	if _, err := c.Turn(ctx, s, "reader", history, false, fixed()); err == nil || !strings.Contains(err.Error(), "stale manual") {
+		t.Fatalf("plain chat with a replaced manual: %v", err)
 	}
 }

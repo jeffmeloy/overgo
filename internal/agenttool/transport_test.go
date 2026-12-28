@@ -36,11 +36,9 @@ func TestTransportBuiltinRoundTripAndRefusals(t *testing.T) {
 	ctx := t.Context()
 	executor := NewExecutor()
 	manual := inspectionManual(t, "echo.args", Transport{Kind: TransportBuiltin})
-	if err := executor.registerBuiltin("echo.args", func(_ context.Context, arguments json.RawMessage) (json.RawMessage, error) {
+	testcheck.NoError(t, executor.registerBuiltin("echo.args", func(_ context.Context, arguments json.RawMessage) (json.RawMessage, error) {
 		return arguments, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if err := executor.registerBuiltin("echo.args", nil); err == nil {
 		t.Fatal("nil duplicate registration accepted")
 	}
@@ -58,16 +56,15 @@ func TestTransportArgumentValidation(t *testing.T) {
 	ctx := t.Context()
 	executor := NewExecutor()
 	manual := inspectionManual(t, "echo.args", Transport{Kind: TransportBuiltin})
-	if err := executor.registerBuiltin("echo.args", func(_ context.Context, arguments json.RawMessage) (json.RawMessage, error) {
+	testcheck.NoError(t, executor.registerBuiltin("echo.args", func(_ context.Context, arguments json.RawMessage) (json.RawMessage, error) {
 		return arguments, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	refusals := map[string]string{
 		"missing required":   `{"limit":1}`,
 		"undeclared key":     `{"pattern":"x","depth":2}`,
 		"wrong string kind":  `{"pattern":7}`,
 		"wrong integer kind": `{"pattern":"x","limit":1.5}`,
+		"null integer":       `{"pattern":"x","limit":null}`,
 		"wrong boolean kind": `{"pattern":"x","exact":"yes"}`,
 		"wrong object kind":  `{"pattern":"x","scope":[1]}`,
 		"non-object payload": `["pattern"]`,

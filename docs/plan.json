@@ -12,19 +12,6 @@
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
         {
-          "id": "tools",
-          "title": "Add search, webterminal, view and listen as a builtin tool set.",
-          "verify": "go test -count=1 ./internal/agenttool -run '^TestResearchToolsReturnBoundedResults$'",
-          "card_work": true,
-          "files": [
-            "internal/agenttool",
-            "internal/speechrecognition",
-            "internal/evaluation",
-            "internal/agentloop"
-          ],
-          "rationale": "Add a builtin tool set beside internal/agenttool/repair.go: search and webterminal, DR-Tulu2's trained tools, offline, plus view and listen on saved media. View samples frames at Qwen3.5's recommended rate. Listen returns timed words, speakers anonymous per recording, at most the transcription policy's window. Bytes per answer derive from the served context less prompt and answer; the protocol sets the call count. Measure listen's word-time and speaker error on AMI's manual words before a rubric uses them."
-        },
-        {
           "id": "ami",
           "title": "Build meeting research tasks whose answers need the recording.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
@@ -33,10 +20,7 @@
             "internal/dataset",
             "internal/audioparity"
           ],
-          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions.",
-          "depends_on": [
-            "research-agent/tools"
-          ]
+          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions."
         },
         {
           "id": "weights",
@@ -651,10 +635,7 @@
             "internal/media",
             "internal/mediacapability"
           ],
-          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export.",
-          "depends_on": [
-            "research-agent/tools"
-          ]
+          "rationale": "One Media Studio action uses the same timed words as listen. Review speaker ranges, captions and pasted text alignment, correct and undo, retain original audio, export timed cues and reopen. Exercise saved results, permission limits and missing timestamps in the browser. Verify cue boundaries after trim and export."
         }
       ]
     },

@@ -110,7 +110,8 @@ func searchVersion(ctx context.Context, store artifact.Reader, id artifact.ID) (
 	return corpus, nil
 }
 
-func (a Asset) readSearch(ctx context.Context, store artifact.Reader) (SearchDocument, error) {
+// ReadSearch loads the exact document revision of a verified corpus member.
+func (a Asset) ReadSearch(ctx context.Context, store artifact.Reader) (SearchDocument, error) {
 	d, err := artifact.RequireCanonicalJSON[SearchDocument](ctx, store, searchDocument, a.Artifact)
 	if err != nil {
 		return SearchDocument{}, err
@@ -134,7 +135,7 @@ func ResolvePassage(ctx context.Context, store artifact.Reader, corpusID artifac
 		return Passage{}, errors.New("dataset: passage revision is not in this corpus")
 	}
 	asset := corpus.Assets[i]
-	d, err := asset.readSearch(ctx, store)
+	d, err := asset.ReadSearch(ctx, store)
 	if err != nil {
 		return Passage{}, err
 	}
@@ -155,7 +156,7 @@ func ReadSearchCorpus(ctx context.Context, store artifact.Reader, id artifact.ID
 		return err
 	}
 	for _, asset := range corpus.Assets {
-		d, err := asset.readSearch(ctx, store)
+		d, err := asset.ReadSearch(ctx, store)
 		if err != nil {
 			return err
 		}

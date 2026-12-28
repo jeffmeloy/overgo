@@ -18,6 +18,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
+	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
@@ -36,17 +37,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer store.Close()
 	publication := audioPublication{store: store}
-	base, _ := publication.publishTranscriptionBase(t, fixture)
-	profile, err := speechrecognition.NewAlignmentProfile(speechrecognition.AlignmentProfile{
-		FrameMapping: "pooled-hop-cells", WordMapping: "whitespace-token-spans", BlankBoundary: "excluded", Confidence: "geometric-mean-target-probability"})
-	testcheck.NoError(t, err)
-	batch, err := profile.Batch("alignment/profile")
-	publication.commit(t, batch, err)
-	definition, err := modelrecipe.AlignmentDefinition(base, profile.ID)
-	testcheck.NoError(t, err)
-	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "alignment/recipe", definition); err != nil {
-		t.Fatal(err)
-	}
+	definition, base, profile := publication.publishAlignment(t, fixture)
 	transform, err := trainingdata.NewTextTransform(true)
 	testcheck.NoError(t, err)
 	content, err := transform.Content()
@@ -57,7 +48,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	}}, nil)
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
 	testcheck.NoError(t, err)
-	batch, err = environment.Batch("alignment/environment")
+	batch, err := environment.Batch("alignment/environment")
 	publication.commit(t, batch, err)
 	policyData, err := os.ReadFile("../dataset/testdata/audio_inspection_policy.json")
 	testcheck.NoError(t, err)
@@ -263,4 +254,20 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 	}
 	t.Log("native evaluator refusal: 1 failed and 1 scored input retained; nonzero exit, no partial pass")
 	t.Log(fmt.Sprintf("CPU word alignment: %d/%d real clips, %d words, %d boundaries; separate pinned CTC recurrence oracle; no GPU, human-ground-truth, diarization or production promotion claim", completed, len(source.Cases), words, boundaries))
+}
+
+func (publication *audioPublication) publishAlignment(t *testing.T, fixture ctcTrainingFixture) (recipe.Definition, recipe.Definition, speechrecognition.AlignmentProfile) {
+	t.Helper()
+	base, _ := publication.publishTranscriptionBase(t, fixture)
+	profile, err := speechrecognition.NewAlignmentProfile(speechrecognition.AlignmentProfile{
+		FrameMapping: "pooled-hop-cells", WordMapping: "whitespace-token-spans", BlankBoundary: "excluded", Confidence: "geometric-mean-target-probability"})
+	testcheck.NoError(t, err)
+	batch, err := profile.Batch("alignment/profile")
+	publication.commit(t, batch, err)
+	definition, err := modelrecipe.AlignmentDefinition(base, profile.ID)
+	testcheck.NoError(t, err)
+	if _, _, err := modelrecipe.PublishCandidate(t.Context(), publication.store, "alignment/recipe", definition); err != nil {
+		t.Fatal(err)
+	}
+	return definition, base, profile
 }

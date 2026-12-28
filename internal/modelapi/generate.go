@@ -137,6 +137,7 @@ type ModelProperties struct {
 	ParameterCount    uint64
 	ModelSize         uint64
 	ChatTemplate      string
+	ChatTools         bool // The selected tool-use template declares a supported call syntax.
 	BOSToken          string
 	EOSToken          string
 }

@@ -9,14 +9,7 @@ import (
 	"overgo/internal/recipecontract"
 )
 
-// AttributedWord preserves the exact aligned text, span and confidence. Speakers
-// contains every local label with positive sample overlap, sorted and unique.
-// An empty list means no attributed speaker; multiple labels remain ambiguous.
-// Alignment confidence is not speaker confidence.
-type AttributedWord struct {
-	Word     recipecontract.AlignedText `json:"word"`
-	Speakers []string                   `json:"speakers"`
-}
+type AttributedWord = recipecontract.AttributedWord
 
 // AttributeWords composes existing source-bound analysis outputs without
 // changing words or selecting an unscored winning speaker. Optional activity

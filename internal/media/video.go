@@ -11,10 +11,12 @@ import (
 	"image/color"
 	"image/draw"
 	"image/gif"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -111,6 +113,10 @@ func DecodeGIF(reader io.Reader, maximum int) ([]image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	return composeGIF(decoded, maximum, -1)
+}
+
+func composeGIF(decoded *gif.GIF, maximum, selected int) ([]image.Image, error) {
 	if len(decoded.Image) == tensor.FirstOffset || !checked.PositiveInts(decoded.Config.Width, decoded.Config.Height) {
 		return nil, errors.New("media: GIF has no frames")
 	}
@@ -126,12 +132,20 @@ func DecodeGIF(reader io.Reader, maximum int) ([]image.Image, error) {
 		if frame == nil || !frame.Bounds().In(bounds) {
 			return nil, errors.New("media: GIF frame geometry is invalid")
 		}
-		before := CloneRGBA(canvas)
-		draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
-		frames = append(frames, CloneRGBA(canvas))
 		disposal := byte(gif.DisposalNone)
 		if index < len(decoded.Disposal) {
 			disposal = decoded.Disposal[index]
+		}
+		var before *image.RGBA
+		if disposal == gif.DisposalPrevious {
+			before = CloneRGBA(canvas)
+		}
+		draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Over)
+		if index == selected {
+			return []image.Image{canvas}, nil
+		}
+		if selected < 0 {
+			frames = append(frames, CloneRGBA(canvas))
 		}
 		switch disposal {
 		case gif.DisposalBackground:
@@ -141,6 +155,66 @@ func DecodeGIF(reader io.Reader, maximum int) ([]image.Image, error) {
 		}
 	}
 	return sampleFrames(frames, maximum), nil
+}
+
+// DecodeSampledFrame reads one display instant on a zero-based fps grid.
+// Use the actual GIF delays, including variable frame durations. Only a
+// checked MP4 enters the video decoder, forced to its local demuxer.
+func DecodeSampledFrame(ctx context.Context, data []byte, kind string, fps, index int) (image.Image, error) {
+	invalid := errors.New("media: missing or invalid sampled frame")
+	if fps <= 0 || index < 0 {
+		return nil, invalid
+	}
+	// Bound a decoded RGBA canvas by the inline media limit.
+	fits := func(w, h int) bool { return w > 0 && h > 0 && w <= artifact.MaxContentBytes/4/h }
+	switch kind {
+	case PNGMediaType, "image/jpeg", GIFMediaType:
+		config, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || "image/"+format != kind || !fits(config.Width, config.Height) {
+			return nil, errors.Join(invalid, err)
+		}
+		if kind != GIFMediaType {
+			if index != 0 {
+				return nil, invalid
+			}
+			if kind == PNGMediaType {
+				return png.Decode(bytes.NewReader(data))
+			}
+			return jpeg.Decode(bytes.NewReader(data))
+		}
+		decoded, err := gif.DecodeAll(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		var end int
+		for i, delay := range decoded.Delay {
+			end += delay
+			if index == 0 || float64(index)/float64(fps) < float64(end)/centisecondsPerSecond {
+				frames, err := composeGIF(decoded, 1, i)
+				if err != nil {
+					return nil, err
+				}
+				return frames[0], nil
+			}
+		}
+	case MP4MediaType:
+		shape, err := DecodeMP4Shape(data)
+		if err != nil || !OpensAsMP4(data) || !fits(shape.Width, shape.Height) {
+			return nil, errors.Join(invalid, err)
+		}
+		ffmpeg, err := ResolveFFmpeg("")
+		if err != nil {
+			return nil, err
+		}
+		frames, err := decodeEncodedFile(data, func(path string) ([]image.Image, error) {
+			return decodeFFmpegFrames(ctx, ffmpeg, path, float64(fps), 1, ":round=up,trim=start_frame="+strconv.Itoa(index), "-protocol_whitelist", "file", "-f", "mov")
+		})
+		if err != nil {
+			return nil, err
+		}
+		return frames[0], nil
+	}
+	return nil, invalid
 }
 
 func sampleFrames(frames []image.Image, maximum int) []image.Image {
@@ -287,19 +361,20 @@ func decodeVideoFileSized(ctx context.Context, path, configuredFFmpeg string, fp
 	return decodeFFmpegFrames(ctx, ffmpeg, absolutePath, fps, maximum, scale)
 }
 
-func decodeFFmpegFrames(ctx context.Context, ffmpeg, input string, fps float64, maximum int, scale string) ([]image.Image, error) {
+func decodeFFmpegFrames(ctx context.Context, ffmpeg, input string, fps float64, maximum int, scale string, inputOptions ...string) ([]image.Image, error) {
 	filter := "fps=" + strconv.FormatFloat(fps, 'g', -tensor.SingletonExtent, float64Bits) + scale
 	framePipe, frameSink := io.Pipe()
 	var stderr processcontrol.TailWriter
 	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
 		Path: ffmpeg,
-		Args: []string{
+		Args: slices.Concat([]string{
 			"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+		}, inputOptions, []string{
 			"-i", dataroot.ReadPath(input), "-vf", filter, "-frames:v", strconv.Itoa(maximum),
 			// Keep PNG's pixel formats and frame boundaries. The local reader
 			// consumes each frame immediately, so skip prediction and compression.
 			"-f", "image2pipe", "-vcodec", "png", "-pred", "none", "-compression_level", "0", "pipe:1",
-		},
+		}),
 		Stdout: frameSink,
 		Stderr: &stderr,
 	})

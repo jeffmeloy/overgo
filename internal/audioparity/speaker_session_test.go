@@ -17,6 +17,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
@@ -49,38 +50,10 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	testcheck.NoError(t, err)
 	defer store.Close()
 	publication := audioPublication{store: store}
-	modelRoot := stageDirInRoot(t, filepath.Join(roots.Models, "speaker"), liveModelRoot)
-	inventory, err := modelartifact.FromFiles(t.Context(), modelRoot, []modelartifact.FileSpec{
-		{Path: filepath.Join(modelRoot, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
-		{Path: filepath.Join(modelRoot, "config.json"), Name: "config.json", Role: artifact.ComponentConfig},
-	}, nil)
-	testcheck.NoError(t, err)
-	batch, err := inventory.Batch("speaker/model")
-	publication.commit(t, batch, err)
-	licenseData, err := os.ReadFile(filepath.Join(modelRoot, "README.md"))
-	testcheck.NoError(t, err)
-	licenseID, err := artifact.IdentifyBytes(artifact.KindFile, licenseData)
-	testcheck.NoError(t, err)
-	publication.commit(t, artifact.Batch{Key: "speaker/license", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: licenseID, Size: uint64(len(licenseData)), MediaType: "text/markdown"}, Data: licenseData}}}, nil)
-	var declaration struct {
-		Encoder  speechrecognition.Declaration
-		Activity speechrecognition.ActivityBinding
-	}
-	readAudioFixtureJSON(t, "testdata/speaker_activity_declaration.json", &declaration)
-	profile := speechrecognition.SpeakerProfile{Model: inventory.Manifest.ID, Inventory: inventory.TensorInventory.ID, License: licenseID, MaximumOffset: 1e-3, Encoder: declaration.Encoder, Activity: declaration.Activity,
-		Boundary: speechrecognition.SpeakerBoundary{Threshold: .5, FrameSamples: 1280, TickSamples: 160, FinalBoundary: "last-tick-clipped-to-source"}}
-	readAudioFixtureJSON(t, "testdata/speaker_frontend.json", &profile.Frontend)
-	profile = testcheck.Must(speechrecognition.NewSpeakerProfile(profile))(t)
-	batch, err = profile.Batch("speaker/profile")
-	publication.commit(t, batch, err)
-	definition, err := modelrecipe.DiarizationDefinition(profile.Model, profile.ID, profile.Inventory)
-	testcheck.NoError(t, err)
-	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "speaker/recipe", definition); err != nil {
-		t.Fatal(err)
-	}
+	definition, profile := publishSpeaker(t, &publication, liveModelRoot)
 	environment, err := runrecord.CurrentEnvironment("cpu", "go-host")
 	testcheck.NoError(t, err)
-	batch, err = environment.Batch("speaker/environment")
+	batch, err := environment.Batch("speaker/environment")
 	publication.commit(t, batch, err)
 	session, err := speechrecognition.LoadSession(t.Context(), store, definition.ID, adapterAcceptanceMemory)
 	testcheck.NoError(t, err)
@@ -129,10 +102,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			if oracle[i].File != name || !reflect.DeepEqual(predicted.Turns, oracle[i].Turns) {
 				t.Fatalf("reference turns differ: got %+v want %+v", predicted.Turns, oracle[i].Turns)
 			}
-			reference := recipecontract.SpeechTurns{Source: predicted.Source}
-			for _, s := range clip.Segments {
-				reference.Turns = append(reference.Turns, recipecontract.SpeechTurn{Speaker: s.Speaker, Span: recipecontract.SampleSpan{Start: s.Start, End: s.End}})
-			}
+			reference := clip.manualTurns(predicted.Source)
 			score, err := evaluation.ScoreSpeechTurns(t.Context(), reference, predicted, recipecontract.SampleSpan{End: clip.End - clip.Start}, adapterAcceptanceMemory)
 			testcheck.NoError(t, err)
 			referenceContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, "overgo/speech-turns/v1"), reference)
@@ -176,4 +146,46 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 	testcheck.NoError(t, store.Close())
 	verifySpeakerCommand(t, sourceDirectory, commit, storePath, definition.ID, profile, policy, commandInputs, expectedScores, expectedWords)
 	fmt.Printf("HONESTY speaker stored CPU sessions=%d/%d; fresh native command parity; annotation-conditioned word preservation; AMI training overlap; no held-out generalization or GPU credit\n", completed, corpus.Selected)
+}
+
+func publishSpeaker(t *testing.T, publication *audioPublication, liveModelRoot string) (recipe.Definition, speechrecognition.SpeakerProfile) {
+	t.Helper()
+	modelRoot := stageDirInRoot(t, filepath.Join(publication.store.DataRoots().Models, "speaker"), liveModelRoot)
+	inventory, err := modelartifact.FromFiles(t.Context(), modelRoot, []modelartifact.FileSpec{
+		{Path: filepath.Join(modelRoot, "model.safetensors"), Name: "weights", Role: artifact.ComponentWeights},
+		{Path: filepath.Join(modelRoot, "config.json"), Name: "config.json", Role: artifact.ComponentConfig},
+	}, nil)
+	testcheck.NoError(t, err)
+	batch, err := inventory.Batch("speaker/model")
+	publication.commit(t, batch, err)
+	licenseData, err := os.ReadFile(filepath.Join(modelRoot, "README.md"))
+	testcheck.NoError(t, err)
+	licenseID, err := artifact.IdentifyBytes(artifact.KindFile, licenseData)
+	testcheck.NoError(t, err)
+	publication.commit(t, artifact.Batch{Key: "speaker/license", Contents: []artifact.Content{{Descriptor: artifact.Descriptor{ID: licenseID, Size: uint64(len(licenseData)), MediaType: "text/markdown"}, Data: licenseData}}}, nil)
+	var declaration struct {
+		Encoder  speechrecognition.Declaration
+		Activity speechrecognition.ActivityBinding
+	}
+	readAudioFixtureJSON(t, "testdata/speaker_activity_declaration.json", &declaration)
+	profile := speechrecognition.SpeakerProfile{Model: inventory.Manifest.ID, Inventory: inventory.TensorInventory.ID, License: licenseID, MaximumOffset: 1e-3, Encoder: declaration.Encoder, Activity: declaration.Activity,
+		Boundary: speechrecognition.SpeakerBoundary{Threshold: .5, FrameSamples: 1280, TickSamples: 160, FinalBoundary: "last-tick-clipped-to-source"}}
+	readAudioFixtureJSON(t, "testdata/speaker_frontend.json", &profile.Frontend)
+	profile = testcheck.Must(speechrecognition.NewSpeakerProfile(profile))(t)
+	batch, err = profile.Batch("speaker/profile")
+	publication.commit(t, batch, err)
+	definition, err := modelrecipe.DiarizationDefinition(profile.Model, profile.ID, profile.Inventory)
+	testcheck.NoError(t, err)
+	if _, _, err := modelrecipe.PublishCandidate(t.Context(), publication.store, "speaker/recipe", definition); err != nil {
+		t.Fatal(err)
+	}
+	return definition, profile
+}
+
+func (clip speakerClip) manualTurns(source recipecontract.AudioReference) recipecontract.SpeechTurns {
+	reference := recipecontract.SpeechTurns{Source: source}
+	for _, s := range clip.Segments {
+		reference.Turns = append(reference.Turns, recipecontract.SpeechTurn{Speaker: s.Speaker, Span: recipecontract.SampleSpan{Start: s.Start, End: s.End}})
+	}
+	return reference
 }

@@ -56,21 +56,25 @@ func ChatSchemaGrammar(output ChatOutputStream, source string) (string, string, 
 	return source, root, true
 }
 
+// SupportsChatTools reports whether the template declares a call syntax the grammar can constrain.
+func SupportsChatTools(template string) bool {
+	return strings.Contains(template, toolCallOpen) || declaresHermes(template)
+}
+
 // ChatToolGrammar is the lazy GBNF grammar of tools under the chat template: it activates when the model begins the
 // tool-call delimiter the template advertises.
 func ChatToolGrammar(template string, tools []ChatTool, required, enableThinking, parallelToolCalls bool) (source, root string, triggerPatterns []string, err error) {
 	if len(tools) == 0 {
 		return "", "", nil, errors.New("inference: tool list is empty")
 	}
+	if !SupportsChatTools(template) {
+		return "", "", nil, errors.New("inference: GGUF chat template has no supported tool-call syntax")
+	}
 	hermes := declaresHermes(template)
 	if hermes {
 		source, err = hermesToolGrammar(tools, parallelToolCalls)
-	} else if strings.Contains(template, toolCallOpen) {
-		source, err = jsonToolGrammar(tools, parallelToolCalls)
 	} else {
-		err = errors.New(
-			"inference: GGUF chat template has no supported tool-call syntax",
-		)
+		source, err = jsonToolGrammar(tools, parallelToolCalls)
 	}
 	if err != nil {
 		return "", "", nil, err
@@ -225,7 +229,8 @@ func validateGrammarTool(tool ChatTool) error {
 	if err := ValidateChatTool(tool); err != nil {
 		return err
 	}
-	if !textcheck.Only(tool.Function.Name, chatToolNameCharacters) {
+	// Dotted manual names such as store.head are literal text in both call syntaxes.
+	if !textcheck.Only(tool.Function.Name, chatToolNameCharacters+".") {
 		return fmt.Errorf(
 			"function name %q is not tag-safe",
 			tool.Function.Name,

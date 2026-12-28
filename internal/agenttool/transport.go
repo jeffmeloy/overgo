@@ -46,6 +46,7 @@ type httpJSONStreamAdapter struct{ client *http.Client }
 // honors the invocation deadline -- a wedged first call cannot make a
 // second call wait past its own bound.
 type Executor struct {
+	allowed  map[string]artifact.ID
 	entries  [sha256.Size]chan struct{}
 	adapters map[TransportKind]transportAdapter
 }
@@ -115,6 +116,9 @@ func (e *Executor) Invoke(ctx context.Context, manual Manual, arguments json.Raw
 
 // InvokeWithEffect returns the executed result and the exact canonical effect.
 func (e *Executor) InvokeWithEffect(ctx context.Context, manual Manual, arguments json.RawMessage) (json.RawMessage, InvocationEffect, error) {
+	if e.allowed != nil && (manual.Transport.Kind != TransportBuiltin || e.allowed[manual.Name] != manual.ID) {
+		return nil, InvocationEffect{}, errors.New("agent tool: manual outside this session")
+	}
 	if ctx == nil {
 		return nil, InvocationEffect{}, errors.New("agent tool: nil invoke context")
 	}
@@ -505,8 +509,8 @@ func validateArguments(manual Manual, arguments json.RawMessage) error {
 
 func checkFieldKind(field Field, value json.RawMessage) error {
 	trimmed := bytes.TrimSpace(value)
-	if len(trimmed) == 0 {
-		return errors.New("empty value")
+	if !strictjson.HasValue(trimmed) {
+		return errors.New("empty or null value")
 	}
 	switch field.Kind {
 	case FieldString:

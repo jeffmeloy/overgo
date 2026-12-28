@@ -15,10 +15,11 @@ import (
 // GenerateTurn returns the parsed assistant message for one model invocation.
 type GenerateTurn func(context.Context, []modelapi.ChatMessage, []modelapi.ChatTool) (modelapi.ChatMessage, error)
 
-// Turn gives the generator only the active definition's exact manuals.
+// Turn checks the active definition's exact manuals even for a plain chat
+// model. Only tools offered to the generator can be called.
 // A sessionless chat has no tool history or mutation gate and gets no tools.
 // An undecided write returns to the operator without running or granting it.
-func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, history []modelapi.ChatMessage, generate GenerateTurn) (modelapi.ChatMessage, error) {
+func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, history []modelapi.ChatMessage, supportsTools bool, generate GenerateTurn) (modelapi.ChatMessage, error) {
 	var none modelapi.ChatMessage
 	if ctx == nil || generate == nil || len(history) == 0 || history[len(history)-1].Role != modelapi.ChatRoleUser {
 		return none, errors.New("agent loop: missing user turn or generator")
@@ -57,6 +58,9 @@ func (c *Coordinator) Turn(ctx context.Context, session *Session, agent string, 
 			registered, err := agenttool.ResolveRegisteredManual(ctx, c.store, manual.Name)
 			if err != nil || registered.ID != id {
 				return none, errors.Join(fmt.Errorf("agent loop: stale manual %q", manual.Name), err)
+			}
+			if !supportsTools {
+				continue
 			}
 			tool, err := manualTool(manual)
 			if err != nil {

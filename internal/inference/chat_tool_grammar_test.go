@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/gguf"
 	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -144,6 +145,25 @@ func TestHermesToolGrammarUsesFunctionAndParameterTags(t *testing.T) {
 }
 
 func TestToolGrammarRejectsUnsupportedTemplatesAndUnsafeNames(t *testing.T) {
+	for _, tc := range []struct {
+		plain, named string
+		want         bool
+	}{
+		{"", "", false},
+		{"plain", "", false},
+		{"<tool_call>", "", true},
+		{"<tool_call>", "plain", false},
+		{"", "<function=example_function_name>", true},
+	} {
+		r := jinjaChatTestRunner(t, tc.plain)
+		r.file.Metadata = append(r.file.Metadata, gguf.StringMetadata("tokenizer.chat_template.tool_use", tc.named))
+		tool := toolWeatherDefinition()
+		tool.Function.Name = "weather.now"
+		_, _, _, err := r.ChatToolGrammar([]modelapi.ChatTool{tool}, false, true, true)
+		if got := r.ModelProperties().ChatTools; got != tc.want || got != (err == nil) {
+			t.Errorf("templates %+v: chat tools = %t, grammar error = %v", tc, got, err)
+		}
+	}
 	runner := jinjaChatTestRunner(t, `plain`)
 	if _, _, _, err := runner.ChatToolGrammar(
 		[]modelapi.ChatTool{toolWeatherDefinition()},

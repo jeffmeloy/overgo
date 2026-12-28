@@ -170,7 +170,7 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 		usage.PromptTokenDetails.CachedTokens += answered.Usage.PromptTokenDetails.CachedTokens
 		return answered.Choices[0].Message, nil
 	}
-	answer, err := h.agentCoordinator.Turn(ctx, session, body.Agent, body.Messages, generate)
+	answer, err := h.agentCoordinator.Turn(ctx, session, body.Agent, body.Messages, h.host.properties().ChatTools, generate)
 	if failed != nil {
 		failed.relay(response)
 		return

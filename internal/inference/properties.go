@@ -34,6 +34,7 @@ func (r *Runner) readProperties() modelapi.ModelProperties {
 		VocabularySize:    r.spec.VocabularySize,
 		ChatTemplate:      r.chatTemplateSource(nil),
 	}
+	properties.ChatTools = modelapi.SupportsChatTools(r.toolTemplate(properties.ChatTemplate))
 	if r.file != nil {
 		parametersOK, bytesOK := true, true
 		for _, tensor := range r.file.Tensors {

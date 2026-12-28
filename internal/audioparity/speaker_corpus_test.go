@@ -125,7 +125,18 @@ func speakerConditioningWords(t *testing.T, annotations alignmentFixture, clip s
 	for _, segment := range clip.Segments {
 		speaker = min(speaker, segment.Speaker)
 	}
-	hashes := map[string]string{"A": "9690a5ad6eefeee14c5be6f9d019a1daa9fbba24467a03faf4d960c7abd16984", "B": "b9265cb5ac3391b6aefefc4d19f12a9b525650cbdda951f5252cd2725a0ca819"}
+	words := manualSpeakerWords(t, annotations, clip, speaker)
+	if len(words) == 0 {
+		t.Fatal("conditioning word denominator absent")
+	}
+	return words
+}
+
+func manualSpeakerWords(t *testing.T, annotations alignmentFixture, clip speakerClip, speaker string) []recipecontract.AlignedText {
+	t.Helper()
+	hashes := map[string]string{"A": "9690a5ad6eefeee14c5be6f9d019a1daa9fbba24467a03faf4d960c7abd16984", "B": "b9265cb5ac3391b6aefefc4d19f12a9b525650cbdda951f5252cd2725a0ca819",
+		"C": "efe80687926259f6f0318d4e08f885f54a502b275ce51e0dab1777e084a09bbc",
+		"D": "19a9d749879609f5f019446eede56a66c28ff993944edb891e0712edaa447622"}
 	var document struct {
 		Words []struct {
 			Text        string `xml:",chardata"`
@@ -145,9 +156,6 @@ func speakerConditioningWords(t *testing.T, annotations alignmentFixture, clip s
 			continue
 		}
 		words = append(words, recipecontract.AlignedText{Span: recipecontract.SampleSpan{Start: start - clip.Start, End: end - clip.Start}, Text: strings.TrimSpace(word.Text)})
-	}
-	if len(words) == 0 {
-		t.Fatal("conditioning word denominator absent")
 	}
 	return words
 }

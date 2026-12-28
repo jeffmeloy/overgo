@@ -1,6 +1,7 @@
 package dataset
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -94,4 +95,10 @@ func canonicalizeAudioAdmissionDecision(document *AudioAdmissionDecisionDocument
 	slices.Sort(document.Decision.Violations)
 	document.Decision.Violations = slices.Compact(document.Decision.Violations)
 	return document.Decision.Validate()
+}
+
+// RequireAudioSignalProfile reads the measured sample clock of a saved recording.
+func RequireAudioSignalProfile(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.DecodedAudioSignalProfile, error) {
+	document, err := audioSignalProfileCodec().Require(ctx, reader, id)
+	return document.Profile, err
 }

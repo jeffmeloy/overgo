@@ -97,7 +97,6 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 		}
 	}
 	report := SearchReport{Corpus: request.Corpus, Index: request.Index}
-	index := NewLexicalIndex(proseTokens)
 	if len(request.Documents) != 0 {
 		if report.Corpus.Valid() || report.Index.Valid() {
 			return SearchReport{}, errors.New("curation: supply documents or a corpus and index pair")
@@ -107,20 +106,22 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 			return SearchReport{}, err
 		}
 		report.Corpus = id
-	} else {
-		if !report.Corpus.Valid() || !report.Index.Valid() {
-			return SearchReport{}, errors.New("curation: replay requires both corpus and index identities")
-		}
-		saved, err := artifact.RequireJSON[documentIndex](ctx, store, searchIndexContract, report.Index)
-		if err != nil {
-			return SearchReport{}, err
-		}
-		if saved.Corpus != report.Corpus || saved.Profile != documentProfile() {
-			return SearchReport{}, errors.New("curation: stale lexical index corpus or profile")
-		}
-		index.words.postings = saved.Postings
+	} else if !report.Corpus.Valid() || !report.Index.Valid() {
+		return SearchReport{}, errors.New("curation: replay requires both corpus and index identities")
 	}
-	if err := index.readDocuments(ctx, store, &report, wanted); err != nil {
+	index, err := openDocuments(ctx, store, report.Corpus, report.Index, func(asset dataset.Asset, doc dataset.SearchDocument, tokens []string) {
+		if slices.ContainsFunc(tokens, func(term string) bool { return wanted[term] }) {
+			if report.Sources == nil {
+				report.Sources = make(map[string][]dataset.PassageLocator)
+			}
+			locs := make([]dataset.PassageLocator, len(doc.Passages))
+			for i, p := range doc.Passages {
+				locs[i] = asset.Locate(i+1, p)
+			}
+			report.Sources[doc.Name] = locs
+		}
+	})
+	if err != nil {
 		return SearchReport{}, err
 	}
 	if !report.Index.Valid() {
@@ -145,36 +146,49 @@ func SearchDocuments(ctx context.Context, store artifact.Repository, request Sea
 	return report, nil
 }
 
+// OpenDocumentSearch verifies the saved postings once. A reader can retain
+// the corresponding revisions and rank further queries without writing receipts.
+func OpenDocumentSearch(ctx context.Context, store artifact.Reader, corpus, saved artifact.ID, visit func(dataset.Asset, dataset.SearchDocument)) (func(string) []LexicalHit, error) {
+	if !saved.Valid() || visit == nil {
+		return nil, errors.New("curation: missing saved index or document reader")
+	}
+	index, err := openDocuments(ctx, store, corpus, saved, func(a dataset.Asset, d dataset.SearchDocument, _ []string) { visit(a, d) })
+	if err != nil {
+		return nil, err
+	}
+	return func(query string) []LexicalHit { return index.Rank(proseTokens(query)) }, nil
+}
+
 // A replay checks every term count against its source and counts all rows
 // to reject extra postings too. Only one document's tokens are live at once.
 // Labels, locators and media never contribute words.
-func (index *LexicalIndex) readDocuments(ctx context.Context, store artifact.Reader, report *SearchReport, wanted map[string]bool) error {
-	replay := report.Index.Valid()
+func openDocuments(ctx context.Context, store artifact.Reader, corpus, id artifact.ID, visit func(dataset.Asset, dataset.SearchDocument, []string)) (*LexicalIndex, error) {
+	index := NewLexicalIndex(proseTokens)
+	replay := id.Valid()
 	words := index.words
 	var remaining int
 	if replay {
+		saved, err := artifact.RequireJSON[documentIndex](ctx, store, searchIndexContract, id)
+		if err != nil {
+			return nil, err
+		}
+		if saved.Corpus != corpus || saved.Profile != documentProfile() {
+			return nil, errors.New("curation: stale lexical index corpus or profile")
+		}
+		words.postings = saved.Postings
 		for _, holders := range words.postings {
 			if len(holders) == 0 {
-				return errors.New("curation: empty lexical posting")
+				return nil, errors.New("curation: empty lexical posting")
 			}
 			remaining += len(holders)
 		}
 	}
-	err := dataset.ReadSearchCorpus(ctx, store, report.Corpus, func(asset dataset.Asset, doc dataset.SearchDocument) error {
+	err := dataset.ReadSearchCorpus(ctx, store, corpus, func(asset dataset.Asset, doc dataset.SearchDocument) error {
 		tokens := words.analyze(doc.Title)
 		for _, passage := range doc.Passages {
 			tokens = append(tokens, words.analyze(passage.Text)...)
 		}
-		if slices.ContainsFunc(tokens, func(term string) bool { return wanted[term] }) {
-			if report.Sources == nil {
-				report.Sources = make(map[string][]dataset.PassageLocator)
-			}
-			locs := make([]dataset.PassageLocator, len(doc.Passages))
-			for i, p := range doc.Passages {
-				locs[i] = asset.Locate(i+1, p)
-			}
-			report.Sources[doc.Name] = locs
-		}
+		visit(asset, doc, tokens)
 		if !replay {
 			words.hold(doc.Name, "", tokens)
 			return nil
@@ -190,12 +204,12 @@ func (index *LexicalIndex) readDocuments(ctx context.Context, store artifact.Rea
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if remaining != 0 {
-		return errors.New("curation: extra lexical postings")
+		return nil, errors.New("curation: extra lexical postings")
 	}
-	return nil
+	return index, nil
 }
 
 func publishSearch(ctx context.Context, store artifact.Repository, contract artifact.DocumentContract, value any, parent artifact.ID) (artifact.ID, error) {

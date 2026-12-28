@@ -57,6 +57,41 @@ func TestAgentWorkspaceVertical(t *testing.T) {
 	if chat.Code != http.StatusOK || !strings.Contains(chat.Body.String(), `"choices"`) {
 		t.Fatalf("agent chat status=%d body=%s", chat.Code, chat.Body.String())
 	}
+
+	// A native chat formatter can answer in the same session as a manual
+	// inspection even when the model has no template for tool calls.
+	properties := fixture.generator.ModelProperties()
+	properties.ChatTemplate = ""
+	fixture.handler.host.modelProperties = func() modelapi.ModelProperties { return properties }
+	fixture.handler.host.formatChatWithOptions = func(messages []modelapi.ChatMessage, options modelapi.ChatFormatOptions) (string, error) {
+		if len(options.Tools) != 0 {
+			return "", errors.New("native chat cannot format tools")
+		}
+		return fixture.generator.FormatChat(messages)
+	}
+	reply := serveTestRequest(fixture.handler, http.MethodPost, "/agents/chat",
+		`{"agent":"research-agent","session":"vertical","messages":[{"role":"user","content":"Say hi in one word."}]}`)
+	requireStatus(t, reply, http.StatusOK)
+	var answered chatResponse
+	if err := json.Unmarshal(reply.Body.Bytes(), &answered); err != nil || len(answered.Choices) != 1 || strings.TrimSpace(answered.Choices[0].Message.Content) == "" {
+		t.Fatalf("agent reply = %s, %v", reply.Body.String(), err)
+	}
+	messages := fixture.generator.chatMessages
+	if len(messages) != 2 || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != "agent-workspace-prompt" || messages[1].Content != "Say hi in one word." {
+		t.Fatalf("agent prompt = %+v", messages)
+	}
+	read := serveTestRequest(fixture.handler, http.MethodGet, "/agents/thread?agent=research-agent&session=vertical", "")
+	var thread agentThreadResponse
+	if err := json.Unmarshal(read.Body.Bytes(), &thread); err != nil || thread.Steps != 1 || len(thread.Entries) != 2 ||
+		thread.Entries[0].Tool != "store.head" || thread.Entries[1].Assistant != answered.Choices[0].Message.Content {
+		t.Fatalf("agent thread = %+v, %v", thread, err)
+	}
+	explicit := serveTestRequest(fixture.handler, http.MethodPost, "/v1/chat/completions",
+		`{"messages":[{"role":"user","content":"inspect"}],"tools":[{"type":"function","function":{"name":"store.head","parameters":{"type":"object"}}}]}`)
+	requireStatus(t, explicit, http.StatusBadRequest)
+	if !strings.Contains(explicit.Body.String(), "native chat cannot format tools") {
+		t.Fatalf("explicit tools = %s", explicit.Body.String())
+	}
 }
 
 func TestAgentWorkspaceStepEvidence(t *testing.T) {
@@ -140,6 +175,13 @@ func TestAgentChatRunsAuthorizedTools(t *testing.T) {
 	def := publishAgentFromAPI(t, f)
 	activateAgentFromAPI(t, f.handler, def)
 	call := modelapi.ChatToolCall{ID: "agent-call", Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "store.head", Arguments: "{}"}}
+	properties := f.generator.ModelProperties()
+	properties.ChatTemplate = "<tool_call>{{ tools|tojson }}</tool_call>"
+	properties.ChatTools = modelapi.SupportsChatTools(properties.ChatTemplate)
+	f.handler.host.modelProperties = func() modelapi.ModelProperties { return properties }
+	f.handler.host.chatToolGrammar = func(tools []modelapi.ChatTool, required, thinking, parallel bool) (string, string, []string, error) {
+		return modelapi.ChatToolGrammar(properties.ChatTemplate, tools, required, thinking, parallel)
+	}
 	steps := 0
 	f.handler.host.parseChatOutput = func(_ string, tools []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 		steps++

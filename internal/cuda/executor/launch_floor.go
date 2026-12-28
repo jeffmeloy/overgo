@@ -66,7 +66,7 @@ func kernelWork(id kernelFunctionID, args []any) processmeasure.LaunchWork {
 		if columns == 0 {
 			return processmeasure.LaunchWork{}
 		}
-	case kernelMulMatQ80InputF32:
+	case kernelMulMatQ80InputF32, kernelMidQ8ProductF32:
 		w := productWork(word(4), word(5), word(3), word(4), dtype.Q8_0, dtype.F32)
 		w.RightDType = dtype.Q8_1.String()
 		return w

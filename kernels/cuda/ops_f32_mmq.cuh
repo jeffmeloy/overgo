@@ -171,3 +171,65 @@ extern "C" __global__ void mmq_rotary_f32(const float * input, const unsigned * 
     output[lo] = __fmaf_rn(a,c,-__fmul_rn(b,s));
     output[hi] = __fmaf_rn(b,c,__fmul_rn(a,s));
 }
+
+// Each block produces 16 rows by 16 columns from the ordinary Q8 input.
+// Keep the existing dp4a sums exactly. Warp w takes its lanes w+8*i,
+// folds offsets 16 and 8 in registers and leaves offsets 4,2,1 to a
+// single thread per output. The integer dot covers one scale block.
+extern "C" __global__ void mid_q8_product_f32(
+        const unsigned char * left, const unsigned char * right, float * output,
+        unsigned inner, unsigned m, unsigned n) {
+    __shared__ float partial[8][8][32];
+    const unsigned lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    const unsigned group = lane / 4, col = lane % 4;
+    const unsigned x = blockIdx.x * 16, y = blockIdx.y * 16, count = inner / 32;
+    float sum[4][8] = {};
+    for (unsigned base = warp; base < count; base += 32) {
+#pragma unroll
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned k = base + 8*i;
+            if (k >= count) continue;
+            unsigned a[4];
+            float da[2];
+#pragma unroll
+            for (unsigned r = 0; r < 2; ++r) {
+                unsigned row = min(x + group + 8*r, m - 1);
+                const unsigned char * p = left + ((size_t)row * count + k) * Q8_0_BLOCK_BYTES;
+                da[r] = __half2float(*reinterpret_cast<const __half *>(p));
+                a[r] = load_i32_unaligned(p + 2 + col*4);
+                a[r+2] = load_i32_unaligned(p + 18 + col*4);
+            }
+#pragma unroll
+            for (unsigned j = 0; j < 2; ++j) {
+                const unsigned char * p = right + ((size_t)min(y + 8*j + group, n-1) * count + k) * Q8_INPUT_BLOCK_BYTES;
+                unsigned b0 = *reinterpret_cast<const unsigned *>(p + 4 + 4*col);
+                unsigned b1 = *reinterpret_cast<const unsigned *>(p + 20 + 4*col);
+                float db[2];
+#pragma unroll
+                for (unsigned r = 0; r < 2; ++r) {
+                    unsigned index = min(y + 8*j + 2*col + r, n - 1);
+                    db[r] = *reinterpret_cast<const float *>(right + ((size_t)index * count + k) * Q8_INPUT_BLOCK_BYTES);
+                }
+                int d[4] = {};
+                asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                    : "+r"(d[0]), "+r"(d[1]), "+r"(d[2]), "+r"(d[3])
+                    : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+#pragma unroll
+                for (unsigned r = 0; r < 4; ++r)
+                    sum[i][4*j+r] += (da[r/2] * db[r%2]) * (float)d[r];
+            }
+        }
+    }
+#pragma unroll
+    for (unsigned r = 0; r < 8; ++r)
+        partial[warp][r][lane] = (sum[0][r]+sum[2][r]) + (sum[1][r]+sum[3][r]);
+    __syncthreads();
+    unsigned row = x + group + 8*((warp/2)%2), column = y + 8*(warp/4) + 2*col + warp%2;
+    if (row < m && column < n) {
+        float s[4];
+#pragma unroll
+        for (unsigned i = 0; i < 4; ++i)
+            s[i] = partial[i][warp][lane] + partial[i+4][warp][lane];
+        output[(size_t)column*m + row] = (s[0]+s[2]) + (s[1]+s[3]);
+    }
+}

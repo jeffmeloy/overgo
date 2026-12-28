@@ -162,3 +162,54 @@ func q8InputRoundTrip(input []float32) []float32 {
 	}
 	return output
 }
+
+// Use the existing span path as the reference, including activation
+// quantization and the order of the rounded additions. A close answer
+// can still change the next token, so compare every output bit.
+func TestExecutorQuantizedMidBatchProductMatchesReference(t *testing.T) {
+	// Serial. Use the most frequent width-twelve projection in the panel.
+	const inner, rows = 4096, 12288
+	worker := newFixtureWorker(t)
+	rng := rand.New(rand.NewPCG(inner, rows))
+	weights := make([]byte, inner*rows/32*34)
+	for i := range weights {
+		weights[i] = byte(rng.Uint32())
+	}
+	// Positive finite half scales of varying magnitude, with signed quants.
+	for i := 0; i < len(weights); i += 34 {
+		weights[i+1] = byte(0x14 + rng.IntN(12))
+	}
+	w := copyFixtureDeviceBytes(t, worker, weights)
+	e := newFixtureExecutorWithWorker(t, worker)
+	run := func(x []float32, mid bool) []float32 {
+		b := tensor.NewBuilder()
+		b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
+		left := b.Input("left", dtype.Q8_0, tensor.MustShape(inner, rows))
+		right := b.Input("right", dtype.F32, tensor.MustShape(inner, uint64(len(x)/inner)))
+		output := b.MulMat(left, right)
+		k, ok := q8InputKernel(output)
+		if !ok || (k == kernelMidQ8ProductF32) != mid {
+			t.Fatalf("columns=%d kernel=%d mid=%t", len(x)/inner, k, mid)
+		}
+		values := testcheck.Must(e.executeWithDeviceFeeds(t.Context(), []*tensor.Tensor{output},
+			map[*tensor.Tensor]reference.Value{right: {Shape: right.Shape, Data: x}},
+			map[*tensor.Tensor]driver.DevicePtr{left: w}))(t)
+		return values[output].Data
+	}
+	for _, columns := range []int{9, 11, 12, 16, 17, 31} {
+		x := make([]float32, inner*columns)
+		for i := range x[:len(x)-32] {
+			x[i] = 2*rng.Float32() - 1
+		}
+		got := run(x, true)
+		for first := 0; first < columns; first += q8InputSpanColumns {
+			last := min(columns, first+q8InputSpanColumns)
+			want := run(x[first*inner:last*inner], false)
+			for i, v := range want {
+				if math.Float32bits(v) != math.Float32bits(got[first*rows+i]) {
+					t.Fatalf("%d columns, row %d column %d: got %g want %g", columns, i%rows, first+i/rows, got[first*rows+i], v)
+				}
+			}
+		}
+	}
+}

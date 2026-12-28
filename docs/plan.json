@@ -12,19 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "midbatch-quant-product",
-          "title": "Add a mid-width quantized product only if the records show products at those widths.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestExecutorQuantizedMidBatchProductMatchesReference$'",
-          "requires_win": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json"
-          ],
-          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five."
-        },
-        {
           "id": "lookup-bursts",
           "title": "Offer longer lookup drafts where measured tokens per second rise.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",

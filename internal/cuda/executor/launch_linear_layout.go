@@ -346,6 +346,12 @@ func launchLinearLayout(
 					}
 					q8Input.stagedNode = rightNode
 				}
+				if inputKernel == kernelMidQ8ProductF32 {
+					const tile = 16 // one 16x16 result per block, two m16n8 MMA tiles
+					grid := driver.Dim3{X: (leftRows-1)/tile + 1, Y: (rightRows-1)/tile + 1, Z: 1}
+					return launchGridABI(state, functions[inputKernel], grid, kernel.DefaultBlock1D(),
+						&left, &q8Input.staging, &output, &inner, &leftRows, &rightRows)
+				}
 				return launchQ8InputSpans(
 					state, functions[inputKernel], leftNode.Type, left, q8Input.staging, output, inner, leftRows, rightRows,
 				)
@@ -1851,6 +1857,23 @@ func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
 	}
 	if !ok || attrs.StageQ8 || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
 		return 0, false
+	}
+	// Only shapes measured on the packed panel. All five pairs won
+	// throughout the span range (the vocabulary projection was measured
+	// only at 11 and 12). At 12 columns the 12288-row projection took
+	// 46.77 us against 82.11 on the 4090 D. Its first five-pair loss
+	// to staging was at 119, but staged F16 prompts already start at 32
+	// and must keep their precision. Long split-warp rows stay on dp4a.
+	if node.Inputs[0].Type == dtype.Q8_0 {
+		k, rows, columns := node.Inputs[0].Shape.Dims[0], node.Inputs[0].Shape.Dims[1], node.Inputs[1].Shape.Dims[1]
+		if columns > q8InputSpanColumns && columns < uint64(quantStagedColumnFloor) {
+			switch {
+			case k == 4096 && (rows == 1024 || rows == 4096 || rows == 8192 || rows == 12288),
+				k == 12288 && rows == 4096,
+				k == 4096 && rows == 248320 && (columns == 11 || columns == 12):
+				return kernelMidQ8ProductF32, true
+			}
+		}
 	}
 	kernel, ok := q8InputMulMatKernels[node.Inputs[0].Type]
 	return kernel, ok

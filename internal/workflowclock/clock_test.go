@@ -35,6 +35,10 @@ func TestWanClockRejectsAStaleService(t *testing.T) {
 	}
 }
 
+func recordLaunch(ctx context.Context, part string, attention *processmeasure.AttentionShape, phase, kernel string, ms float64) {
+	processmeasure.Recorder(ctx).Add(processmeasure.Launch{Part: part, Attention: attention, Phase: phase, Kernel: kernel, Launches: 1, Milliseconds: ms}, nil)
+}
+
 // TestTheWorkflowClockTimesAnyWorkflowsSections verifies that internal/workflowclock times a stand-in two-section
 // workflow across two passes, reads each section's ledger parts (wall, CPU, read bytes), the seed, preset and peak
 // device memory its section reads and the launches a profiled device timed while it ran, summed by kernel, phase and
@@ -49,18 +53,20 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 	samplePath := filepath.Join(root, "sample.bin")
 	attention := processmeasure.AttentionShape{QueryTokens: 64, KeyTokens: 64, QueryHeads: 2, KeyValueHeads: 2, Width: 8, Sequences: 1}
 	cross := processmeasure.AttentionShape{QueryTokens: 64, KeyTokens: 16, QueryHeads: 2, KeyValueHeads: 2, Width: 8, Sequences: 1}
+	add := processmeasure.Launch{Device: "gpu", Part: "add", Phase: processmeasure.LaunchPhaseKernel, Kernel: "add_kernel",
+		Work: processmeasure.LaunchWork{Rows: 32, Bytes: 384, DType: "f32", Output: "f32"}, Launches: 1, Milliseconds: 1}
 	// A launch timed before a section begins is none of its own.
-	processmeasure.Recorder(t.Context()).Add("before", nil, processmeasure.LaunchPhaseKernel, "earlier_kernel", 1)
+	recordLaunch(t.Context(), "before", nil, processmeasure.LaunchPhaseKernel, "earlier_kernel", 1)
 	var out bytes.Buffer
 	timing, _, err := MeasureAndAppend(t.Context(), root, record, testcheck.MachineName("workflowclock"), &out, nil, []string{"pass-1", "pass-2"}, func(recorded string) ([]SectionSpec, error) {
 		return []SectionSpec{
 			{
 				Name: "text-to-clip",
 				Run: func(ctx context.Context) (SectionResult, error) {
-					processmeasure.Recorder(ctx).Add("attention", &attention, processmeasure.LaunchPhaseKernel, "attention_kernel", 0.5)
-					processmeasure.Recorder(ctx).Add("attention", &attention, processmeasure.LaunchPhaseKernel, "attention_kernel", 1.5)
-					processmeasure.Recorder(ctx).Add("attention", &attention, processmeasure.LaunchPhasePreparation, "pack", 1)
-					processmeasure.Recorder(ctx).Add("attention", &cross, processmeasure.LaunchPhaseKernel, "attention_kernel", 1)
+					recordLaunch(ctx, "attention", &attention, processmeasure.LaunchPhaseKernel, "attention_kernel", 0.5)
+					recordLaunch(ctx, "attention", &attention, processmeasure.LaunchPhaseKernel, "attention_kernel", 1.5)
+					recordLaunch(ctx, "attention", &attention, processmeasure.LaunchPhasePreparation, "pack", 1)
+					recordLaunch(ctx, "attention", &cross, processmeasure.LaunchPhaseKernel, "attention_kernel", 1)
 					endLoad := processmeasure.Stage(ctx, "load")
 					_ = testcheck.Must(os.ReadFile(samplePath))(t)
 					endLoad()
@@ -73,7 +79,14 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 			{
 				Name: "picture-to-clip",
 				Run: func(ctx context.Context) (SectionResult, error) {
-					processmeasure.Recorder(ctx).Add("add", nil, processmeasure.LaunchPhaseKernel, "add_kernel", 1)
+					inner, ledger := processmeasure.WithStages(ctx)
+					ledger.Launches = processmeasure.Recorder(ctx)
+					processmeasure.Recorder(inner).Add(add, func(_ processmeasure.LaunchWork, ms []float64) error {
+						for i := range ms {
+							ms[i] = 0.25
+						}
+						return nil
+					})
 					endDecode := processmeasure.Stage(ctx, "decode")
 					_ = testcheck.Must(os.ReadFile(samplePath))(t)
 					endDecode()
@@ -95,13 +108,15 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 	if here := (Machine{Host: testcheck.Must(os.Hostname())(t), OS: runtime.GOOS, Arch: runtime.GOARCH}); decoded.Machine != here {
 		t.Errorf("appended record names the machine %s; want %s, where it ran", decoded.Machine, here)
 	}
+	add.Floor = &processmeasure.LaunchFloor{Kind: "copy", ReadsMS: [5]float64{0.25, 0.25, 0.25, 0.25, 0.25}, Milliseconds: 0.25, ExcessMS: 0.75}
+	const unsupported = "no matching copy or tensor-core product"
 	wantLaunches := [][]processmeasure.Launch{
 		{
-			{Part: "attention", Attention: &attention, Phase: processmeasure.LaunchPhaseKernel, Kernel: "attention_kernel", Launches: 2, Milliseconds: 2},
-			{Part: "attention", Attention: &cross, Phase: processmeasure.LaunchPhaseKernel, Kernel: "attention_kernel", Launches: 1, Milliseconds: 1},
-			{Part: "attention", Attention: &attention, Phase: processmeasure.LaunchPhasePreparation, Kernel: "pack", Launches: 1, Milliseconds: 1},
+			{FloorUnavailable: unsupported, Part: "attention", Attention: &attention, Phase: processmeasure.LaunchPhaseKernel, Kernel: "attention_kernel", Launches: 2, Milliseconds: 2},
+			{FloorUnavailable: unsupported, Part: "attention", Attention: &cross, Phase: processmeasure.LaunchPhaseKernel, Kernel: "attention_kernel", Launches: 1, Milliseconds: 1},
+			{FloorUnavailable: unsupported, Part: "attention", Attention: &attention, Phase: processmeasure.LaunchPhasePreparation, Kernel: "pack", Launches: 1, Milliseconds: 1},
 		},
-		{{Part: "add", Phase: processmeasure.LaunchPhaseKernel, Kernel: "add_kernel", Launches: 1, Milliseconds: 1}},
+		{add},
 	}
 	for _, run := range decoded.Runs {
 		if run.ComfyMs != 800 || len(run.Sections) != 2 || len(run.Sections[0].Parts) != 2 || len(run.Sections[1].Parts) != 1 {
@@ -135,7 +150,7 @@ func TestLaunchMeasurementsStayWithTheirSection(t *testing.T) {
 	t.Setenv(LaunchProfileEnv, "1")
 	t.Setenv(AllocationEnv, "")
 	emit := func(ctx context.Context, kernel string) {
-		processmeasure.Recorder(ctx).Add("attention", nil, processmeasure.LaunchPhaseKernel, kernel, 1)
+		recordLaunch(ctx, "attention", nil, processmeasure.LaunchPhaseKernel, kernel, 1)
 	}
 	outer := testcheck.Must(runSections(t.Context(), nil, "outer", []SectionSpec{{
 		Name: "outer", Run: func(ctx context.Context) (SectionResult, error) {

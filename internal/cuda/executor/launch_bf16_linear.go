@@ -73,6 +73,9 @@ func launchBF16Linear(state *device.State, functions functionSet, blas *blasStat
 	if biased {
 		tag = traceTagBF16Matmul
 	}
+	if state.Profile != nil {
+		state.Profile.Work = productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16)
+	}
 	if err := runExternalCall(state, tag, func() error {
 		if !biased {
 			return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,

@@ -12,19 +12,6 @@
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
         {
-          "id": "kernel-floors",
-          "title": "Report each kernel group's time beside floors measured on this card.",
-          "verify": "go test -count=1 ./internal/processmeasure -run '^TestLaunchProfileReportsFloors$'",
-          "card_work": true,
-          "files": [
-            "internal/processmeasure",
-            "internal/workflowclock",
-            "internal/cuda/device",
-            "internal/cuda/executor"
-          ],
-          "rationale": "LaunchProfile times kernels and compares them with nothing. Move launchSums from internal/workflowclock into internal/processmeasure and report each operation group beside a floor measured on this card, a copy for bytes moved and a tensor-core product for products, at that group's own byte count, shape and dtype, read five times: four consecutive distances, whose median neither extreme sets. Rank kernels by time above floor with the spread shown; set no fixed threshold. Kernel work starts from this record."
-        },
-        {
           "id": "adapters",
           "title": "Publish a state adapter bound to its base by digest.",
           "verify": "go test -count=1 ./internal/modelintake -run '^TestAdapterCandidateBindsItsBase$'",
@@ -59,10 +46,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five.",
-          "depends_on": [
-            "saved-state-and-prefix/kernel-floors"
-          ]
+          "rationale": "Hold until kernel-floors' record and a count of products by column width, from node shapes of a concurrent run and a drafted decode, show products between the dp4a and cuBLAS paths. Else remove this step. s8 mma weight products: Q8_0 (ops_f32_mmq.cuh), int8 ConvRot. First measure on captured layer inputs what int8 activations cost against F32. Win: at a counted width the new product beats today's path in all five interleaved pairs, replies unchanged. Upper width: lowest where the staged path wins all five."
         },
         {
           "id": "lookup-bursts",

@@ -33,12 +33,17 @@ const (
 // Launch records elapsed milliseconds and count for one phase, operation,
 // attention geometry and kernel or library call.
 type Launch struct {
-	Part         string          `json:"part"`
-	Attention    *AttentionShape `json:"attention,omitempty"`
-	Phase        string          `json:"phase"`
-	Kernel       string          `json:"kernel"`
-	Launches     int             `json:"launches"`
-	Milliseconds float64         `json:"ms"`
+	read             *FloorReader
+	Device           string          `json:"device,omitempty"`
+	Work             LaunchWork      `json:"work,omitzero"`
+	Floor            *LaunchFloor    `json:"floor,omitempty"`
+	FloorUnavailable string          `json:"floor_unavailable,omitempty"`
+	Part             string          `json:"part"`
+	Attention        *AttentionShape `json:"attention,omitempty"`
+	Phase            string          `json:"phase"`
+	Kernel           string          `json:"kernel"`
+	Launches         int             `json:"launches"`
+	Milliseconds     float64         `json:"ms"`
 }
 
 // LaunchRecorder takes the launches of one workflow section, including its
@@ -55,9 +60,42 @@ func Recorder(ctx context.Context) LaunchRecorder {
 	return nil
 }
 
-// Add records a single timed launch or interval in the section.
-func (record LaunchRecorder) Add(part string, attention *AttentionShape, phase, kernel string, milliseconds float64) {
+// FloorReader fills the individual times of one matching device operation.
+type FloorReader func(LaunchWork, []float64) error
+
+// Add lends the worker's reader to the section only during this call. A raw
+// recorder may keep the launch, but cannot keep the worker or its context.
+func (record LaunchRecorder) Add(l Launch, read FloorReader) {
 	if record != nil {
-		record(Launch{Part: part, Attention: attention, Phase: phase, Kernel: kernel, Launches: 1, Milliseconds: milliseconds})
+		if read != nil {
+			l.read = &read
+			defer func() { read = nil }()
+		}
+		record(l)
 	}
+}
+
+// LaunchWork describes the actual call, including a staged product's chunk and
+// output stride. A copy matches Bytes of total reads and writes. A product
+// multiplies DType matrices (RightDType where different) to give Rows by
+// Columns values of Output.
+type LaunchWork struct {
+	Bytes      uint64 `json:"bytes,omitzero"`
+	Rows       uint32 `json:"rows"`
+	Columns    uint32 `json:"columns,omitzero"`
+	Inner      uint32 `json:"inner,omitzero"`
+	Stride     uint32 `json:"stride,omitzero"`
+	DType      string `json:"dtype"`
+	RightDType string `json:"right_dtype,omitempty"`
+	Output     string `json:"output_dtype"`
+}
+
+// LaunchFloor retains the five individual device readings in submission order.
+// The median, consecutive spread and excess are totals over the group's launches.
+type LaunchFloor struct {
+	Kind         string     `json:"kind"`
+	ReadsMS      [5]float64 `json:"reads_ms"`
+	Milliseconds float64    `json:"ms"`
+	SpreadMS     float64    `json:"spread_ms"`
+	ExcessMS     float64    `json:"excess_ms"`
 }

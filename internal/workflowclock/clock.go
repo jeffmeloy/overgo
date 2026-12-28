@@ -3,21 +3,17 @@
 package workflowclock
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sync"
 	"time"
 
-	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
@@ -145,10 +141,6 @@ type SectionSpec struct {
 func runSections(ctx context.Context, beside func() []string, recorded string, sections []SectionSpec) (record.RunTime, error) {
 	run := record.RunTime{Recorded: recorded}
 	var overgo, comfy time.Duration
-	profile := envsetting.Neutral(LaunchProfileEnv, "collect kernel timing only for a separate workflow profile") == "1"
-	if profile && os.Getenv(AllocationEnv) == "1" {
-		return record.RunTime{}, errors.New("workflowclock: profile launches and allocations in separate runs")
-	}
 	for _, spec := range sections {
 		if err := quietmachine.CheckTiming(ctx, beside); err != nil {
 			return record.RunTime{}, fmt.Errorf("workflowclock: before %s: %w", spec.Name, err)
@@ -161,9 +153,9 @@ func runSections(ctx context.Context, beside func() []string, recorded string, s
 			return record.RunTime{}, fmt.Errorf("workflowclock: missing initial process use for %s", spec.Name)
 		}
 		staged, stages := processmeasure.WithStages(ctx)
-		var launches launchSums
-		if profile {
-			stages.Launches = launches.take
+		launches, err := record.ProfileLaunches(stages)
+		if err != nil {
+			return record.RunTime{}, err
 		}
 		clock := processmeasure.NewStopwatch()
 		res, runErr := spec.Run(staged)
@@ -208,7 +200,7 @@ func runSections(ctx context.Context, beside func() []string, recorded string, s
 			OpsSHA256: res.OpsSHA256,
 			Steps:     res.Steps, KernelLaunches: res.KernelLaunches, GraphLaunches: res.GraphLaunches,
 			AllocatedBytes: res.AllocatedBytes, AllocatedObjects: res.AllocatedObjects,
-			Launches: launches.sorted(),
+			Launches: launches.Sorted(),
 		})
 	}
 	run.Milliseconds, run.ComfyMs = overgo.Milliseconds(), comfy.Milliseconds()
@@ -263,72 +255,4 @@ func measureAndAppend(ctx context.Context, repository, recordPath, machine strin
 		return Timing{}, 0, err
 	}
 	return timing, waited, nil
-}
-
-// launchSums sums the launches a profiled device hands over (processmeasure.LaunchRecorder) by their identity: the
-// launches of one kernel in one phase of one operation, of one attention shape, are one Launch.
-type launchSums struct {
-	sync.Mutex
-	byKey map[launchKey]processmeasure.Launch
-}
-
-// launchKey is a Launch's identity.
-type launchKey struct {
-	part, phase, kernel string
-	attention           processmeasure.AttentionShape
-	attends             bool
-}
-
-// take adds one timed launch to its sum.
-func (sums *launchSums) take(launch processmeasure.Launch) {
-	key := launchKey{part: launch.Part, phase: launch.Phase, kernel: launch.Kernel, attends: launch.Attention != nil}
-	if launch.Attention != nil {
-		key.attention = *launch.Attention
-	}
-	sums.Lock()
-	defer sums.Unlock()
-	if sums.byKey == nil {
-		sums.byKey = map[launchKey]processmeasure.Launch{}
-	}
-	sum, held := sums.byKey[key]
-	if !held {
-		sum = processmeasure.Launch{Part: launch.Part, Phase: launch.Phase, Kernel: launch.Kernel}
-		if launch.Attention != nil {
-			shape := *launch.Attention
-			sum.Attention = &shape
-		}
-	}
-	sum.Launches += launch.Launches
-	sum.Milliseconds += launch.Milliseconds
-	sums.byKey[key] = sum
-}
-
-// sorted are the sums, most device time first, ties in the order of their identities.
-func (sums *launchSums) sorted() []processmeasure.Launch {
-	sums.Lock()
-	defer sums.Unlock()
-	keys := slices.SortedFunc(maps.Keys(sums.byKey), func(left, right launchKey) int {
-		return cmp.Or(cmp.Compare(sums.byKey[right].Milliseconds, sums.byKey[left].Milliseconds),
-			cmp.Compare(left.part, right.part), cmp.Compare(left.phase, right.phase), cmp.Compare(left.kernel, right.kernel),
-			cmp.Compare(boolOrder(left.attends), boolOrder(right.attends)),
-			cmp.Compare(left.attention.QueryTokens, right.attention.QueryTokens), cmp.Compare(left.attention.KeyTokens, right.attention.KeyTokens),
-			cmp.Compare(left.attention.QueryHeads, right.attention.QueryHeads), cmp.Compare(left.attention.KeyValueHeads, right.attention.KeyValueHeads),
-			cmp.Compare(left.attention.Width, right.attention.Width), cmp.Compare(left.attention.Sequences, right.attention.Sequences),
-			cmp.Compare(boolOrder(left.attention.KeyBias), boolOrder(right.attention.KeyBias)),
-			cmp.Compare(boolOrder(left.attention.Causal), boolOrder(right.attention.Causal)),
-			cmp.Compare(boolOrder(left.attention.BlockMask), boolOrder(right.attention.BlockMask)))
-	})
-	sorted := make([]processmeasure.Launch, 0, len(keys))
-	for _, key := range keys {
-		sorted = append(sorted, sums.byKey[key])
-	}
-	return sorted
-}
-
-// boolOrder orders false before true.
-func boolOrder(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
 }

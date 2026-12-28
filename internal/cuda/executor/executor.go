@@ -2175,7 +2175,9 @@ func (e *Executor) runCompiled(
 	var result *executionResult
 	err = e.worker.Do(ctx, func(state *device.State) (runErr error) {
 		if record != nil {
-			state.Profile = &device.LaunchProfile{Record: record}
+			state.Profile = &device.LaunchProfile{Record: record, ReadFloor: func(work processmeasure.LaunchWork, ms []float64) error {
+				return readLaunchFloor(state, &e.resources.buffers, e.resources.blas, work, ms)
+			}}
 			defer func() {
 				runErr = errors.Join(runErr, state.Profile.Resolve(state))
 				state.Profile = nil

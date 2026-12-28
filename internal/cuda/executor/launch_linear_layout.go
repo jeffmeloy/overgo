@@ -23,6 +23,11 @@ func (b *blasState) projectF32(state *device.State, operands cublas.DataType, we
 	if operands == cublas.DataF32 {
 		tag = traceTagSGEMM
 	}
+	if state.Profile != nil {
+		if input, known := floorOperand[operands]; known {
+			state.Profile.Work = productWork(rows, columns, inner, stride, input, dtype.F32)
+		}
+	}
 	return runExternalCall(state, tag, func() error {
 		if operands == cublas.DataF32 {
 			return b.library.SGEMM(b.handle, cublas.OperationTranspose, cublas.OperationNone,
@@ -653,6 +658,9 @@ func launchFP8TensorCoreMulMat(
 		}
 		blas.stagedNode, blas.stagedType = rightNode, dtype.F8E4M3
 	}
+	if state.Profile != nil {
+		state.Profile.Work = productWork(leftRows, rightRows, inner, leftRows, dtype.F8E4M3, dtype.F32)
+	}
 	if err := runExternalCall(state, traceTagFP8Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, leftRows, rightRows, matmulFP8)
 		if err != nil {
@@ -785,6 +793,9 @@ func launchStagedHalfMatMul(
 			// CUBLAS_COMPUTE_16F reads the first two bytes of alpha and beta
 			// as IEEE binary16. One is 0x3c00, zero is all zero bits.
 			dst := output + driver.DevicePtr(uint64(start)*bf16ScalarBytes())
+			if state.Profile != nil {
+				state.Profile.Work = productWork(rows, rightRows, inner, leftRows, dtype.F16, dtype.F16)
+			}
 			if err := runExternalCall(state, traceTagGEMMEx, func() error {
 				return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,
 					int32(rows), int32(rightRows), int32(inner), math.Float32frombits(0x3c00), blas.staging, cublas.DataF16, int32(inner),
@@ -1242,6 +1253,9 @@ func launchBF16GeluLinear(
 	packedOutput := packedBias + driver.DevicePtr(bf16LinearSpan(uint64(rows)))
 	if err := launch1DABI(state, functions[kernelF32ToBf16], rows, &bias, &packedBias, &rows); err != nil {
 		return err
+	}
+	if state.Profile != nil {
+		state.Profile.Work = productWork(rows, tokens, inner, rows, dtype.BF16, dtype.BF16)
 	}
 	if err := runExternalCall(state, traceTagBF16Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16GeluBias)

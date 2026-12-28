@@ -13,7 +13,11 @@ import (
 // device, apart from the launches queued around it. Resolve reads the times once the stream has passed them and hands
 // them to the requesting workflow section.
 type LaunchProfile struct {
-	Record         processmeasure.LaunchRecorder
+	Record    processmeasure.LaunchRecorder
+	ReadFloor processmeasure.FloorReader
+	// Work describes only the next submission. finish consumes it so a
+	// subsequent pack or fused kernel cannot inherit a product's shape.
+	Work           processmeasure.LaunchWork
 	part           string
 	attention      *processmeasure.AttentionShape
 	phase          string
@@ -24,10 +28,7 @@ type LaunchProfile struct {
 
 // timedLaunch is one launch between its two timing events, not yet read.
 type timedLaunch struct {
-	part        string
-	attention   *processmeasure.AttentionShape
-	phase       string
-	kernel      string
+	processmeasure.Launch
 	start, done driver.Event
 	hostGap     time.Duration
 }
@@ -75,6 +76,8 @@ func (p *LaunchProfile) TimeLibrary(state *State, name string, submit func() err
 }
 
 func (p *LaunchProfile) finish(state *State, phase, kernel string, start driver.Event, launched error) error {
+	work := p.Work
+	p.Work = processmeasure.LaunchWork{}
 	if launched != nil {
 		return errors.Join(launched, state.Driver.ReleaseEvent(start))
 	}
@@ -82,7 +85,10 @@ func (p *LaunchProfile) finish(state *State, phase, kernel string, start driver.
 	if err != nil {
 		return errors.Join(err, state.Driver.ReleaseEvent(start))
 	}
-	p.pending = append(p.pending, timedLaunch{part: p.part, attention: p.attention, phase: phase, kernel: kernel, start: start, done: done, hostGap: p.hostGap})
+	p.pending = append(p.pending, timedLaunch{
+		Launch: processmeasure.Launch{Part: p.part, Attention: p.attention, Phase: phase, Kernel: kernel, Launches: 1, Work: work},
+		start:  start, done: done, hostGap: p.hostGap,
+	})
 	p.lastSubmission = time.Now()
 	return nil
 }
@@ -92,23 +98,27 @@ func (p *LaunchProfile) Resolve(state *State) error {
 	if p == nil || len(p.pending) == 0 {
 		return nil
 	}
-	err := state.Driver.StreamSynchronize(state.Stream)
+	uuid, err := state.Driver.DeviceUUID(state.Device)
+	err = errors.Join(err, state.Driver.StreamSynchronize(state.Stream))
 	for index, launch := range p.pending {
 		if err == nil {
 			var milliseconds float32
 			milliseconds, err = state.Driver.EventMilliseconds(launch.start, launch.done)
 			if err == nil {
-				p.Record.Add(launch.part, launch.attention, launch.phase, launch.kernel, float64(milliseconds))
+				launch.Device, launch.Milliseconds = uuid, float64(milliseconds)
+				p.Record.Add(launch.Launch, p.ReadFloor)
 			}
 		}
 		// Submission latency can overlap device work. A stream interval alone
 		// cannot establish whether the device was waiting for the host.
 		if err == nil && index > 0 {
-			p.Record.Add(launch.part, launch.attention, processmeasure.LaunchPhaseHostGap, launch.kernel, float64(launch.hostGap)/float64(time.Millisecond))
+			launch.Phase, launch.Milliseconds = processmeasure.LaunchPhaseHostGap, float64(launch.hostGap)/float64(time.Millisecond)
+			p.Record.Add(launch.Launch, nil)
 			var between float32
 			between, err = state.Driver.EventMilliseconds(p.pending[index-1].done, launch.start)
 			if err == nil {
-				p.Record.Add(launch.part, launch.attention, processmeasure.LaunchPhaseStreamGap, launch.kernel, float64(between))
+				launch.Phase, launch.Milliseconds = processmeasure.LaunchPhaseStreamGap, float64(between)
+				p.Record.Add(launch.Launch, nil)
 			}
 		}
 	}

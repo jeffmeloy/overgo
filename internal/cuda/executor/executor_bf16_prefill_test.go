@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/processmeasure"
 	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -71,10 +72,34 @@ func TestExecutorBF16TensorCoreMulMatMatchesRoundedReference(t *testing.T) {
 	worker := newFixtureWorker(t)
 	pointer := copyFixtureDeviceBytes(t, worker, leftStorage)
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	got := testcheck.Must(cuda.executeWithDeviceFeeds(
-		context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
-		map[*tensor.Tensor]reference.Value{right: rightValue},
-		map[*tensor.Tensor]driver.DevicePtr{left: pointer},
-	))(t)
+	run := func(ctx context.Context) map[*tensor.Tensor]reference.Value {
+		return testcheck.Must(cuda.executeWithDeviceFeeds(
+			ctx, []*tensor.Tensor{output},
+			map[*tensor.Tensor]reference.Value{right: rightValue},
+			map[*tensor.Tensor]driver.DevicePtr{left: pointer},
+		))(t)
+	}
+	// The ordinary path pays first-use library setup. Profile the same
+	// inputs once it is warm, and keep both numerical checks.
+	ctx := context.WithoutCancel(t.Context())
+	got := run(ctx)
 	compare(t, got[output].Data, want[referenceOutput].Data, accuracyProjection)
+	staged, stages := processmeasure.WithStages(ctx)
+	var launches processmeasure.LaunchSums
+	stages.Launches = launches.Take
+	compare(t, run(staged)[output].Data, got[output].Data, accuracyExact)
+	var packed, projected bool
+	for _, call := range launches.Sorted() {
+		if call.Floor == nil {
+			t.Logf("%s: %s", call.Kernel, call.FloorUnavailable)
+			continue
+		}
+		t.Logf("device=%s kernel=%s work=%+v launches=%d ms=%g floor=%+v", call.Device, call.Kernel, call.Work, call.Launches, call.Milliseconds, *call.Floor)
+		w := call.Work
+		packed = packed || w.Bytes == 64*29*(4+2) && w.DType == "f32" && w.Output == "bf16" && call.Floor.Kind == "copy"
+		projected = projected || w == productWork(37, 29, 64, 37, dtype.BF16, dtype.F32) && call.Floor.Kind == "tensor-core product"
+	}
+	if !packed || !projected {
+		t.Fatalf("missing measured activation copy (%v) or product (%v)", packed, projected)
+	}
 }

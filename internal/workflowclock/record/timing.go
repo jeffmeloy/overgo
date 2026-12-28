@@ -3,6 +3,10 @@
 package record
 
 import (
+	"errors"
+	"os"
+
+	"overgo/internal/envsetting"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 )
@@ -17,6 +21,20 @@ const RecordEnv = quietmachine.WorkflowRecord
 // (SectionTime.AllocatedBytes), set to 1: a sitting of its own, apart from the one timed, so no timed figure is read
 // beside the allocation profile's own reads.
 const AllocationEnv = "OVERGO_ALLOCATION_PROFILE"
+
+// ProfileLaunches attaches a separate diagnostic to the current request.
+// Ordinary timings and allocation profiles never pay for the probe launches.
+func ProfileLaunches(stages *processmeasure.Stages) (*processmeasure.LaunchSums, error) {
+	if envsetting.Neutral(LaunchProfileEnv, "collect kernel timing only for a separate workflow profile") != "1" {
+		return nil, nil
+	}
+	if os.Getenv(AllocationEnv) == "1" {
+		return nil, errors.New("workflowclock: profile launches and allocations in separate runs")
+	}
+	sums := new(processmeasure.LaunchSums)
+	stages.Launches = sums.Take
+	return sums, nil
+}
 
 // Part is one named stage of a section's wall, processor time, and bytes read, read from processmeasure.Stages.
 type Part struct {

@@ -22,6 +22,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
+	"overgo/internal/workflowclock/record"
 	"overgo/internal/worklease"
 )
 
@@ -309,6 +310,10 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 		}
 	}
 	staged, ledger := processmeasure.WithDeviceStages(ctx, driver.StagePeakBytes, driver.ResetStagePeakBytes)
+	launches, err := record.ProfileLaunches(ledger)
+	if err != nil {
+		return err
+	}
 	up, down := driver.ProcessTransferBytes()
 	clips, err := latentvideo.SampleRef2VAShot(staged, o.modelPath, o.mediaOut, draw)
 	if err != nil {
@@ -352,6 +357,9 @@ func (o *evaluationTools) renderRef2VA(ctx context.Context, canvases [2]image.Po
 	receipt := map[string]any{"prompt": o.h3Image, "text_encoder": o.textEncoder, "seed": seed, "canvases": canvases, "frames": frames, "steps": [2]int{len(profile.Sigmas) - 1, profile.RefineSteps}, "refine_denoise": profile.RefineDenoise, "refine_seed": seed + profile.RefineSeed, "inputs": inputs, "files": files, "binary": binaryID, "base": runrecord.RunningCommit(), "stages": stages, "peak_resident_bytes": resident}
 	r.bind(receipt)
 	receipt["device_upload_bytes"], receipt["device_download_bytes"] = sent-up, received-down
+	if launches != nil {
+		receipt["launches"] = launches.Sorted()
+	}
 	if err := jsonfile.Write(filepath.Join(o.mediaOut, "shot.json"), receipt, 0644); err != nil {
 		return err
 	}

@@ -67,7 +67,7 @@ func CatalogProfileProvenance(profile model.ArchitectureProfile) ([]ProfileFactP
 // laterProfileFacts are the facts the v3 profile schema gained after documents under it were published. A document
 // derived before one holds it at its zero value, the value its program was compiled with, and records no provenance for
 // it; a document holding any other value records its provenance as it does every fact's.
-var laterProfileFacts = []ProfileFactID{"Runtime.PromptTensorCores"}
+var laterProfileFacts = []ProfileFactID{"Runtime.PromptTensorCores", "Runtime.EmbeddingRMS", "Runtime.PostNormEpsilon", "ModelCatalog.PaddedAxes"}
 
 // documentProfileFacts are the facts a stored document's provenance covers, and the fact schema its catalog derivation
 // was made under: every fact, but a later one its policy holds at zero and its provenance does not record.

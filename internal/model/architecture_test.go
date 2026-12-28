@@ -23,6 +23,7 @@ func TestArchitectureRegistryProfiles(t *testing.T) {
 		capability ArchitectureCapability
 	}{
 		{"llama", architectureNormalRoPE},
+		{"muse-glimmer", architectureNormalRoPE | architecturePostNorm | architectureRequiresOutput},
 		{"dory2", architectureRecurrent | architectureRoPEDisabled | architectureGatedDelta | architectureSquaredReLU},
 		{"deepseek32", architectureSparseLatent | architectureLatent},
 		{"qwen35moe", architectureMoE | architectureRecurrent},

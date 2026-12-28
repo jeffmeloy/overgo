@@ -69,6 +69,7 @@ const (
 	attentionValidationSharedKVAttention
 	attentionValidationOptionalRotaryBaseGQA
 	attentionValidationOptionalExperts
+	attentionValidationScaledWindow
 )
 
 // MLAValidationPolicy: MLA/DSA metadata relation.

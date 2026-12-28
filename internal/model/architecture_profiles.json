@@ -1971,6 +1971,45 @@
   }
  },
  {
+  "Cadence": {
+   "Sliding": 3
+  },
+  "Capabilities": 8398848,
+  "DenseStages": {
+   "AttentionFlatGate": true,
+   "AttentionGate": 2,
+   "QK": {
+    "Heads": 1
+   }
+  },
+  "DenseWeights": {
+   "RequireAttentionGate": true
+  },
+  "MetadataDefaults": {
+   "RopeDimension": 2,
+   "RopeFrequencyFromBase": true,
+   "SlidingPattern": 4
+  },
+  "ModelCatalog": {
+   "PaddedAxes": true
+  },
+  "Name": "muse-glimmer",
+  "Position": 1,
+  "Rotary": {
+   "Kind": 4,
+   "SlidingFrequency": true,
+   "Usage": 4
+  },
+  "Runtime": {
+   "EmbeddingRMS": true,
+   "LogitScale": 1,
+   "PostNormEpsilon": 1e-8
+  },
+  "Validation": {
+   "Attention": 33
+  }
+ },
+ {
   "Capabilities": 8912896,
   "FeedForward": 4,
   "Name": "nemotron",

@@ -1829,7 +1829,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		current = r.program.Model.Normalization().Apply(builder, current, normWeight, normBias)
 	}
 	embeddingSkip := current
-	if r.program.Model.Normalization().Operation == model.NormalizationUnweightedRMS {
+	if r.program.Model.Normalization().EmbeddingRMS {
 		current = builder.RMSNorm(current, r.spec.RMSNormEpsilon)
 		embeddingSkip = current
 	}

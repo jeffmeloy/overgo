@@ -183,6 +183,7 @@ type attentionOutputPlan struct {
 	scaleValue    bool
 	sandwichNorm  bool
 	postNorm      bool
+	postEpsilon   float32
 	residualScale float32
 }
 
@@ -191,7 +192,7 @@ func (s Spec) attentionOutputPlan(profile ArchitectureProfile, norm normalizatio
 	plan := attentionOutputPlan{
 		valueScale: s.AttentionValueScale, scaleValue: policy.AttentionValueScale,
 		sandwichNorm: s.SandwichNorm,
-		postNorm:     norm.PostAttention, residualScale: s.ResidualScale,
+		postNorm:     norm.PostAttention, postEpsilon: norm.PostEpsilon, residualScale: s.ResidualScale,
 		gate: policy.AttentionGate, headGate: policy.AttentionHeadGate,
 		flatGate: policy.AttentionFlatGate, flatGateElse: policy.AttentionFlatGateElse,
 		subNorm: policy.AttentionSubNorm,
@@ -264,7 +265,7 @@ func (p attentionOutputPlan) ApplyProjection(
 		if weights.AttentionPostNorm == nil || weights.FeedForwardPostNorm == nil {
 			return nil, errors.New("dense post-normalized block requires post norm weights")
 		}
-		attention = builder.WeightedRMSNorm(attention, weights.AttentionPostNorm, spec.RMSNormEpsilon)
+		attention = builder.WeightedRMSNorm(attention, weights.AttentionPostNorm, p.postEpsilon)
 	}
 	if positiveFinite(p.residualScale) {
 		attention = builder.Scale(attention, p.residualScale)
@@ -358,7 +359,7 @@ func (p residualStagePlan) ApplyFeedForwardOutput(
 		feedForward = builder.WeightedRMSNorm(feedForward, weights.FeedForwardNorm, spec.RMSNormEpsilon)
 	}
 	if norm.PostFeedForward {
-		feedForward = builder.WeightedRMSNorm(feedForward, weights.FeedForwardPostNorm, spec.RMSNormEpsilon)
+		feedForward = builder.WeightedRMSNorm(feedForward, weights.FeedForwardPostNorm, norm.PostEpsilon)
 	}
 	if positiveFinite(p.residualScale) {
 		feedForward = builder.Scale(feedForward, p.residualScale)

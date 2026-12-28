@@ -1,6 +1,8 @@
 package model
 
 import (
+	"cmp"
+
 	"overgo/internal/hostmath"
 	"overgo/internal/tensor"
 )
@@ -40,6 +42,9 @@ const (
 
 // runtimePolicy: scalar and normalization runtime decisions.
 type runtimePolicy struct {
+	// llama.cpp b13584, src/models/muse-glimmer.cpp lines 64 and 70.
+	EmbeddingRMS            bool    `json:",omitempty"`
+	PostNormEpsilon         float32 `json:",omitempty"`
 	EmbeddingScale          EmbeddingScalePolicy
 	LogitScale              LogitScalePolicy
 	NormalizationPlacement  NormalizationPlacementPolicy
@@ -114,8 +119,10 @@ func (p runtimePolicy) normalizationPlan(spec Spec, profile ArchitectureProfile)
 		bias = true
 	}
 	return normalizationPlan{
-		Arithmetic: spec.Arithmetic,
-		Operation:  operation, PreAttention: pre, PreFeedForward: pre,
+		Arithmetic:   spec.Arithmetic,
+		EmbeddingRMS: p.EmbeddingRMS || operation == NormalizationUnweightedRMS,
+		PostEpsilon:  cmp.Or(p.PostNormEpsilon, spec.RMSNormEpsilon),
+		Operation:    operation, PreAttention: pre, PreFeedForward: pre,
 		PostAttention: post, PostFeedForward: post, Bias: bias,
 		RMSBias:        profile.DenseWeights.RMSNormBias,
 		Epsilon:        epsilon,

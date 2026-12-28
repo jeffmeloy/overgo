@@ -11,6 +11,13 @@ func (s Spec) validateAttentionMetadata() error {
 	validation := s.Profile().Validation
 	defaults := s.Profile().MetadataDefaults
 	attention := validation.Attention
+	if attention == attentionValidationScaledWindow {
+		if !positiveFinite(s.LogitScale) || s.KeyLength != s.ValueLength || s.RopeDimensionCount != s.KeyLength ||
+			!validRotaryDimension(s.RopeDimensionCount, s.KeyLength) || !positiveFinite(s.RopeFrequencySWA) ||
+			s.SlidingWindow == 0 || len(s.SlidingLayers) == 0 && s.SlidingPattern < 2 {
+			return errors.New("invalid windowed attention dimensions, frequency, schedule or logit scale")
+		}
+	}
 	if attention == attentionValidationQKNormEpsilon && !positiveFinite(s.QKNormEpsilon) {
 		return errors.New("Chameleon Q/K LayerNorm epsilon must be positive")
 	}

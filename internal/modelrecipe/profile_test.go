@@ -16,9 +16,9 @@ import (
 )
 
 // Catalog identity pins registered policies and their typed provenance.
-const profileCatalogSemanticDigest = "1cf3408d7c7ca33d78c59730055de801b41f45ff139e5628d406ec54dbf7ed00"
-const architectureProfileFactDigest = "fa78e7fd8737c57deafd0591459f703238950c524a451ae9a1f879a670ee7100"
-const architectureProfileFactSchemaDigest = "f3bebb73d6be5f610ea0d4befb4b40a16a7c6b80c144b0ed68543400bd4be5eb"
+const profileCatalogSemanticDigest = "24bd938b4c0f0aca22644f31b94af6c7c0a31ed94193dbc2e7f2473f36721842"
+const architectureProfileFactDigest = "2ed79108faac8f8dd9df9d515a7502ba3867435cb2e049513474d54821b1a1d8"
+const architectureProfileFactSchemaDigest = "6040bfc8f31b665bb5453d774762f6a1e95c9cbba70fe05766e6b69ac9df5dc9"
 
 const unsupportedProfilePolicyValue = ^uint8(0)
 

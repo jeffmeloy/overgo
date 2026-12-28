@@ -229,6 +229,8 @@ const (
 
 // normalizationPlan: compiled operation, placement, bias, and tensor layout.
 type normalizationPlan struct {
+	EmbeddingRMS      bool
+	PostEpsilon       float32
 	Arithmetic        ArithmeticPolicy
 	Operation         NormalizationPolicy
 	PreAttention      bool

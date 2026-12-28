@@ -552,6 +552,7 @@ var cohere2CoreProgram = []metadataOp{
 
 // coreAttentionPrograms: architecture-core reads keyed by attention contract.
 var coreAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
+	attentionValidationScaledWindow:                 {{kind: metadataOpFloat32, key: "logit_scale", f32: func(spec *Spec) *float32 { return &spec.LogitScale }}},
 	attentionValidationFullRotary:                   {{kind: metadataOpFloat32, key: "logit_scale", f32: func(spec *Spec) *float32 { return &spec.LogitScale }}},
 	attentionValidationRequiredSlidingRotary:        cohere2CoreProgram,
 	attentionValidationRequiredSlidingRotaryExperts: cohere2CoreProgram,
@@ -783,6 +784,7 @@ var runtimeAttentionPrograms = map[AttentionValidationPolicy][]metadataOp{
 	attentionValidationScaledSlidingAttention:       {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeOptional}},
 	attentionValidationSharedKVAlternatingState:     {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeOptional}},
 	attentionValidationOptionalSlidingFrequency:     {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeOptional}},
+	attentionValidationScaledWindow:                 {{kind: metadataOpSlidingSchedule, slide: slidingDefaultMixed}},
 	attentionValidationRequiredSlidingRotary:        {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeRotary}},
 	attentionValidationRequiredSlidingRotaryExperts: {{kind: metadataOpSlidingSchedule, slide: slidingRuntimeRotaryExperts}},
 	attentionValidationPerLayerDualRotaryAttention: {

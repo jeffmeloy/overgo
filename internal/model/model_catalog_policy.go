@@ -32,6 +32,8 @@ const (
 
 // modelCatalogPolicy: model-level tensor inventory.
 type modelCatalogPolicy struct {
+	// GGML exporters can write all four axes even for vectors and matrices.
+	PaddedAxes              bool `json:",omitempty"`
 	Weights                 WeightCatalogPolicy
 	PositionEmbedding       positionEmbeddingCatalogPolicy
 	TokenNorm               tokenNormCatalogPolicy

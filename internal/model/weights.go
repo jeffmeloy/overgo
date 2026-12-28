@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
@@ -294,7 +295,21 @@ func readWeightCatalog(file *gguf.File, spec Spec) (Weights, error) {
 	if err != nil {
 		return Weights{}, err
 	}
-	policy := spec.Profile().ModelCatalog.Weights
+	layout := spec.Profile().ModelCatalog
+	if layout.PaddedAxes {
+		// Keep the pinned directory untouched. Only this dense layout has
+		// exclusively vectors and matrices of non-unit output width.
+		catalog.items = slices.Clone(catalog.items)
+		for i := range catalog.items {
+			item := &catalog.items[i]
+			if item.Dimensions == gguf.MaxDimensions {
+				for item.Dimensions > 1 && item.Shape[item.Dimensions-1] == 1 {
+					item.Dimensions--
+				}
+			}
+		}
+	}
+	policy := layout.Weights
 	if int(policy) >= len(weightCatalogReaders) || weightCatalogReaders[policy] == nil {
 		return Weights{}, fmt.Errorf("weight catalog policy %d for %q is unsupported", policy, spec.Architecture)
 	}

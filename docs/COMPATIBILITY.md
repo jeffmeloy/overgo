@@ -171,6 +171,7 @@ A prototype is structural architecture support guarded by strict metadata/catalo
 | `mistral4` | bounded-host, f32-preload, native-quantized-weights | pending-fixture | - |
 | `modern-bert` | bounded-host, f32-preload | pending-fixture | real-model-fixture-pending |
 | `mpt` | model-dependent | pending-fixture | - |
+| `muse-glimmer` | bounded-host | pending-fixture | - |
 | `nemotron` | model-dependent | pending-fixture | - |
 | `nemotron_h` | bounded-host, f32-preload, native-quantized-weights | pending-fixture | - |
 | `nemotron_h_moe` | bounded-host, f32-preload, native-quantized-weights | pending-fixture | - |

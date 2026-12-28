@@ -2089,6 +2089,15 @@
   "mpt": {
    "real_model_validation": "pending-fixture"
   },
+  "muse-glimmer": {
+   "execution": [
+    "bounded-host"
+   ],
+   "validation": [
+    "synthetic-gated-sliding-block"
+   ],
+   "real_model_validation": "pending-fixture"
+  },
   "nemotron": {
    "real_model_validation": "pending-fixture"
   },

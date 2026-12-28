@@ -372,18 +372,6 @@
       "title": "Serve Muse Glimmer 1.5 30B from the largest standard GGUF under 24 GB. Use the published Glimmer Forge RTX 3090 speeds as thresholds for Q6_K. Record matched workloads, device and weight differences, failures and each five-run median in the scorecard. Require separate output parity.",
       "steps": [
         {
-          "id": "profile",
-          "title": "Express the architecture as a profile and build it against the host reference.",
-          "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^muse-glimmer$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestMuseGlimmerProfileBuildsItsLayers$'",
-          "files": [
-            "internal/model",
-            "internal/tensor/reference",
-            "internal/modelrecipe",
-            "compatibility.json"
-          ],
-          "rationale": "Add the muse-glimmer profile from file keys on afmoe's attention parts: attention pattern, RoPE where the reference has it, gated attention output, QK norm, post-norm, logit scale, softcap. In no key (muse-glimmer.cpp:64, 70): post-norm epsilon 1e-8, an unweighted RMS norm after the embedding. Smallest synthetic model for every branch: one pattern period plus one layer, 2 K/V heads with 16 query heads each, a context longer than its window. Compare with the host reference under the counted rounding bound."
-        },
-        {
           "id": "parity",
           "title": "Match the reference record stage by stage on the served graph.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$'",
@@ -393,10 +381,7 @@
             "internal/modelrecipe",
             "compatibility.json"
           ],
-          "rationale": "Create the model's one served test, each stage a subtest; later steps add subtests, so it loads once. Run the record's stages through parity.Campaign: equal token ids and rendering, taps and teacher-forced logits within each stage's recorded bound. Require the reference's token wherever its lead exceeds twice the logit bound and count the positions below that. Report cold and warm load, peak device bytes, time to first token and decode speed. Record its real-model validation in compatibility.json only then.",
-          "depends_on": [
-            "muse-glimmer/profile"
-          ]
+          "rationale": "Create the model's one served test, each stage a subtest; later steps add subtests, so it loads once. Run the record's stages through parity.Campaign: equal token ids and rendering, taps and teacher-forced logits within each stage's recorded bound. Require the reference's token wherever its lead exceeds twice the logit bound and count the positions below that. Report cold and warm load, peak device bytes, time to first token and decode speed. Record its real-model validation in compatibility.json only then."
         },
         {
           "id": "cells",

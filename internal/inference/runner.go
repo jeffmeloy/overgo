@@ -651,7 +651,7 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 		return reference.Value{}, nil, err
 	}
 	var embeddingSkip reference.Value
-	if r.program.Model.Normalization().Operation == model.NormalizationUnweightedRMS {
+	if r.program.Model.Normalization().EmbeddingRMS {
 		activation, err = r.runUnweightedRMSNorm(ctx, activation)
 		if err != nil {
 			return reference.Value{}, nil, err

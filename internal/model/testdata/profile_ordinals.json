@@ -86,7 +86,8 @@
     "attentionValidationOptionalRopeSectionsExperts",
     "attentionValidationSharedKVAttention",
     "attentionValidationOptionalRotaryBaseGQA",
-    "attentionValidationOptionalExperts"
+    "attentionValidationOptionalExperts",
+    "attentionValidationScaledWindow"
   ],
   "AuxiliaryFlow": [
     "AuxiliaryNone",

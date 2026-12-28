@@ -241,11 +241,11 @@ func declareEvalDomain(ctx context.Context, repository, modelPath, domainsCSV st
 	return fmt.Errorf("evaluate: %q is not a servable model location", modelPath)
 }
 
-// Generated text is opt-in and independent of the imported benchmark catalog.
-func generatedTextDraws(family string) (int, int, bool, error) {
+// Generated tasks are opt-in and independent of the imported benchmark catalog.
+func generatedDraws(family string) (string, int, int, error) {
 	name, counts, _ := strings.Cut(family, "/")
-	if name != "generated-text" {
-		return 0, 0, false, nil
+	if name != "generated-text" && name != "generated-tools" {
+		return "", 0, 0, nil
 	}
 	calibrate, score, split := strings.Cut(counts, "/")
 	n, err := strconv.Atoi(calibrate)
@@ -254,18 +254,22 @@ func generatedTextDraws(family string) (int, int, bool, error) {
 		m, err = strconv.Atoi(score)
 	}
 	if err != nil {
-		return 0, 0, true, errors.New("usage: -family generated-text/calibration-draws[/scoring-draws]")
+		return name, 0, 0, fmt.Errorf("usage: -family %s/calibration-draws[/scoring-draws]", name)
 	}
-	return n, m, true, evaluation.CheckTextDraws(n, m)
+	return name, n, m, evaluation.CheckGeneratedDraws(n, m)
 }
 
 // EvaluateDerived compiles the store's suites under this session's
 // authorities and campaigns each one, optionally restricted to a
 // single family source suffix for bounded smoke runs.
 func (s *nativeSession) EvaluateDerived(ctx context.Context, family string) error {
-	if n, m, generated, err := generatedTextDraws(family); generated {
+	if name, n, m, err := generatedDraws(family); name != "" {
 		if err != nil {
 			return err
+		}
+		if name == "generated-tools" {
+			reading, err := s.campaign.GeneratedTools(ctx, n, m)
+			return errors.Join(err, clioptions.WritePrettyJSON(os.Stdout, reading))
 		}
 		reading, err := s.campaign.GeneratedText(ctx, n, m)
 		return errors.Join(err, clioptions.WritePrettyJSON(os.Stdout, reading))
@@ -356,7 +360,7 @@ func derivedReady(ctx context.Context, shared manifest, modelPath, family string
 	if err != nil {
 		return err
 	}
-	if _, _, generated, err := generatedTextDraws(family); generated {
+	if name, _, _, err := generatedDraws(family); name != "" {
 		return err
 	}
 	suites, _, domains, declared, err := derivedSuites(ctx, store, campaign, description.Identity.Model, family)

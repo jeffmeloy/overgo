@@ -400,7 +400,7 @@ var choiceReportSchemas = []string{multipleChoiceReportContract.Schema, groupedC
 // acceptedReportSchemas name the reports each of whose cases says whether its answer was accepted.
 var acceptedReportSchemas = []string{
 	generatedAnswerReportContract.Schema, functionCallReportContract.Schema, descriptionMatchingReportContract.Schema, structuredGeneratedReportContract.Schema,
-	tablePredictionReportContract.Schema,
+	tablePredictionReportContract.Schema, toolReportContract.Schema,
 }
 
 func readUnits(ctx context.Context, store artifact.Reader, record runrecord.Evaluation) (dataset.Membership, error) {

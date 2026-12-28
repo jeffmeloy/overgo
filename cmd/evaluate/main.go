@@ -141,7 +141,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 	flags.BoolVar(&o.worker, "worker", false, "run one model worker")
 	flags.IntVar(&o.modelIndex, "model-index", -1, "worker model index")
 	flags.BoolVar(&o.allModels, "all", false, "evaluate every servable local model against the store's derived suites")
-	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one family. For mmlu-pro, bbh and ifeval the default is the scored tenth. Append /development for independent families without demonstrations, /whole for all cases, or /N for N evenly spaced cases (mmlu-pro/40)")
+	flags.StringVar(&o.family, "family", "", "restrict -all and -list-derived-suites to one family. For mmlu-pro, bbh and ifeval the default is the scored tenth. Append /development for independent families without demonstrations, /whole for all cases, or /N for N evenly spaced cases (mmlu-pro/40). For -all use generated-text/N[/M] or generated-tools/N[/M] for N calibration and M optional scoring draws per template. Tool calls use native chat.")
 	flags.IntVar(&o.catalogLimit, "catalog-limit", discovery.CatalogBound, "servable model listing bound for -all")
 }
 

@@ -12,17 +12,6 @@
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
         {
-          "id": "tool-cases",
-          "title": "Generate multi-call tasks with independently computed answers.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestGeneratedToolsHaveIndependentAnswers$'",
-          "files": [
-            "internal/evaluation",
-            "internal/agenttool",
-            "cmd/evaluate"
-          ],
-          "rationale": "Extend the generated-task mechanism with dependent and parallel calls. Derive results and allowed effects independently of the model. Check a no-tools and a wrong-order control. Separate calibration and scoring by template and persist seed and generator identities."
-        },
-        {
           "id": "arm-panel",
           "title": "Screen new directions against unrelated controls on development tasks.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorRanksAmongRealControls$'",

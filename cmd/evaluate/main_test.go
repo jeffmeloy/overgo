@@ -150,6 +150,17 @@ func (s derivedFixtureSession) EvaluateDerived(_ context.Context, family string)
 // nor a family, or a family on a model's later request, is refused.
 func TestAModelRequestCampaignsItsDerivedFamily(t *testing.T) {
 	t.Parallel()
+	for _, family := range []string{"generated-tools", "generated-text"} {
+		name, n, m, err := generatedDraws(family + "/2/1")
+		if err != nil || name != family || n != 2 || m != 1 {
+			t.Fatalf("generated family %q: %q %d %d %v", family, name, n, m, err)
+		}
+		for _, suffix := range []string{"", "/0", "/1/-1", "/1/1/1"} {
+			if err := (&nativeSession{}).EvaluateDerived(t.Context(), family+suffix); err == nil {
+				t.Fatalf("accepted %q", family+suffix)
+			}
+		}
+	}
 	compiled := testcheck.Must(compileManifest(manifest{
 		Repository: "repo", Catalog: "catalog.json", CodeCommit: "commit",
 		Models: []modelRequest{{Path: "model.gguf", Suites: []string{"a.json"}, Family: "bbh"}},

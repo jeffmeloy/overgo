@@ -13,7 +13,12 @@ import (
 // TextLevel counts the decisions at one length. Reused calibration answers
 // still inform P. A previously exposed scoring draw earns no second score.
 type TextLevel struct {
-	Length   int             `json:"length"`
+	Length int `json:"length"`
+	GeneratedCounts
+}
+
+// GeneratedCounts groups a partition by template and counts previously exposed cases.
+type GeneratedCounts struct {
 	Previous int             `json:"previous"`
 	Correct  int             `json:"correct"`
 	Total    int             `json:"total"`
@@ -29,10 +34,10 @@ type GeneratedTextReading struct {
 	Scored      TextLevel   `json:"scored"`
 }
 
-// CheckTextDraws also validates a request before its worker loads weights.
-func CheckTextDraws(calibration, scored int) error {
+// CheckGeneratedDraws also validates a request before its worker loads weights.
+func CheckGeneratedDraws(calibration, scored int) error {
 	if calibration < 1 || calibration > textDraws || scored < 0 || scored > textDraws {
-		return fmt.Errorf("evaluation: generated text requires 1..%d calibration and 0..%d scoring draws per template", textDraws, textDraws)
+		return fmt.Errorf("evaluation: generated tasks require 1..%d calibration and 0..%d scoring draws per template", textDraws, textDraws)
 	}
 	return nil
 }
@@ -44,7 +49,7 @@ func (c *Campaign) GeneratedText(ctx context.Context, calibration, scored int) (
 	if c == nil || c.runtime == nil {
 		return GeneratedTextReading{}, errors.New("evaluation: generated text requires a model")
 	}
-	if err := CheckTextDraws(calibration, scored); err != nil {
+	if err := CheckGeneratedDraws(calibration, scored); err != nil {
 		return GeneratedTextReading{}, err
 	}
 	r := GeneratedTextReading{Model: c.identity.Model}
@@ -67,10 +72,11 @@ func (c *Campaign) GeneratedText(ctx context.Context, calibration, scored int) (
 	return r, err
 }
 
-func (c *Campaign) textLevel(ctx context.Context, length, draws int, calibration bool) (TextLevel, error) {
-	level := TextLevel{Length: length}
+func (c *Campaign) textLevel(ctx context.Context, length, draws int, calibration bool) (level TextLevel, err error) {
+	level.Length = length
 	var names []string
 	var correct []bool
+	defer func() { err = errors.Join(err, level.tally(names, correct)) }()
 	for index := range draws {
 		source := textDraw(c.identity.Model, length, index, calibration)
 		data, err := json.Marshal(source)
@@ -89,40 +95,12 @@ func (c *Campaign) textLevel(ctx context.Context, length, draws int, calibration
 			return level, err
 		}
 
-		var id artifact.ID
-		if calibration {
-			id, _, err = artifact.ResolveAlias(ctx, c.repository, campaignAlias(suite.plan.Identity()))
-			if err != nil {
-				return level, err
-			}
-			if id.Valid() {
-				level.Previous += len(source.Cases)
-			}
-		} else {
-			// Charge the entire draw before revealing it, even if generation
-			// fails. A distinct transaction key makes a repeated membership a
-			// no-change write, including when two readers race for it.
-			content, err := suite.units.Content()
-			if err != nil {
-				return level, err
-			}
-			fresh, err := artifact.Publish(ctx, c.repository, artifact.Batch{
-				Key: "evaluation/generated-text/read/" + rand.Text(), Contents: []artifact.Content{content},
-			})
-			if err != nil {
-				return level, err
-			}
-			if !fresh {
-				level.Previous += len(source.Cases)
-				continue
-			}
+		id, err := c.generatedReport(ctx, suite, calibration, &level.GeneratedCounts)
+		if err != nil {
+			return level, err
 		}
 		if !id.Valid() {
-			result, err := c.Evaluate(ctx, suite)
-			if err != nil {
-				return level, err
-			}
-			id = result.Report
+			continue
 		}
 		report, err := artifact.RequireJSON[GroupedChoiceReport](ctx, c.repository, groupedChoiceReportContract, id)
 		if err != nil {
@@ -138,18 +116,57 @@ func (c *Campaign) textLevel(ctx context.Context, length, draws int, calibration
 			}
 			hit := choiceCorrect(o, source.TieBreak)
 			names, correct = append(names, q.Group), append(correct, hit)
-			if hit {
-				level.Correct++
-			}
-			level.Total++
 		}
 		level.Reports = append(level.Reports, id)
 	}
-	if level.Total > 0 {
-		p := float64(level.Correct) / float64(level.Total)
-		level.P = &p
+	return level, nil
+}
+
+func (r *GeneratedCounts) tally(names []string, correct []bool) error {
+	r.Total = len(correct)
+	for _, hit := range correct {
+		if hit {
+			r.Correct++
+		}
+	}
+	if r.Total > 0 {
+		p := float64(r.Correct) / float64(r.Total)
+		r.P = &p
 	}
 	var err error
-	level.Groups, err = aggregateAccuracy(names, correct)
-	return level, err
+	r.Groups, err = aggregateAccuracy(names, correct)
+	return err
+}
+
+// Calibration reads the existing report. Charge a scoring draw before
+// revealing any of it, even if generation fails. A distinct transaction
+// key makes a repeated membership a no-change write even for racing readers.
+func (c *Campaign) generatedReport(ctx context.Context, suite CompiledSuite, calibration bool, counts *GeneratedCounts) (artifact.ID, error) {
+	if calibration {
+		id, found, err := artifact.ResolveAlias(ctx, c.repository, campaignAlias(suite.plan.Identity()))
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		if found {
+			counts.Previous += len(suite.units.Records)
+			return id, nil
+		}
+	} else {
+		content, err := suite.units.Content()
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		fresh, err := artifact.Publish(ctx, c.repository, artifact.Batch{
+			Key: "evaluation/generated/read/" + rand.Text(), Contents: []artifact.Content{content},
+		})
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		if !fresh {
+			counts.Previous += len(suite.units.Records)
+			return artifact.ID{}, nil
+		}
+	}
+	result, err := c.Evaluate(ctx, suite)
+	return result.Report, err
 }

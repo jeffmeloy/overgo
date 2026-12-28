@@ -165,6 +165,10 @@ func (s *CompiledSuite) bindUnits(source any, units map[string]string, developme
 		for _, c := range suite.Cases {
 			add(c.Name)
 		}
+	case toolSuite:
+		for _, c := range suite.Cases {
+			add(c.Name)
+		}
 	case instructionRulesSuite:
 		for _, c := range suite.Cases {
 			add(c.Name)

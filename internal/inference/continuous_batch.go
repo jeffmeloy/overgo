@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"overgo/internal/cuda/executor"
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor/reference"
@@ -31,6 +32,10 @@ type ContinuousBatchOptions struct {
 type SequenceBatchInput struct {
 	ID     SequenceID
 	Tokens []tokenizer.TokenID
+	// CachePrompt opts a fresh device text row into this batch's prompt
+	// cache. MinCacheReuse is the fewest leading tokens it may reuse.
+	CachePrompt   bool
+	MinCacheReuse int
 	// ForkFrom starts a new ID at a held device sequence's pre-step position.
 	// Tokens continue that past. A lone Step input can omit them to hold
 	// just the fork, returning its position and pages without a new row.
@@ -42,6 +47,7 @@ type SequenceBatchInput struct {
 // SequenceBatchOutput: one committed append result.
 type SequenceBatchOutput struct {
 	PackedCells bool // this step used a single cell attention graph
+	Cached      int  // prompt tokens already read by another row or request
 	ID          SequenceID
 	Hidden      reference.Value
 	Logits      []float32
@@ -73,6 +79,7 @@ type ContinuousBatch struct {
 	sequences   map[SequenceID]*continuousSequence
 	deferred    []*deviceKVCache
 	cellSession *deviceDecodeSession
+	prefix      *cachedPrompt
 	cleanupErr  error
 	closed      bool
 }
@@ -193,6 +200,12 @@ func (b *ContinuousBatch) stepPlanned(ctx context.Context, inputs []SequenceBatc
 	seen := make(map[SequenceID]struct{}, len(inputs))
 	newCount := len(b.sequences)
 	for index, input := range inputs {
+		if input.MinCacheReuse < 0 || !input.CachePrompt && input.MinCacheReuse != 0 ||
+			input.CachePrompt && (!b.options.Device || !b.runner.continuousPromptCache() || b.sequences[input.ID] != nil ||
+				input.ForkFrom != nil || len(input.Embeddings) != 0 || plan.hidden) {
+			b.mu.Unlock()
+			return nil, fmt.Errorf("inference: sequence %d requires a fresh device text prompt over full attention cells to cache", input.ID)
+		}
 		if input.ForkFrom != nil && (!b.options.Device || b.sequences[input.ID] != nil || b.sequences[*input.ForkFrom] == nil) {
 			b.mu.Unlock()
 			return nil, fmt.Errorf("inference: fork %d to %d requires an active device source and a new ID", *input.ForkFrom, input.ID)
@@ -292,20 +305,21 @@ func (b *ContinuousBatch) stepDeviceLocked(
 ) ([]SequenceBatchOutput, error) {
 	appends := make([]deviceBatchAppend, len(inputs))
 	working := make([]*deviceKVCache, len(inputs))
+	cachePrompt := false
 	cleanupWorking := func() error {
 		var errs []error
 		for index, cache := range working {
 			current := b.sequences[inputs[index].ID]
 			if cache != nil && (current == nil || cache != current.device) {
-				if err := cache.Release(); err != nil {
+				if err := b.releaseTemporary(cache); err != nil {
 					errs = append(errs, err)
-					b.deferred = append(b.deferred, cache)
 				}
 			}
 		}
 		return errors.Join(errs...)
 	}
 	for index, input := range inputs {
+		cachePrompt = cachePrompt || input.CachePrompt
 		if input.ForkFrom != nil {
 			fork, err := r.forkDeviceCache(ctx, b.sequences[*input.ForkFrom].device)
 			if err != nil {
@@ -345,26 +359,36 @@ func (b *ContinuousBatch) stepDeviceLocked(
 	// A fork without tokens is the step's only input. Commit its hold
 	// directly. An append replaces any temporary holds with its outputs.
 	next := working
-	var packed bool
+	outputs := make([]SequenceBatchOutput, len(inputs))
 	var cleanupErr error
 	if len(inputs[0].Tokens) != 0 {
 		var err error
-		if b.options.PackCellRows && len(appends) > 1 {
-			next, packed, err = b.forwardCellRows(ctx, r, appends, plan)
-		}
-		if !packed && err == nil {
-			next, err = r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
+		if cachePrompt {
+			next, err = b.forwardPrompts(ctx, r, inputs, appends, plan, outputs)
+		} else {
+			var packed bool
+			next, packed, err = b.forwardRows(ctx, r, appends, plan)
+			// A retained prompt yields to a graph refused before execution.
+			// A live branch still holds its own pages and recurrent outputs.
+			var refused *executor.MemoryCapacityError
+			if b.prefix != nil && errors.As(err, &refused) {
+				b.dropPrefix()
+				next, packed, err = b.forwardRows(ctx, r, appends, plan)
+			}
+			for i := range outputs {
+				outputs[i].PackedCells = packed
+			}
 		}
 		cleanupErr = cleanupWorking()
 		if err != nil {
 			return nil, errors.Join(err, cleanupErr)
 		}
 	}
-	outputs := make([]SequenceBatchOutput, len(inputs))
 	for index, cache := range next {
 		input := inputs[index]
 		outputs[index] = SequenceBatchOutput{
-			PackedCells: packed, ID: input.ID, Hidden: cache.SpanHidden, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
+			PackedCells: outputs[index].PackedCells, Cached: outputs[index].Cached,
+			ID: input.ID, Hidden: cache.SpanHidden, Logits: slices.Clone(cache.Logits), Candidates: slices.Clone(cache.Candidates), Token: cache.Selected,
 			Tokens: cache.Tokens, Position: cache.Position,
 			Pages: sequencePages(cache.Tokens, b.runner.program.Decode.Session),
 		}
@@ -381,17 +405,37 @@ func (b *ContinuousBatch) stepDeviceLocked(
 	return outputs, nil
 }
 
+func (b *ContinuousBatch) releaseTemporary(cache *deviceKVCache) error {
+	if err := cache.Release(); err != nil {
+		b.mu.Lock()
+		b.deferred = append(b.deferred, cache)
+		b.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (b *ContinuousBatch) forwardRows(ctx context.Context, r heldRunner, appends []deviceBatchAppend, plan deviceOutputPlan) ([]*deviceKVCache, bool, error) {
+	if b.options.PackCellRows && len(appends) > 1 {
+		if next, packed, err := b.forwardCellRows(ctx, r, appends, plan); packed || err != nil {
+			return next, packed, err
+		}
+	}
+	next, err := r.forwardDeviceCachedBatchLocked(ctx, appends, plan)
+	return next, false, err
+}
+
 // Remove: releases one sequence cache.
 func (b *ContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 	if b == nil {
 		return errors.New("inference: continuous batch is nil")
 	}
 	b.operation.Lock()
+	defer b.operation.Unlock()
 	b.mu.Lock()
 	sequence, ok := b.sequences[id]
 	if !ok {
 		b.mu.Unlock()
-		b.operation.Unlock()
 		return fmt.Errorf("inference: sequence ID %d is not active", id)
 	}
 	delete(b.sequences, id)
@@ -399,23 +443,9 @@ func (b *ContinuousBatch) Remove(_ context.Context, id SequenceID) error {
 		b.cellSession = nil
 	}
 	b.mu.Unlock()
-	b.operation.Unlock()
-	if sequence.device == nil {
-		return nil
-	}
-	if err := sequence.device.Release(); err != nil {
-		b.mu.Lock()
-		closed := b.closed
-		if !closed {
-			b.deferred = append(b.deferred, sequence.device)
-		}
-		b.mu.Unlock()
-		if closed {
-			err = errors.Join(err, sequence.device.Release())
-		}
-		return err
-	}
-	return nil
+	// A park must not close the device between dropping the last row and
+	// returning its hold on the prompt's pages and execution outputs.
+	return b.releaseTemporary(sequence.device)
 }
 
 // errSequencesHeld refuses a release of a batch whose sequences hold caches on the card: their requests are running.
@@ -436,8 +466,7 @@ func (b *ContinuousBatch) ReleaseDevice(ctx context.Context) (restore func(conte
 		b.mu.Unlock()
 		return nil, fmt.Errorf("%w: %d", errSequencesHeld, len(b.sequences))
 	}
-	deferred := b.deferred
-	b.deferred = nil
+	deferred := b.takeIdleCaches()
 	b.mu.Unlock()
 	failed := deferred[:0]
 	var errs []error
@@ -471,9 +500,8 @@ func (b *ContinuousBatch) Close() error {
 	b.closed = true
 	errs := []error{b.cleanupErr}
 	b.cleanupErr = nil
-	deferred := b.deferred
+	deferred := b.takeIdleCaches()
 	sequences := b.sequences
-	b.deferred = nil
 	b.sequences = make(map[SequenceID]*continuousSequence)
 	b.cellSession = nil
 	b.mu.Unlock()
@@ -500,6 +528,16 @@ func (b *ContinuousBatch) Close() error {
 		b.mu.Unlock()
 	}
 	return errors.Join(errs...)
+}
+
+func (b *ContinuousBatch) takeIdleCaches() []*deviceKVCache {
+	caches := b.deferred
+	b.deferred = nil
+	if b.prefix != nil {
+		caches = append(caches, b.prefix.Device)
+		b.prefix = nil
+	}
+	return caches
 }
 
 func (b *ContinuousBatch) deferCleanup(cache *deviceKVCache, err error) {

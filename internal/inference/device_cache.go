@@ -135,21 +135,25 @@ func (r heldRunner) forkDeviceCache(ctx context.Context, past *deviceKVCache) (*
 			}
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Only a sole reader establishes a new bound. Forking a shorter
-	// prefix must preserve a longer reader's bound, or an unknown one.
-	end := s.through
-	if s.refs == 1 {
-		end = past.Tokens
-	}
-	if !s.retainLocked(end) {
+	if !s.retainPrefix(past.Tokens) {
 		return nil, errors.New("inference: fork source storage is released")
 	}
 	return &deviceKVCache{
 		storage: s, Keys: past.Keys, Values: past.Values, States: past.States,
 		Pages: past.Pages, Tokens: past.Tokens, Position: past.Position,
 	}, nil
+}
+
+func (s *deviceCacheStorage) retainPrefix(tokens uint32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Only a sole reader establishes a new bound. Forking a shorter
+	// prefix must preserve a longer reader's bound, or an unknown one.
+	end := s.through
+	if s.refs == 1 {
+		end = tokens
+	}
+	return s.retainLocked(end)
 }
 
 // readWithin reports whether the last admitted append bounds every other

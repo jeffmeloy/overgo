@@ -131,8 +131,9 @@ func (g *ContinuousGenerator) Generate(
 }
 
 func (g *ContinuousGenerator) validateOptions(options modelapi.GenerateOptions) error {
-	if options.Control != nil || options.ProjectedInputs != nil || options.CachePrompt ||
-		options.MinCacheReuse != 0 || options.LoRAConfigured || len(options.LoRA) > 0 || options.SpeculativeDecode ||
+	if options.Control != nil || options.ProjectedInputs != nil || options.CachePrompt && !g.runner.continuousPromptCache() ||
+		options.MinCacheReuse < 0 || !options.CachePrompt && options.MinCacheReuse != 0 ||
+		options.LoRAConfigured || len(options.LoRA) > 0 || options.SpeculativeDecode ||
 		g.runner.hasInvocationLoRA() ||
 		options.KeepTokens != int(g.options.KeepTokens) ||
 		options.DiscardTokens != g.options.DiscardTokens ||
@@ -216,11 +217,14 @@ func (g *ContinuousGenerator) run() {
 				g.finish(active, state, continuousGenerateResult{err: err})
 				continue
 			}
-			tokens := state.ids
+			input := SequenceBatchInput{ID: id, Tokens: state.ids}
 			if state.evaluated {
-				tokens = state.ids[len(state.ids)-1:]
+				input.Tokens = state.ids[len(state.ids)-1:]
+			} else {
+				input.CachePrompt = state.request.options.CachePrompt
+				input.MinCacheReuse = state.request.options.MinCacheReuse
 			}
-			inputs = append(inputs, SequenceBatchInput{ID: id, Tokens: tokens})
+			inputs = append(inputs, input)
 			stepping = append(stepping, state)
 		}
 		if len(inputs) == 0 {
@@ -236,25 +240,47 @@ func (g *ContinuousGenerator) run() {
 		} else if !greedy {
 			bounded = false
 		}
-		var outputs []SequenceBatchOutput
-		var err error
+		step := g.batch.Step
 		if greedy {
-			outputs, err = greedyBatch.StepGreedy(g.ctx, inputs)
+			step = greedyBatch.StepGreedy
 		} else if bounded {
-			outputs, err = topKBatch.StepTopK(g.ctx, inputs, uint32(topK))
-		} else {
-			outputs, err = g.batch.Step(g.ctx, inputs)
-		}
-		if err != nil {
-			for _, state := range stepping {
-				g.finish(active, state, continuousGenerateResult{err: err})
+			step = func(ctx context.Context, rows []SequenceBatchInput) ([]SequenceBatchOutput, error) {
+				return topKBatch.StepTopK(ctx, rows, uint32(topK))
 			}
-			continue
+		}
+		outputs, err := g.stepRequests(inputs, stepping, step)
+		if err != nil {
+			// A failed step committed no rows. Give each surviving waiter
+			// its own full read, independent of the reader and its cache.
+			retry := len(inputs) > 1 && g.ctx.Err() == nil && slices.ContainsFunc(inputs, func(in SequenceBatchInput) bool { return in.CachePrompt })
+			live := stepping[:0]
+			outputs = nil
+			for i, state := range stepping {
+				cause := err
+				if cancelled := state.request.ctx.Err(); cancelled != nil {
+					cause = cancelled
+				} else if retry {
+					inputs[i].CachePrompt, inputs[i].MinCacheReuse = false, 0
+					row, retryErr := step(g.ctx, inputs[i:i+1])
+					if retryErr == nil {
+						outputs = append(outputs, row...)
+						live = append(live, state)
+						continue
+					}
+					cause = errors.Join(err, retryErr)
+				}
+				g.finish(active, state, continuousGenerateResult{err: cause})
+			}
+			stepping = live
 		}
 		for index, output := range outputs {
 			state := stepping[index]
 			if !state.evaluated {
 				state.evaluated = true
+				if err := state.request.ctx.Err(); err != nil {
+					g.finish(active, state, continuousGenerateResult{err: err})
+					continue
+				}
 				if callback := state.request.options.OnPromptEvaluated; callback != nil {
 					finished, err := processmeasure.Counter()
 					if err != nil {
@@ -262,7 +288,7 @@ func (g *ContinuousGenerator) run() {
 						continue
 					}
 					callback(modelapi.PromptEvaluation{
-						Tokens: len(state.ids), Duration: finished - state.started,
+						Tokens: len(state.ids), Cached: output.Cached, Duration: finished - state.started,
 					})
 				}
 			}
@@ -281,6 +307,25 @@ func (g *ContinuousGenerator) run() {
 			g.finish(active, state, result)
 		}
 	}
+}
+
+// A cache reader's cancellation invalidates the pending shared read.
+// Ordinary decode steps keep the scheduler's context as before.
+func (g *ContinuousGenerator) stepRequests(inputs []SequenceBatchInput, states []*continuousGenerateState,
+	step func(context.Context, []SequenceBatchInput) ([]SequenceBatchOutput, error),
+) ([]SequenceBatchOutput, error) {
+	ctx := g.ctx
+	var cancel context.CancelFunc
+	for i, input := range inputs {
+		if input.CachePrompt {
+			if cancel == nil {
+				ctx, cancel = context.WithCancel(ctx)
+				defer cancel()
+			}
+			defer context.AfterFunc(states[i].request.ctx, cancel)()
+		}
+	}
+	return step(ctx, inputs)
 }
 
 func continuousStatesUseDeviceGreedy(states []*continuousGenerateState) bool {

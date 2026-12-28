@@ -637,3 +637,108 @@ func TestLayerReadoutRanksTheEmittedToken(t *testing.T) {
 		})
 	}
 }
+
+// The hybrid keeps its recurrent layers in execution outputs beside the
+// attention pages. Compare every greedy pick to a whole sequential read,
+// then compare logits at identical chunk boundaries after the rows diverge.
+func TestHermeticCUDAContinuousSharedPrefix(t *testing.T) {
+	ctx := t.Context()
+	path := writeHermeticQwen35GGUFShaped(t, "d", qwen35CellsContext, qwen35CellsWidth, qwen35CellsHeads, qwen35CellsKVHeads)
+	r := cacheRunnerOpener(t, path)(false)
+	prefix := []tokenizer.TokenID{1, 3, 4, 5}
+	prompts := [][]tokenizer.TokenID{append(slices.Clone(prefix), 6, 7), append(slices.Clone(prefix), 5, 3, 4)}
+	options := func(ids []tokenizer.TokenID) modelapi.GenerateOptions {
+		return modelapi.GenerateOptions{PromptTokenIDs: ids, MaxNewTokens: 5, ContinueAfterEOG: true, PlainDecode: true,
+			DeviceGreedy: true, Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)}
+	}
+	want := make([][]tokenizer.TokenID, len(prompts))
+	for i, prompt := range prompts {
+		var err error
+		want[i], _, err = r.Generate(ctx, "", options(prompt))
+		testcheck.NoError(t, err)
+	}
+
+	batch := func(pack bool) *ContinuousBatch {
+		b := testcheck.Must(r.NewContinuousBatch(ContinuousBatchOptions{Device: true, MaxSequences: 2, PackCellRows: pack}))(t)
+		t.Cleanup(func() { testcheck.NoError(t, b.Close()) })
+		return b
+	}
+	shared := batch(true)
+	// Queue both requests before admission, independent of goroutine order.
+	run, cancel := context.WithCancel(ctx)
+	g := &ContinuousGenerator{runner: r, batch: shared, options: modelapi.ContinuousGeneratorOptions{MaxSequences: 2},
+		ctx: run, cancel: cancel, submit: make(chan continuousGenerateRequest, 2), done: make(chan struct{})}
+	var replies [2]chan continuousGenerateResult
+	var evaluations [2]modelapi.PromptEvaluation
+	for i, prompt := range prompts {
+		opts := options(prompt)
+		opts.CachePrompt, opts.MinCacheReuse = true, len(prefix)
+		opts.OnPromptEvaluated = func(e modelapi.PromptEvaluation) { evaluations[i] = e }
+		replies[i] = make(chan continuousGenerateResult, 1)
+		g.submit <- continuousGenerateRequest{ctx: ctx, options: opts, response: replies[i]}
+	}
+	go g.run()
+	defer func() { testcheck.NoError(t, g.Close()) }()
+	for i, reply := range replies {
+		got := <-reply
+		testcheck.NoError(t, got.err)
+		if !slices.Equal(got.ids, want[i]) || evaluations[i].Tokens != len(prompts[i]) || evaluations[i].Cached != i*len(prefix) {
+			t.Fatalf("row %d got %v evaluated %+v, want %v and %d cached", i, got.ids, evaluations[i], want[i], i*len(prefix))
+		}
+	}
+	// Both sequences are gone. The batch still owns the prefix alone.
+	opts := options(prompts[0])
+	opts.CachePrompt = true
+	cached := -1
+	opts.OnPromptEvaluated = func(e modelapi.PromptEvaluation) { cached = e.Cached }
+	got, _, err := g.Generate(ctx, "", opts)
+	testcheck.NoError(t, err)
+	if cached != len(prefix) || !slices.Equal(got, want[0]) {
+		t.Fatalf("warm request cached %d, got %v, want %v", cached, got, want[0])
+	}
+	testcheck.NoError(t, g.Close())
+
+	b, control := batch(false), batch(false)
+	inputs := []SequenceBatchInput{
+		{ID: 3, Tokens: slices.Clone(prompts[0]), CachePrompt: true},
+		{ID: 5, Tokens: slices.Clone(prompts[1]), CachePrompt: true},
+	}
+	inputs[0].Tokens[len(prefix)] = -1
+	if _, err := b.Step(ctx, inputs); err == nil || b.prefix != nil || len(b.Snapshot()) != 0 {
+		t.Fatal("failed suffix published a prefix or a sequence")
+	}
+	inputs[0].Tokens[len(prefix)] = prompts[0][len(prefix)]
+	for step := range 3 {
+		got := testcheck.Must(b.Step(ctx, inputs))(t)
+		for i, row := range inputs {
+			if step == 0 {
+				testcheck.Must(control.Step(ctx, []SequenceBatchInput{{ID: row.ID, Tokens: prefix}}))(t)
+				row.Tokens = row.Tokens[len(prefix):]
+				row.CachePrompt = false
+				inputs[i].Tokens[0] = 7
+			}
+			separate := testcheck.Must(control.Step(ctx, []SequenceBatchInput{row}))(t)[0]
+			if got[i].Position != separate.Position || len(got[i].Logits) == 0 ||
+				!slices.EqualFunc(got[i].Logits, separate.Logits, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+				t.Fatalf("step %d row %d shared %v, separate %v", step, i, got[i].Logits, separate.Logits)
+			}
+			inputs[i] = SequenceBatchInput{ID: row.ID, Tokens: []tokenizer.TokenID{tokenizer.TokenID(4 + i + step)}}
+		}
+	}
+	if !slices.Equal(b.prefix.Tokens, prefix) || b.sequences[3].device.storage == b.sequences[5].device.storage {
+		t.Fatal("borrowed the caller's tokens or gave divergent branches the same writable pages")
+	}
+	for _, input := range inputs {
+		testcheck.NoError(t, b.Remove(ctx, input.ID))
+	}
+	// The original reader has decoded and left. An exact hit can still
+	// take the prefix's own output and continue from its recurrent state.
+	hit := testcheck.Must(b.Step(ctx, []SequenceBatchInput{{ID: 7, Tokens: prefix, CachePrompt: true}}))(t)[0]
+	if hit.Cached != len(prefix) || len(hit.Logits) == 0 {
+		t.Fatalf("exact hit after divergent decode: %+v", hit)
+	}
+	tail := testcheck.Must(b.StepGreedy(ctx, []SequenceBatchInput{{ID: 7, Tokens: prompts[1][len(prefix):]}}))(t)[0]
+	if tail.Token != want[1][len(prompts[1])] {
+		t.Fatalf("replayed a peer's suffix: got %d, want %d", tail.Token, want[1][len(prompts[1])])
+	}
+}

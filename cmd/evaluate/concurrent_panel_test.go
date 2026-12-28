@@ -24,6 +24,7 @@ const panelRounds = 5
 // arm, outside the measurement, and gives both arms the width the search found.
 type sequencePanel struct {
 	environment     artifact.ID
+	boundary        int
 	prompts, forced [][]tokenizer.TokenID
 	tokens          int
 	free            uint64
@@ -36,10 +37,12 @@ type panelArm struct {
 	name   string
 	width  int
 	packed bool
+	shared bool
 }
 
 type panelTime struct {
 	prefill, decode uint64
+	reused          int
 }
 
 func (m panelTime) total() uint64 { return m.prefill + m.decode }
@@ -59,10 +62,50 @@ func (p *sequencePanel) group(t *testing.T, arm panelArm, first int, rows [][]to
 	if !b.DeviceGreedy {
 		return errors.New("panel requires the benchmark's device greedy path")
 	}
+	stepBatch := b.Step
+	sharing := arm.shared && len(rows) > 1
+	if p.boundary > 0 {
+		firstStep := true
+		stepBatch = func(ctx context.Context, in []inference.SequenceBatchInput) ([]inference.SequenceBatchOutput, error) {
+			if !firstStep {
+				return b.Step(ctx, in)
+			}
+			firstStep = false
+			if sharing {
+				for i := range in {
+					in[i].CachePrompt = true
+				}
+			} else {
+				// The same token at a different prefill boundary can have
+				// different logits. Charge both arms for reading the prefix
+				// at this boundary. The control owns one copy per row.
+				prefix := make([]inference.SequenceBatchInput, len(in))
+				for i, row := range in {
+					prefix[i] = inference.SequenceBatchInput{ID: row.ID, Tokens: row.Tokens[:p.boundary]}
+				}
+				if _, err := b.Step(ctx, prefix); err != nil {
+					return nil, err
+				}
+				for i := range in {
+					in[i].Tokens = in[i].Tokens[p.boundary:]
+				}
+			}
+			return b.Step(ctx, in)
+		}
+	}
+	var readers, reused int
 	var wrongPath error
 	clock := p.start()
-	err = sequencebatch.Run(t.Context(), p.prompts[first:first+len(rows)], p.tokens, b.Step,
+	err = sequencebatch.Run(t.Context(), p.prompts[first:first+len(rows)], p.tokens, stepBatch,
 		func(step int, out inference.SequenceBatchOutput) (tokenizer.TokenID, error) {
+			if step == 0 {
+				if out.Cached == 0 {
+					readers++
+				} else if !sharing || out.Cached != p.boundary {
+					wrongPath = fmt.Errorf("row %d reused %d tokens at boundary %d", out.ID, out.Cached, p.boundary)
+				}
+				reused += out.Cached
+			}
 			if step > 0 && out.PackedCells != arm.packed && wrongPath == nil {
 				wrongPath = fmt.Errorf("row %d step %d used packed=%v for %s", out.ID, step, out.PackedCells, arm.name)
 			}
@@ -82,6 +125,10 @@ func (p *sequencePanel) group(t *testing.T, arm panelArm, first int, rows [][]to
 	if counterErr != nil || wall <= 0 {
 		return errors.Join(err, counterErr, errors.New("invalid panel interval"))
 	}
+	if sharing && (readers != 1 || reused == 0) {
+		err = errors.Join(err, fmt.Errorf("shared %d rows with %d readers and %d cached tokens", len(rows), readers, reused))
+	}
+	elapsed.reused += reused
 	elapsed.prefill += uint64(prefill)
 	elapsed.decode += uint64(decode)
 	return err
@@ -124,9 +171,9 @@ func (p *sequencePanel) measure(t *testing.T, arm panelArm, round int) (panelTim
 	if failure == nil && p.forced == nil {
 		p.forced = rows
 	}
-	t.Logf("arm=%s width=%d packed=%t round=%d completed=%d/%d picked=%d output=%s prefill_ns=%d decode_ns=%d total_ns=%d error=%v",
+	t.Logf("arm=%s width=%d packed=%t round=%d completed=%d/%d picked=%d output=%s prefill_ns=%d decode_ns=%d total_ns=%d reused_tokens=%d error=%v",
 		arm.name, arm.width, arm.packed, round, complete, len(rows), picked, testcheck.Must(artifact.JSONID(artifact.KindEvidence, rows))(t),
-		elapsed.prefill, elapsed.decode, elapsed.total(), failure)
+		elapsed.prefill, elapsed.decode, elapsed.total(), elapsed.reused, failure)
 	return elapsed, failure
 }
 

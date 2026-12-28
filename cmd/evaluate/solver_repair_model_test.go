@@ -48,9 +48,9 @@ type solverReading struct {
 	start          string
 }
 
-func solverPrompt(t *testing.T, r *inference.Runner, request string) []tokenizer.TokenID {
+func solverPrompt(t *testing.T, r *inference.Runner, request string, tools ...modelapi.ChatTool) []tokenizer.TokenID {
 	t.Helper()
-	prompt := testcheck.Must(r.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: request}}, modelapi.ChatFormatOptions{AddGenerationPrompt: true}))(t)
+	prompt := testcheck.Must(r.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: request}}, modelapi.ChatFormatOptions{Tools: tools, AddGenerationPrompt: true}))(t)
 	return testcheck.Must(r.TokenizeText(prompt, true, true))(t)
 }
 

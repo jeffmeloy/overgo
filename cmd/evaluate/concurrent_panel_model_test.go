@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
 	"overgo/internal/benchmarkrecord/sequencebatch"
@@ -13,6 +14,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/gitauthority"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
@@ -23,7 +25,7 @@ import (
 
 // Match the 92c3ec960 development panel. The first request contains
 // the failing checks and assigned paths. No source, later turn or tool run.
-func originalRepairPrompts(t *testing.T, r *inference.Runner) [][]tokenizer.TokenID {
+func originalRepairPrompts(t *testing.T, r *inference.Runner, tools []modelapi.ChatTool) [][]tokenizer.TokenID {
 	t.Helper()
 	held := testcheck.Must(originalReading(testcheck.Must(dataroot.Resolve())(t)))(t)
 	if len(held.Cases) != 12 || len(held.Attempts) != len(held.Cases) {
@@ -37,7 +39,7 @@ func originalRepairPrompts(t *testing.T, r *inference.Runner) [][]tokenizer.Toke
 			t.Fatalf("missing failure for %s", c.Base)
 		}
 		q := repairRequest{prompt: sourcePrompt, paths: c.Paths, failure: "failed " + strings.Join(a.Undo, ", "), instruction: patchInstruction, turn: 1, turns: held.Protocol.Turns}
-		prompts[i] = solverPrompt(t, r, q.messages()[0].Content)
+		prompts[i] = solverPrompt(t, r, q.messages()[0].Content, tools...)
 		if len(prompts[i]) > len(prompts[longest]) {
 			longest = i
 		}
@@ -49,7 +51,7 @@ func originalRepairPrompts(t *testing.T, r *inference.Runner) [][]tokenizer.Toke
 }
 
 // Use the original solver's active recipe without changing its width.
-func openRepairPanel(t *testing.T) (*sequencePanel, *inference.Runner) {
+func openRepairPanel(t *testing.T, tools ...modelapi.ChatTool) (*sequencePanel, *inference.Runner) {
 	t.Helper()
 	t.Logf("development speed rounds SignPower=%+v", evaluation.SignPower(panelRounds))
 	ctx := t.Context()
@@ -78,7 +80,7 @@ func openRepairPanel(t *testing.T) (*sequencePanel, *inference.Runner) {
 		t.Logf("attempt_ns=%d peak_device_bytes=%d peak_host_rss_bytes=%d", testcheck.Must(start.Elapsed())(t),
 			testcheck.Must(r.DeviceMemoryStats())(t).PeakBytes, testcheck.Must(processmeasure.SelfPeakWorkingSet())(t))
 	})
-	prompts := originalRepairPrompts(t, r)
+	prompts := originalRepairPrompts(t, r, tools)
 	lengths := make([]int, len(prompts))
 	for i, ids := range prompts {
 		lengths[i] = len(ids)
@@ -101,5 +103,48 @@ func TestConcurrentSequencesAgainstSequential(t *testing.T) {
 		t.Logf("proposed width=%d recorded=%d model=%s recipe=%s", width, qualified, id.Model, id.Recipe)
 	} else {
 		t.Log("no win over sequential")
+	}
+}
+
+// Compare a cold common prefix against reading that same prefix in each
+// prompt. Each group starts a new batch, without seeding it from a previous
+// timing. Keep the input order and the panel's sequential feedback unchanged.
+func TestSharedPrefixAgainstSeparateReads(t *testing.T) {
+	// The worker supplies the same tool declarations before each user
+	// request. Render them for both arms, with no tool invocation.
+	tools := testcheck.Must(repairTools(testcheck.Must(agenttool.RepairManuals())(t)))(t)
+	panel, r := openRepairPanel(t, tools...)
+	id := testcheck.Must(r.RecipeRuntimeDescription(recipe.TaskInference))(t).Identity
+	width := testcheck.Must(r.RuntimePolicy().RepairPanelWidth(id, panel.environment))(t)
+	if width < 2 || width > len(panel.prompts) {
+		t.Fatalf("no qualified width for %s on %s", id.Recipe, panel.environment)
+	}
+	// Replay the same two-part requests sequentially and in both arms.
+	// At 0878c914c an unsplit prompt changed picks on six of twelve
+	// requests. This is a cache reuse comparison only.
+	panel.boundary = len(panel.prompts[0])
+	for _, ids := range panel.prompts[1:] {
+		panel.boundary = min(panel.boundary, len(ids))
+		for i := range panel.boundary {
+			if ids[i] != panel.prompts[0][i] {
+				panel.boundary = i
+				break
+			}
+		}
+	}
+	for _, ids := range panel.prompts {
+		if panel.boundary == 0 || panel.boundary >= len(ids) {
+			t.Fatalf("invalid common opening %d of %d tokens", panel.boundary, len(ids))
+		}
+	}
+	t.Logf("common opening=%d tokens, cold split prompts on all arms", panel.boundary)
+	separate := panelArm{name: "separate", width: width, packed: true}
+	shared := panelArm{name: "shared", width: width, packed: true, shared: true}
+	for _, arm := range []panelArm{{name: "sequential", width: 1}, separate, shared} {
+		_, err := panel.measure(t, arm, 0)
+		testcheck.NoError(t, err)
+	}
+	if !panel.compare(t, separate, shared) {
+		t.Log("no shared prefix win over separate reads")
 	}
 }

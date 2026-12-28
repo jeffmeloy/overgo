@@ -222,8 +222,15 @@ func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
 
 func TestContinuousGeneratorRejectsUncompiledRequestPolicy(t *testing.T) {
 	generator := &ContinuousGenerator{runner: &Runner{}}
-	if _, _, err := generator.Generate(t.Context(), "fixture", modelapi.GenerateOptions{CachePrompt: true}); err == nil {
+	opts := modelapi.GenerateOptions{CachePrompt: true, MinCacheReuse: 2}
+	if err := generator.validateOptions(opts); err == nil {
 		t.Fatal("uncompiled request policy accepted")
+	}
+	generator.runner = continuousCellFixture()
+	testcheck.NoError(t, generator.validateOptions(opts))
+	opts.MinCacheReuse = -1
+	if err := generator.validateOptions(opts); err == nil {
+		t.Fatal("negative minimum accepted")
 	}
 }
 

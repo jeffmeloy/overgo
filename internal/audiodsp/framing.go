@@ -121,6 +121,12 @@ func (p *Frontend) prepare(ctx context.Context, chunks [][]float32, sampleRate i
 }
 
 func (p *Frontend) spectrum(source *chunkSource, frame int, w *Workspace) {
+	for bin, value := range p.windowFFT(source, frame, w) {
+		w.real[bin], w.imaginary[bin] = real(value), imag(value)
+	}
+}
+
+func (p *Frontend) windowFFT(source *chunkSource, frame int, w *Workspace) []complex128 {
 	start := source.frameOrigin + frame*p.hop + p.config.WindowOffset
 	for index := range p.window {
 		position := start + index
@@ -171,7 +177,5 @@ func (p *Frontend) spectrum(source *chunkSource, frame int, w *Workspace) {
 		w.fourier[p.config.WindowOffset+index] = complex(value, 0)
 	}
 	p.fourier.execute(w.fourier, false)
-	for bin := range p.bins {
-		w.real[bin], w.imaginary[bin] = real(w.fourier[bin]), imag(w.fourier[bin])
-	}
+	return w.fourier[:p.bins:p.bins]
 }

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechactivity"
-	"overgo/internal/strictjson"
 )
 
 const activitySchema = "overgo/audio-activity/v1"
@@ -208,7 +207,7 @@ func (b *filmBundle) pageAnalysis(ctx context.Context, reader artifact.Reader, a
 			if err != nil {
 				return err
 			}
-			if d.Schema != "overgo/activity-segments/v1" {
+			if d.Schema != "overgo/activity-segments/v1" && d.Schema != "overgo/audio-events/v1" {
 				continue
 			}
 			record, err := run.Content()
@@ -257,16 +256,14 @@ func (p pageAnalysis) restore(audio []byte, read func(artifact.Descriptor) (arti
 	if err != nil {
 		return err
 	}
-	var segments []recipecontract.ActivitySegment
-	if err := strictjson.DecodeBytes(spans.Data, &segments); err != nil {
+	var detection speechactivity.Detection
+	if err := detection.DecodeContent(spans); err != nil {
 		return err
 	}
-	for _, segment := range segments {
-		if err := segment.Span.Validate(); err != nil {
-			return err
-		}
+	if err := detection.ValidateSpans(); err != nil {
+		return err
 	}
-	result, err := speechactivity.SegmentsContent(segments)
+	result, err := detection.Content()
 	if err != nil {
 		return err
 	}

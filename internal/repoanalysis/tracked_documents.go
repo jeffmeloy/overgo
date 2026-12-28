@@ -1304,7 +1304,7 @@ func referencesOnto(referrers []string, targets []TrackedDocument, read func(doc
 			}
 		}
 		index.carried(text, paths)
-		if path.Ext(referrer) == ".json" && (strings.HasPrefix(referrer, fixturesRoot+"/") || Testdata(referrer)) {
+		if path.Ext(referrer) == ".json" && (strings.HasPrefix(referrer, fixturesRoot+"/") || Testdata(referrer) || strings.HasSuffix(referrer, "_source.json")) {
 			for at := range paths {
 				external, err := externalModelFile(content, targets[at].Path)
 				if err != nil {

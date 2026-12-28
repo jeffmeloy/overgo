@@ -582,6 +582,16 @@ var _ = "corpus.json"
 			t.Errorf("manifest %s reached root %v and sibling %v", row.text, targets[0].ReferencedBy, targets[1].ReferencedBy)
 		}
 	}
+	// Embedded source receipts describe an upstream checkout. Only
+	// complete pins distinguish that README from our own.
+	receipt := `{"source":"https://example.org/model","revision":"7e74c6438b7cfb5090cb6a131538f5e8515a7de3","files":[{"path":"README.md","sha256":"4953938517b4d2e25313f1b6853f4f8cec6e64ac629beacba91008ef6f2fe280","bytes":17}]}`
+	for text, local := range map[string]bool{receipt: false, strings.Replace(receipt, "49539", "wrong", 1): true, strings.Replace(receipt, "{", `{"input":"README.md",`, 1): true} {
+		targets := []TrackedDocument{{Path: "README.md"}}
+		testcheck.NoError(t, referencesOnto([]string{"internal/modelrecipe/example_source.json"}, targets, func(string) ([]byte, error) { return []byte(text), nil }))
+		if (len(targets[0].ReferencedBy) > 0) != local {
+			t.Errorf("receipt %s reached %v", text, targets[0].ReferencedBy)
+		}
+	}
 	live := testcheck.Must(liveDocuments())(t)
 	readers := DocumentReaders(live)
 	for _, doc := range live {

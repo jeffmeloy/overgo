@@ -23,17 +23,11 @@ import (
 	"overgo/internal/speechactivity"
 )
 
-// check looks for one kind of fault in a take of shot n of a scene.
-type check struct {
-	about string
-	make  func(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error)
-}
-
-var checks = map[string]check{
-	"frames": {"its cuts and stops", checkFrames},
-	"look":   {"what is seen in it", checkLook},
-	"listen": {"what is said in it", checkDialogue},
-	"sound":  {"what is heard in it", checkSound},
+var checks = map[string]string{
+	"frames": "its cuts and stops",
+	"look":   "what is seen in it",
+	"listen": "what is said in it",
+	"sound":  "what is heard in it",
 }
 
 // A new dialogue check also checks sound. Older takes may already have
@@ -283,25 +277,33 @@ func checkLook(ctx context.Context, st *Studio, film *Film, scene *Scene, n int,
 
 // Dialogue and sound share one unprompted read. Narration is mixed later,
 // so a narration-only shot expects no speech on the raw take.
-func checkSound(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
+func (st *Studio) inspectTake(ctx context.Context, name string, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, []string, error) {
+	checked := []string{name}
+	switch name {
+	case "frames":
+		found, err := checkFrames(ctx, st, film, scene, n, clip)
+		return found, checked, err
+	case "look":
+		found, err := checkLook(ctx, st, film, scene, n, clip)
+		return found, checked, err
+	case "listen":
+		checked = append(checked, "sound")
+	case "sound":
+	default:
+		return nil, nil, fmt.Errorf("unknown take check %q", name)
+	}
 	read, err := st.hearTake(ctx, clip, film.Models.Listen)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return read.Compare(scene.Shots[n].says()).Found, nil
-}
-
-func checkDialogue(ctx context.Context, st *Studio, film *Film, scene *Scene, n int, clip artifact.ID) ([]Finding, error) {
-	read, err := st.hearTake(ctx, clip, film.Models.Listen)
-	if err != nil {
-		return nil, err
+	shot := &scene.Shots[n]
+	lines := shot.says()
+	found := read.Compare(lines).Found
+	if name == "listen" && (plainWords(read.Text) != "" || read.Activity != nil && len(read.Activity) == 0) {
+		found = append(checkWords(lines, read.Text), found...)
 	}
-	lines := scene.Shots[n].says()
-	sound := read.Compare(lines).Found
-	if plainWords(read.Text) != "" || read.Activity != nil && len(read.Activity) == 0 {
-		return append(checkWords(lines, read.Text), sound...), nil
-	}
-	return sound, nil
+	extra, measured := read.checkEvents(shot.Sound)
+	return append(found, extra...), append(checked, measured...), nil
 }
 
 func (st *Studio) hearTake(ctx context.Context, clip artifact.ID, model string) (TakeSpeech, error) {
@@ -318,6 +320,7 @@ func (st *Studio) hearTake(ctx context.Context, clip artifact.ID, model string) 
 	// Exact digital silence needs no inference and is refused by transcription admission.
 	if !slices.ContainsFunc(audio.Samples, func(x float32) bool { return x != 0 }) {
 		read.Activity = []recipecontract.SampleSpan{}
+		read.Events = speechactivity.EventSegments{"music": nil, "singing": nil}
 		return read, nil
 	}
 	var body bytes.Buffer
@@ -364,6 +367,16 @@ func (st *Studio) hearTake(ctx context.Context, clip artifact.ID, model string) 
 	for _, track := range turns {
 		for _, turn := range track {
 			read.Activity = append(read.Activity, turn.Span)
+		}
+	}
+	read.Events, err = speechactivity.SavedEvents(ctx, reader, sound)
+	if err != nil {
+		return read, err
+	}
+	if speech, ok := read.Events["speech"]; ok && len(read.Activity) == 0 {
+		read.Activity = make([]recipecontract.SampleSpan, len(speech))
+		for i, segment := range speech {
+			read.Activity[i] = segment.Span
 		}
 	}
 	read.Words, err = speechactivity.SavedWordTimes(ctx, reader, id, read.Samples, read.Text)

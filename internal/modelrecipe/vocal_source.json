@@ -1,0 +1,21 @@
+{
+  "source": "https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M.git",
+  "revision": "d3ff400db0c72c236775ecc82e038f3117e52bf8",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "4db7e906ce50f00dd0e87314bb06ec43a41bbcaec3de6562811cde935e05a3eb",
+      "bytes": 3292
+    },
+    {
+      "path": "config.json",
+      "sha256": "9f1d048588743992bb4aaec0f978d40bae3e635e7a48b8445b570e86b8480562",
+      "bytes": 1426
+    },
+    {
+      "path": "model.safetensors",
+      "sha256": "61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e",
+      "bytes": 71609408
+    }
+  ]
+}

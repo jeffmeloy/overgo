@@ -171,6 +171,7 @@ type evaluationTools struct {
 	ref2vaSample     string
 	ref2vaDecode     string
 	drivingAudio     string
+	vocalGuide       string
 	realitaMotion    string
 	ref2vaTail       string
 	ref2vaDrift      string
@@ -248,6 +249,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	flags.StringVar(&tools.h3Image, "render-realita", "", "draw a causal RefA2V clip for this global prompt with -motion, -ref-image PNG, -driving-audio WAV, -model-path fileset, -seed N, -render-set width=320,height=384 and -media-out new directory")
 	flags.StringVar(&tools.realitaMotion, "motion", "", "with -render-realita, describe the action throughout the clip")
 	flags.StringVar(&tools.drivingAudio, "driving-audio", "", "with -render-ref2va or -render-realita, follow this WAV or FLAC performance and deliver its original sound")
+	flags.StringVar(&tools.vocalGuide, "vocal-guide", "", "estimate a manual Studio guide from a 44.1 kHz stereo WAV or FLAC clip up to six seconds with -model-path pinned separator directory and -media-out new.wav")
 	flags.StringVar(&tools.refLocation, "location-reference", "", "with -condition-ref2va or -render-ref2va and platos-key-4b, use the last eight seconds of a previous MP4 at this location on pass one")
 	flags.StringVar(&tools.ref2vaTail, "continue-tail", "", "with -render-ref2va, continue the previous hop whose -save-tail wrote this tail.h3latent")
 	flags.StringVar(&tools.ref2vaDrift, "drift", "", "with -render-ref2va and -continue-tail, pull the first pass toward hop 1's drift numbers, a JSON [[24 means],[24 deviations]] as hop 1's -save-tail writes drift.json")
@@ -401,6 +403,12 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 			return err
 		}
 		return clioptions.WriteJSON(os.Stdout, report)
+	}
+	if given.Has("vocal-guide") {
+		if len(given) != 3 || flag.NArg() != 0 || o.vocalGuide == "" || o.modelPath == "" || o.mediaOut == "" {
+			return errors.New("usage: evaluate -vocal-guide mix.wav -model-path directory -media-out new.wav")
+		}
+		return writeVocalGuide(ctx, o.modelPath, o.vocalGuide, o.mediaOut)
 	}
 	if given.Has("search-documents") {
 		if len(given) != 1 || flag.NArg() != 0 || o.searchDocuments == "" {

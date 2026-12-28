@@ -314,11 +314,15 @@ func (p *Frontend) reserveWorkspace(w *Workspace, featureCount, sampleCount int,
 	if w == nil || w.owner != nil && w.owner != p {
 		return errors.New("audio frontend: missing or differently owned workspace")
 	}
-	doubles := []int{max(cap(w.window), p.windowSize), max(cap(w.real), p.bins), max(cap(w.imaginary), p.bins), max(cap(w.magnitude), p.bins), cap(w.accum), cap(w.envelope), cap(w.mel)}
-	singles := []int{max(cap(w.features), featureCount), cap(w.waveform), cap(w.joined), cap(w.resampled), max(cap(w.sequence), sequenceCount), max(cap(w.padding), paddingCount)}
+	featureBins := p.bins
 	if inverse {
-		doubles[4], doubles[5], singles[1] = max(cap(w.accum), sampleCount), max(cap(w.envelope), sampleCount), max(cap(w.waveform), sampleCount)
+		// Editing and synthesis work directly in the Fourier buffer.
+		featureBins = 0
+	} else {
+		sampleCount = 0
 	}
+	doubles := []int{max(cap(w.window), p.windowSize), max(cap(w.real), featureBins), max(cap(w.imaginary), featureBins), max(cap(w.magnitude), featureBins), max(cap(w.accum), sampleCount), max(cap(w.envelope), sampleCount), cap(w.mel)}
+	singles := []int{max(cap(w.features), featureCount), max(cap(w.waveform), sampleCount), cap(w.joined), cap(w.resampled), max(cap(w.sequence), sequenceCount), max(cap(w.padding), paddingCount)}
 	return p.reserve(p.tableBytes, doubles, singles, max(cap(w.fourier), p.fourier.size))
 }
 
@@ -329,9 +333,6 @@ func (p *Frontend) workspace(w *Workspace, featureCount, sampleCount int, invers
 	w.owner = p
 	w.fourier = scratch.Resize(w.fourier, p.fourier.size)
 	w.window = scratch.Resize(w.window, p.windowSize)
-	w.real = scratch.Resize(w.real, p.bins)
-	w.imaginary = scratch.Resize(w.imaginary, p.bins)
-	w.magnitude = scratch.Resize(w.magnitude, p.bins)
 	w.features = scratch.Resize(w.features, featureCount)
 	if inverse {
 		w.accum = scratch.Resize(w.accum, sampleCount)
@@ -339,6 +340,10 @@ func (p *Frontend) workspace(w *Workspace, featureCount, sampleCount int, invers
 		w.waveform = scratch.Resize(w.waveform, sampleCount)
 		clear(w.accum)
 		clear(w.envelope)
+	} else {
+		w.real = scratch.Resize(w.real, p.bins)
+		w.imaginary = scratch.Resize(w.imaginary, p.bins)
+		w.magnitude = scratch.Resize(w.magnitude, p.bins)
 	}
 	return nil
 }
@@ -442,6 +447,16 @@ func (p *Frontend) processFrames(ctx context.Context, source chunkSource, frames
 // and squared-window overlap normalization. It rejects uncovered samples rather
 // than silently replacing their zero envelope. It does not undo mel/log features.
 func (p *Frontend) Reconstruct(ctx context.Context, chunks [][]float32, sampleRate int, w *Workspace) ([]float32, error) {
+	return p.ReconstructEdited(ctx, chunks, sampleRate, w, nil)
+}
+
+// ReconstructEdited calls edit on each mono frame's one-sided complex spectrum
+// in frame order before overlap-add. A nil edit leaves every frame unchanged.
+// Bins may be modified or replaced in place and are borrowed only during edit.
+// DC and even-length Nyquist contribute only their real parts. Use a separate
+// workspace per channel and do not reenter with the same workspace from edit.
+// The output borrows w and spans exactly the unpadded, resampled input grid.
+func (p *Frontend) ReconstructEdited(ctx context.Context, chunks [][]float32, sampleRate int, w *Workspace, edit func(frame int, bins []complex128) error) ([]float32, error) {
 	if p != nil && (p.config.Condition != nil || p.config.WaveformPreemphasis != nil) {
 		return nil, errors.New("audio frontend: reconstruction cannot undo conditioning")
 	}
@@ -456,12 +471,21 @@ func (p *Frontend) Reconstruct(ctx context.Context, chunks [][]float32, sampleRa
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p.spectrum(&source, frame, w)
-		// Reconstruct the Hermitian spectrum from the exposed one-sided values.
-		for bin := range p.bins {
-			w.fourier[bin] = complex(w.real[bin], w.imaginary[bin])
-			if bin > 0 && bin < p.config.FFTLength-bin {
-				w.fourier[p.config.FFTLength-bin] = complex(w.real[bin], -w.imaginary[bin])
+		bins := p.windowFFT(&source, frame, w)
+		if edit != nil {
+			if err := edit(frame, bins); err != nil {
+				return nil, err
+			}
+		}
+		for k, value := range bins {
+			if !checked.Finite64(real(value)) || !checked.Finite64(imag(value)) {
+				return nil, fmt.Errorf("audio frontend: non-finite inverse frame %d bin %d", frame, k)
+			}
+			mirror := p.config.FFTLength - k
+			if k == 0 || k == mirror {
+				bins[k] = complex(real(value), 0)
+			} else {
+				w.fourier[mirror] = complex(real(value), -imag(value))
 			}
 		}
 		p.fourier.execute(w.fourier, true)

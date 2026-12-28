@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 )
@@ -105,12 +106,15 @@ func TestTakeSpeechFindsUnscriptedWords(t *testing.T) {
 		m.heard = ""
 		film := river()
 		film.Models.Listen = "ears"
-		read := checks["listen"].make
-		got := testcheck.Must(read(t.Context(), m.Studio, &film, &film.Script.Scenes[0], 0, m.keep(clip(t, 24, 1, 0), "video/mp4")))(t)
+		read := func(id artifact.ID) ([]Finding, error) {
+			findings, _, err := m.inspectTake(t.Context(), "listen", &film, &film.Script.Scenes[0], 0, id)
+			return findings, err
+		}
+		got := testcheck.Must(read(m.keep(clip(t, 24, 1, 0), "video/mp4")))(t)
 		if len(got) != 1 || got[0].Code != "sound_unknown" {
 			t.Fatal(got)
 		}
-		quiet := testcheck.Must(read(t.Context(), m.Studio, &film, &film.Script.Scenes[0], 0, m.keep(clip(t, 24, 1, 24), "video/mp4")))(t)
+		quiet := testcheck.Must(read(m.keep(clip(t, 24, 1, 24), "video/mp4")))(t)
 		if !slices.ContainsFunc(quiet, func(f Finding) bool { return f.Code == "missing_speech" }) || m.count("/v1/audio/transcriptions") != 1 {
 			t.Fatal(quiet)
 		}

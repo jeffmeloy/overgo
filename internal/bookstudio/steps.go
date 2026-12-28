@@ -522,12 +522,12 @@ func (f *Film) checking(shot *Shot, take *Take) []Step {
 			continue
 		}
 		clip, asked := take.Clip, take.Asked
-		steps = append(steps, Step{Stage: Checking, Name: shot.ID + ": " + checks[name].about, key: fmt.Sprint(Checking, name, shot.ID, clip, asked), do: func(ctx context.Context, st *Studio, film *Film, _ func(string)) (func(*Film) error, error) {
+		steps = append(steps, Step{Stage: Checking, Name: shot.ID + ": " + checks[name], key: fmt.Sprint(Checking, name, shot.ID, clip, asked), do: func(ctx context.Context, st *Studio, film *Film, _ func(string)) (func(*Film) error, error) {
 			scene, n, err := film.Script.Shot(shot.ID)
 			if err != nil {
 				return nil, err
 			}
-			found, err := checks[name].make(ctx, st, film, scene, n, clip)
+			found, measured, err := st.inspectTake(ctx, name, film, scene, n, clip)
 			if err != nil {
 				return nil, err
 			}
@@ -536,10 +536,12 @@ func (f *Film) checking(shot *Shot, take *Take) []Step {
 				if take == nil {
 					return ErrChanged
 				}
-				take.Checked, take.Found = append(take.Checked, name), append(take.Found, found...)
-				if name == "listen" && !slices.Contains(take.Checked, "sound") {
-					take.Checked = append(take.Checked, "sound")
+				for _, check := range measured {
+					if !slices.Contains(take.Checked, check) {
+						take.Checked = append(take.Checked, check)
+					}
 				}
+				take.Found = append(take.Found, found...)
 				return nil
 			}, nil
 		}})

@@ -26,6 +26,25 @@ func BenchmarkFrontend(b *testing.B) {
 			}
 		}
 	})
+	b.Run("edited-inverse", func(b *testing.B) {
+		editor := editedFrontend(b, config)
+		var workspace Workspace
+		chunks := [][]float32{samples}
+		mask := func(_ int, bins []complex128) error {
+			clear(bins[len(bins)/2:])
+			return nil
+		}
+		ctx := b.Context()
+		_, err := editor.ReconstructEdited(ctx, chunks, config.SampleRate, &workspace, mask)
+		testcheck.NoError(b, err)
+		b.SetBytes(int64(len(samples)) * float32Bytes)
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := editor.ReconstructEdited(ctx, chunks, config.SampleRate, &workspace, mask); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 	for _, chunkSize := range []int{len(samples), int(config.Geometry.HopSamples), 1} {
 		chunks := make([][]float32, 0, (len(samples)+chunkSize-1)/chunkSize)
 		for start := 0; start < len(samples); start += chunkSize {

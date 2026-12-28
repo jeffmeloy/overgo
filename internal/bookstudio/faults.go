@@ -2,6 +2,7 @@ package bookstudio
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 )
@@ -39,7 +40,7 @@ var soundCodes = []string{"unexpected_speech", "extra_words", "missing_speech", 
 func (t *Take) faults() int {
 	n := 0
 	for _, f := range t.Found {
-		if !slices.Contains(soundCodes, f.Code) {
+		if !slices.Contains(soundCodes, f.Code) && eventChecks[f.Code] == "" {
 			n++
 		}
 	}
@@ -62,6 +63,7 @@ func SummarizeTakes(film string, revision int, rows []TakeObservation) TakeRepor
 	for _, code := range soundCodes {
 		checksByCode[code] = "sound"
 	}
+	maps.Copy(checksByCode, eventChecks)
 	for kind := range faults {
 		checksByCode["look_"+kind] = "look"
 	}

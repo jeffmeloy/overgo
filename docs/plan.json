@@ -152,32 +152,6 @@
           "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
         },
         {
-          "id": "inverse-spectrum",
-          "title": "Reconstruct edited spectra in the native audio path.",
-          "verify": "go test -count=1 ./internal/audiodsp -run '^TestInverseSpectrumAcceptsEditedBins$'",
-          "files": [
-            "internal/audiodsp",
-            "internal/audioparity"
-          ],
-          "rationale": "Extend existing STFT windowing with normalized overlap-add for modified complex spectra. Test an independent small transform, impulse, stereo phase, masked bands, silence, padding, partial final windows, exact length and latency. Reuse for separation."
-        },
-        {
-          "id": "separator",
-          "title": "Run one compact native separator as an optional guide candidate.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestNativeGuideMatchesPinnedSeparator$'",
-          "files": [
-            "internal/audiodsp",
-            "internal/mediacapability",
-            "internal/modelintake",
-            "internal/modelrecipe",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-1057. HiDolen/Mini-BS-RoFormer-18M at d3ff400db0c72c236775ecc82e038f3117e52bf8. Card declares MIT. Confirm terms and provenance, verify config 9f1d048588743992bb4aaec0f978d40bae3e635e7a48b8445b570e86b8480562 and weights 61b54904c702c3a4ff52f761bab8ad364554179f493df468439b4fc3a3930d6e. Load data only. Check bands, masks and vocal timing on authorized audio. Reuse Go transforms, attention and existing Stem and Guides. Manual only.",
-          "depends_on": [
-            "studio-performance/inverse-spectrum"
-          ]
-        },
-        {
           "id": "guide",
           "title": "Derive an optional isolated voice guide while retaining the full original mix.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
@@ -190,10 +164,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Add the native separator to the existing comparison with the original mix, manual channels, subtraction and isolated sources. Keep aligned supplied stems usable without weights. Test speech over noise and singing over instruments, centered and off-center competitors, delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject wrong voices. Offer automatic guidance, A/B preview and discard only after qualification. Deliver the original mix.",
-          "depends_on": [
-            "studio-performance/separator"
-          ]
+          "rationale": "Add the native separator to the existing comparison with the original mix, manual channels, subtraction and isolated sources. Keep aligned supplied stems usable without weights. Test speech over noise and singing over instruments, centered and off-center competitors, delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject wrong voices. Offer automatic guidance, A/B preview and discard only after qualification. Deliver the original mix."
         },
         {
           "id": "dub",
@@ -350,23 +321,6 @@
             "internal/runrecord"
           ],
           "rationale": "Serve the Q8_0 file. Loop count is request state: a GenerateOptions field in the cache signature and an argument of the forward call, as self-speculation runs two counts in one request. Accept the profile's declared counts, refuse others with a reason; none given means the publisher's default. Offer last-loop KV caching: on BF16 both cache modes meet the record's bounds at each count above one; Q8_0 is reported as in dory/parity. Record both in each run record. Check attention memory stays at one-loop size."
-        }
-      ]
-    },
-    {
-      "id": "audio-delivery",
-      "title": "Use timed words and event spans in Studio and take checks.",
-      "steps": [
-        {
-          "id": "take-music",
-          "title": "Distinguish requested music and singing from unexpected sound in takes.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestTakeSoundHonorsOverlappingMusic$'",
-          "files": [
-            "internal/bookstudio",
-            "internal/speechactivity",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the same sound check with event spans and shot sound intent. Keep concurrent music and speech, requested music, unrequested accompaniment, singing, silence and uncertain detections distinct. Score insertion and miss rates on labelled, unchanged and edited controls before automatic rejection."
         }
       ]
     },

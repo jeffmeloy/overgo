@@ -2,6 +2,7 @@ package speechactivity
 
 import (
 	"context"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
@@ -83,7 +84,39 @@ func savedPageSegments(ctx context.Context, reader artifact.Reader, file artifac
 	if err != nil || !found {
 		return nil, err
 	}
-	request, err := capabilityruntime.RequestContent(string(recipe.TaskActivityDetection), pageDetection(content.Data))
+	ids, err := pageOutputs(ctx, reader, content.Data, segmentsContract.Schema)
+	if err != nil {
+		return nil, err
+	}
+	var segments []recipecontract.ActivitySegment
+	for _, id := range ids {
+		spans, err := artifact.RequireJSON[[]recipecontract.ActivitySegment](ctx, reader, segmentsContract, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range spans {
+			if err := s.Span.Validate(); err != nil {
+				return nil, err
+			}
+			segments = append(segments, s)
+		}
+	}
+	return segments, nil
+}
+
+// SavedEvents keeps only unambiguous observations of these exact bytes.
+// Runs can repeat a recording. If detectors disagree, do not pick one
+// according to store order or combine conflicting timelines.
+func SavedEvents(ctx context.Context, reader artifact.Reader, audio []byte) (EventSegments, error) {
+	ids, err := pageOutputs(ctx, reader, audio, eventsContract.Schema)
+	if err != nil || len(ids) != 1 {
+		return nil, err
+	}
+	return artifact.RequireJSON[EventSegments](ctx, reader, eventsContract, ids[0])
+}
+
+func pageOutputs(ctx context.Context, reader artifact.Reader, audio []byte, schema string) ([]artifact.ID, error) {
+	request, err := capabilityruntime.RequestContent(string(recipe.TaskActivityDetection), pageDetection(audio))
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +124,7 @@ func savedPageSegments(ctx context.Context, reader artifact.Reader, file artifac
 	if err != nil {
 		return nil, err
 	}
-	var segments []recipecontract.ActivitySegment
+	var ids []artifact.ID
 	for _, edge := range children {
 		if edge.Child.Kind() != artifact.KindRun || edge.Relation != artifact.RelationDependsOn {
 			continue
@@ -108,20 +141,10 @@ func savedPageSegments(ctx context.Context, reader artifact.Reader, file artifac
 			if err != nil {
 				return nil, err
 			}
-			if !ok || info.Schema != segmentsContract.Schema {
-				continue
-			}
-			spans, err := artifact.RequireJSON[[]recipecontract.ActivitySegment](ctx, reader, segmentsContract, id)
-			if err != nil {
-				return nil, err
-			}
-			for _, s := range spans {
-				if err := s.Span.Validate(); err != nil {
-					return nil, err
-				}
-				segments = append(segments, s)
+			if ok && info.Schema == schema && !slices.Contains(ids, id) {
+				ids = append(ids, id)
 			}
 		}
 	}
-	return segments, nil
+	return ids, nil
 }

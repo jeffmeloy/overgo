@@ -77,6 +77,35 @@ func (d *Detection) DecodeContent(content artifact.Content) error {
 	}
 }
 
+// ValidateSpans checks ordering within each class. Different classes
+// may overlap on the same recording.
+func (d Detection) ValidateSpans() error {
+	if err := ValidateTimeline(d.Speech); err != nil {
+		return err
+	}
+	for name, events := range d.Events {
+		if name == "" {
+			return errors.New("speech activity: unnamed event class")
+		}
+		if err := ValidateTimeline(events); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateTimeline checks sample spans and confidence within one class.
+func ValidateTimeline(events []recipecontract.ActivitySegment) error {
+	var end uint64
+	for _, event := range events {
+		if event.Span.Validate() != nil || event.Span.Start < end || !checked.UnitInterval64(event.Confidence) {
+			return errors.New("speech activity: invalid event timeline")
+		}
+		end = event.Span.End
+	}
+	return nil
+}
+
 // DetectEvents returns independent sample spans and the raw probability
 // timeline for each event, so consumers can choose cut points within a span.
 func (d *OfflineDetector) DetectEvents(ctx context.Context, request DetectionRequest) (EventSegments, map[string][]float32, error) {

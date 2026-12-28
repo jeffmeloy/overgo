@@ -8,12 +8,14 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipecontract"
+	"overgo/internal/speechactivity"
 )
 
 // TakeSpeech describes the raw take, before narration is mixed in. A nil
 // Activity means no detector read it. An empty, non-nil slice means quiet.
 // Word times, if available, are on the same sample clock as Activity.
 type TakeSpeech struct {
+	Events   speechactivity.EventSegments
 	Text     string
 	Words    []recipecontract.AlignedText
 	Activity []recipecontract.SampleSpan

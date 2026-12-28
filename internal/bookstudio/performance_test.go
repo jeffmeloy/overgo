@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -252,6 +253,18 @@ func TestDuetGuidesStayOnTheMixClock(t *testing.T) {
 	}
 }
 
+func saveDetection(t *testing.T, m *served, wav []byte, other artifact.ID, spans artifact.Content) {
+	t.Helper()
+	ctx := t.Context()
+	req := testcheck.Must(capabilityruntime.RequestContent("activity-detection", speechactivity.DetectionRequest{Audio: wav, MaximumSamples: speechactivity.PageSamples, MemoryBytes: speechactivity.PageMemoryBytes}))(t)
+	recipe := testutil.ArtifactID(t, artifact.KindRecipe, "activity")
+	run := testcheck.Must(runrecord.NewRunWithRequest(recipe, runrecord.OutcomeSucceeded, []artifact.ID{other, req.Descriptor.ID}, req.Descriptor.ID, []artifact.ID{spans.Descriptor.ID}, ""))(t)
+	batch := testcheck.Must(run.Batch("recorded-activity-" + spans.Descriptor.ID.DigestHex()))(t)
+	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: recipe})
+	batch.Contents = append(batch.Contents, req, spans)
+	testcheck.Must(artifact.Publish(ctx, m.child.Store, batch))(t)
+}
+
 func TestSavedDetectionUsesOriginalSamples(t *testing.T) {
 	t.Parallel()
 	m := newServed(t)
@@ -261,14 +274,10 @@ func TestSavedDetectionUsesOriginalSamples(t *testing.T) {
 	voice := m.keep(wav, media.WAVMediaType)
 	// The carried detector request names the exact bytes. The run also cites
 	// the other file, which must not receive a copy of the same detections.
-	req := testcheck.Must(capabilityruntime.RequestContent("activity-detection", speechactivity.DetectionRequest{Audio: wav, MaximumSamples: speechactivity.PageSamples, MemoryBytes: speechactivity.PageMemoryBytes}))(t)
 	spans := testcheck.Must(speechactivity.SegmentsContent([]recipecontract.ActivitySegment{{Span: recipecontract.SampleSpan{Start: 4000, End: 12000}, Confidence: .9}}))(t)
-	recipe := testutil.ArtifactID(t, artifact.KindRecipe, "activity")
-	run := testcheck.Must(runrecord.NewRunWithRequest(recipe, runrecord.OutcomeSucceeded, []artifact.ID{intro, req.Descriptor.ID}, req.Descriptor.ID, []artifact.ID{spans.Descriptor.ID}, ""))(t)
-	batch := testcheck.Must(run.Batch("recorded-activity"))(t)
-	batch.Artifacts = append(batch.Artifacts, artifact.Descriptor{ID: recipe})
-	batch.Contents = append(batch.Contents, req, spans)
-	testcheck.Must(artifact.Publish(ctx, m.child.Store, batch))(t)
+	saveDetection(t, m, wav, intro, spans)
+	events := speechactivity.EventSegments{"music": {{Span: recipecontract.SampleSpan{Start: 20, End: 180}, Confidence: .8}}, "singing": nil}
+	saveDetection(t, m, wav, intro, testcheck.Must(events.Content())(t))
 	f := river()
 	f.Production = Production{Mode: followAudio, Recording: intro, Sources: []AudioSource{{"Intro", []artifact.ID{intro}}, {"Voice", []artifact.ID{voice}}}, Ranges: []AudioRange{{From: 64000, To: 72000}}}
 	saved := m.film(m.create(f).ID)
@@ -282,7 +291,77 @@ func TestSavedDetectionUsesOriginalSamples(t *testing.T) {
 	testcheck.NoError(t, any(m.Studio).(filmTransfer).ExportBundle(ctx, saved.ID, &bundle))
 	testcheck.Must(transfer.ImportBundle(ctx, testcheck.Must(zip.NewReader(bytes.NewReader(bundle.Bytes()), int64(bundle.Len())))(t)))(t)
 	restored := testcheck.Must(target.Film(ctx, saved.ID))(t)
+	if carried := testcheck.Must(speechactivity.SavedEvents(ctx, target.Store, wav))(t); !slices.Equal(carried["music"], events["music"]) {
+		t.Fatalf("lost the original event timeline: %+v", carried)
+	}
 	if got := testcheck.Must(target.suggestTurns(ctx, restored))(t); !slices.Equal(got.Turns, want) {
 		t.Fatalf("restored suggestions %+v, want %+v", got.Turns, want)
 	}
+}
+
+func TestTakeSoundHonorsOverlappingMusic(t *testing.T) {
+	t.Parallel()
+	span := func(start, end uint64) []recipecontract.ActivitySegment {
+		return []recipecontract.ActivitySegment{{Span: recipecontract.SampleSpan{Start: start, End: end}, Confidence: .9}}
+	}
+	music := span(10, 80)
+	singing := span(40, 90)
+	for _, tc := range []struct {
+		intent  string
+		events  speechactivity.EventSegments
+		codes   []string
+		checked []string
+	}{
+		{"music and singing", speechactivity.EventSegments{"music": music, "singing": singing}, nil, []string{"music", "singing"}},
+		{"Singing without music", speechactivity.EventSegments{"music": music, "singing": singing}, []string{"unexpected_music"}, []string{"music", "singing"}},
+		{"Soft music, no singing", speechactivity.EventSegments{"music": music, "singing": singing}, []string{"unexpected_singing"}, []string{"music", "singing"}},
+		{"wind", speechactivity.EventSegments{"music": music, "singing": singing}, []string{"unexpected_music", "unexpected_singing"}, []string{"music", "singing"}},
+		{"Music", speechactivity.EventSegments{"music": nil, "singing": nil}, []string{"missing_music"}, []string{"music", "singing"}},
+		{"She sings", speechactivity.EventSegments{"singing": nil}, []string{"missing_singing"}, []string{"singing"}},
+		{"silence", speechactivity.EventSegments{"music": nil, "singing": nil}, nil, []string{"music", "singing"}},
+		{"music", nil, []string{"music_unknown"}, nil},
+		{"music, no music", speechactivity.EventSegments{"music": music}, []string{"music_unknown"}, nil},
+		{"music-free", speechactivity.EventSegments{"music": music}, []string{"unexpected_music"}, []string{"music"}},
+		{"singing", speechactivity.EventSegments{"singing": append(slices.Clone(music), singing...)}, []string{"singing_unknown"}, nil},
+		{"wind", speechactivity.EventSegments{"music": span(1, 101)}, []string{"music_unknown"}, nil},
+	} {
+		found, checked := (TakeSpeech{Samples: 100, Events: tc.events}).checkEvents(tc.intent)
+		var codes []string
+		for _, finding := range found {
+			codes = append(codes, finding.Code)
+		}
+		if !slices.Equal(codes, tc.codes) || !slices.Equal(checked, tc.checked) || (&Take{Found: found}).faults() != 0 {
+			t.Errorf("%q got %v checked %v", tc.intent, found, checked)
+		}
+	}
+	m := newServed(t)
+	ctx := t.Context()
+	film := river()
+	film.Models.Listen = "ears"
+	scene := &film.Script.Scenes[0]
+	scene.Shots[0].Sound = "Footsteps"
+	id := m.keep(clip(t, 24, 1, 0), media.MP4MediaType)
+	wav := testcheck.Must(m.sound(ctx, id, "-ar", strconv.Itoa(limitsNow().ListenedRate.count())))(t)
+	events := speechactivity.EventSegments{"speech": span(1, 60), "music": music, "singing": nil}
+	saveDetection(t, m, wav, id, testcheck.Must(events.Content())(t))
+	m.heard = "Hello"
+	found, checked, err := m.inspectTake(ctx, "sound", &film, scene, 0, id)
+	testcheck.NoError(t, err)
+	if !slices.Contains(checked, "music") || !slices.ContainsFunc(found, func(f Finding) bool { return f.Code == "unexpected_music" && strings.Contains(f.Detail, "10 to 80") }) || m.count("/v1/audio/transcriptions") != 1 {
+		t.Fatal(checked, found)
+	}
+	if got := testcheck.Must(speechactivity.SavedEvents(ctx, m.Store, wav[:len(wav)-1]))(t); got != nil {
+		t.Fatal("a different recording borrowed event spans")
+	}
+	events["music"] = nil
+	saveDetection(t, m, wav, id, testcheck.Must(events.Content())(t))
+	testcheck.NoError(t, m.Store.Refresh(ctx))
+	if got := testcheck.Must(speechactivity.SavedEvents(ctx, m.Store, wav))(t); got != nil {
+		t.Fatal("conflicting detections became a single timeline")
+	}
+	g := SummarizeTakes("", 0, []TakeObservation{{Checked: checked, Found: found}, {Checked: []string{"sound"}}}).Groups["size"]["unknown"]
+	if g.Codes["unexpected_music"] != (faultCount{Checked: 1, Affected: 1, Findings: 1}) {
+		t.Fatal(g.Codes)
+	}
+
 }

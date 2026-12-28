@@ -6,12 +6,16 @@ import (
 	"testing"
 
 	"overgo/internal/gosyntax"
+	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
 
 func unnamedErrorBranches(source gosyntax.File, file *ast.File) []int {
-	return unansweredErrors(file, source.Test, source.Line)
-
+	var lines []int
+	for _, branch := range unansweredErrors(file, source.Test, source.Line) {
+		lines = append(lines, branch.line)
+	}
+	return lines
 }
 
 // TestNoErrorFallsBackToABuiltInValue refuses an error branch of the tree that answers the error without naming it
@@ -148,5 +152,36 @@ func unrelated() error {
 `
 	if got := scanFixture(t, "p.go", fixture, unnamedErrorBranches); !slices.Equal(got, []int{6, 16, 27}) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the break whose error is returned as nil, the one whose error is overwritten and the visitor's return whose error is never read, 6, 16 and 27; a propagated error, a named absence and a break on no error are none", got)
+	}
+}
+
+func TestErrorBranchScope(t *testing.T) {
+	t.Parallel()
+	const joined = "package p\nfunc read(err, otherErr error) error { if err != nil || otherErr != nil { return err }; return nil }"
+	source := fixtureSnapshot(t, map[string]string{"p.go": joined}).Files[0]
+	file := testcheck.Must(source.Syntax())(t)
+	if got := unansweredErrors(file, false, source.Line); len(got) != 1 || got[0].omitted != "otherErr" {
+		t.Errorf("want the omitted otherErr, got %v", got)
+	}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{"if err != nil { cleanup() }; return err", 0},
+		{"if err != nil { cleanup() }; work(); return err", 1},
+		{"if err != nil { return nil }; return err", 1},
+		{"if err != nil { cleanup() }; return otherErr", 1},
+		{"if err := next(); err != nil { cleanup() }; return err", 1},
+		{"if err != nil { cleanup() }; return record.err", 1},
+		{"for { if ok { err := next(); say(err) }; if err = next(); err != nil { break } }; return err", 0},
+		{"for { if err := next(); err != nil { break } }; return err", 1},
+		{"for { if err = next(); err != nil { break } }; if err := next(); err == nil { work() }; return nil", 1},
+		{"if err != nil || otherErr != nil { return err }; return nil", 1},
+		{"if err != nil || otherErr != nil { return errors.Join(err, otherErr) }; return nil", 0},
+	} {
+		source := "package p\nfunc read(err, otherErr error) error { " + tc.body + " }"
+		if got := scanFixture(t, "p.go", source, unnamedErrorBranches); len(got) != tc.want {
+			t.Errorf("%s: got lines %v, want %d findings", tc.body, got, tc.want)
+		}
 	}
 }

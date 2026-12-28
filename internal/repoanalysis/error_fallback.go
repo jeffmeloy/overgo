@@ -7,6 +7,11 @@ import (
 	"strings"
 )
 
+type errorBranch struct {
+	line    int
+	omitted string
+}
+
 // unansweredErrors lists the lines of the if statements of a file whose condition compares an error with nil alone
 // and whose body neither names that error nor fails loud: the failure becomes whatever the branch does instead, a
 // built-in value, a skipped item or a silent return. An error is a name err or one ending in Err, as the tree names them;
@@ -14,17 +19,19 @@ import (
 // of it; one that returns an error of its own words from a function whose last result is an error, panics, or exits the
 // process failing (exits), fails loud. A test file's branch is read as a test's (unnamedErrorBranch): one that returns,
 // skips, continues, or names the error only to say it or to skip, passes the test on the failure it hides.
-func unansweredErrors(file *ast.File, test bool, line func(token.Pos) int) []int {
+func unansweredErrors(file *ast.File, test bool, line func(token.Pos) int) []errorBranch {
 	packages := fileImports(file)
-	var lines []int
+	var lines []errorBranch
 	var stack []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
 		if node == nil {
 			stack = stack[:len(stack)-1]
 			return true
 		}
-		if statement, isIf := node.(*ast.IfStmt); isIf && unnamedErrorBranch(statement, enclosingResults(stack), packages, test) && !carriedOut(stack, statement) {
-			lines = append(lines, line(statement.Pos()))
+		if statement, isIf := node.(*ast.IfStmt); isIf {
+			if missing, omitted := unnamedErrorBranch(statement, enclosingResults(stack), packages, test); missing && !carriedOut(stack, statement) {
+				lines = append(lines, errorBranch{line(statement.Pos()), omitted})
+			}
 		}
 		stack = append(stack, node)
 		return true
@@ -53,7 +60,13 @@ func enclosingResults(stack []ast.Node) *ast.FieldList {
 // stops dies with it, and is no carried error.
 func carriedOut(stack []ast.Node, statement *ast.IfStmt) bool {
 	name, _ := comparedWithNil(statement.Cond, true)
-	if name == "" || statement.Else != nil || len(statement.Body.List) != 1 {
+	if name == nil || statement.Else != nil {
+		return false
+	}
+	if returnedNext(stack, statement, name) {
+		return true
+	}
+	if len(statement.Body.List) != 1 {
 		return false
 	}
 	scope := -1
@@ -88,7 +101,7 @@ func carriedOut(stack []ast.Node, statement *ast.IfStmt) bool {
 
 // readAfter says the innermost function outer holds reads name after end: names it anywhere but as the target of a
 // plain assignment, which overwrites the error rather than answering it.
-func readAfter(outer []ast.Node, name string, end token.Pos) bool {
+func readAfter(outer []ast.Node, name *ast.Ident, end token.Pos) bool {
 	var body *ast.BlockStmt
 	for _, node := range slices.Backward(outer) {
 		switch typed := node.(type) {
@@ -112,42 +125,49 @@ func readAfter(outer []ast.Node, name string, end token.Pos) bool {
 				}
 			}
 		case *ast.Ident:
-			read = read || typed.Pos() >= end && typed.Name == name && !targets[typed]
+			read = read || typed.Pos() >= end && sameError(typed, name) && !targets[typed]
 		}
 		return !read
 	})
 	return read
 }
 
-// declares says scope declares name: a variable or parameter it introduces, which does not outlive it.
-func declares(scope ast.Node, name string) bool {
-	declared := false
-	ast.Inspect(scope, func(node ast.Node) bool {
-		switch typed := node.(type) {
-		case *ast.AssignStmt:
-			if typed.Tok == token.DEFINE {
-				for _, target := range typed.Lhs {
-					identifier, isIdent := target.(*ast.Ident)
-					declared = declared || isIdent && identifier.Name == name
-				}
-			}
-		case *ast.ValueSpec:
-			for _, identifier := range typed.Names {
-				declared = declared || identifier.Name == name
-			}
-		case *ast.Field:
-			for _, identifier := range typed.Names {
-				declared = declared || identifier.Name == name
-			}
-		case *ast.RangeStmt:
-			for _, target := range []ast.Expr{typed.Key, typed.Value} {
-				identifier, isIdent := target.(*ast.Ident)
-				declared = declared || typed.Tok == token.DEFINE && isIdent && identifier.Name == name
-			}
+// Compare the bindings the parser already resolved, so a nested declaration
+// cannot either hide or answer an outer error of the same spelling.
+func sameError(id, name *ast.Ident) bool {
+	return name != nil && id.Name == name.Name && id.Obj == name.Obj
+}
+
+func declares(scope ast.Node, name *ast.Ident) bool {
+	return name.Obj != nil && scope.Pos() <= name.Obj.Pos() && name.Obj.Pos() < scope.End()
+}
+
+// returnedNext accepts cleanup followed immediately by a return of the
+// tested variable. A path that leaves the branch early can lose the error.
+func returnedNext(stack []ast.Node, statement *ast.IfStmt, name *ast.Ident) bool {
+	block, ok := stack[len(stack)-1].(*ast.BlockStmt)
+	if !ok {
+		return false
+	}
+	at := slices.Index(block.List, ast.Stmt(statement))
+	if at < 0 || at+1 >= len(block.List) {
+		return false
+	}
+	ret, ok := block.List[at+1].(*ast.ReturnStmt)
+	if !ok || len(ret.Results) == 0 {
+		return false
+	}
+	id, ok := ast.Unparen(ret.Results[len(ret.Results)-1]).(*ast.Ident)
+	if !ok || !sameError(id, name) {
+		return false
+	}
+	for node := range ast.Preorder(statement.Body) {
+		switch node.(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+			return false
 		}
-		return !declared
-	})
-	return declared
+	}
+	return true
 }
 
 // unnamedErrorBranch says statement compares an error with nil and its body neither names it nor fails loud, in a
@@ -156,26 +176,28 @@ func declares(scope ast.Node, name string) bool {
 // `if jsonfile.Decode(...) != nil` that the rule had not seen). Exiting the process failing fails loud too (exits). In a
 // test, naming the error to say it or to skip answers nothing (unsaid), and failing the test answers it (testFailures),
 // packages naming the packages the file imports, whose functions are no test's handle.
-func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages map[string]string, test bool) bool {
+func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages map[string]string, test bool) (bool, string) {
 	returnsError := false
 	if results != nil && len(results.List) > 0 {
 		last, isIdent := results.List[len(results.List)-1].Type.(*ast.Ident)
 		returnsError = isIdent && last.Name == "error"
 	}
 	if cond, ok := ast.Unparen(statement.Cond).(*ast.BinaryExpr); ok && cond.Op == token.LOR && returnsError && !test && len(statement.Body.List) > 0 {
-		if _, ok := statement.Body.List[len(statement.Body.List)-1].(*ast.ReturnStmt); ok && dropsJoinedName(cond, statement.Body, results) {
-			return true
+		if _, ok := statement.Body.List[len(statement.Body.List)-1].(*ast.ReturnStmt); ok {
+			if omitted := dropsJoinedName(cond, statement.Body, results); omitted != "" {
+				return true, omitted
+			}
 		}
 	}
 	name, call := comparedWithNil(statement.Cond, true)
-	if name == "" && !call {
-		return false
+	if name == nil && !call {
+		return false, ""
 	}
 	answered := false
 	ast.Inspect(statement.Body, func(inner ast.Node) bool {
 		switch typed := inner.(type) {
 		case *ast.Ident:
-			answered = answered || name != "" && typed.Name == name
+			answered = answered || sameError(typed, name)
 		case *ast.ReturnStmt:
 			if returnsError && len(typed.Results) > 0 {
 				last, isIdent := typed.Results[len(typed.Results)-1].(*ast.Ident)
@@ -197,25 +219,28 @@ func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages 
 		}
 		return !answered
 	})
-	return !answered
+	return !answered, ""
 }
 
 // Check conventional error names while reading the changed source. The
 // typed check also understands aliases, shadowing and assignment targets.
-func dropsJoinedName(expr ast.Expr, body *ast.BlockStmt, results *ast.FieldList) bool {
+func dropsJoinedName(expr ast.Expr, body *ast.BlockStmt, results *ast.FieldList) string {
 	if pair, ok := ast.Unparen(expr).(*ast.BinaryExpr); ok && pair.Op == token.LOR {
-		return dropsJoinedName(pair.X, body, results) || dropsJoinedName(pair.Y, body, results)
+		if first := dropsJoinedName(pair.X, body, results); first != "" {
+			return first
+		}
+		return dropsJoinedName(pair.Y, body, results)
 	}
 	name, _ := comparedWithNil(expr, true)
-	if name == "" || declares(results, name) {
-		return false
+	if name == nil || declares(results, name) {
+		return ""
 	}
 	for node := range ast.Preorder(body) {
-		if id, ok := node.(*ast.Ident); ok && id.Name == name {
-			return false
+		if id, ok := node.(*ast.Ident); ok && sameError(id, name) {
+			return ""
 		}
 	}
-	return true
+	return name.Name
 }
 
 // testSkips are the methods of a test's handle that skip it, and testSkipPackage the package whose functions skip a test
@@ -282,31 +307,31 @@ func exits(call *ast.CallExpr, packages map[string]string) bool {
 // call's result is compared with nil anywhere among conditions joined by && and ||. A call's result compared with nil
 // is read as an error's, as it most often is; one that is not is named first (if found := f(); found != nil), and a
 // context's Err() is no error to answer.
-func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
+func comparedWithNil(cond ast.Expr, alone bool) (name *ast.Ident, call bool) {
 	compared, isBinary := ast.Unparen(cond).(*ast.BinaryExpr)
 	if !isBinary {
-		return "", false
+		return nil, false
 	}
 	if compared.Op == token.LAND || compared.Op == token.LOR {
 		_, left := comparedWithNil(compared.X, false)
 		_, right := comparedWithNil(compared.Y, false)
-		return "", left || right
+		return nil, left || right
 	}
 	against, isNil := compared.Y.(*ast.Ident)
 	if compared.Op != token.NEQ || !isNil || against.Name != "nil" {
-		return "", false
+		return nil, false
 	}
 	switch typed := ast.Unparen(compared.X).(type) {
 	case *ast.CallExpr:
 		// A context's Err says whether it is cancelled, a state to act on, not a failure to answer.
 		method, isMethod := typed.Fun.(*ast.SelectorExpr)
-		return "", !isMethod || method.Sel.Name != "Err" || len(typed.Args) != 0
+		return nil, !isMethod || method.Sel.Name != "Err" || len(typed.Args) != 0
 	case *ast.Ident:
 		if alone && (typed.Name == "err" || strings.HasSuffix(typed.Name, "Err")) {
-			return typed.Name, false
+			return typed, false
 		}
 	}
-	return "", false
+	return nil, false
 }
 
 // testFailures are the methods of a test's handle that fail it.

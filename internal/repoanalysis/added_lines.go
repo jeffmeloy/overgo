@@ -107,10 +107,10 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 		if len(lines) == 0 {
 			continue
 		}
-		var changed []int
-		for _, line := range lines {
-			if before.ContentID == "" || added.has(file.Path, line) {
-				changed = append(changed, line)
+		var changed []errorBranch
+		for _, branch := range lines {
+			if before.ContentID == "" || added.has(file.Path, branch.line) {
+				changed = append(changed, branch)
 			}
 		}
 		if len(changed) < len(lines) {
@@ -130,8 +130,12 @@ func ValidateSourceDelta(ctx context.Context, root, tree, from, to string, candi
 		if file.Test {
 			edit = "fail the test, propagate the error or check it with errors.Is"
 		}
-		for _, line := range slices.Compact(changed) {
-			findings = append(findings, fmt.Errorf("%s:%d: unanswered error branch, edit: %s", file.Path, line, edit))
+		for _, branch := range slices.Compact(changed) {
+			if branch.omitted != "" {
+				findings = append(findings, fmt.Errorf("%s:%d: unanswered error branch returns without %s, edit: include %s in errors.Join", file.Path, branch.line, branch.omitted, branch.omitted))
+				continue
+			}
+			findings = append(findings, fmt.Errorf("%s:%d: unanswered error branch, edit: %s", file.Path, branch.line, edit))
 		}
 	}
 	findings = append(findings, checkTestLayers(tree, base, candidate))

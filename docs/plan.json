@@ -75,15 +75,6 @@
           "rationale": "Use keyed DocumentContract literals. Preserve kind and schema checks, writer analysis, build-tagged code and tests. Check the entire tree for residual references."
         },
         {
-          "id": "branches",
-          "title": "Identify the omitted joined error and recognize a direct return in the same scope.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestErrorBranchScope$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Check the tree before enforcement. Permit an immediate return of the same identifier after the if. Ignore declarations in nested scopes. Keep rejecting later reads that lose the error."
-        },
-        {
           "id": "numbers",
           "title": "Distinguish an unchanged constant from a new deciding number.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestUnchangedNumberUse$'",

@@ -1169,18 +1169,6 @@
           ]
         },
         {
-          "id": "record-aligned-windows",
-          "title": "Pack training windows from conversation starts and verify length support and token accounting.",
-          "verify": "go test -count=1 ./internal/trainingdata -run '^TestTrainingWindowsAlignToRecordStarts$'",
-          "files": [
-            "internal/trainingdata",
-            "internal/trainingworkflow",
-            "internal/trainingprogram",
-            "cmd/train"
-          ],
-          "rationale": "Probe variable-length host batches first. Use already encoded lengths, keep complete conversations and the 512-token limit and count skipped long examples. Check loss masks, boundaries, padding, token totals and exact replay across resume. Compare coverage and host cost at fixed tokens. Keep the existing default until matched evidence supports a change."
-        },
-        {
           "id": "reward-group-report",
           "title": "Share a pre-run report of informative reward groups across all reward routes.",
           "verify": "go test -count=1 ./internal/trainingworkflow -run '^TestRewardPoolReportSeparatesTiedGroups$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestRewardSessionPassesATiedGroupAcrossACheckpoint$'",
@@ -1358,8 +1346,7 @@
           "depends_on": [
             "training-prep/powered-split-assigner",
             "training-prep/suite-target",
-            "training-prep/reward-group-report",
-            "training-prep/record-aligned-windows"
+            "training-prep/reward-group-report"
           ]
         }
       ]

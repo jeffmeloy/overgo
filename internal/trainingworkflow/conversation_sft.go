@@ -77,6 +77,8 @@ type ConversationSFT struct {
 	// turns and the template's markers as well as the assistant's replies. A
 	// run learns the replies alone otherwise.
 	Prompts bool
+	// WholeWindows packs complete conversations into variable-length host batches.
+	WholeWindows bool
 	// Average, when set, trains to a moving average of the weights, or of an
 	// adapter's factors, at the decay conversationAverageDecay: the trained
 	// model the run publishes and the verdict judges is the average.
@@ -155,7 +157,7 @@ func RunConversationSFT(ctx context.Context, store *overgodb.Store, request Conv
 	result, err := RunTextHeldout(ctx, store, TextHeldoutRequest{
 		Alias: alias, ModelDirectory: request.ModelDirectory, OutputDirectory: request.OutputDirectory,
 		Steps: request.Steps, MaximumSequence: conversationWindow, Host: true,
-		Chat: true, Conversations: true, Step: request.Step, Progress: request.Progress, LoRA: request.LoRA, Average: decay, SampleEvery: request.SampleEvery, Sampled: request.Sampled,
+		Chat: true, Conversations: true, WholeWindows: request.WholeWindows, Step: request.Step, Progress: request.Progress, LoRA: request.LoRA, Average: decay, SampleEvery: request.SampleEvery, Sampled: request.Sampled,
 		CheckpointEvery: request.CheckpointEvery, CheckpointKeep: request.CheckpointKeep, Resume: request.Resume,
 	})
 	result.Skipped = skipped

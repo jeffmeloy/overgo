@@ -63,6 +63,8 @@ type TextHeldoutRequest struct {
 	// counts the learned tokens alone and the held-out accuracy judges the
 	// model on predicting them, a run on the host processor as only it masks.
 	Conversations bool
+	// WholeWindows keeps conversation boundaries and skips overlong records.
+	WholeWindows bool
 	// Average, when positive, is the decay of a moving average of the trained
 	// weights, or of an adapter's factors, taken after each update (see
 	// optimizer.Average): the trained model the run publishes and the verdict
@@ -160,6 +162,9 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 	// by the same accuracy as a masked run, a verdict that looks equal to one and is not.
 	if strings.HasPrefix(request.Alias, conversationAliasPrefix) && !request.Conversations {
 		return HeldoutResult{}, fmt.Errorf("training workflow: %s is a conversation objective, whose records are segments of rendered conversations that only a conversation run reads; train it through one", request.Alias)
+	}
+	if request.WholeWindows && (!request.Host || !request.Conversations || request.Device != nil) {
+		return HeldoutResult{}, errors.New("training workflow: whole conversation windows require masked host training")
 	}
 	if request.Host && request.FreezeLexical {
 		return HeldoutResult{}, errors.New("training workflow: host and frozen lexical execution are incompatible")
@@ -322,9 +327,35 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 					flags[index] = records[example.Record].trained
 				}
 			}
-			batches, trained, position, err := packWindows(documents, flags, tokenizer.end, sequence, plan.Updates())
-			if err != nil {
-				return trainingprogram.Checkpoint{}, err
+			var batches [][]int
+			var trained [][]bool
+			identity := data.Training
+			var position uint64
+			var positionAt func(int) uint64
+			if request.WholeWindows {
+				limit := min(sequence, conversationWindow)
+				packed, err := trainingdata.PackConversations(documents, flags, tokenizer.end, limit, plan.Updates(), 0)
+				if err != nil {
+					return trainingprogram.Checkpoint{}, err
+				}
+				batches, trained = packed.Tokens, packed.Trained
+				positions := packed.Positions
+				positionAt = func(done int) uint64 { return positions[done-1] }
+				position = positions[len(positions)-1]
+				identity, err = artifact.JSONID(artifact.KindProfile, []any{"whole-conversations-v1", data.Training, data.Order, limit, tokenizer.end})
+				if err != nil {
+					return trainingprogram.Checkpoint{}, err
+				}
+				if request.Progress != nil {
+					fmt.Fprintf(request.Progress, "whole conversation plan: %d records, %d tokens, %d targets, %d overlong records skipped, no padding\n", packed.Records, packed.Used, packed.Targets, packed.TooLong)
+				}
+			} else {
+				var err error
+				positionAt = func(done int) uint64 { return windowPosition(documents, sequence, done) }
+				batches, trained, position, err = packWindows(documents, flags, tokenizer.end, sequence, plan.Updates())
+				if err != nil {
+					return trainingprogram.Checkpoint{}, err
+				}
 			}
 			// A resumed run takes the windows after the ones the checkpoint's updates took, from the
 			// weights, optimizer state and average the checkpoint holds; its baseline, judged before
@@ -338,6 +369,9 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 			if request.Resume != "" {
 				if resumed, err = restoreRun(request.Resume, modelID, objective, model, muonPlan, adapter != nil, plan.Updates(), config.BaseLearningRate, config.Momentum); err != nil {
 					return trainingprogram.Checkpoint{}, err
+				}
+				if resumed.stream.Identity != identity || resumed.stream.Position != positionAt(resumed.done) {
+					return trainingprogram.Checkpoint{}, errors.New("training workflow: checkpoint window policy or position differs")
 				}
 				if resumed.average != nil && request.Average != resumed.average.Decay() && request.Progress != nil {
 					fmt.Fprintf(request.Progress, "resuming continues the checkpoint's moving average, at decay %g after %d updates, not the decay %g this run asked for\n",
@@ -407,7 +441,7 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 				return model
 			}
 			save := func(done int, state densecausal.TrainState, average *optimizer.Average) error {
-				stream := trainingdata.StreamState{Identity: data.Training, Position: windowPosition(documents, sequence, done)}
+				stream := trainingdata.StreamState{Identity: identity, Position: positionAt(done)}
 				companions := []func(string) error{averageCompanion(average, muonPlan)}
 				if adapter != nil {
 					companions = append(companions, adapterCompanion(adapter.Adapter()))
@@ -480,7 +514,7 @@ func RunTextHeldout(ctx context.Context, store *overgodb.Store, request TextHeld
 			if err != nil {
 				return trainingprogram.Checkpoint{}, err
 			}
-			stream := trainingdata.StreamState{Identity: data.Training, Position: position}
+			stream := trainingdata.StreamState{Identity: identity, Position: position}
 			return publishTrainedText(ctx, store, request, request.OutputDirectory, true, published(), muonPlan, recipeID, objective, stream, state, companions...)
 		},
 		Predict: func(example HeldoutExample) (HeldoutPrediction, error) {

@@ -369,3 +369,27 @@ func TestPreviewConversationsShowsWhatARunTrains(t *testing.T) {
 		t.Fatal("an empty page was accepted")
 	}
 }
+
+func TestWholeConversationCheckpoint(t *testing.T) {
+	t.Parallel()
+	run := registerConversations(t, periodic(12))
+	var progress strings.Builder
+	req := ConversationSFT{Dataset: run.source, Render: letters, ModelDirectory: run.model, WorkDirectory: run.work, OutputDirectory: filepath.Join(run.root, "whole"), Steps: 4, CheckpointEvery: 2, CheckpointKeep: 1, WholeWindows: true, Progress: &progress}
+	full := testcheck.Must(RunConversationSFT(t.Context(), run.store, req))(t)
+	if !strings.Contains(progress.String(), "overlong records skipped") {
+		t.Fatal(progress.String())
+	}
+	req.Resume = stepCheckpointDirectory(req.OutputDirectory, 2)
+	req.OutputDirectory = filepath.Join(run.root, "resumed")
+	req.CheckpointEvery = 0
+	req.CheckpointKeep = 0
+	replay := testcheck.Must(RunConversationSFT(t.Context(), run.store, req))(t)
+	if full.Trained != replay.Trained {
+		t.Fatalf("whole windows trained %s, resumed %s", full.Trained, replay.Trained)
+	}
+	req.OutputDirectory = filepath.Join(run.root, "wrong")
+	req.WholeWindows = false
+	if _, err := RunConversationSFT(t.Context(), run.store, req); err == nil || !strings.Contains(err.Error(), "window policy") {
+		t.Fatalf("changed packing on resume: %v", err)
+	}
+}

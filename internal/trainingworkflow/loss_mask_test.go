@@ -11,6 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
+	"overgo/internal/trainingdata"
 )
 
 // pieces joins the text of the segments that are, or are not, learned.
@@ -338,5 +339,39 @@ func TestIdenticalAnswersAreRefusedPlainly(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "invalid held-out verdict") {
 		t.Fatalf("err = %v: the refusal reached the verdict's own validation", err)
+	}
+}
+
+// Two epochs consume 1536 tokens either way. Cutting every 512 splits two
+// conversations. Whole records use four updates instead of three.
+func BenchmarkConversationPacking(b *testing.B) {
+	var docs [][]int
+	var flags [][]bool
+	for _, n := range []int{299, 199, 267} {
+		tokens, mask := make([]int, n), make([]bool, n)
+		for i := range tokens {
+			tokens[i] = i + 1
+			mask[i] = i >= n/2
+		}
+		docs = append(docs, tokens)
+		flags = append(flags, mask)
+	}
+	for _, name := range []string{"fixed", "whole"} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if name == "whole" {
+					packed, err := trainingdata.PackConversations(docs, flags, 0, conversationWindow, 4, 0)
+					if err != nil || packed.Used != 1536 || packed.Records != 6 {
+						b.Fatal(packed.Used, err)
+					}
+				} else {
+					tokens, _, pos, err := packWindows(docs, flags, 0, conversationWindow, 3)
+					if err != nil || len(tokens)*conversationWindow != 1536 || pos != 6 {
+						b.Fatal(pos, err)
+					}
+				}
+			}
+		})
 	}
 }

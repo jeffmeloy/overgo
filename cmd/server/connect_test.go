@@ -67,6 +67,9 @@ name = "prior-secret"
 			_, err = runConnect(tc.agent, "-file", file, "-write")
 			testcheck.NoError(t, err)
 			installed := read(file)
+			if strings.Contains(installed, "/mcp") {
+				t.Fatal("offered tools without opt-in")
+			}
 			original := filepath.Join(backup, "original")
 			if read(original) != tc.old || testcheck.Must(os.Stat(original))(t).Mode().Perm() != 0600 || testcheck.Must(os.Stat(file))(t).Mode().Perm() != 0640 {
 				t.Fatal("backup bytes or permissions")
@@ -204,5 +207,96 @@ name = "prior-secret"
 		if strings.Contains(read(path), "OVERGO_API_KEY") {
 			t.Fatal("public server should require no API key")
 		}
+	}
+}
+
+func TestConnectWritesOptInMCP(t *testing.T) {
+	// agentCommand swaps process arguments and stdout.
+	t.Setenv("OVERGO_API_KEY", "fake-secret")
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			JSONRPC, Method string
+			ID              int
+		}
+		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid MCP probe", http.StatusBadRequest)
+			return
+		}
+		if r.URL.Path != "/mcp" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fake-secret" ||
+			msg.JSONRPC != "2.0" || msg.Method != "initialize" || msg.ID != 1 {
+			http.Error(w, "wrong MCP probe", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"overgo","version":"1"},"capabilities":{"tools":{}}}}`))
+	}))
+	defer peer.Close()
+	for _, tc := range []struct{ agent, name, old, section, auth, collision string }{
+		{"codex", "config.toml", "model = 'keep'\n[mcp_servers.private]\nurl = 'prior-secret'\n", "[mcp_servers.overgo]", `bearer_token_env_var = "OVERGO_API_KEY"`, "[mcp_servers.overgo]\nurl = 'prior-secret'\n"},
+		{"opencode", "opencode.json", `{"model":"keep","mcp":{"private":{"url":"prior-secret"}}}`, "mcp", "Bearer {env:OVERGO_API_KEY}", `{"mcp":{"overgo":{"url":"prior-secret"}}}`},
+		{"claude-code", ".mcp.json", `{"mcpServers":{"keep":{"url":"prior-secret"}}}`, "mcpServers", "Bearer ${OVERGO_API_KEY}", `{"mcpServers":{"overgo":{"url":"prior-secret"}}}`},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.name)
+			testcheck.NoError(t, os.WriteFile(path, []byte(tc.old), 0640))
+			run := func(flags ...string) error {
+				t.Helper()
+				args := []string{"connect", tc.agent, "-mcp", "-file", path, "-server", peer.URL + "/v1", "-budget", "10s"}
+				out, err := agentCommand(t, append(args, flags...)...)
+				for _, secret := range []string{"fake-secret", "prior-secret"} {
+					if strings.Contains(out, secret) || err != nil && strings.Contains(err.Error(), secret) {
+						t.Fatal("credential disclosed")
+					}
+				}
+				if err == nil && len(flags) == 0 && !strings.Contains(out, peer.URL+"/mcp") {
+					t.Fatalf("preview = %q", out)
+				}
+				return err
+			}
+			read := func() string { return string(testcheck.Must(os.ReadFile(path))(t)) }
+			testcheck.NoError(t, run())
+			if read() != tc.old || len(testcheck.Must(os.ReadDir(dir))(t)) != 1 {
+				t.Fatal("preview changed settings")
+			}
+			testcheck.NoError(t, run("-write"))
+			installed := read()
+			if strings.Count(installed, peer.URL+"/mcp") != 1 || !strings.Contains(installed, tc.auth) || strings.Contains(installed, "fake-secret") || !strings.Contains(installed, "prior-secret") || !strings.Contains(installed, "keep") {
+				t.Fatal("incorrect settings or exposed credential")
+			}
+			if tc.agent == "codex" {
+				if !strings.Contains(installed, tc.section) || !strings.HasPrefix(installed, tc.old) {
+					t.Fatal("changed existing TOML")
+				}
+			} else {
+				var root map[string]map[string]json.RawMessage
+				var config map[string]json.RawMessage
+				testcheck.NoError(t, json.Unmarshal([]byte(installed), &config))
+				testcheck.NoError(t, json.Unmarshal(config[tc.section], &root))
+				if string(root["overgo"]["url"]) != `"`+peer.URL+`/mcp"` || root["overgo"]["headers"] == nil {
+					t.Fatal("wrong MCP server entry")
+				}
+			}
+			testcheck.NoError(t, run("-write"))
+			if read() != installed {
+				t.Fatal("second write changed settings")
+			}
+			testcheck.NoError(t, run("-undo"))
+			if read() != tc.old {
+				t.Fatal("undo did not recover original")
+			}
+			testcheck.NoError(t, os.WriteFile(path, []byte(tc.collision), 0640))
+			if run("-write") == nil || read() != tc.collision {
+				t.Fatal("overwrote existing MCP credentials")
+			}
+		})
+	}
+	t.Setenv("OVERGO_API_KEY", "")
+	path := filepath.Join(t.TempDir(), "opencode.json")
+	if _, err := agentCommand(t, "connect", "opencode", "-mcp", "-server", peer.URL, "-budget", "10s", "-file", path, "-write"); err == nil {
+		t.Fatal("configured MCP without bearer")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("wrote after refusal")
 	}
 }

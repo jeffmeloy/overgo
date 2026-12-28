@@ -5,6 +5,9 @@ import "net/http"
 // Bearer requires the server's bearer credential.
 const Bearer = "bearer"
 
+// CapabilityMCP is the stateless MCP endpoint shared by the server and connect.
+const CapabilityMCP = "/mcp"
+
 // Endpoint describes an HTTP route with its runtime binding or an empty placeholder.
 type Endpoint[H any] struct {
 	Path           string
@@ -49,7 +52,7 @@ type Handlers[H any] struct {
 	Conversations, ConversationMessages, ConversationLabel, ConversationFollow                   H
 	ConversationCancel, ConversationInspect, OperationEvidence, AgentList, AgentSimpleCreate     H
 	AgentDefine, AgentActivate, AgentTransition, AgentStep, AgentApprovalPreview, AgentChat      H
-	AgentObservables, StudioQuestion, StudioOperation, StudioTools, StudioFile                   H
+	AgentObservables, StudioQuestion, StudioOperation, StudioTools, StudioFile, CapabilityTools  H
 }
 
 // Catalog binds the HTTP interface to the supplied operations.
@@ -126,6 +129,7 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/evaluations/compare", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.EvaluationCompare},
 		{Path: "/generation/capabilities", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.GenerationCapabilities},
 		{Path: "/generation/run", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.GenerationRun},
+		{Path: CapabilityMCP, Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.CapabilityTools},
 		{Path: "/generation/command", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.GenerationCommands},
 		{Path: "/generation/enhance", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.PromptEnhance},
 		{Path: "/generation/preview", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.GenerationPreview},

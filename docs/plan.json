@@ -12,18 +12,6 @@
       "title": "Expose activated capabilities through the existing server and client configuration.",
       "steps": [
         {
-          "id": "mcp",
-          "title": "Share the BookStudio MCP transport with generation tools.",
-          "verify": "go test -count=1 ./internal/server -run '^TestCapabilityMCPUsesGenerationAdmission$' \u0026\u0026 go test -count=1 ./cmd/server -run '^TestConnectWritesOptInMCP$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest",
-            "cmd/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Extract JSON-RPC handling without changing BookStudio tools. Add a bearer route derived from active speech, transcription, activity, image, video, VQA, image embedding, forecast and tabular capabilities. Use generation/run admission, limits, cancellation and results. Test discovery, malformed and unauthorized requests, disabled tools and idempotent opt-in server connect config. Reuse HTTP."
-        },
-        {
           "id": "search",
           "title": "Expose the active corpus search tool to MCP and Chat.",
           "verify": "go test -count=1 ./internal/server -run '^TestSearchToolReturnsAuthorizedLocators$'",
@@ -32,10 +20,7 @@
             "internal/agenttool",
             "internal/curation"
           ],
-          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions.",
-          "depends_on": [
-            "capability-access/mcp"
-          ]
+          "rationale": "Share the indexed search operation and citations with Chat. Bind calls to permitted corpora, test removal of a corpus and no access through stale tool descriptions."
         }
       ]
     },
@@ -1056,7 +1041,6 @@
           ],
           "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result.",
           "depends_on": [
-            "capability-access/mcp",
             "acestep-serving-and-fantasi/mediacapability-and-http"
           ]
         },

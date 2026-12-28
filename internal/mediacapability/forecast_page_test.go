@@ -7,6 +7,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/seriesforecast"
 	"overgo/internal/testcheck"
+	"overgo/internal/vitencoder"
 )
 
 // TestAForecastIsARequestAPageCanMake holds the catalog to listing a forecasting model as one a page can run
@@ -30,7 +31,12 @@ func TestAForecastIsARequestAPageCanMake(t *testing.T) {
 	if string(content.Data) != "[1.5,2,-3]" || content.Descriptor != stored.Descriptor || content.Descriptor.MediaType != artifact.JSONMediaType {
 		t.Fatalf("a forecast is published as %q under %+v, want its JSON list under what its stage stored, %+v", content.Data, content.Descriptor, stored.Descriptor)
 	}
-	// A list of numbers that is no forecast, an image's embedding for one, is not taken for one.
+	// An image embedding keeps its own contract even for the same values.
+	embedding := vitencoder.Embedding(forecast)
+	encoded := testcheck.Must(OutputContent(embedding))(t)
+	if encoded.Descriptor != testcheck.Must(embedding.Content())(t).Descriptor || encoded.Descriptor.Schema == stored.Descriptor.Schema {
+		t.Fatalf("embedding published as %+v", encoded.Descriptor)
+	}
 	if _, err := OutputContent([]float32{1.5, 2, -3}); err == nil {
 		t.Fatal("a bare list of numbers was published as a forecast")
 	}

@@ -21,6 +21,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
+	"overgo/internal/vitencoder"
 )
 
 // TestImageEmbeddingCapability runs the catalog's image embedding end to end
@@ -45,7 +46,7 @@ func TestImageEmbeddingCapability(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		embedding, ok := capabilityruntime.Unwrap(output).([]float32)
+		embedding, ok := capabilityruntime.Unwrap(output).(vitencoder.Embedding)
 		if !ok {
 			t.Fatalf("image embedding output is %T", capabilityruntime.Unwrap(output))
 		}

@@ -122,7 +122,7 @@ func NewStoreGenerationWorkspace(store *overgodb.Store, catalog generationCatalo
 // forecasting and table models the store activates were listed to no page:
 // the page's real-use journey, the first to ask a served store for them,
 // found neither (page-close/real-use, 2026-11-28).
-var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskActivityDetection}
+var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskActivityDetection, recipe.TaskImageEmbedding}
 
 // generationRunKeyPrefix roots every generation run record's batch key.
 const generationRunKeyPrefix = "generation/run/"

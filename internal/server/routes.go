@@ -82,6 +82,7 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		EvaluationCompare:         (*Handler).evaluationCompare,
 		GenerationCapabilities:    workflowRoute(workflowGeneration, (*Handler).workflowCapabilities),
 		GenerationRun:             workflowRoute(workflowGeneration, (*Handler).workflowRun),
+		CapabilityTools:           (*Handler).capabilityTools,
 		GenerationCommands:        workflowRoute(workflowGeneration, (*Handler).workflowCommands),
 		PromptEnhance:             (*Handler).promptEnhance,
 		GenerationPreview:         workflowRoute(workflowGeneration, (*Handler).workflowPreview),

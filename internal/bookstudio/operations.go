@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
 	"overgo/internal/media"
 	"overgo/internal/strictjson"
@@ -459,104 +460,23 @@ func OperationNamed(name string) (Operation, error) {
 	return Operation{}, errors.New("BookStudio does one of: " + strings.Join(names, ", "))
 }
 
-// The Model Context Protocol, by which agents call tools: JSON-RPC messages, of which these are answered.
-type (
-	rpcRequest struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Method  string          `json:"method"`
-		Params  json.RawMessage `json:"params"`
-	}
-	rpcAnswer struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Result  any             `json:"result,omitzero"`
-		Error   *rpcError       `json:"error,omitzero"`
-	}
-	rpcError struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	}
-	rpcTool struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		InputSchema map[string]any  `json:"inputSchema"`
-		Annotations map[string]bool `json:"annotations"`
-	}
-	rpcText struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	rpcCalled struct {
-		Content []rpcText `json:"content"`
-		IsError bool      `json:"isError"`
-	}
-)
-
-// Codes that JSON-RPC gives its errors.
-const (
-	rpcNotJSON   = -32700
-	rpcNoMethod  = -32601
-	rpcBadParams = -32602
-)
-
-// RPC answers one message of an agent, with nil for one that wants no answer.
+// RPC offers the film operations through the same transport as generation.
 func (st *Studio) RPC(ctx context.Context, message []byte) any {
-	var asked rpcRequest
-	if err := json.Unmarshal(message, &asked); err != nil {
-		return rpcAnswer{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: rpcNotJSON, Message: err.Error()}}
-	}
-	if len(asked.ID) == 0 {
-		return nil
-	}
-	result, failed := st.rpc(ctx, asked)
-	return rpcAnswer{JSONRPC: "2.0", ID: asked.ID, Result: result, Error: failed}
-}
-
-func (st *Studio) rpc(ctx context.Context, asked rpcRequest) (any, *rpcError) {
-	switch asked.Method {
-	case "initialize":
-		var hello struct {
-			Version string `json:"protocolVersion"`
-		}
-		if err := json.Unmarshal(asked.Params, &hello); err != nil {
-			return nil, &rpcError{Code: rpcBadParams, Message: err.Error()}
-		}
-		// Every version so far has these few messages, so the one the agent speaks is taken.
-		return map[string]any{"protocolVersion": hello.Version, "capabilities": map[string]any{"tools": map[string]any{}},
-			"serverInfo": map[string]string{"name": "bookstudio", "version": "14"}}, nil
-	case "ping":
-		return map[string]any{}, nil
-	case "tools/list":
-		var tools []rpcTool
-		for _, each := range Operations() {
-			tools = append(tools, rpcTool{Name: each.Name, Description: each.Says, InputSchema: each.Asks, Annotations: map[string]bool{"readOnlyHint": each.Reads}})
-		}
-		return map[string]any{"tools": tools}, nil
-	case "tools/call":
-		var call struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		}
-		if err := json.Unmarshal(asked.Params, &call); err != nil {
-			return nil, &rpcError{Code: rpcBadParams, Message: err.Error()}
-		}
-		tool, err := OperationNamed(call.Name)
-		if err != nil {
-			return nil, &rpcError{Code: rpcBadParams, Message: err.Error()}
-		}
-		if len(call.Arguments) == 0 {
-			call.Arguments = json.RawMessage("{}")
-		}
-		answer, err := tool.Do(ctx, st, call.Arguments)
-		var said []byte
-		if err == nil {
-			said, err = json.Marshal(answer)
-		}
-		if err != nil {
-			said = []byte(err.Error())
-		}
-		return rpcCalled{Content: []rpcText{{Type: "text", Text: string(said)}}, IsError: err != nil}, nil
-	}
-	return nil, &rpcError{Code: rpcNoMethod, Message: "no method " + asked.Method}
+	return (agenttool.MCPServer{
+		Name: "bookstudio", Version: "14",
+		List: func(context.Context) ([]agenttool.MCPTool, error) {
+			tools := make([]agenttool.MCPTool, 0, len(Operations()))
+			for _, each := range Operations() {
+				tools = append(tools, agenttool.MCPTool{Name: each.Name, Description: each.Says, InputSchema: each.Asks, Annotations: map[string]bool{"readOnlyHint": each.Reads}})
+			}
+			return tools, nil
+		},
+		Lookup: func(ctx context.Context, name string) (agenttool.MCPCall, error) {
+			tool, err := OperationNamed(name)
+			if err != nil {
+				return nil, err
+			}
+			return func(args json.RawMessage) (any, error) { return tool.Do(ctx, st, args) }, nil
+		},
+	}).RPC(ctx, message)
 }

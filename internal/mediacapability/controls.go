@@ -118,6 +118,10 @@ var wholeRequests = map[recipe.ModuleID]Control{
 // never be submitted; a directory whose exported choices cannot be read
 // is reported the same way.
 func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
+	// JSON encodes the image bytes of vitencoder.EmbeddingRequest as base64.
+	if entry == modelrecipe.ModuleEmbedImage {
+		return []Control{{Name: "image", Type: ControlText, Required: true, Help: "Base64-encoded PNG or JPEG image."}}, ""
+	}
 	if whole, held := wholeRequests[entry]; held {
 		return []Control{whole}, ""
 	}

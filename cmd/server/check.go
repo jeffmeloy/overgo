@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 
+	"overgo/internal/apimanifest"
 	"overgo/internal/clioptions"
 	"overgo/internal/processcontrol"
 	"overgo/internal/strictjson"
@@ -109,11 +110,45 @@ func runAgentCommand(args []string, out io.Writer) error {
 	defer stop()
 	ctx, cancel := probeContext(parent, *budget)
 	defer cancel()
-	if err := probe.check(ctx, protocols, out); err != nil {
+	if target.mcp {
+		if err := probe.checkMCP(ctx); err != nil {
+			return err
+		}
+	} else if err := probe.check(ctx, protocols, out); err != nil {
 		return err
 	}
 	if target.agent != "" {
 		return target.connect(out, agentSettings{probe.model, probe.root, probe.key != ""})
+	}
+	return nil
+}
+
+// A generation workspace can run without a chat model. Check its MCP
+// handshake without executing a tool or asking for a completion.
+func (p *agentProbe) checkMCP(ctx context.Context) error {
+	if p.key == "" {
+		return errors.New("MCP requires -api-key-file or OVERGO_API_KEY")
+	}
+	const version = "2025-06-18"
+	req := wireObject{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": wireObject{
+		"protocolVersion": version, "capabilities": wireObject{}, "clientInfo": wireObject{"name": "overgo", "version": "1"},
+	}}
+	var reply struct {
+		JSONRPC string
+		ID      int
+		Error   json.RawMessage
+		Result  struct {
+			ProtocolVersion string
+			ServerInfo      struct{ Name string }
+			Capabilities    struct{ Tools map[string]json.RawMessage }
+		}
+	}
+	if err := p.request(ctx, apimanifest.CapabilityMCP, req, &reply); err != nil {
+		return fmt.Errorf("MCP initialization: %w", err)
+	}
+	if reply.JSONRPC != "2.0" || reply.ID != 1 || reply.Error != nil || reply.Result.ProtocolVersion != version ||
+		reply.Result.ServerInfo.Name != "overgo" || reply.Result.Capabilities.Tools == nil {
+		return errors.New("expected Overgo MCP with tools")
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
 	"overgo/internal/tabularicl"
+	"overgo/internal/vitencoder"
 )
 
 // OutputContent turns what an executor produced into the artifact the
@@ -40,6 +41,8 @@ func OutputContent(output any) (artifact.Content, error) {
 		return speechsynth.WAVContent(value)
 	// A forecast and a table model's predictions are published as their stages stored them, each under its own
 	// contract: a page reads the JSON and draws it.
+	case vitencoder.Embedding:
+		return value.Content()
 	case seriesforecast.Forecast:
 		return value.Content()
 	case tabularicl.Prediction:

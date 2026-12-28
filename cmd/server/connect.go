@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"overgo/internal/apimanifest"
 	"overgo/internal/atomicfile"
 	"overgo/internal/clioptions"
 	"overgo/internal/envsetting"
@@ -23,11 +24,12 @@ import (
 )
 
 type agentConfig struct {
-	agent, file         string
-	global, write, undo bool
+	agent, file              string
+	global, write, undo, mcp bool
 }
 
 func (c *agentConfig) flags(flags *flag.FlagSet) {
+	flags.BoolVar(&c.mcp, "mcp", false, "configure only the bearer-authenticated generation tools (Claude Code requires -file path/to/.mcp.json)")
 	flags.StringVar(&c.file, "file", "", "explicit config file (preview without a path shows proposed settings only)")
 	flags.BoolVar(&c.global, "global", false, "use the user settings file, or Codex's overgo profile")
 	flags.BoolVar(&c.write, "write", false, "back up and atomically install the settings")
@@ -35,6 +37,9 @@ func (c *agentConfig) flags(flags *flag.FlagSet) {
 }
 
 func (c *agentConfig) resolve() error {
+	if c.mcp && c.agent == "claude-code" && (c.global || c.file != "" && filepath.Base(c.file) != ".mcp.json") {
+		return errors.New("use -file path/to/.mcp.json for Claude Code project tools")
+	}
 	if c.global && c.file != "" || !c.global && c.file == "" && (c.undo || c.write) {
 		return errors.New("choose exactly one of -file or -global for a config update")
 	}
@@ -122,7 +127,7 @@ func (c agentConfig) connect(out io.Writer, p agentSettings) error {
 	var updated []byte
 	var err error
 	if c.agent == "codex" {
-		updated, err = codexSettings(old.data, p)
+		updated, err = c.codexSettings(old.data, p)
 	} else {
 		updated, err = c.jsonSettings(old, p)
 	}
@@ -138,19 +143,25 @@ func (c agentConfig) connect(out io.Writer, p agentSettings) error {
 		fmt.Fprintf(out, " in %q", c.file)
 	}
 	fmt.Fprintln(out)
-	switch c.agent {
-	case "claude-code":
+	switch {
+	case c.mcp:
+		fmt.Fprintf(out, "Set overgo MCP URL to %q. Set OVERGO_API_KEY in the agent environment.\n", p.root+apimanifest.CapabilityMCP)
+		if bytes.Equal(old.data, updated) {
+			fmt.Fprintln(out, "Already configured.")
+			return nil
+		}
+	case c.agent == "claude-code":
 		fmt.Fprintf(out, "Set model and ANTHROPIC_MODEL to %q, ANTHROPIC_BASE_URL to %q, CLAUDE_CODE_MAX_CONTEXT_TOKENS to %d and CLAUDE_CODE_MAX_OUTPUT_TOKENS to %d.\n", p.model.ID, p.root, p.model.Meta.Context, p.model.Meta.Output)
 		fmt.Fprintln(out, "Check Claude Code's inherited credentials before launching. Use only the Overgo bearer token in ANTHROPIC_AUTH_TOKEN and clear unrelated API keys.")
-	case "opencode":
+	case c.agent == "opencode":
 		fmt.Fprintf(out, "Set model to %q with @ai-sdk/openai-compatible provider overgo, baseURL %q, context %d and output %d.\n", "overgo/"+p.model.ID, p.root+"/v1", p.model.Meta.Context, p.model.Meta.Output)
-	case "codex":
+	case c.agent == "codex":
 		fmt.Fprintf(out, "Set model to %q with provider overgo, wire_api responses, base_url %q and model_context_window %d. Codex has no configured output cap here.\n", p.model.ID, p.root+"/v1", p.model.Meta.Context)
-		if c.global {
-			fmt.Fprintln(out, "Select with codex --profile overgo.")
-		}
 	}
-	if p.authenticated && c.agent != "claude-code" {
+	if c.agent == "codex" && c.global {
+		fmt.Fprintln(out, "Select with codex --profile overgo.")
+	}
+	if !c.mcp && p.authenticated && c.agent != "claude-code" {
 		fmt.Fprintln(out, "Set OVERGO_API_KEY in the agent environment.")
 	}
 	if !c.write {
@@ -171,6 +182,12 @@ func (c agentConfig) jsonSettings(old configFile, p agentSettings) ([]byte, erro
 	if c.agent == "claude-code" {
 		section = "env"
 	}
+	if c.mcp {
+		section = "mcp"
+		if c.agent == "claude-code" {
+			section = "mcpServers"
+		}
+	}
 	nested := object{}
 	if value, ok := root[section]; ok && (json.Unmarshal(value, &nested) != nil || nested == nil) {
 		return nil, fmt.Errorf("expected an object for %s", section)
@@ -184,7 +201,28 @@ func (c agentConfig) jsonSettings(old configFile, p agentSettings) ([]byte, erro
 		return nil
 	}
 	id := p.model.ID
-	if c.agent == "claude-code" {
+	if c.mcp {
+		// Each client expands its own environment reference at launch.
+		kind, token := "remote", "{env:OVERGO_API_KEY}"
+		if c.agent == "claude-code" {
+			kind, token = "http", "${OVERGO_API_KEY}"
+		}
+		prior := nested["overgo"]
+		if err := set(nested, "overgo", wireObject{"type": kind, "url": p.root + apimanifest.CapabilityMCP,
+			"headers": wireObject{"Authorization": "Bearer " + token}}); err != nil {
+			return nil, err
+		}
+		if prior != nil {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, prior); err != nil {
+				return nil, err
+			}
+			if bytes.Equal(compact.Bytes(), nested["overgo"]) {
+				return old.data, nil
+			}
+			return nil, fmt.Errorf("%s.overgo already exists with different settings", section)
+		}
+	} else if c.agent == "claude-code" {
 		// https://code.claude.com/docs/en/llm-gateway-connect and /env-vars
 		if root["apiKeyHelper"] != nil || nested["ANTHROPIC_AUTH_TOKEN"] != nil || nested["ANTHROPIC_API_KEY"] != nil || nested["ANTHROPIC_CUSTOM_HEADERS"] != nil {
 			return nil, errors.New("refusing to route existing Claude credentials to a different endpoint")
@@ -220,8 +258,10 @@ func (c agentConfig) jsonSettings(old configFile, p agentSettings) ([]byte, erro
 		}
 		id = "overgo/" + id
 	}
-	if err := set(root, "model", id); err != nil {
-		return nil, err
+	if !c.mcp {
+		if err := set(root, "model", id); err != nil {
+			return nil, err
+		}
 	}
 	if err := set(root, section, nested); err != nil {
 		return nil, err
@@ -244,13 +284,20 @@ func (b configBackup) installedMode() fs.FileMode {
 	return clioptions.PrivateFileMode
 }
 
+func (c agentConfig) backupPath() string {
+	if c.mcp {
+		return c.file + ".overgo-mcp-backup"
+	}
+	return c.file + ".overgo-backup"
+}
+
 func (c agentConfig) install(out io.Writer, old configFile, updated []byte) error {
 	record := configBackup{c.agent, old.exists, old.mode, sha256.Sum256(old.data), sha256.Sum256(updated)}
 	state, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	backup, err := fsatomic.PublishDirectory(filepath.Dir(c.file), filepath.Base(c.file)+".overgo-backup", 0700, func(dir string) error {
+	backup, err := fsatomic.PublishDirectory(filepath.Dir(c.file), filepath.Base(c.backupPath()), 0700, func(dir string) error {
 		if err := atomicfile.Write(filepath.Join(dir, "original"), old.data, clioptions.PrivateFileMode); err != nil {
 			return err
 		}
@@ -270,12 +317,12 @@ func (c agentConfig) install(out io.Writer, old configFile, updated []byte) erro
 	if err := atomicfile.Write(c.file, updated, record.installedMode()); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Settings written. Use -undo with the same target to restore.")
+	fmt.Fprintln(out, "Settings written. Use -undo with the same target and flags in place of -write to restore.")
 	return nil
 }
 
 func (c agentConfig) restore(out io.Writer) error {
-	dir := c.file + ".overgo-backup"
+	dir := c.backupPath()
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return fmt.Errorf("cannot inspect backup: %w", err)

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"overgo/internal/apimanifest"
 )
 
 // Codex overlays $CODEX_HOME/overgo.config.toml with --profile overgo.
@@ -13,7 +15,20 @@ import (
 // declare model_context_window at the root, outside the provider table.
 // Edit only single-line settings with simple root keys. Refuse ambiguous
 // constructs instead of trying to rewrite a general TOML document.
-func codexSettings(previous []byte, p agentSettings) ([]byte, error) {
+func (c agentConfig) codexSettings(previous []byte, p agentSettings) ([]byte, error) {
+	section := "model_providers"
+	var mcp []byte
+	if c.mcp {
+		section = "mcp_servers"
+		endpoint, err := json.Marshal(p.root + apimanifest.CapabilityMCP)
+		if err != nil {
+			return nil, err
+		}
+		mcp = fmt.Appendf(nil, "\n[mcp_servers.overgo]\nurl = %s\nbearer_token_env_var = \"OVERGO_API_KEY\"\n", endpoint)
+		// Check the rest of the file for conflicting definitions even when
+		// our exact table is already present.
+		previous = bytes.TrimSuffix(previous, mcp)
+	}
 	var keep bytes.Buffer
 	table := false
 	seen := map[string]bool{}
@@ -37,11 +52,11 @@ func codexSettings(previous []byte, p agentSettings) ([]byte, error) {
 			if !bareKey(strings.TrimSpace(root)) {
 				return nil, unsupported
 			}
-			if strings.TrimSpace(root) == "model_providers" {
+			if strings.TrimSpace(root) == section {
 				provider, _, _ := strings.Cut(rest, ".")
 				provider = strings.TrimSpace(provider)
 				if provider == "overgo" || !bareKey(provider) {
-					return nil, errors.New("cannot safely add overgo alongside these Codex provider settings")
+					return nil, fmt.Errorf("cannot safely add overgo alongside these Codex %s settings", section)
 				}
 			}
 			table = true
@@ -54,10 +69,13 @@ func codexSettings(previous []byte, p agentSettings) ([]byte, error) {
 			return nil, unsupported
 		}
 		if !table {
-			if !bareKey(key) || seen[key] || key == "model_providers" {
+			if !bareKey(key) || seen[key] || key == section {
 				return nil, unsupported
 			}
 			seen[key] = true
+			if c.mcp {
+				continue
+			}
 			switch key {
 			case "model", "model_provider", "model_context_window":
 				if comment != "" {
@@ -67,6 +85,9 @@ func codexSettings(previous []byte, p agentSettings) ([]byte, error) {
 			}
 		}
 		keep.Write(raw)
+	}
+	if c.mcp {
+		return append(bytes.Clone(previous), mcp...), nil
 	}
 	// JSON string escaping is valid for these TOML basic strings. Keep every
 	// server-provided value quoted, including model IDs containing quotes.

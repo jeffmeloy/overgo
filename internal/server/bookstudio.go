@@ -149,15 +149,7 @@ func (h *Handler) studioAnswer(response http.ResponseWriter, request *http.Reque
 
 // studioTools offers the same operations to agents, as the tools of an MCP server.
 func (h *Handler) studioTools(response http.ResponseWriter, request *http.Request) {
-	var message json.RawMessage
-	if !h.decodeMultimodalJSON(response, request, &message) {
-		return
-	}
-	if answer := h.studio.RPC(request.Context(), message); answer != nil {
-		writeJSON(response, http.StatusOK, answer)
-		return
-	}
-	response.WriteHeader(http.StatusAccepted)
+	serveMCP(response, request, maxMultimodalRequestBytes, h.studio.RPC)
 }
 
 // studioFile gives a finished film, its subtitles, or an export of it for an editing program.

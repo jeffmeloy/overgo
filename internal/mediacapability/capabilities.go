@@ -255,7 +255,7 @@ func seq2seqExecutor() capabilityruntime.Executor {
 }
 
 func embeddingExecutor() capabilityruntime.Executor {
-	return capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, []float32](
+	return capabilityruntime.JSONScalar[vitencoder.EmbeddingRequest, *vitencoder.Encoder, vitencoder.Embedding](
 		"image-embedding", vitencoder.ValidateEmbeddingRequest,
 		capabilityruntime.IgnoreInput[vitencoder.EmbeddingRequest](vitencoder.Load), vitencoder.RegisterRuntime)
 }

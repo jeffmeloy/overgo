@@ -5,6 +5,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -25,6 +26,9 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 		t.Fatalf("unverified candidate served: workspace=%v err=%v", workspace, err)
 	}
 	fixture := newTranscriptionHTTPFixture(t, nil)
+	if tools := listedMCPTools(t, fixture.handler); len(tools) != 1 || !strings.HasPrefix(tools[0].Name, "transcription_") {
+		t.Fatalf("active transcriber tools: %+v", tools)
+	}
 	writer := overgodbtest.Create(t, fixture.storePath)
 	definition := fixture.workspace.program.Definition()
 	failed := testcheck.Must(runrecord.NewGateRecord(definition.ID, fixture.workspace.environment, transcriptionHTTPCommit,
@@ -36,6 +40,9 @@ func testAudioTranscriptionsLifecycle(t *testing.T) {
 	}
 	testcheck.NoError(t, modelrecipe.RetireActiveCapability(t.Context(), writer, definition,
 		modelrecipe.Verification{Gate: failed.Result.ID, Run: failed.Run.ID}, "synthetic fixture retirement, not model-quality evidence"))
+	if tools := listedMCPTools(t, fixture.handler); len(tools) != 0 {
+		t.Fatalf("retired transcriber tools: %+v", tools)
+	}
 	if err := fixture.workspace.checkActivation(t.Context()); err == nil {
 		t.Fatal("stream admission ignored retirement committed by another store handle")
 	}

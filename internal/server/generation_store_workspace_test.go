@@ -340,3 +340,28 @@ func requireRecordedRequest(ctx context.Context, store *overgodb.Store, runID ar
 	}
 	return descriptor, nil
 }
+
+// The workspace offers candidates that a person can try. Only the
+// activated encoder is an MCP tool.
+func TestMCPListsActiveImageEncoder(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	define := func(model artifact.ID) (recipe.Definition, error) {
+		return modelrecipe.CapabilityDefinition(recipe.TaskImageEmbedding, model)
+	}
+	location := filepath.Join(roots.Models, "candidate.safetensors")
+	testcheck.NoError(t, os.WriteFile(location, []byte("candidate"), 0600))
+	candidateModelAt(t, store, location, define)
+	model := activateModel(t, store, define)
+	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), 16)
+	listed := testcheck.Must(workspace.WorkflowCapabilities(t.Context(), workflowGeneration))(t)
+	if len(listed) != 2 || listed[0].Model != model || listed[1].Refusal != "" {
+		t.Fatalf("want an activation and a runnable candidate, got %+v", listed)
+	}
+	h := testcheck.Must(New(Config{Repository: store, Workflows: workspace, APIKey: testAPIKey}, &fakeGenerator{}))(t)
+	t.Cleanup(func() { _ = h.Close() })
+	tools := listedMCPTools(t, h)
+	if len(tools) != 1 || !strings.Contains(tools[0].Description, listed[0].Recipe.String()) || !slices.Equal(tools[0].InputSchema.Required, []string{"image"}) {
+		t.Fatalf("unexpected tools: %+v", tools)
+	}
+}

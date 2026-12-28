@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -31,6 +30,9 @@ type ServerLauncher struct {
 	// launcher's, which must be the repository root the server reads its
 	// policy documents from.
 	Dir string
+	// Output receives the child's diagnostics. It defaults to stderr,
+	// independent of the supervisor's own logger.
+	Output io.Writer
 	// Workspaces is the operator's launch declaration; every child enables
 	// the same workspaces, so a swap never loses a tab.
 	Workspaces Workspaces
@@ -101,7 +103,7 @@ func (l ServerLauncher) launch(ctx context.Context, servable Servable) (*serverP
 	// signal. Its last output also rides a failed exit, so a child that ends
 	// before serving says why in the swap error, not only on the console.
 	output := new(processcontrol.TailWriter)
-	announced := processcontrol.WatchLine(io.MultiWriter(log.Writer(), output), processcontrol.ListeningAnnouncement+address)
+	announced := processcontrol.WatchLine(io.MultiWriter(cmp.Or(l.Output, io.Writer(os.Stderr)), output), processcontrol.ListeningAnnouncement+address)
 	env := dataroot.EnvWith(os.Environ(), filepath.Dir(l.Store))
 	if l.Shared {
 		env = append(env, processcontrol.ShareSetting())

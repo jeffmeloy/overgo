@@ -3,6 +3,7 @@ package modelswap
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -76,6 +78,9 @@ func TestModelSwapStartupBusy(t *testing.T) {
 func TestChildFailureCarriesItsOwnError(t *testing.T) {
 	// Serial: it sets the process environment the child reads.
 	t.Setenv("OVERGO_TEST_CHILD_STARTUP", "invalid")
+	previous := log.Writer()
+	log.SetOutput(testutil.UnexpectedLog{Test: t})
+	t.Cleanup(func() { log.SetOutput(previous) })
 	supervisor := testcheck.Must(New(ServerLauncher{Binary: os.Args[0], Store: t.TempDir()}, 0))(t)
 	defer supervisor.Close()
 	proxy := &Proxy{Supervisor: supervisor, Resolver: mapResolver{"fixture": {Name: "fixture", Location: "fixture.gguf"}}}

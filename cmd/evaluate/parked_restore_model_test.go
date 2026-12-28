@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -126,16 +125,14 @@ const restorePrompt = "The quick brown fox jumps over the"
 func restartWarmChild(t *testing.T, launcher modelswap.ServerLauncher, path string, warm func()) (string, time.Duration) {
 	t.Helper()
 	ctx := t.Context()
-	supervisor := testcheck.Must(modelswap.New(launcher, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(&launcher, 0))(t)
 	defer func() { testcheck.NoError(t, supervisor.Close()) }()
 	// Two display names force a real switch while holding the weights fixed.
 	testcheck.Must(supervisor.Acquire(ctx, modelswap.Servable{Name: "before", Location: path}))(t).Release()
 	// Capture the replacement's own load report. The supervisor's ready
 	// time also includes startup and cannot stand in for a transfer.
 	output := new(processcontrol.TailWriter)
-	previous := log.Writer()
-	log.SetOutput(io.MultiWriter(previous, output))
-	defer log.SetOutput(previous)
+	launcher.Output = io.MultiWriter(os.Stderr, output)
 	warm()
 	start := time.Now()
 	lease := testcheck.Must(supervisor.Acquire(ctx, modelswap.Servable{Name: "after", Location: path}))(t)

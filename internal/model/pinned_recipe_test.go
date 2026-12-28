@@ -174,6 +174,45 @@ func checkLoopHeaders(t *testing.T) {
 	if !bound.HeaderOnly() || len(bound.Paths()) != 1 || len(bound.Layers()) != 0 {
 		t.Fatal("expected one header-only trunk")
 	}
+	t.Run("Q8_0", func(t *testing.T) {
+		if pin.Quantization == nil || pin.Quantization.Target != "Q8_0" {
+			t.Fatal("missing Q8_0 conversion")
+		}
+		// Replay the observed inventory independently of the quantizer.
+		// Every BF16 entry changed, every F32 entry stayed in place.
+		q := *pin.Quantization
+		header := files[0].clone()
+		setMetadata(t, &header, "general.file_type", uint32(7))
+		var converted, preserved []string
+		for i, tensor := range header.tensors {
+			switch tensor.Type {
+			case gguf.DTypeBF16:
+				header.tensors[i].Type = gguf.DTypeQ8_0
+				converted = append(converted, tensor.Name)
+			case gguf.DTypeF32:
+				preserved = append(preserved, tensor.Name)
+			default:
+				t.Fatalf("unexpected source type %s", tensor.Type)
+			}
+		}
+		path := filepath.Join(t.TempDir(), q.File.Path)
+		testcheck.NoError(t, os.WriteFile(path, headerBytes(t, header), 0o600))
+		testcheck.NoError(t, os.Truncate(path, q.File.Bytes))
+		got := testcheck.Must(q.checkHeaders(bound.Paths()[0], path))(t)
+		if !slices.Equal(got.Converted["bf16"], converted) || !slices.Equal(got.Preserved["f32"], preserved) {
+			t.Fatal("conversion inventory differs from recorded tensor names")
+		}
+		q.ConvertedFrom = map[string]int{"bf16": len(converted) - 1}
+		if _, err := q.checkHeaders(bound.Paths()[0], path); err == nil || !strings.Contains(err.Error(), "converted") {
+			t.Fatalf("wrong conversion count: %v", err)
+		}
+		q.SourceSHA256 = q.File.SHA256
+		mismatched := pin
+		mismatched.Quantization = &q
+		if err := mismatched.validateFiles(); err == nil {
+			t.Fatal("accepted conversion bound to a different source")
+		}
+	})
 	spec := bound.Spec()
 	for key, got := range map[string]uint32{
 		"block_count": spec.BlockCount, "embedding_length": spec.EmbeddingLength,

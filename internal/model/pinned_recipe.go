@@ -41,6 +41,18 @@ type pinnedRecipe struct {
 	Projector    *pinnedFile       `json:"projector"`
 	Roles        map[string]string `json:"roles"`
 	Reference    pinnedReference   `json:"-"`
+
+	Quantization *pinnedQuantization `json:"quantization"`
+}
+
+// A local conversion is separate from the publisher's download receipt.
+// The two tensor tables bind the exact names behind each storage transition.
+type pinnedQuantization struct {
+	SourceSHA256  string         `json:"source_sha256"`
+	Target        string         `json:"target"`
+	ConvertedFrom map[string]int `json:"converted_from"`
+	Preserved     map[string]int `json:"preserved"`
+	File          pinnedFile     `json:"file"`
 }
 
 // A separate publication lives under the release directory with its own receipt.
@@ -118,6 +130,14 @@ func (f pinnedFile) folder() string {
 }
 
 func (p pinnedRecipe) validateFiles() error {
+	if q := p.Quantization; q != nil {
+		if len(p.Shards) != 1 || q.SourceSHA256 != p.Shards[0].SHA256 || q.File.Publication != nil ||
+			!filepath.IsLocal(q.File.Path) || q.File.Path == p.Shards[0].Path || q.File.SHA256 == q.SourceSHA256 ||
+			!artifact.ValidHexDigest(q.File.SHA256) || !artifact.ValidHexDigest(q.File.Table) ||
+			q.File.Bytes <= 0 || q.File.Tensors != p.Shards[0].Tensors {
+			return fmt.Errorf("invalid quantization %q or mismatched source", q.File.Path)
+		}
+	}
 	sources := map[string]publication{"": {Source: p.Source, Revision: p.Revision}}
 	paths := map[string]bool{}
 	for i, f := range p.files() {
@@ -229,6 +249,80 @@ func (r Recipe) VerifyDigests(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// VerifiedQuantization identifies the exact source and output of a local conversion.
+type VerifiedQuantization struct {
+	SourceSHA256 string `json:"sourceSHA256"`
+	Path         string `json:"path"`
+	SHA256       string `json:"sha256"`
+	Target       string `json:"target"`
+	gguf.QuantizationInventory
+}
+
+// VerifyQuantization checks both files by digest and returns the inventory
+// read from the local output. The original recipe still opens independently.
+func (r Recipe) VerifyQuantization(ctx context.Context, directory string) (*VerifiedQuantization, error) {
+	q := r.pin.Quantization
+	if q == nil {
+		return nil, fmt.Errorf("recipe %s has no pinned quantization", r.pin.Name)
+	}
+	path := filepath.Join(directory, q.File.Path)
+	inventory, err := q.checkHeaders(r.Paths()[0], path)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.VerifyDigests(ctx); err != nil {
+		return nil, err
+	}
+	id, err := artifact.IdentifyFile(artifact.KindModel, path)
+	if err != nil {
+		return nil, err
+	}
+	if id.DigestHex() != q.File.SHA256 {
+		return nil, fmt.Errorf("quantized file %s differs from pinned SHA-256", path)
+	}
+	return &VerifiedQuantization{
+		SourceSHA256: q.SourceSHA256, Path: path, SHA256: id.DigestHex(),
+		Target: q.Target, QuantizationInventory: inventory,
+	}, nil
+}
+
+func (q pinnedQuantization) checkHeaders(source, path string) (gguf.QuantizationInventory, error) {
+	var empty gguf.QuantizationInventory
+	target, ok := gguf.ParseQuantizationType(q.Target, false)
+	if !ok {
+		return empty, fmt.Errorf("unsupported default quantization %q", q.Target)
+	}
+	input, err := gguf.Open(source)
+	if err != nil {
+		return empty, err
+	}
+	defer input.Close()
+	output, err := gguf.Open(path)
+	if err != nil {
+		return empty, err
+	}
+	defer output.Close()
+	if err := matchPinnedFiles(output, []pinnedFile{q.File}); err != nil {
+		return empty, err
+	}
+	inventory, err := input.CheckQuantization(output, target)
+	if err != nil {
+		return empty, err
+	}
+	counts := func(groups map[string][]string) map[string]int {
+		result := make(map[string]int)
+		for kind, names := range groups {
+			result[kind] = len(names)
+		}
+		return result
+	}
+	converted, preserved := counts(inventory.Converted), counts(inventory.Preserved)
+	if !maps.Equal(converted, q.ConvertedFrom) || !maps.Equal(preserved, q.Preserved) {
+		return empty, fmt.Errorf("quantization differs from pin: converted %v, preserved %v", converted, preserved)
+	}
+	return inventory, nil
 }
 
 func checkPinnedReceipt(name, directory string, pinned hfrepo.SourceReceipt) error {

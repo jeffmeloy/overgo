@@ -412,18 +412,6 @@
           "rationale": "Use the Dory pin or the compatible Muse capture. Resolve the four awaitingPin switches from verified artifacts and execute every affected comparison, including split and hash. Record exercised cases and planted mismatches. A skip gives no credit. Retire a redundant check only with equivalent coverage and an explicit count. Keep third-party binaries offline, never on a serving path."
         },
         {
-          "id": "q8",
-          "title": "Make the Q8_0 file from the BF16 GGUF with Overgo's quantizer.",
-          "verify": "go test -count=1 ./internal/gguf -run '^TestQuantizeSelectsLoopedBlockTensorsByItsRule$'",
-          "files": [
-            "internal/gguf",
-            "cmd/gguf",
-            "internal/model",
-            "internal/modelintake"
-          ],
-          "rationale": "Owner decision of 2026-12-26: Dory is served as Q8_0. Make it from the pinned BF16 file with gguf quantize; Q8_0 needs no importance matrix. Metadata survives (quantize.go:161-175). Open: tensor selection. defaultQuantizeTensor converts every row-aligned tensor of rank 2 or more. State that rule, check it on a looped-block fixture and record which tensors it converted. An exception is a later step, only if dory/parity's Q8_0 report is traced to a tensor. Record the file's digest beside its source's."
-        },
-        {
           "id": "loop-block",
           "title": "Express the looped recurrent block as profile fields.",
           "verify": "go test -count=1 ./internal/model -run '^TestArchitectureRegistryProfiles$/^dory2$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestLoopedBlockBuildsFromItsProfile$'",
@@ -449,8 +437,7 @@
           ],
           "rationale": "One served test per declared loop count. Bound BF16 conditioning by counted roundings, the captured DeltaProduct layer, per-pass states and teacher-forced logits by reference bounds. Match tokens above twice the logit bound. On frozen passages repeat BF16 and report Q8_0 versus BF16 by kind, KL, top-1 agreement, first greedy difference and BF16 lead there without a cutoff. Report load, peak GPU bytes and decode rate for both files at each count.",
           "depends_on": [
-            "dory/loop-block",
-            "dory/q8"
+            "dory/loop-block"
           ]
         },
         {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"reflect"
 	"strings"
 
 	"overgo/internal/extent"
@@ -141,6 +142,9 @@ func optionalImportanceTensor(name string) bool {
 	return strings.HasSuffix(name, "token_embd.weight") || strings.HasSuffix(name, "output.weight")
 }
 
+// The default converts F32, F16, BF16 or quantized weights of rank two or
+// higher when each row fits whole target blocks. Neither tensor names nor
+// layer roles affect selection. A tensor already at the target is copied.
 func defaultQuantizeTensor(tensor TensorInfo, targetBlockSize uint64) bool {
 	_, rowAligned := dtype.BlockCount(tensor.Shape[0], targetBlockSize)
 	if tensor.Dimensions < 2 || !rowAligned {
@@ -156,6 +160,49 @@ func defaultQuantizeTensor(tensor TensorInfo, targetBlockSize uint64) bool {
 	default:
 		return traits.Quantized
 	}
+}
+
+// QuantizationInventory lists tensor names in file order, grouped by source type.
+type QuantizationInventory struct {
+	Converted map[string][]string `json:"converted"`
+	Preserved map[string][]string `json:"preserved"`
+}
+
+// CheckQuantization compares a default conversion's headers with its source.
+// Payload verification is separate and requires the whole-file digests.
+func (f *File) CheckQuantization(output *File, target DType) (QuantizationInventory, error) {
+	var inventory QuantizationInventory
+	metadata, err := quantizedMetadata(f.Metadata, target, QuantizeOptions{})
+	if err != nil {
+		return inventory, err
+	}
+	if !reflect.DeepEqual(output.Metadata, metadata) {
+		return inventory, errors.New("quantized metadata differs from source after conversion")
+	}
+	if len(output.Tensors) != len(f.Tensors) {
+		return inventory, fmt.Errorf("quantized tensor count %d, source has %d", len(output.Tensors), len(f.Tensors))
+	}
+	traits, _ := target.Traits()
+	inventory.Converted = make(map[string][]string)
+	inventory.Preserved = make(map[string][]string)
+	for i, in := range f.Tensors {
+		out := output.Tensors[i]
+		want := in.Type
+		if defaultQuantizeTensor(in, traits.BlockSize) {
+			want = target
+		}
+		if out.Name != in.Name || out.Dimensions != in.Dimensions || out.Shape != in.Shape || out.Type != want {
+			return QuantizationInventory{}, fmt.Errorf("quantized tensor %d is %s %v %s, want %s %v %s",
+				i, out.Name, out.Extents(), out.Type, in.Name, in.Extents(), want)
+		}
+		group := inventory.Preserved
+		if out.Type != in.Type {
+			group = inventory.Converted
+		}
+		key := in.Type.String()
+		group[key] = append(group[key], in.Name)
+	}
+	return inventory, nil
 }
 
 func quantizedMetadata(metadata []Metadata, target DType, options QuantizeOptions) ([]Metadata, error) {

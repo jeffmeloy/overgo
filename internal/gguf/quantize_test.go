@@ -3,6 +3,7 @@ package gguf
 import (
 	"bytes"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,12 +94,59 @@ func TestQuantizeToConvertsMatricesAndPreservesOtherTensors(t *testing.T) {
 	assertTensorData(t, output, "already.weight", DTypeQ4_0, alreadyQuantized)
 }
 
+func TestQuantizeSelectsLoopedBlockTensorsByItsRule(t *testing.T) {
+	// All tensors have two blocks' worth of elements. Only the first two
+	// have both the rank and the row width needed for conversion.
+	values := make([]float32, 64)
+	for i := range values {
+		values[i] = float32(i - 32)
+	}
+	bf16 := testcheck.Must(quant.Quantize(DTypeBF16, values))(t)
+	q8 := testcheck.Must(quant.Quantize(DTypeQ8_0, values))(t)
+	f32 := float32Bytes(values)
+	var source, result bytes.Buffer
+	loops := Metadata{Key: "dory2.num_loops", Value: Value{Type: ValueTypeUint32, Data: uint32(2)}}
+	testcheck.NoError(t, Write(&source, []Metadata{loops}, []TensorData{
+		{Name: "blk.14.loop_adapter_down.weight", Shape: []uint64{32, 2}, Type: DTypeBF16, Data: bytes.NewReader(bf16)},
+		{Name: "loop_cond_up.weight", Shape: []uint64{32, 1, 2}, Type: DTypeF32, Data: bytes.NewReader(f32)},
+		{Name: "blk.14.ssm_conv1d.weight", Shape: []uint64{4, 16}, Type: DTypeF32, Data: bytes.NewReader(f32)},
+		{Name: "blk.14.loop_gate.bias", Shape: []uint64{64}, Type: DTypeF32, Data: bytes.NewReader(f32)},
+		{Name: "state_update.weight", Shape: []uint64{32, 2}, Type: DTypeQ8_0, Data: bytes.NewReader(q8)},
+	}, WriteOptions{}))
+	parse := func(b *bytes.Buffer) *File {
+		return testcheck.Must(Parse(bytes.NewReader(b.Bytes()), uint64(b.Len()), DefaultOptions()))(t)
+	}
+	input := parse(&source)
+	report := testcheck.Must(input.QuantizeTo(&result, DTypeQ8_0, QuantizeOptions{}))(t)
+	output := parse(&result)
+	got := testcheck.Must(input.CheckQuantization(output, DTypeQ8_0))(t)
+	if report.Converted != 2 || report.Preserved != 3 ||
+		!slices.Equal(got.Converted["bf16"], []string{"blk.14.loop_adapter_down.weight"}) ||
+		!slices.Equal(got.Converted["f32"], []string{"loop_cond_up.weight"}) ||
+		!slices.Equal(got.Preserved["f32"], []string{"blk.14.ssm_conv1d.weight", "blk.14.loop_gate.bias"}) ||
+		!slices.Equal(got.Preserved["q8_0"], []string{"state_update.weight"}) {
+		t.Fatalf("report %+v, inventory %+v", report, got)
+	}
+	if v, ok := output.MetadataValue(loops.Key); !ok || v != loops.Value {
+		t.Fatalf("lost loop count: %+v", v)
+	}
+	assertTensorData(t, output, "blk.14.loop_adapter_down.weight", DTypeQ8_0, q8)
+	assertTensorData(t, output, "loop_cond_up.weight", DTypeQ8_0, q8)
+	assertTensorData(t, output, "blk.14.ssm_conv1d.weight", DTypeF32, f32)
+	assertTensorData(t, output, "blk.14.loop_gate.bias", DTypeF32, f32)
+	assertTensorData(t, output, "state_update.weight", DTypeQ8_0, q8)
+	output.Tensors[0].Type = DTypeBF16
+	if _, err := input.CheckQuantization(output, DTypeQ8_0); err == nil || !strings.Contains(err.Error(), output.Tensors[0].Name) {
+		t.Fatalf("missed unconverted adapter: %v", err)
+	}
+}
+
 func TestQuantizeToStreamsRequantization(t *testing.T) {
 	const elements = 256 * 2049
 	values := quantizeFixtureValues(elements)
 	sourceTensor := testcheck.Must(quant.Quantize(DTypeQ8_0, values))(t)
 	var sourceData bytes.Buffer
-	if err := Write(
+	testcheck.NoError(t, Write(
 		&sourceData,
 		nil,
 		[]TensorData{{
@@ -108,9 +156,7 @@ func TestQuantizeToStreamsRequantization(t *testing.T) {
 			Data:  bytes.NewReader(sourceTensor),
 		}},
 		WriteOptions{},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	source := testcheck.Must(Parse(
 		bytes.NewReader(sourceData.Bytes()),
 		uint64(sourceData.Len()),
@@ -148,7 +194,7 @@ func TestQuantizeToMapsExpertImportanceAndWritesProvenance(t *testing.T) {
 		importance[index] = 0.25 + float32((index*17)%29)/9
 	}
 	var encoded bytes.Buffer
-	if err := Write(
+	testcheck.NoError(t, Write(
 		&encoded,
 		[]Metadata{{
 			Key:   "quantize.imatrix.file",
@@ -161,9 +207,7 @@ func TestQuantizeToMapsExpertImportanceAndWritesProvenance(t *testing.T) {
 			Data:  bytes.NewReader(float32Bytes(values)),
 		}},
 		WriteOptions{},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	source := testcheck.Must(Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), DefaultOptions()))(t)
 	var outputData bytes.Buffer
 	report := testcheck.Must(source.QuantizeTo(&outputData, DTypeIQ2XXS, QuantizeOptions{
@@ -201,12 +245,10 @@ func TestQuantizeToRequiresImportanceExceptOptionalWeights(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			values := quantizeFixtureValues(256)
 			var encoded bytes.Buffer
-			if err := Write(&encoded, nil, []TensorData{{
+			testcheck.NoError(t, Write(&encoded, nil, []TensorData{{
 				Name: name, Shape: []uint64{256, 1}, Type: DTypeF32,
 				Data: bytes.NewReader(float32Bytes(values)),
-			}}, WriteOptions{}); err != nil {
-				t.Fatal(err)
-			}
+			}}, WriteOptions{}))
 			source := testcheck.Must(Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), DefaultOptions()))(t)
 			var output bytes.Buffer
 			report, err := source.QuantizeTo(&output, DTypeIQ1S, QuantizeOptions{})
@@ -228,7 +270,7 @@ func TestQuantizeToRequiresImportanceExceptOptionalWeights(t *testing.T) {
 func TestQuantizeToRejectsForcedMisalignedTarget(t *testing.T) {
 	values := quantizeFixtureValues(62)
 	var encoded bytes.Buffer
-	if err := Write(
+	testcheck.NoError(t, Write(
 		&encoded,
 		nil,
 		[]TensorData{{
@@ -238,9 +280,7 @@ func TestQuantizeToRejectsForcedMisalignedTarget(t *testing.T) {
 			Data:  bytes.NewReader(float32Bytes(values)),
 		}},
 		WriteOptions{},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	source := testcheck.Must(Parse(
 		bytes.NewReader(encoded.Bytes()),
 		uint64(encoded.Len()),

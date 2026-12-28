@@ -149,6 +149,19 @@
         "architecture": "dory2",
         "header_only": true,
         "file_type": 32,
+        "quantization": {
+          "source_sha256": "9cbc59e3100d768affe4372fb0cc5cbc2ed28c3e19529171aadd254f344ccd17",
+          "target": "Q8_0",
+          "converted_from": {"bf16": 468},
+          "preserved": {"f32": 306},
+          "file": {
+            "path": "NVIDIA-Nemotron-Labs-Dory2.0-4B-Q8_0.gguf",
+            "sha256": "e9b4dad68c1bfc3da60f040213adfb5143bc77de6e9f178a9afd98a037ab2886",
+            "bytes": 4386247392,
+            "tensors": 774,
+            "table": "8d694b0c49a7c137eb508adfa6c86fa28df608b2c3188ba5b7be0c00fcc578cd"
+          }
+        },
         "shards": [
           {
             "path": "NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf",

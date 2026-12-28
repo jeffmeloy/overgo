@@ -12,17 +12,6 @@
       "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
       "steps": [
         {
-          "id": "ami",
-          "title": "Build meeting research tasks whose answers need the recording.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
-          "files": [
-            "internal/evaluation",
-            "internal/dataset",
-            "internal/audioparity"
-          ],
-          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions."
-        },
-        {
           "id": "weights",
           "title": "Pin DR-Tulu2-4B and serve it from its safetensors.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestFineTunesServeFromTheirSafetensors$/^DR-Tulu2-4B$'",
@@ -32,6 +21,17 @@
             "internal/modelrecipe"
           ],
           "rationale": "DR-Tulu2-4B is a Qwen3.5-4B fine-tune in safetensors. Pin revision bde87918 (confirm at download) by per-file digest after reading its license. Add TestFineTunesServeFromTheirSafetensors, a subtest per folder, with a case per template branch the agent loop emits. Equal tensor digests against the base show the vision tensors unchanged; read unequal ones only after confirming the card's base revision. It has no draft layer: serve it without drafting. Record the publisher's recommended sampling in the recipe."
+        },
+        {
+          "id": "ami",
+          "title": "Build meeting research tasks whose answers need the recording.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$'",
+          "files": [
+            "internal/evaluation",
+            "internal/dataset",
+            "internal/audioparity"
+          ],
+          "rationale": "Fetch only headset audio for AMI meetings with both topics and summaries after checking license, provenance and digests. The local shard lacks that overlap. Use one research-task suite with a subtest per source. Index only participant abstracts and topic labels. Exclude questions whose graded terms occur in any indexed document. Score speaker, listed entity or time within an annotated segment by exact rules. Count eligible meetings and exclusions."
         },
         {
           "id": "baseline",

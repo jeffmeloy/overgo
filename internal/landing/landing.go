@@ -179,11 +179,12 @@ type landing struct {
 	// planned is the plan the candidate holds and advanced is it with the
 	// landed steps removed. verifiers are the landed steps' checks as the
 	// carried plan states them (SQA-624).
-	planned   []byte
-	advanced  plan.Plan
-	results   map[string]string
-	checkOnly bool
-	verifiers []string
+	planned          []byte
+	advanced         plan.Plan
+	results          map[string]string
+	trialRetirements []plan.Retirement
+	checkOnly        bool
+	verifiers        []string
 	// checkFiles are the files the steps a check judges list, by the check: the undo run restores the production the
 	// change wrote among them for that check alone (undo-every-check/per-step). A check one of whose steps lists no
 	// files is held to every file the change wrote, as that step's landing takes every changed path; it maps to nil.
@@ -999,6 +1000,9 @@ func (l *landing) row(ctx context.Context) error {
 		if !found {
 			return fmt.Errorf("land: %s is not a step of the plan this change carries", row)
 		}
+		if _, present := plan.ExactStep(l.advanced, row.item, row.step); !present {
+			return fmt.Errorf("land: %s cannot run after a failed prerequisite in this batch", row)
+		}
 		l.judgeBy(step)
 		// A named check may run before its prerequisites. It has no trial
 		// result and cannot publish a plan or satisfy a dependency.
@@ -1009,6 +1013,11 @@ func (l *landing) row(ctx context.Context) error {
 			return fmt.Errorf("land: %s cannot leave the plan: %w", row, err)
 		}
 	}
+	l.trialRetirements = l.advanced.Retired[len(document.Retired):]
+	for _, retirement := range l.trialRetirements {
+		l.changedTerms = append(l.changedTerms, retiredRowTrailer+": "+retirement.Row)
+	}
+	judged.Retired = l.advanced.Retired
 	// The message says the retirements, so the plan the commit publishes holds them no more.
 	l.spent.ModelVerify = slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	l.advanced.Retired, l.advanced.Answered, l.planned = nil, nil, data
@@ -1846,7 +1855,7 @@ func (l *landing) message() string {
 	named, _ := rows(l.Ref)
 	for _, row := range named {
 		key := plan.LandedRowTrailer
-		if _, open := plan.ExactStep(l.advanced, row.item, row.step); open {
+		if _, open := plan.ExactStep(l.advanced, row.item, row.step); open || slices.ContainsFunc(l.trialRetirements, func(r plan.Retirement) bool { return r.Row == row.String() }) {
 			key = plan.TrialRowTrailer
 		}
 		trailers = append(trailers, key+": "+row.String())

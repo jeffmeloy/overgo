@@ -8,26 +8,6 @@
   },
   "items": [
     {
-      "id": "trial-closure",
-      "title": "Close measured qualifications without releasing dependent work.",
-      "steps": [
-        {
-          "id": "negative",
-          "title": "Record a failed qualification and its unentered dependents once, without giving them landing credit.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestLandingTrialOutcome$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/plan",
-            "cmd/loop",
-            "skill.md",
-            "README.md"
-          ],
-          "rationale": "SQA-1068. A verified negative on a required win ends that candidate. Use the stored trial verdict and Git retirement history. Never release downstream work on this result, even across a batch, a concurrent edit or historical dependency lookup. Leave stop retryable and ordinary experiments unchanged. Preserve independent work and user goals. Retire proven supply limits with a cited receipt. File distinct follow-up candidates only when justified."
-        }
-      ]
-    },
-    {
       "id": "claims",
       "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
       "steps": [

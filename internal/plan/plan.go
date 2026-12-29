@@ -42,8 +42,8 @@ type Step struct {
 	// host (it reads receipts the work recorded) while producing them takes the card. Dispatch orders it as card work
 	// (NeedsTheCard); where the check runs is still OnTheCard's.
 	CardWork bool `json:"card_work,omitzero"`
-	// RequiresWin keeps a qualification open until a verified trial wins.
-	// A negative result records the experiment without satisfying its users.
+	// RequiresWin releases dependent work only on a win. A measured loss
+	// retires the candidate and its unentered dependents. A stop is retryable.
 	RequiresWin bool `json:"requires_win,omitzero"`
 	// Run, of a run step, is the command that does its work and Record the file it writes, which Verify reads: the
 	// driver runs it and lands the record with no worker.
@@ -552,7 +552,7 @@ func Advance(d Plan, itemID, stepID, result string) (Plan, error) {
 		case "negative":
 			// An ordinary experiment answers its question either way.
 			if step.RequiresWin {
-				return d, Validate(d)
+				return retireQualification(d, itemID+"/"+stepID)
 			}
 		case "positive":
 		case "":
@@ -584,6 +584,56 @@ func Advance(d Plan, itemID, stepID, result string) (Plan, error) {
 		}
 	}
 	return advanced, Validate(advanced)
+}
+
+// retireQualification removes the whole dependency chain together. Removing
+// only the failed step would make its missing prerequisites look satisfied.
+func retireQualification(d Plan, failed string) (Plan, error) {
+	dependents := map[string][]string{}
+	for _, item := range d.Items {
+		for _, step := range item.Steps {
+			for _, prerequisite := range step.DependsOn {
+				dependents[prerequisite] = append(dependents[prerequisite], item.ID+"/"+step.ID)
+			}
+		}
+	}
+	queue := []string{failed}
+	closed := map[string]bool{}
+	for len(queue) > 0 {
+		key := queue[0]
+		queue = queue[1:]
+		if !closed[key] {
+			closed[key] = true
+			queue = append(queue, dependents[key]...)
+		}
+	}
+	// Keep the plan order in the commit, even for a diamond or a dependency
+	// filed after its consumer. Leave unrelated items, including empty ones, alone.
+	remaining := d
+	remaining.Items = nil
+	remaining.Retired = slices.Clone(d.Retired)
+	for _, item := range d.Items {
+		steps := slices.DeleteFunc(slices.Clone(item.Steps), func(step Step) bool {
+			key := item.ID + "/" + step.ID
+			if !closed[key] {
+				return false
+			}
+			reason := "not entered because " + failed + " did not qualify"
+			if key == failed {
+				reason = "negative qualification"
+			}
+			remaining.Retired = append(remaining.Retired, Retirement{Row: key, Reason: reason})
+			return true
+		})
+		if len(steps) > 0 || len(item.Steps) == 0 {
+			item.Steps = steps
+			remaining.Items = append(remaining.Items, item)
+		}
+	}
+	if changes := ScopeChanges(d, remaining); len(changes) != 0 {
+		return Plan{}, fmt.Errorf("plan: negative qualification %s", strings.Join(changes, "; "))
+	}
+	return remaining, Validate(remaining)
 }
 
 // advancePlan owns row mutation for live and historical plans. Historical

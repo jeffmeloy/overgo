@@ -142,12 +142,23 @@ func TestDependencyTrialOutcome(t *testing.T) {
 		next, err := Advance(d, "root", "do", result)
 		testcheck.NoError(t, err)
 		ready, err := ReadyFrontier(next)
-		if err != nil || len(ready) != 2 || ready[0].String() != "root/do" || ready[1].String() != "other/do" {
+		if result == "negative" {
+			if err != nil || len(ready) != 1 || ready[0].String() != "other/do" || len(next.Retired) != 3 {
+				t.Fatalf("negative frontier: %v, %v, retired %v", ready, err, next.Retired)
+			}
+		} else if err != nil || len(ready) != 2 || ready[0].String() != "root/do" || ready[1].String() != "other/do" {
 			t.Fatalf("%s frontier: %v, %v", result, ready, err)
 		}
 		if _, err := Advance(next, "dependent", "do", ""); err == nil {
 			t.Errorf("%s allowed dependent in the same batch", result)
 		}
+	}
+	// A qualification cannot silently dispose of a filed scorecard loss.
+	protected := dependencyFixture()
+	protected.Items[0].Steps[0].RequiresWin = true
+	protected.Items[1].Steps[0].Verify = "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 5"
+	if _, err := Advance(protected, "root", "do", "negative"); err == nil || !strings.Contains(err.Error(), "gap still open") {
+		t.Fatalf("a failed trial dropped a scorecard gap: %v", err)
 	}
 	won, err := Advance(d, "root", "do", "positive")
 	testcheck.NoError(t, err)

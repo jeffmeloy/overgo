@@ -35,14 +35,26 @@ func TestTrialOutcomesSurviveRetryAndReordering(t *testing.T) {
 			Message: []byte("Trial-Result: " + row + " " + result + "\n")}))(t)
 	}
 	const qualify = "row/qualify"
-	first := land(qualify, "negative")
-	retry := land(qualify, "negative")
-	land(qualify, "stop")
+	first := land(qualify, "stop")
+	retry := land(qualify, "stop")
 	ordinary := land("ordinary/measure", "negative")
 	held := testcheck.Must(plan.Load(f.planPath()))(t)
 	if _, open := plan.ExactStep(held, "ordinary", "measure"); open || plan.DispatchOf(held).Step != "qualify" {
 		t.Fatalf("ordinary loss must finish the experiment while the stopped prerequisite stays open: %+v", held.Items)
 	}
+	lost := land(qualify, "negative")
+	body := f.git("log", "-1", "--format=%B", lost)
+	if !strings.Contains(body, "Trial-Row: row/qualify") || !strings.Contains(body, "Retired-Row: row/qualify") ||
+		!strings.Contains(body, "Retired-Row: row/sealed") || !strings.Contains(body, "not entered because row/qualify did not qualify") ||
+		strings.Contains(body, "Landed-Row:") || len(testcheck.Must(plan.Load(f.planPath()))(t).Items) != 0 {
+		t.Fatalf("loss should close without credit: %s", body)
+	}
+	if proven := testcheck.Must(landedRows(ctx, f.repo, []string{qualify, "row/sealed"}, lost))(t); len(proven) != 0 {
+		t.Fatalf("retired trials counted as prerequisites: %v", proven)
+	}
+	// File a different candidate explicitly. Its success alone releases the follow-up.
+	held.Items[0].Steps[0].Title = "qualify the revised candidate"
+	f.commitPlan(held)
 	win := land(qualify, "positive")
 	if plan.DispatchOf(testcheck.Must(plan.Load(f.planPath()))(t)).Step != "sealed" {
 		t.Fatal("win did not release the dependent")
@@ -107,7 +119,7 @@ func TestTrialOutcomesSurviveRetryAndReordering(t *testing.T) {
 		}
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(replay))(t), &status))
 		got := status.Trials[day.Format(time.DateOnly)]
-		if len(got) != 2 || got["row"] != (counts{Attempts: 3, Judged: 1, Negative: 2, Stopped: 1, GPU: (3 * time.Minute).Hours()}) ||
+		if len(got) != 2 || got["row"] != (counts{Attempts: 3, Judged: 1, Negative: 1, Stopped: 2, GPU: (3 * time.Minute).Hours()}) ||
 			got["ordinary"] != (counts{Attempts: 1, Negative: 1, Unknown: 1, UnknownGPU: 1}) ||
 			status.Trials[next.Format(time.DateOnly)]["row"] != (counts{Attempts: 2, Positive: 1, Judged: 1, Missing: 1, GPU: time.Minute.Hours(), UnknownGPU: 1}) ||
 			status.Trials[next.Format(time.DateOnly)]["malformed"] != (counts{Attempts: 1, Missing: 1, UnknownGPU: 1}) ||

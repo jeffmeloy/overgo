@@ -148,6 +148,7 @@ func TestLandingTrialOutcome(t *testing.T) {
 	d := rowPlan([2]string{"qualify", "true"}, [2]string{"sealed", "true"})
 	d.Items[0].Steps[0].RequiresWin = true
 	d.Items[0].Steps[1].DependsOn = []string{"row/qualify"}
+	d.Items = append(d.Items, plan.Item{ID: "work", Steps: []plan.Step{{ID: "last", Title: "not entered", Verify: "true", DependsOn: []string{"row/sealed"}}, {ID: "ready", Title: "independent", Verify: "true"}}})
 	f.commitPlan(d)
 	testcheck.NoError(t, overgodbtest.Create(t, filepath.Join(f.repo, "overgodb-store")).Close())
 	options := Options{Repo: f.repo, Ref: "row/qualify", Log: io.Discard}
@@ -185,7 +186,18 @@ func TestLandingTrialOutcome(t *testing.T) {
 	}
 	l.Message = []byte("Trial-Result: row/qualify negative\n")
 	testcheck.NoError(t, l.row(t.Context()))
-	weakened := strings.Replace(working, `"requires_win": true`, `"requires_win": false`, 1)
+	if got := plan.DispatchOf(l.advanced); got.Item != "work" || got.Step != "ready" {
+		t.Fatalf("a negative trial should leave only independent work: %+v", got)
+	}
+	if _, err := l.followedPlan([]byte(working), held); err == nil {
+		t.Fatal("lost a concurrent change to an unentered step")
+	}
+	independent := strings.Replace(string(held), "independent", "revised", 1)
+	kept := testcheck.Must(l.followedPlan([]byte(independent), held))(t)
+	if len(kept.Items) != 1 || len(kept.Items[0].Steps) != 1 || kept.Items[0].Steps[0].Title != "revised" || len(kept.Retired) != 0 {
+		t.Fatalf("lost independent work or replayed a retirement: %+v", kept)
+	}
+	weakened := strings.Replace(string(held), `"requires_win": true`, `"requires_win": false`, 1)
 	if _, err := l.followedPlan([]byte(weakened), held); err == nil || !strings.Contains(err.Error(), "requires a win") {
 		t.Fatalf("concurrent edit released a required loss: %v", err)
 	}

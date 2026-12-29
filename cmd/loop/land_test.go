@@ -174,11 +174,18 @@ func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
 	}
 	options.Preflight = false
 	world := execRowWorld{ctx: ctx, reported: testcheck.Must(landing.Run(ctx, options))(t)}
-	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "first" {
+	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "second" {
 		t.Fatalf("trial commit %s, reported %s, next row %s", got, world.reported, next().Item)
 	}
+	// Only a newly filed candidate can return to the queue after a loss.
+	document.Items[0].Steps[0].Title = "qualify a revised implementation"
+	testcheck.NoError(t, plan.Save(plan.Path, document))
+	newPlan := testcheck.Must(landing.Run(ctx, landing.Options{Repo: root, Ref: landing.PlanOnlyRef, Log: io.Discard, Dispatch: &request, HoldScope: true}))(t)
+	if next().Item != "first" {
+		t.Fatal("revised candidate was not dispatched")
+	}
 	gitFixture(t, clone, "fetch", "origin")
-	gitFixture(t, clone, "switch", "-q", "-c", "winner", world.reported)
+	gitFixture(t, clone, "switch", "-q", "-c", "winner", newPlan)
 	options.From = clone + ":winner"
 	commit(`t.Log("qualified")`)
 	options.Message = []byte(strings.Replace(string(options.Message), "first/do negative", "first/do positive", 1))

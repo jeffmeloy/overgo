@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -66,18 +67,35 @@ func (l *landing) followedPlan(working, held []byte) (plan.Plan, error) {
 	if err != nil {
 		return plan.Plan{}, err
 	}
+	original := document
 	for _, landed := range named {
 		if row(tip.Items, landed.item) < 0 {
 			continue
 		}
+		step, _ := plan.ExactStep(document, landed.item, landed.step)
+		committed, _ := plan.ExactStep(planned, landed.item, landed.step)
+		if step.RequiresWin != committed.RequiresWin {
+			return plan.Plan{}, fmt.Errorf("the edited plan changes whether %s requires a win", landed)
+		}
 		if document, err = plan.Advance(document, landed.item, landed.step, l.results[landed.String()]); err != nil {
 			return plan.Plan{}, err
 		}
-		_, kept := plan.ExactStep(document, landed.item, landed.step)
-		if _, open := plan.ExactStep(l.advanced, landed.item, landed.step); open != kept {
-			return plan.Plan{}, fmt.Errorf("the edited plan changes whether %s requires a win", landed)
+	}
+	// A concurrent edit must neither release an unentered step nor silently
+	// retire work that was never part of this trial's recorded decision.
+	retired := document.Retired[len(original.Retired):]
+	if len(retired) != len(l.trialRetirements) {
+		return plan.Plan{}, errors.New("the edited plan changes which steps the trial retires")
+	}
+	for _, entry := range retired {
+		item, step, _ := strings.Cut(entry.Row, "/")
+		was, _ := plan.ExactStep(planned, item, step)
+		now, _ := plan.ExactStep(original, item, step)
+		if !slices.Contains(l.trialRetirements, entry) || !reflect.DeepEqual(was, now) {
+			return plan.Plan{}, fmt.Errorf("the edited plan changes %s retired by this trial", entry.Row)
 		}
 	}
+	document.Retired = original.Retired
 	for at, item := range l.advanced.Items {
 		if row(tip.Items, item.ID) >= 0 {
 			continue

@@ -130,7 +130,7 @@ func guidance(item string, step plan.Step) landingGuidance {
 	}
 	condition := "For an experiment, include"
 	if step.RequiresWin {
-		condition = "Required for this qualification. Only positive releases dependents. Include"
+		condition = "Required for this qualification. Only positive releases dependents. Negative retires this candidate and its dependents without credit. Stop keeps it open. Include"
 	}
 	g.TrialResult = condition + " one line in -message-file with the measured result, Trial-Result: " + item + "/" + step.ID + " positive|negative|stop"
 	return g

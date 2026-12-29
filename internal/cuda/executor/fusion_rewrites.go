@@ -177,8 +177,10 @@ type rewriteContext struct {
 }
 
 type graphRewrite struct {
-	name  string
-	apply func(*rewriteContext)
+	name   string
+	needs  []tensor.Op
+	weight dtype.Type // Nonzero requires a MulMat with this weight type.
+	apply  func(*rewriteContext)
 }
 
 func (c *CompiledGraph) setFusion(node *tensor.Tensor, fusion *compiledFusion) {
@@ -197,41 +199,41 @@ func (c *CompiledGraph) hasFusion(node *tensor.Tensor, kinds ...compiledFusionKi
 }
 
 var graphRewriteCatalog = [...]graphRewrite{
-	{name: "bf16-linear", apply: applyBF16LinearRewrite},
-	{name: "weighted-rms", apply: applyWeightedRMSRewrite},
-	{name: "activated-gate", apply: applyActivatedGateRewrite},
-	{name: "stream-sum", apply: applyStreamSumRewrite},
-	{name: "stream-combine", apply: applyStreamCombineRewrite},
-	{name: "scaled-activation", apply: applyScaledActivationRewrite},
-	{name: "q8-pair", apply: applyQ8PairRewrite},
-	{name: "q8-gated-add", apply: applyQ8GatedAddRewrite},
-	{name: "gelu-tanh", apply: applyGELUTanhRewrite},
-	{name: "bf16-gelu-linear", apply: applyBF16GeluLinearRewrite},
-	{name: "layer-norm-modulate", apply: applyLayerNormModulateRewrite},
-	{name: "axis-rope", apply: applyAxisRoPERewrite},
-	{name: "spatial-silu", apply: applySpatialSiLURewrite},
-	{name: "partial-rotary", apply: applyPartialRotaryRewrite},
-	{name: "cache-rows", apply: applyCacheRowsRewrite},
-	{name: "gated-bias-add", apply: applyGatedBiasAddRewrite},
-	{name: "q8-emission", apply: applyQ8EmissionRewrite},
-	{name: "q8-argmax", apply: applyQ8ArgmaxRewrite},
-	{name: "bf16-gate", apply: applyBF16GateRewrite},
-	{name: "bf16-projection-add", apply: applyBF16ProjAddRewrite},
-	{name: "rope-append", apply: applyRopeAppendRewrite},
-	{name: "bf16-append", apply: applyBF16AppendRewrite},
-	{name: "bf16-attention", apply: applyBF16AttentionRewrite},
-	{name: "bf16-stage-emit", apply: applyBF16StageEmitRewrite},
-	{name: "bf16-argmax", apply: applyBF16ArgmaxRewrite},
-	{name: "moss-situ", apply: applyMOSSSituRewrite},
-	{name: "moss-rotary", apply: applyMOSSRotaryRewrite},
-	{name: "moss-norm", apply: applyMOSSNormRewrite},
-	{name: "moss-norm-rotary", apply: applyMOSSNormRotaryRewrite},
-	{name: "gated-add", apply: applyGatedAddRewrite},
-	{name: "int8-prologue", apply: applyInt8PrologueRewrite},
-	{name: "int8-gated-add", apply: applyInt8GatedAddRewrite},
-	{name: "int8-norm-rotary", apply: applyInt8NormRotaryRewrite},
+	{name: "bf16-linear", weight: dtype.BF16, needs: []tensor.Op{tensor.OpBF16Round}, apply: applyBF16LinearRewrite},
+	{name: "weighted-rms", needs: []tensor.Op{tensor.OpMultiply, tensor.OpRMSNorm}, apply: applyWeightedRMSRewrite},
+	{name: "activated-gate", needs: []tensor.Op{tensor.OpMultiply}, apply: applyActivatedGateRewrite},
+	{name: "stream-sum", needs: []tensor.Op{tensor.OpScale, tensor.OpAdd, tensor.OpGroupSlice}, apply: applyStreamSumRewrite},
+	{name: "stream-combine", needs: []tensor.Op{tensor.OpAdd, tensor.OpMultiply}, apply: applyStreamCombineRewrite},
+	{name: "scaled-activation", needs: []tensor.Op{tensor.OpScale}, apply: applyScaledActivationRewrite},
+	{name: "q8-pair", weight: dtype.Q8_0, needs: []tensor.Op{tensor.OpMultiply}, apply: applyQ8PairRewrite},
+	{name: "q8-gated-add", weight: dtype.Q8_0, needs: []tensor.Op{tensor.OpAdd, tensor.OpSigmoid, tensor.OpMultiply}, apply: applyQ8GatedAddRewrite},
+	{name: "gelu-tanh", needs: []tensor.Op{tensor.OpAdd, tensor.OpTanh, tensor.OpScale}, apply: applyGELUTanhRewrite},
+	{name: "bf16-gelu-linear", weight: dtype.BF16, needs: []tensor.Op{tensor.OpBF16Round, tensor.OpTanh}, apply: applyBF16GeluLinearRewrite},
+	{name: "layer-norm-modulate", needs: []tensor.Op{tensor.OpAdd, tensor.OpLayerNorm}, apply: applyLayerNormModulateRewrite},
+	{name: "axis-rope", needs: []tensor.Op{tensor.OpConcat, tensor.OpRoPENormal}, apply: applyAxisRoPERewrite},
+	{name: "spatial-silu", needs: []tensor.Op{tensor.OpConv2D, tensor.OpGroupNorm, tensor.OpSiLU}, apply: applySpatialSiLURewrite},
+	{name: "partial-rotary", needs: []tensor.Op{tensor.OpConcat, tensor.OpMultiply, tensor.OpAdd}, apply: applyPartialRotaryRewrite},
+	{name: "cache-rows", needs: []tensor.Op{tensor.OpGetRows, tensor.OpConcat}, apply: applyCacheRowsRewrite},
+	{name: "gated-bias-add", needs: []tensor.Op{tensor.OpAdd}, apply: applyGatedBiasAddRewrite},
+	{name: "q8-emission", weight: dtype.Q8_0, apply: applyQ8EmissionRewrite},
+	{name: "q8-argmax", weight: dtype.Q8_0, needs: []tensor.Op{tensor.OpTopK}, apply: applyQ8ArgmaxRewrite},
+	{name: "bf16-gate", weight: dtype.BF16, needs: []tensor.Op{tensor.OpMultiply}, apply: applyBF16GateRewrite},
+	{name: "bf16-projection-add", weight: dtype.BF16, needs: []tensor.Op{tensor.OpAdd}, apply: applyBF16ProjAddRewrite},
+	{name: "rope-append", needs: []tensor.Op{tensor.OpCacheAppend}, apply: applyRopeAppendRewrite},
+	{name: "bf16-append", weight: dtype.BF16, needs: []tensor.Op{tensor.OpCacheAppend}, apply: applyBF16AppendRewrite},
+	{name: "bf16-attention", needs: []tensor.Op{tensor.OpAttention, tensor.OpBF16Round}, apply: applyBF16AttentionRewrite},
+	{name: "bf16-stage-emit", weight: dtype.BF16, apply: applyBF16StageEmitRewrite},
+	{name: "bf16-argmax", weight: dtype.BF16, needs: []tensor.Op{tensor.OpTopK}, apply: applyBF16ArgmaxRewrite},
+	{name: "moss-situ", needs: []tensor.Op{tensor.OpBF16Round, tensor.OpMultiply}, apply: applyMOSSSituRewrite},
+	{name: "moss-rotary", needs: []tensor.Op{tensor.OpBF16Round, tensor.OpConcat, tensor.OpMultiply}, apply: applyMOSSRotaryRewrite},
+	{name: "moss-norm", needs: []tensor.Op{tensor.OpBF16Round, tensor.OpRMSNorm}, apply: applyMOSSNormRewrite},
+	{name: "moss-norm-rotary", needs: []tensor.Op{tensor.OpBF16Round, tensor.OpRMSNorm, tensor.OpConcat}, apply: applyMOSSNormRotaryRewrite},
+	{name: "gated-add", needs: []tensor.Op{tensor.OpBF16Round, tensor.OpAdd}, apply: applyGatedAddRewrite},
+	{name: "int8-prologue", weight: dtype.I8ConvRot, apply: applyInt8PrologueRewrite},
+	{name: "int8-gated-add", weight: dtype.I8ConvRot, needs: []tensor.Op{tensor.OpBF16Round, tensor.OpAdd}, apply: applyInt8GatedAddRewrite},
+	{name: "int8-norm-rotary", weight: dtype.I8ConvRot, needs: []tensor.Op{tensor.OpBF16Round, tensor.OpRMSNorm, tensor.OpConcat}, apply: applyInt8NormRotaryRewrite},
 	// Last, so a rounding another rewrite reads keeps to it.
-	{name: "rounded-elementwise", apply: applyRoundedElementwiseRewrite},
+	{name: "rounded-elementwise", needs: []tensor.Op{tensor.OpBF16Round}, apply: applyRoundedElementwiseRewrite},
 }
 
 // applyBF16LinearRewrite preserves explicitly rounded BF16 product storage and optional bias epilogues.
@@ -297,7 +299,26 @@ func compileGraphRewrites(
 		outputSet:  outputSet,
 		dependency: make(map[*tensor.Tensor][]*tensor.Tensor),
 	}
+	// Rewrites fold nodes, never introduce operations. A missing input
+	// therefore rules out a pass even after earlier passes have run.
+	ops := make(map[tensor.Op]bool)
+	weights := make(map[dtype.Type]bool)
+	for _, node := range order {
+		ops[node.Op] = true
+		if node.Op == tensor.OpMulMat {
+			weights[node.Inputs[0].Type] = true
+		}
+	}
+passes:
 	for _, rewrite := range graphRewriteCatalog {
+		if rewrite.weight != 0 && !weights[rewrite.weight] {
+			continue
+		}
+		for _, op := range rewrite.needs {
+			if !ops[op] {
+				continue passes
+			}
+		}
 		rewrite.apply(context)
 	}
 	context.packRoundedEdges()

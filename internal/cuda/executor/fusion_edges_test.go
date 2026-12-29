@@ -3,6 +3,7 @@ package executor
 import (
 	"encoding/binary"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -145,6 +146,56 @@ func pick(edge bool, at, beyond uint64) uint64 {
 // (modelFusionCases).
 func fusionCases() []fusionEdgeCase {
 	return append(mossFusionCases(), modelFusionCases()...)
+}
+
+// Serial because we instrument the catalog, then remove its preconditions
+// to run the same chains through the exhaustive compiler.
+func TestRewriteSelectionPreservesFusions(t *testing.T) {
+	original := graphRewriteCatalog
+	defer func() { graphRewriteCatalog = original }()
+	selected, exhaustive := original, original
+	calls := make(map[string]int)
+	for i, pass := range original {
+		selected[i].apply = func(c *rewriteContext) {
+			calls[pass.name]++
+			pass.apply(c)
+		}
+		exhaustive[i] = graphRewrite{name: pass.name, apply: pass.apply}
+	}
+	graphRewriteCatalog = selected
+	b := tensor.NewBuilder()
+	testcheck.Must(Compile(b.SiLU(floatInput(b, "x", 8, 2))))(t)
+	if len(calls) != 0 {
+		t.Fatalf("standalone SiLU invoked unrelated passes: %v", calls)
+	}
+	chains := 0
+	for _, example := range fusionCases() {
+		for _, edge := range []bool{false, true} {
+			g := newChainGraph(func(string, dtype.Type, uint64, uint64) driver.DevicePtr { return 0 })
+			chain := example.build(g, edge)
+			testcheck.NoError(t, g.Err())
+			graphRewriteCatalog = selected
+			got := testcheck.Must(Compile(chain.outputs...))(t)
+			graphRewriteCatalog = exhaustive
+			want := testcheck.Must(Compile(chain.outputs...))(t)
+			chains++
+			for index, frame := range got.nodes {
+				other := want.nodes[index]
+				if frame.skipped != other.skipped || frame.stagedOnly != other.stagedOnly || !reflect.DeepEqual(frame.fusion, other.fusion) {
+					t.Fatalf("%s edge=%t node %d differs from exhaustive compilation", example.name, edge, index)
+				}
+			}
+			if !slices.Equal(got.operandSlots, want.operandSlots) {
+				t.Fatalf("%s edge=%t changed operands", example.name, edge)
+			}
+		}
+	}
+	for _, name := range []string{"spatial-silu", "bf16-attention", "moss-norm", "int8-prologue"} {
+		t.Logf("%s ran on %d/%d graphs", name, calls[name], chains)
+		if calls[name] == chains {
+			t.Errorf("%s still runs on every graph", name)
+		}
+	}
 }
 
 // mossFusionCases are the MOSS fusions, each chain built as the denoiser builds it (latentimage rotaryGraph) and as

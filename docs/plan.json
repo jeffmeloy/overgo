@@ -12,15 +12,6 @@
       "title": "Restore model reference checks and reduce unrelated slow test reruns.",
       "steps": [
         {
-          "id": "reach",
-          "title": "Restrict rewrite work to applicable graphs and compare every fusion against the full catalog.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestRewriteSelectionPreservesFusions$'",
-          "files": [
-            "internal/cuda/executor"
-          ],
-          "rationale": "SQA-1073. Measure actual changes in test reach for attention and spatial rewrites. Preserve fusion order, coverage and correctness. Do not weaken the test selector."
-        },
-        {
           "id": "payload",
           "title": "Separate independent fusion data so a change to one kernel's options leaves unrelated graphs alone.",
           "verify": "go test -count=1 ./internal/cuda/executor -run '^TestFusionStorageIsIndependent$'",

@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "corner-motion",
+          "title": "Check whether mouth corner movement selects a continuous pause repair without consulting the eye measurements.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Stop tuning pixel scores after the negative flexible-boundary comparison. Compare the two saved mouth corners at both edges of each original fixed repair. Select by the largest Euclidean displacement across the four comparisons, with earliest ties. Check the outer eyes separately against the unedited peak, as well as unchanged speech and clean pauses. Compare the known matched hold. Keep this one development result separate from held evidence. Do not render, expose automatic editing or spend a held trial."
+        },
+        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

@@ -35,7 +35,7 @@ const pointRules = `You decide what of a book its film may not leave out. List t
 
 const talkRules = `You say who speaks in a book. Quotations in the paragraphs have a number before them, (7) "Good morning.", or the one who says them, when the book tells: (ines) "Good morning."
 1. One entry for each number, in order. quote: the number. who: whoever of CAST says those words aloud there.
-2. What stands around a quotation tells whose it is: who is named beside it, who was spoken to, who answers. Two who talk take turns, each in a paragraph of their own, and "he" is the man who was named last. The quotations of one paragraph are mostly one speaker's.
+2. Follow the conversation. Read the words before and after each quotation, including the next paragraph. Resolve pronouns by the action and the relationships in CAST. The person addressed by name is usually the listener. Speakers often take turns when paragraphs change. A speaker usually continues after an interruption within a paragraph.
 3. What a loudspeaker, a machine or a notice says is said by whoever of CAST is not seen and stands for it.
 4. who is empty when nobody says the words aloud there: a title, a single word that the book sets apart, or what somebody reads, thinks or remembers.`
 

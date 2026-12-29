@@ -201,8 +201,22 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 	asked := false
 	answer, err := put(ctx, o, question[peopleAnswer]{
 		rules: peopleRules,
-		about: "KNOWN:\n" + known.String() + "\nPARAGRAPHS:\n" + numbered(part),
+		about: "KNOWN:\n" + known.String() + "\nPARAGRAPHS:\n" + numbered(part) +
+			"\n\nUse the names in the book. Include whoever tells the story unless already known. Give each visible person a complete look with clothing and every speaker a voice, tone and sample.",
 		check: func(a *peopleAnswer) error {
+			// A cast entry can append an invented full name in parentheses.
+			// Prefer the name in the text, preserving an actual alias.
+			appears := func(name string) bool {
+				words := onlyWords(name)
+				return words != "" && slices.ContainsFunc(part, func(p Paragraph) bool { return nameAt(p.Text, words) >= 0 })
+			}
+			for i := range a.People {
+				name := a.People[i].Name
+				base := bracketed.ReplaceAllString(name, "")
+				if base != name && appears(base) && !appears(name[len(base):]) {
+					a.People[i].Name = base
+				}
+			}
 			a.People = slices.DeleteFunc(a.People, listed)
 			tell := 0
 			var looks []error

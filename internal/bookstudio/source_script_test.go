@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
@@ -19,6 +21,8 @@ import (
 func TestScriptAgainstSource(t *testing.T) {
 	t.Parallel()
 	t.Run("lighting", testScriptLightingAndNegatedCamera)
+	t.Run("casting", testCastingAfterTruncation)
+	t.Run("attributions", testSourceAttributions)
 	t.Run("portraits", testPortraitAndNotes)
 	t.Run("continuations", testPromptCompiler)
 	for _, tc := range []struct {
@@ -88,7 +92,8 @@ func TestScriptAgainstSource(t *testing.T) {
 				t.Fatalf("%d quotes, %d excluded", n, len(excluded))
 			}
 			answers := &model{t: t, answers: map[string][]string{}}
-			for chunk := range slices.Chunk(open, 40) {
+			// Replay in groups of eight, the size of the live dialogue questions.
+			for chunk := range slices.Chunk(open, 8) {
 				var rows []string
 				for i, id := range chunk {
 					rows = append(rows, fmt.Sprintf(`{"quote":%d,"who":%q}`, i+1, id))
@@ -96,7 +101,17 @@ func TestScriptAgainstSource(t *testing.T) {
 				key := opening(talkRules)
 				answers.answers[key] = append(answers.answers[key], `{"quotes":[`+strings.Join(rows, ",")+`]}`)
 			}
-			o := outliner{script: s, talk: map[int][]Talk{}, ask: answers.ask, say: func(string) {}}
+			left := len(open)
+			ask := func(ctx context.Context, system, text string, schema map[string]any, pics ...string) (string, error) {
+				want := min(8, left)
+				items := schema["properties"].(inOrder)[0].Shape
+				if items["minItems"] != want || items["maxItems"] != want {
+					t.Fatalf("expected exactly %d speaker entries, got %v", want, items)
+				}
+				left -= want
+				return answers.ask(ctx, system, text, schema, pics...)
+			}
+			o := outliner{script: s, talk: map[int][]Talk{}, ask: ask, say: func(string) {}}
 			testcheck.NoError(t, o.hear(t.Context(), part))
 			if !slices.Equal(excluded, s.Unspoken) {
 				t.Fatalf("unspoken %v, want %v", s.Unspoken, excluded)
@@ -230,5 +245,105 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	}))
 	if got := s.Scenes[1].Shots[0].Light; got != "warm hearth firelight and oil lamp glow" {
 		t.Fatalf("inherited parlour light = %q, want warm hearth firelight and oil lamp glow", got)
+	}
+}
+
+func testCastingAfterTruncation(t *testing.T) {
+	t.Parallel()
+	// The live writer used all six attempts on the same 4096-token limit.
+	// The direct answer fit but omitted the narrator. It still needs review.
+	actor := person{Name: "Mr. White (Silas White)", Seen: true, Speaks: true, Look: "old man with a grey beard", Voice: "elderly", Sample: "Hark at the wind."}
+	narrator := person{Name: "Narrator", Tells: true, Voice: "calm", Sample: "The fire burned brightly."}
+	var requested []bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Template struct {
+				Thinking bool `json:"enable_thinking"`
+			} `json:"chat_template_kwargs"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		requested = append(requested, req.Template.Thinking)
+		reply := peopleAnswer{People: []person{actor, narrator}}
+		finish := "stop"
+		switch len(requested) {
+		case 1:
+			finish = "length"
+		case 2:
+			reply.People = reply.People[:1]
+		}
+		body, err := json.Marshal(reply)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"finish_reason": finish, "message": map[string]string{"content": string(body)}}}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	studio := Studio{Client: server.Client(), Server: server.URL}
+	ask := studio.Chat("writer")
+	o := outliner{script: &Script{}, ask: ask, say: func(string) {}}
+	testcheck.NoError(t, o.cast(t.Context(), []Paragraph{{1, "“Hark at the wind,” said Mr. White."}}))
+	if len(o.script.Characters) != 1 || o.script.Characters[0].Name != "Mr. White" || o.script.teller() == nil {
+		t.Errorf("cast %+v", o.script)
+	}
+	testcheck.Must(ask(t.Context(), "another", "question", map[string]any{}))(t)
+	testcheck.Must(studio.Chat("writer")(t.Context(), "a new", "operation", map[string]any{}))(t)
+	if !slices.Equal(requested, []bool{true, false, false, false, true}) {
+		t.Errorf("thinking requests %v", requested)
+	}
+}
+
+func testSourceAttributions(t *testing.T) {
+	t.Parallel()
+	s := Script{Characters: []Character{{ID: "m", Name: "Sergeant-Major Morris"}, {ID: "w", Name: "Mrs. White"}, {ID: "h", Name: "Herbert White"}}}
+	for _, c := range s.Characters {
+		s.Voices = append(s.Voices, Voice{ID: c.ID, Of: c.ID})
+	}
+	turn := Paragraph{Text: "“When?” Herbert replied: “Today.”"}
+	if turn.saidAs(turn.quotes()[0]) != "" || turn.saidAs(turn.quotes()[1]) != "herbert" {
+		t.Fatal("assigned a question to the person answering it")
+	}
+	part := []Paragraph{
+		{1, "Mrs. White said, “Tut, tut!”"},
+		{2, "“I did,” said the sergeant-major, and his glass tapped against his strong teeth."},
+		{3, "“If we leave,” said Herbert, as the door closed behind their guest, “we shall miss it.”"},
+		{4, "Mrs. White asked, “When?” Herbert replied, “Today.”"},
+		{5, "“Wait,” Herbert said, “for me.”"},
+		{6, "“Hurry,” bawled Herbert, on his way out; “we are late.”"},
+	}
+	o := outliner{script: &s, talk: map[int][]Talk{}, say: func(string) {}, ask: func(context.Context, string, string, map[string]any, ...string) (string, error) {
+		return "", fmt.Errorf("asked for a speaker named in the passage")
+	}}
+	testcheck.NoError(t, o.hear(t.Context(), part))
+	sc := Scene{Chapter: 1}
+	for i, want := range [][]string{{"w"}, {"m"}, {"h"}, {"w", "h"}, {"h"}, {"h"}} {
+		lines := o.talk[i+1]
+		if len(lines) != len(want) {
+			t.Fatalf("paragraph %d got %+v", i+1, lines)
+		}
+		for j, line := range lines {
+			if line.Who != want[j] {
+				t.Errorf("paragraph %d: %+v", i+1, line)
+			}
+			sc.Shots = append(sc.Shots, Shot{Beats: []Beat{{Who: line.Who, Line: line.Line}}})
+		}
+	}
+	s.Scenes = []Scene{sc}
+	book := Book{Chapters: []Chapter{{Paragraphs: part}}}
+	if got := s.reviewBook(book); len(got) > 0 {
+		t.Fatal(got)
+	}
+	sc.Shots[0].Beats[0].Who = "h"
+	if got := s.reviewBook(book); len(got) != 1 || !strings.Contains(got[0].Detail, "Mrs. White") {
+		t.Errorf("wrong on-screen voice passed: %v", got)
+	}
+	s.Characters = append(s.Characters, Character{ID: "other", Name: "Sergeant-Major Lewis"})
+	if s.speakerNames()[part[1].saidAs(part[1].quotes()[0])] != "" {
+		t.Fatal("rank shared by two characters selected one")
 	}
 }

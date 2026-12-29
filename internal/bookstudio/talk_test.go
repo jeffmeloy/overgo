@@ -23,6 +23,7 @@ func TestTheBookSaysWhoSpeaks(t *testing.T) {
 	}
 	m := &model{t: t, answers: map[string][]string{opening(talkRules): {
 		`{"quotes":[{"quote":1,"who":"visitor"}]}`,
+		`{"quotes":[{"quote":1,"who":"stone"},{"quote":1,"who":"visitor"},{"quote":2,"who":"visitor"},{"quote":3,"who":""},{"quote":4,"who":"visitor"},{"quote":5,"who":"visitor"},{"quote":6,"who":"speaker"}]}`,
 		`{"quotes":[{"quote":1,"who":"visitor"},{"quote":2,"who":"visitor"},{"quote":3,"who":""},{"quote":4,"who":"visitor"},{"quote":5,"who":"visitor"},{"quote":6,"who":"speaker"}]}`,
 	}}}
 	o := &outliner{ask: m.ask, say: func(string) {}, talk: map[int][]Talk{}, script: &Script{
@@ -45,15 +46,15 @@ func TestTheBookSaysWhoSpeaks(t *testing.T) {
 	if q := m.asked[0]; !strings.Contains(q, `[1] (stone) "Hark at the wind," said`) || !strings.Contains(q, `[2] (1) "I'm listening," he said, (2) "and I hear`) || strings.Contains(q, "Pilot") || strings.Contains(q, "Narrator") {
 		t.Errorf("asked %s", q)
 	}
-	if len(m.asked) != 2 || !strings.Contains(m.asked[1], "quotation 2 has no entry") {
-		t.Errorf("an answer that leaves quotations out: %q", m.asked)
+	if len(m.asked) != 3 || !strings.Contains(m.asked[1], "quotation 2 has no entry") || !strings.Contains(m.asked[2], "quotation 1 has two entries") {
+		t.Errorf("an answer missing or repeating a quotation: %q", m.asked)
 	}
 	// A voice heard but never seen can share a name with a cast member.
 	// Neither casting order nor a shared surname decides the speaker.
 	o.script.Voices = append(o.script.Voices, Voice{ID: "radio", Name: "Stone"})
 	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"stone"}]}`}
 	testcheck.NoError(t, o.hear(t.Context(), []Paragraph{{7, `"Hello," said Stone.`}}))
-	if got := o.talk[7]; len(got) != 1 || got[0].Who != "stone" || len(m.asked) != 3 {
+	if got := o.talk[7]; len(got) != 1 || got[0].Who != "stone" || len(m.asked) != 4 {
 		t.Errorf("ambiguous name bypassed speaker assignment: %v, questions %d", got, len(m.asked))
 	}
 }

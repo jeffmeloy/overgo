@@ -427,7 +427,7 @@ func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 		}
 		// A repeated line only identifies its speaker if every matching
 		// quotation names the same person.
-		name := plainWords(speaker(shot.Source[at[1]:]))
+		name := (Paragraph{Text: shot.Source}).saidAs(at)
 		if name == "" {
 			return
 		}

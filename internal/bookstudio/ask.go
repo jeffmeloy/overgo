@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
@@ -18,8 +19,11 @@ import (
 // Ask puts a question to a language model, with pictures as data URLs. The reply is JSON of the shape the schema gives.
 type Ask func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error)
 
-// Chat asks one of the server's models.
+// Chat makes a writer for one operation. Once thinking exhausts the
+// reply budget, give the rest of this operation's requests to the JSON
+// itself. A new operation starts independently.
 func (st *Studio) Chat(model string) Ask {
+	var truncated atomic.Bool
 	return func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error) {
 		var asked any = question
 		if len(pictures) > 0 {
@@ -38,7 +42,7 @@ func (st *Studio) Chat(model string) Ask {
 			"max_tokens": limitsNow().ReplyTokens.count(),
 			// Ask the writer to think separately. Only the answer goes into the script.
 			"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
-			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0},
+			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0 && !truncated.Load()},
 		})
 		if err != nil {
 			return "", err
@@ -58,6 +62,7 @@ func (st *Studio) Chat(model string) Ask {
 			return "", fmt.Errorf("%s gave no answer", model)
 		}
 		if reply.Choices[0].FinishReason == "length" {
+			truncated.Store(true)
 			return "", cutOff{limitsNow().ReplyTokens.count()}
 		}
 		return reply.Choices[0].Message.Content, nil
@@ -76,7 +81,7 @@ type better struct{ error }
 type question[T any] struct {
 	rules, about string
 	choices      map[string][]string // the values a field tagged one:"name" can have
-	spans        map[string][2]int   // the least and the most that a number tagged in:"name" can be
+	spans        map[string][2]int   // the bounds of a number or list size tagged in:"name"
 	pictures     []string            // data URLs
 	check        func(*T) error      // what is wrong with an answer: the model is told, and asked again
 	last         *T                  // an answer to improve on, with what is wrong with it
@@ -222,7 +227,7 @@ func stripReasoning(text string) string {
 
 // shapeOf is the JSON schema of a Go type. Its fields' tags bound it: max:"n" is the most letters of a string or entries
 // of a list, each:"n" the most letters of a list's entries, one:"name" the choices a string has, in:"name" the span a
-// number is in, says:"..." what it is. A field that is left out when it is empty does not have to be given.
+// number or list size is in, says:"..." what it is. A field that is left out when it is empty does not have to be given.
 func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string, spans map[string][2]int) map[string]any {
 	most, bounded := tag.Lookup("max")
 	limit := func(shape map[string]any, key string) map[string]any {
@@ -266,7 +271,11 @@ func shapeOf(t reflect.Type, tag reflect.StructTag, choices map[string][]string,
 			return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 0}
 		}
 		entry := reflect.StructTag(fmt.Sprintf(`one:%q max:%q`, tag.Get("one"), tag.Get("each")))
-		return limit(map[string]any{"type": "array", "items": shapeOf(t.Elem(), entry, choices, spans)}, "maxItems")
+		array := map[string]any{"type": "array", "items": shapeOf(t.Elem(), entry, choices, spans)}
+		if span, ok := spans[tag.Get("in")]; ok {
+			array["minItems"], array["maxItems"] = span[0], span[1]
+		}
+		return limit(array, "maxItems")
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:

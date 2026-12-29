@@ -30,11 +30,14 @@ type UnspokenQuote struct {
 	Text      string `json:"text"`
 }
 
+// Keep the numbered questions short enough to follow a single exchange.
+const quotesPerQuestion = 8
+
 type talkAnswer struct {
 	Quotes []struct {
 		Quote int    `json:"quote" in:"quotes"`
 		Who   string `json:"who" one:"speakers"`
-	} `json:"quotes" max:"40"`
+	} `json:"quotes" in:"entries"`
 }
 
 // quotes are where a paragraph has words that are said: its quotations, or all of a notice that has none.
@@ -49,8 +52,32 @@ func (p Paragraph) quotes() [][]int {
 	return found
 }
 
-// saidAs is who says a quotation of the paragraph, by the name that the book puts beside it, empty where it puts none.
-func (p Paragraph) saidAs(quote []int) string { return plainWords(speaker(p.Text[quote[1]:])) }
+// Read explicit attributions on either side. In "Wait!" Ines said,
+// "Go!" the comma can also introduce a new line. A name introducing
+// the next quotation must not override the preceding speaker.
+func (p Paragraph) saidAs(at []int) string {
+	before, after := p.Text[:at[0]], p.Text[at[1]:]
+	if match := saysNext.FindStringSubmatch(before); match != nil {
+		return plainWords(match[1])
+	}
+	if match := saidBy.FindStringSubmatch(after); match != nil {
+		line := strings.TrimRight(p.Text[at[0]:at[1]], "\"” ")
+		if match[3] != "" && !strings.HasSuffix(line, ",") && introducesQuote.MatchString(after[len(match[0]):]) {
+			return ""
+		}
+		return plainWords(match[1] + match[2] + match[3])
+	}
+	// An attribution inside a sentence applies to its second half too.
+	if strings.HasSuffix(strings.TrimSpace(before), ",") || strings.HasSuffix(strings.TrimSpace(before), ";") {
+		if n := strings.LastIndexAny(before, "\"”"); n >= 0 {
+			bridge := strings.TrimLeft(before[n:], "\"”")
+			if match := saidBy.FindStringSubmatch(bridge); match != nil && !strings.ContainsAny(bridge[len(match[0]):], ".!?\n") {
+				return plainWords(match[1] + match[2] + match[3])
+			}
+		}
+	}
+	return ""
+}
 
 // speakerNames resolves an attribution the same way in the planner and
 // reviewer. A shared name stays undecided, regardless of casting order.
@@ -108,7 +135,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			}
 		}
 	}
-	for asked := range slices.Chunk(open, 40) {
+	for asked := range slices.Chunk(open, quotesPerQuestion) {
 		// Whoever takes turns with somebody is told by the lines around theirs.
 		var text strings.Builder
 		for i := max(0, asked[0].in-6); i <= min(len(part)-1, asked[len(asked)-1].in+1); i++ {
@@ -126,23 +153,37 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			}
 			text.WriteString(p.Text[from:] + "\n")
 		}
+		// Short interruptions within a turn can look like a single line.
+		// Repeat the numbered requests separately from the surrounding prose.
+		text.WriteString("\nQUOTATIONS TO ASSIGN:\n")
+		for i, q := range asked {
+			p := part[q.in]
+			at := p.quotes()[q.n]
+			fmt.Fprintf(&text, "(%d) %s\n", i+1, p.Text[at[0]:at[1]])
+		}
 		_, err := put(ctx, o, question[talkAnswer]{
 			rules:   talkRules,
 			about:   "CAST:\n" + list.String() + "\nPARAGRAPHS:\n" + text.String(),
 			choices: map[string][]string{"speakers": speakers},
-			spans:   map[string][2]int{"quotes": {1, len(asked)}},
+			spans:   map[string][2]int{"quotes": {1, len(asked)}, "entries": {len(asked), len(asked)}},
 			check: func(a *talkAnswer) error {
 				told := map[int]bool{}
 				for _, q := range a.Quotes {
 					if q.Quote < 1 || q.Quote > len(asked) || !slices.Contains(speakers, q.Who) {
 						return fmt.Errorf("the quotations are 1 to %d, and %q is said to say %d", len(asked), q.Who, q.Quote)
 					}
-					who[asked[q.Quote-1]], told[q.Quote] = q.Who, true
+					if told[q.Quote] {
+						return fmt.Errorf("quotation %d has two entries", q.Quote)
+					}
+					told[q.Quote] = true
 				}
 				for n := range asked {
 					if !told[n+1] {
 						return fmt.Errorf("quotation %d has no entry", n+1)
 					}
+				}
+				for _, q := range a.Quotes {
+					who[asked[q.Quote-1]] = q.Who
 				}
 				return nil
 			},

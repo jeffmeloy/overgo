@@ -12,6 +12,8 @@ import (
 // properName is a name as a book writes one: "Mr. Gray", "Ines", "Harbour-Master Stone".
 const properName = `(?:(?:Mr|Mrs|Ms|Miss|Dr|Sir|Lady)\.?\s+)?[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)*`
 
+const speechVerb = `(?:said|asked|yelled|shouted|bawled|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated)`
+
 // notVisible is said of who is not in the picture; "barely visible" is in it.
 const notVisible = `\b(not|no longer|never)( yet)? visible\b|n['’]t visible\b`
 
@@ -43,9 +45,11 @@ var (
 
 	// attribution is the book's "I shouted, turning round" after a closing quotation mark, up to the next quotation. Without
 	// the mark the same words are narration ("So I called her up").
-	attribution = regexp.MustCompile(`(?i)(["”]|[.,!?]['’])\s*,?\s*(?:I|he|she|they)\s+(?:said|asked|yelled|shouted|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|thought|blurted|commanded|ordered|murmured|announced|declared|recalled|continued|added|answered)\b(?:\w['’]\w|[^"“”'‘’])*`)
-	saidBy      = regexp.MustCompile(`^\s*(?:(?:said|asked|yelled|shouted|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated)\s+(` + properName + `)|(` + properName + `)\s+(?:said|asked|yelled|shouted|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated))\b`)
-	saidInside  = regexp.MustCompile(`(?i),\s*(I|he|she|they)\s+(said|asked|yelled|shouted|muttered|replied|answered|whispered|repeated|cried|screamed|gasped)\b`)
+	attribution     = regexp.MustCompile(`(?i)(["”]|[.,!?]['’])\s*,?\s*(?:I|he|she|they)\s+(?:said|asked|yelled|shouted|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|thought|blurted|commanded|ordered|murmured|announced|declared|recalled|continued|added|answered)\b(?:\w['’]\w|[^"“”'‘’])*`)
+	saidBy          = regexp.MustCompile(`^\s*(?:` + speechVerb + `\s+(?:the ([a-z]+-[a-z]+)|(` + properName + `))|(` + properName + `)\s+` + speechVerb + `)\b`)
+	introducesQuote = regexp.MustCompile(`^\s*[:,]\s*["“]`)
+	saysNext        = regexp.MustCompile(`\b(` + properName + `)\s+` + speechVerb + `\s*[:,]\s*$`)
+	saidInside      = regexp.MustCompile(`(?i),\s*(I|he|she|they)\s+(said|asked|yelled|shouted|muttered|replied|answered|whispered|repeated|cried|screamed|gasped)\b`)
 	// quotation is something the person says, put into the description of their voice: a sentence, or some words at its end.
 	// A "surfer" drawl and a '50s announcer are descriptions.
 	quotation   = regexp.MustCompile(`[\s;:,.]*(^|\s)(["“]([^"“”]*[.!?…]["”]|([^"“”\s]+\s+){3}[^"“”]*["”]?\s*$)|['‘](.*[.!?…]['’]|([^\s]+\s+){3}.*['’]\s*$))`)
@@ -158,14 +162,6 @@ func unseen(place string) bool {
 func outdoors(place string) bool {
 	at := outside.FindStringIndex(place)
 	return at != nil && !inRoom.MatchString(place[at[1]:]) && !looksOut.MatchString(place[:at[0]]) && !arrives.MatchString(place)
-}
-
-// speaker is the name of who said a quotation, from the text right after it: "said Mr. Gray, nodding", "Ines asked".
-func speaker(after string) string {
-	if match := saidBy.FindStringSubmatch(after); match != nil {
-		return match[1] + match[2]
-	}
-	return ""
 }
 
 // described is what a voice is like, without a line of its own that a model adds to it.

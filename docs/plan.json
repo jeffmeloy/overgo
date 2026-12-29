@@ -12,17 +12,6 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
-          "id": "writer-context",
-          "title": "Let the writer use the space left after the prepared prompt instead of imposing a 4096-token reply ceiling.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(AServersModelIsAskedForJSON|ScriptAgainstSource)$' \u0026\u0026 go test -count=1 ./internal/server -run '^Test(ProtocolContextOverflow|ChatCompletionMaxCompletionTokens)$'",
-          "files": [
-            "cmd/server",
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Use actual remaining context including media. Respect explicit serving limits, reject exhausted contexts and incomplete replies, preserve cancellation, and exercise a real long reply. A generous budget does not guarantee a complete answer."
-        },
-        {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

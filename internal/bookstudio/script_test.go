@@ -3,6 +3,7 @@ package bookstudio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -304,10 +305,17 @@ func TestAStoryWithoutPeopleCastsNobody(t *testing.T) {
 
 func TestAServersModelIsAskedForJSON(t *testing.T) {
 	t.Parallel()
-	replies := []string{`{"choices":[{"message":{"reasoning_content":"separate","content":"{}"}}]}`, `{"choices":[{"finish_reason":"length","message":{"content":"{"}}]}`, `{"choices":[]}`}
+	replies := []string{
+		`{"choices":[{"message":{"reasoning_content":"separate","content":"{}"}}]}`,
+		`{"choices":[{"finish_reason":"length","message":{"content":"{}"}}],"usage":{"completion_tokens":8193}}`,
+		`{"choices":[{"finish_reason":"length","message":{"content":"{"}}]}`,
+		`{"choices":[]}`,
+	}
 	var got struct {
-		Model    string `json:"model"`
-		Template struct {
+		Model     string `json:"model"`
+		Remaining bool   `json:"use_remaining_context"`
+		MaxTokens *int   `json:"max_tokens"`
+		Template  struct {
 			Thinking bool `json:"enable_thinking"`
 		} `json:"chat_template_kwargs"`
 		ResponseFormat struct {
@@ -329,17 +337,22 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 	st := Studio{Client: server.Client(), Server: server.URL, Key: "key"}
 	ask := st.Chat("qwen")
 	schema := shapeOf(reflect.TypeFor[framingAnswer](), "", map[string][]string{"sizes": {"wide"}, "sides": {"front"}, "subjects": {"b", "a", "b"}}, nil)
-	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" || !got.Template.Thinking {
+	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" || !got.Template.Thinking || !got.Remaining || got.MaxTokens != nil {
 		t.Errorf("answered %q as %+v", answer, got)
 	}
 	want := `{"additionalProperties":false,"properties":{"size":{"enum":["wide"],"type":"string"},"side":{"enum":["front"],"type":"string"},"subject":{"enum":["a","b"],"type":"string"}},"required":["size","side","subject"],"type":"object"}`
 	if sent := string(got.ResponseFormat.JSONSchema.Schema); sent != want {
 		t.Errorf("the schema is %s", sent)
 	}
-	for _, reason := range []string{"cut off at 4096 tokens", "gave no answer", "no model is loaded"} {
-		if _, err := ask(context.Background(), "rules", "about", schema); err == nil || !strings.Contains(err.Error(), reason) {
+	for _, reason := range []string{"the answer was cut off at 8193 tokens", "the answer was cut off", "qwen gave no answer", "no model is loaded"} {
+		if _, err := ask(t.Context(), "rules", "about", schema); err == nil || !strings.HasSuffix(strings.TrimSpace(err.Error()), reason) {
 			t.Errorf("got %v, want %q", err, reason)
 		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := ask(ctx, "rules", "about", schema); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled writer returned %v", err)
 	}
 }
 

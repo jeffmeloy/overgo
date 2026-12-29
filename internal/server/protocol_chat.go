@@ -35,6 +35,7 @@ type chatCompletionRequest struct {
 	MaxTokens      *int                   `json:"max_tokens"`
 	// MaxCompletionTokens is OpenAI's newer name for max_tokens; a request may give either, or both when they agree.
 	MaxCompletionTokens *int            `json:"max_completion_tokens"`
+	UseRemainingContext bool            `json:"use_remaining_context"`
 	Stop                json.RawMessage `json:"stop"`
 	N                   int             `json:"n"`
 	JSONSchema          json.RawMessage `json:"json_schema"`
@@ -453,6 +454,14 @@ func (h *Handler) generateChat(response http.ResponseWriter, request *http.Reque
 			return
 		}
 		requestedTokens, tokensField = body.MaxCompletionTokens, "max_completion_tokens"
+	}
+	if body.UseRemainingContext {
+		if requestedTokens != nil {
+			writeInvalidRequestMessage(response, "use_remaining_context cannot be combined with an explicit token count")
+			return
+		}
+		normalizedPrompt.remainingContext = true
+		requestedTokens = &h.config.MaxTokens
 	}
 	maxTokens, err := boundedProtocolTokens(
 		requestedTokens, h.defaultOutputTokens, h.config.MaxTokens, tokensField, false,

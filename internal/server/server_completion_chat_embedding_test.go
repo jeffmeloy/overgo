@@ -969,10 +969,13 @@ func TestChatCompletionMaxCompletionTokens(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t, &fakeGenerator{})
 	for fields, want := range map[string]int{
-		`"max_completion_tokens":1`:                http.StatusOK,
-		`"max_completion_tokens":1,"max_tokens":1`: http.StatusOK,
-		`"max_completion_tokens":1,"max_tokens":2`: http.StatusBadRequest,
-		`"max_completion_tokens":-1`:               http.StatusBadRequest,
+		`"max_completion_tokens":1`:                              http.StatusOK,
+		`"max_completion_tokens":1,"max_tokens":1`:               http.StatusOK,
+		`"max_completion_tokens":1,"max_tokens":2`:               http.StatusBadRequest,
+		`"max_completion_tokens":-1`:                             http.StatusBadRequest,
+		`"use_remaining_context":true,"max_completion_tokens":1`: http.StatusBadRequest,
+		`"use_remaining_context":true,"max_tokens":0`:            http.StatusBadRequest,
+		`"use_remaining_context":true`:                           http.StatusOK,
 	} {
 		response := serveTestRequest(handler, http.MethodPost, "/v1/chat/completions",
 			`{"messages":[{"role":"user","content":"hi"}],`+fields+`}`)

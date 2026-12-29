@@ -283,6 +283,9 @@ type nativePrompt struct {
 	Video        []byte
 	VideoFPS     float64
 	Thinking     *bool
+
+	// Resolve the output budget only after tokenization and media projection.
+	remainingContext bool
 }
 
 type nativeMedia struct {

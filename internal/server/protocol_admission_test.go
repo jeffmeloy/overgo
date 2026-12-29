@@ -20,8 +20,9 @@ import (
 
 type protocolAdmissionGenerator struct {
 	*recipeInspectorGenerator
-	limit uint32
-	calls atomic.Int32
+	limit  uint32
+	calls  atomic.Int32
+	budget int
 }
 
 func (g *protocolAdmissionGenerator) ModelProperties() modelapi.ModelProperties {
@@ -32,6 +33,7 @@ func (g *protocolAdmissionGenerator) ModelProperties() modelapi.ModelProperties 
 
 func (g *protocolAdmissionGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	g.calls.Add(1)
+	g.budget = options.MaxNewTokens
 	return g.recipeInspectorGenerator.Generate(ctx, prompt, options)
 }
 
@@ -48,6 +50,43 @@ func TestProtocolContextOverflow(t *testing.T) {
 			responseContent = `[{"type":"input_text","text":"inspect"},{"type":"input_image","image_url":"` + dataURI + `"}]`
 			anthropicContent = `[{"type":"text","text":"inspect"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + imageData + `"}}]`
 		}
+		// Reusable prefixes and media still occupy their full context positions.
+		// The text fixture tokenizes to BOS, text, EOS; the image
+		// projector adds two embedding positions between BOS/EOS.
+		promptTokens := uint32(3)
+		if media {
+			promptTokens = 4
+		}
+		for _, row := range []struct {
+			context       uint32
+			ceiling, want int
+		}{
+			{262144, 0, 262144 - int(promptTokens)},
+			{262144, 7, 7},
+			{promptTokens + 1, 7, 1},
+			{promptTokens, 0, 0},
+			{0, 0, testRuntimePolicy().Serving.MaxTokens},
+		} {
+			t.Run(fmt.Sprintf("remaining/media=%t/context=%d/ceiling=%d", media, row.context, row.ceiling), func(t *testing.T) {
+				base := &fakeGenerator{promptCached: int(promptTokens)}
+				g := &protocolAdmissionGenerator{recipeInspectorGenerator: responseRecipeGenerator(t, base), limit: row.context}
+				h := testcheck.Must(New(Config{MaxTokens: row.ceiling, ImageProjector: &fakeQwen3VLProjector{}}, g))(t)
+				defer h.Close()
+				for _, stream := range []bool{false, true} {
+					h.config.ContextShift = stream
+					g.budget = 0
+					body := fmt.Sprintf(`{"messages":[{"role":"user","content":%s}],"use_remaining_context":true,"stream":%t}`, chatContent, stream)
+					r := serveTestRequest(h, http.MethodPost, "/v1/chat/completions", body)
+					if row.want == 0 {
+						if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "context_length_exceeded") || g.calls.Load() != 0 || r.Flushed {
+							t.Fatalf("exhausted context started generation or gave wrong refusal: %d %s", r.Code, r.Body)
+						}
+					} else if r.Code != http.StatusOK || g.budget != row.want {
+						t.Fatalf("stream=%t budget=%d want=%d status=%d body=%s", stream, g.budget, row.want, r.Code, r.Body)
+					}
+				}
+			})
+		}
 		for _, protocol := range []struct {
 			path, input, budget string
 		}{
@@ -63,12 +102,6 @@ func TestProtocolContextOverflow(t *testing.T) {
 						handler := newTestHandlerWithRepository(t, generator)
 						handler.config.ContextShift = shift
 						handler.config.ImageProjector = &fakeQwen3VLProjector{}
-						// The text fixture tokenizes to BOS, text, EOS; the image
-						// projector adds two embedding positions between BOS/EOS.
-						promptTokens := uint32(3)
-						if media {
-							promptTokens = 4
-						}
 						body := fmt.Sprintf(`{%s,"%s":1,"stream":%t}`, protocol.input, protocol.budget, stream)
 						base.promptCached = int(promptTokens)
 						for _, limit := range []uint32{promptTokens - 1, promptTokens} {

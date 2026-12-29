@@ -274,8 +274,20 @@ func (plan *protocolGenerationPlan) admit(prompt nativePrompt) error {
 	if err != nil {
 		return err
 	}
+	// An open-ended chat turn can spend the space left by this exact
+	// prompt, including projected media. Unknown contexts and explicit
+	// server limits still use the configured ceiling.
 	if properties := plan.handler.host.modelProperties; properties != nil {
 		limit := uint64(properties().ContextLength)
+		if prompt.remainingContext && limit > 0 && len(prepared.TokenIDs) > 0 {
+			if uint64(len(prepared.TokenIDs)) >= limit {
+				return contextLengthError{tokens: len(prepared.TokenIDs), reserved: 1, limit: limit}
+			}
+			left := int(limit) - len(prepared.TokenIDs)
+			if !plan.handler.explicitTokenLimit || left < plan.maxTokens {
+				plan.maxTokens = left
+			}
+		}
 		reserved := 0
 		if !plan.handler.config.ContextShift {
 			reserved = plan.maxTokens

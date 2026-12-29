@@ -33,7 +33,6 @@
   "words_read_at_once": {"value": 9000, "why": "About 12,000 tokens, which fit a context of 32,768 beside the question and the reply."},
   "named_often": {"value": 3, "why": "How many times a part of a book has a name before the language model is asked who it is, decided on two stories."},
   "names_at_once": {"value": 6, "why": "The most names it is asked about, decided on two stories."},
-  "reply_tokens": {"value": 4096, "why": "The longest reply the first planner allowed was 3,400 tokens; scenes with more shots need a little more."},
   "answers": {"value": 3, "why": "How often a question is asked while its answer cannot be used. In the first planning run eight clips were repaired three times, and four of those got the same answer twice."},
   "jump_picture": {"value": 0.06, "why": "The mean difference of two frames, of 1, that is a jump. Over the first film's 25 shots and four takes of one more the smallest at a join that jumped was 0.089, and the largest inside a clip that stood out from its neighbours was 0.044."},
   "jump_light": {"value": 0.08, "why": "The change of a frame's mean colour, of 1, that is a step in brightness, taken from the seam check of the ComfyUI nodes the first film was drawn with."},

@@ -209,7 +209,7 @@ func TestBookStudioLookCheckReferenceExchange(t *testing.T) {
 	small := limitsNow
 	limitsNow = func() limits { return productionLimits }
 	defer func() { limitsNow = small }()
-	launcher := modelswap.ServerLauncher{Binary: binary, Store: private.Store, Dir: testcheck.RepoRoot(t), MaxTokens: productionLimits.ReplyTokens.count()}
+	launcher := modelswap.ServerLauncher{Binary: binary, Store: private.Store, Dir: testcheck.RepoRoot(t)}
 	child := testcheck.Must(launcher.Launch(ctx, modelswap.Servable{Name: model, Location: path}))(t)
 	defer func() { testcheck.NoError(t, child.Stop()) }()
 	testcheck.NoError(t, child.Ready(ctx))

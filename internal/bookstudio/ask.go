@@ -45,7 +45,7 @@ func (st *Studio) Chat(model string) Ask {
 			"response_format": map[string]any{
 				"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": schema},
 			},
-			"max_tokens": limitsNow().ReplyTokens.count(),
+			"use_remaining_context": true,
 			// Ask the writer to think separately. Only the answer goes into the script.
 			"temperature": temperature, "top_p": 0.8, "top_k": 20, "presence_penalty": penalty,
 			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0 && !truncated.Load()},
@@ -54,6 +54,9 @@ func (st *Studio) Chat(model string) Ask {
 			return "", err
 		}
 		var reply struct {
+			Usage struct {
+				CompletionTokens int `json:"completion_tokens"`
+			} `json:"usage"`
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
 				Message      struct {
@@ -69,7 +72,7 @@ func (st *Studio) Chat(model string) Ask {
 		}
 		if reply.Choices[0].FinishReason == "length" {
 			truncated.Store(true)
-			return "", cutOff{limitsNow().ReplyTokens.count()}
+			return "", cutOff{reply.Usage.CompletionTokens}
 		}
 		return reply.Choices[0].Message.Content, nil
 	}
@@ -78,7 +81,12 @@ func (st *Studio) Chat(model string) Ask {
 // cutOff is an answer that ran into the token limit.
 type cutOff struct{ tokens int }
 
-func (c cutOff) Error() string { return fmt.Sprintf("the answer was cut off at %d tokens", c.tokens) }
+func (c cutOff) Error() string {
+	if c.tokens <= 0 {
+		return "the answer was cut off"
+	}
+	return fmt.Sprintf("the answer was cut off at %d tokens", c.tokens)
+}
 
 // better is what could be better about an answer that can be used as it is.
 type better struct{ error }

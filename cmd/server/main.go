@@ -252,7 +252,6 @@ func (o *serverCommand) start(ctx context.Context, modelReference string) error 
 func (o *serverCommand) defaults(model string, policy modelrecipe.RuntimePolicy) {
 	serving := policy.Serving
 	clioptions.ApplyDefault(o.explicit, "model-id", &o.modelID, model)
-	clioptions.ApplyDefault(o.explicit, "max-tokens", &o.maxTokens, serving.MaxTokens)
 	clioptions.ApplyDefault(o.explicit, "max-concurrent", &o.maxConcurrent, serving.MaxConcurrent)
 	clioptions.ApplyDefault(o.explicit, "response-store-entries", &o.storedResponses, serving.StoredResponses)
 	clioptions.ApplyDefault(o.explicit, "response-store-bytes", &o.responseStoreBytes, serving.ResponseStoreBytes)
@@ -261,6 +260,9 @@ func (o *serverCommand) defaults(model string, policy modelrecipe.RuntimePolicy)
 // remote hands the relay its declared provider and releases the startup store.
 func (o *serverCommand) remote(ctx context.Context, store *overgodb.Store, remote *remoteServing) error {
 	o.defaults(remote.provider.Model, remote.policy)
+	// Remote requests keep the provider ceiling. For local models New
+	// distinguishes an operator limit from the ordinary recipe default.
+	clioptions.ApplyDefault(o.explicit, "max-tokens", &o.maxTokens, remote.policy.Serving.MaxTokens)
 	// What serves holds its own stores; the start's read-only one closes before it does.
 	if err := store.Close(); err != nil {
 		return err

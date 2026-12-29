@@ -384,6 +384,7 @@ type servingWorkspace struct {
 	// that mode apart; none where defaultSampling serves both.
 	thinkingOffSampling *sampling.Config
 	defaultOutputTokens int
+	explicitTokenLimit  bool
 	slotBusy            []atomic.Bool
 	slotTasks           []atomic.Uint64
 	slotStats           []slotRuntimeStats
@@ -517,7 +518,8 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 	if config.ModelID == "" {
 		config.ModelID = defaults.ModelID
 	}
-	if config.MaxTokens == 0 {
+	explicitTokenLimit := config.MaxTokens != 0
+	if !explicitTokenLimit {
 		config.MaxTokens = defaults.MaxTokens
 	}
 	if config.MaxTokens < 0 {
@@ -657,6 +659,7 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 			defaultSampling:     defaultSampler.Config(),
 			thinkingOffSampling: thinkingOffSampling,
 			defaultOutputTokens: defaults.OutputTokens,
+			explicitTokenLimit:  explicitTokenLimit,
 			slotBusy:            make([]atomic.Bool, config.MaxConcurrent),
 			slotTasks:           make([]atomic.Uint64, config.MaxConcurrent),
 			slotStats:           make([]slotRuntimeStats, config.MaxConcurrent),

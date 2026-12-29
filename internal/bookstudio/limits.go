@@ -49,7 +49,6 @@ type limits struct {
 	WordsReadAtOnce        limit `json:"words_read_at_once"`
 	NamedOften             limit `json:"named_often"`
 	NamesAtOnce            limit `json:"names_at_once"`
-	ReplyTokens            limit `json:"reply_tokens"`
 	Answers                limit `json:"answers"`
 	JumpPicture            limit `json:"jump_picture"`
 	JumpLight              limit `json:"jump_light"`

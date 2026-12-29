@@ -8,13 +8,29 @@
   },
   "items": [
     {
+      "id": "qualification",
+      "title": "Distinguish trial evidence from an already passing regression check.",
+      "steps": [
+        {
+          "id": "unchanged",
+          "title": "Refuse a passing win-required check on an unchanged candidate in plan verification.",
+          "verify": "go test -count=1 ./cmd/plan -run '^(TestVerifyRunsANamedStepsCheck|TestCheckingAStepJudgesItsCheckAsTheAttemptDoes)$'",
+          "files": [
+            "cmd/plan",
+            "internal/landing"
+          ],
+          "rationale": "SQA-1071. Use the same scoped changes as the landing gate. A plan edit or an unrelated edit supplies no new trial evidence. Preserve ordinary named verification and checks that catch a candidate change. Report success only after the gate judges the check."
+        }
+      ]
+    },
+    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [
         {
           "id": "forge-targets",
           "title": "Qualify a new Glimmer verifier against the published RTX 3090 24 GB floors.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
+          "verify": "go test -count=1 ./cmd/benchmark -run '^TestGlimmerCandidateMeetsForgeTargets$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
           "requires_win": true,
           "files": [
             "internal/inference",
@@ -33,7 +49,7 @@
         {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
           "requires_win": true,
           "files": [
             "cmd/evaluate",
@@ -46,7 +62,7 @@
         {
           "id": "speaker-guide",
           "title": "Test target-speaker selection on mixtures with a competing voice.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioGuideSelectsTargetAndRejectsAmbiguity$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
           "requires_win": true,
           "files": [
             "cmd/evaluate",
@@ -347,7 +363,7 @@
         {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/bookstudio -run '^TestUneditedChapterScriptsAndPrompts$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",
           "files": [
             "internal/bookstudio"
           ],

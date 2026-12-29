@@ -1099,8 +1099,10 @@ documentation and reserved ranges. The operator executor admits them.
 
 ## Development and verification
 
-[skill.md](skill.md) holds the development principles; [docs/plan.json](docs/plan.json)
-holds priorities, dependencies, owners, and acceptance.
+The lead agent owns the scope of [docs/plan.json](docs/plan.json), prioritizes
+work and files repairs. In both interactive and unattended runs, the lead
+lands scope changes separately with `go run ./cmd/loop -land plan` in the trunk
+checkout. [skill.md](skill.md) describes the checks for each step.
 
 1. Take the next row: `go run ./cmd/plan -next`.
 2. Land it: `go run ./cmd/loop -land <item>/<step>`. The

@@ -20,7 +20,7 @@ const causeUnrecordedStart = "a target from an unrecorded load start"
 // causeEnvironmentGone is the cause a restoration is open for when its cell differs from the reading that set its target
 // in the serving environment, and in nothing else but a load start that reading did not record: after a change of driver
 // or library no reading here can be judged against it, so an approved matched control, both of whose arms run in the
-// environment there is now, may stand in, as may a value the owner accepted for that environment (DecideReplacement).
+// environment there is now, may stand in, as may a value the lead accepted for that environment (DecideReplacement).
 const causeEnvironmentGone = "a target from another environment alone"
 
 // Unverifiable says the history cannot verify the restoration: it is open only because the reading that set its target
@@ -53,10 +53,10 @@ func (restoration Restoration) NeedsControl(approvals []Replacement) bool {
 }
 
 // Replacement is an approved replacement of one restoration key's pin, as the plan keeps it (plan.Replacement): the
-// key, the pin it replaces and the frozen protocol of its matched control, or, naming no control, the value the owner
+// key, the pin it replaces and the frozen protocol of its matched control, or, naming no control, the value the lead
 // accepts in its place (Accepts); why; the decision that approved it, and when the trunk began to hold the
 // approval as it holds it now: a reapproval after the trunk dropped it starts a new interval. Landing is the landing
-// that recorded the owner's answer, where its reader found it (decided.AnsweringLanding).
+// that recorded the recorded answer, where its reader found it (decided.AnsweringLanding).
 type Replacement struct {
 	Key, Reason, Decision string
 	Pin                   Target
@@ -68,13 +68,13 @@ type Replacement struct {
 	Environment artifact.ID
 }
 
-// Accepts says the replacement names no matched control: its pin is the value the owner accepts in the key's target's
+// Accepts says the replacement names no matched control: its pin is the value the lead accepts in the key's target's
 // place, its reason the attribution of the change.
 func (replacement Replacement) Accepts() bool {
 	return replacement.Control == artifact.ID{}
 }
 
-// answered says the trunk holds the owner's answer to the replacement: a decision named it and the trunk has held the
+// answered says the trunk holds the recorded answer to the replacement: a decision named it and the trunk has held the
 // approval since some time. A replacement a decision still asks for (plan.Decision.Replaces) names none, and approves
 // nothing.
 func (replacement Replacement) answered() bool {
@@ -273,7 +273,7 @@ func acceptanceOf(approvals []Replacement, restoration Restoration) (accepted *R
 		if held.Environment == restoration.environment {
 			return &held, ""
 		}
-		elsewhere = fmt.Sprintf("; the value %v %s accepted is for readings under environment %s, and the owner accepts one for another by name", held.Pin, held.Decision, held.Environment)
+		elsewhere = fmt.Sprintf("; the value %v %s accepted is for readings under environment %s, and the lead accepts one for another by name", held.Pin, held.Decision, held.Environment)
 	}
 	return nil, elsewhere
 }

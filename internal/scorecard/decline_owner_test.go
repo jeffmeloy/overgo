@@ -11,14 +11,14 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestADeclineIsFixedOrWaitsOnTheOwner holds a decline to its own environment's earlier readings and nothing else
+// TestADeclineIsFixedOrDecidedByTheLead holds a decline to its own environment's earlier readings and nothing else
 // (retire-declared-trades). A trades file the scorecard read accepted Qwen3.8-27B's drafting memory at 23986858944
 // bytes and filed the cell only past that level. Read at that level after readings near 22.7 GB, the cell is a decline,
 // filed to be restored to what those readings allow; a later publication files it under the same key, so the row filed
-// for it, and an owner's decision that names that row, keep naming it; and the row's verifier reads the cell open at that
+// for it, and a lead decision that names that row, keep naming it; and the row's verifier reads the cell open at that
 // level and closed once it is back. Against readings already at that level, as the Linux baseline holds each past trade's,
 // the same reading files nothing: the level is the baseline.
-func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
+func TestADeclineIsFixedOrDecidedByTheLead(t *testing.T) {
 	t.Parallel()
 	// The model the retired trades file named for Qwen3.8-27B, and the level it accepted the drafting memory at.
 	model := testcheck.Must(artifact.ParseID("model:sha256:73dc8d6fd4500f7b9bb76b801e4de3c0e8df971c86163e3cd348e64e2bc74ea6"))(t)

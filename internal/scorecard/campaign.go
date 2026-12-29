@@ -83,7 +83,7 @@ func (history History) CheckCampaign(baseline string, targets map[string]Target)
 //     it (History.Restored), a key an approved matched control restores read as restored (WithReplacements)
 //
 // A decline's cell whose key an answered decision accepted a value for, and which stands within that value, is held
-// against all three: the owner accepted its new level in its target's place (WithReplacements).
+// against all three: the lead accepted its new level in its target's place (WithReplacements).
 //
 // A cell either reference measured that the newest record lacks, measures on another contract, environment or load
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a

@@ -85,9 +85,7 @@ func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Pl
 			case decision.LeadAnswers() && decision.Replaces != nil:
 				kind = decision.holds()
 			case decision.Doctrine:
-				kind = "doctrine"
-			case decision.IsOwnersAct():
-				kind = "owners_act"
+				kind = "lead decision"
 			}
 			label := fmt.Sprintf("%s (%s)", decision.ID, kind)
 			if len(decision.Blocks) > 0 {

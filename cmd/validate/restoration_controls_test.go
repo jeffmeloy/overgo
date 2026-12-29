@@ -585,17 +585,17 @@ func TestUnapprovedControlsStartNoWork(t *testing.T) {
 	approvals := []map[string]any{approve("approved"), fixture.replacement("pin", "replace-pin", fixture.targets["pin"]+1, fixture.protocols["pin"].ID, reason),
 		approve("stale"), approve("revoked"), approve("partial"), approve("reapproved")}
 	open := []map[string]any{openDecision(fixture, "open", reason)}
-	fixture.commitPlan("the owner approves six replacements and asks of a seventh", planMembers(t, approvals, open))
+	fixture.commitPlan("the lead approves six replacements and asks of a seventh", planMembers(t, approvals, open))
 	// The stale load is frozen again after its approval: its key's alias binds the newer protocol.
 	fixture.frozen = fixture.frozen.Add(time.Minute)
 	fixture.freeze("stale")
 	kept := slices.DeleteFunc(slices.Clone(approvals), func(approval map[string]any) bool {
 		return approval["decision"] == "replace-revoked" || approval["decision"] == "replace-reapproved"
 	})
-	fixture.commitPlan("the owner withdraws two approvals", planMembers(t, kept, open))
+	fixture.commitPlan("the lead withdraws two approvals", planMembers(t, kept, open))
 	kept = append(kept, approve("reapproved"))
 	committed := planMembers(t, kept, open)
-	fixture.commitPlan("the owner approves one of them again", committed)
+	fixture.commitPlan("the lead approves one of them again", committed)
 
 	scratch := filepath.Join(fixture.roots.Scratch(), "restoration")
 	run := func(name string, pinned ...string) error {
@@ -666,7 +666,7 @@ func TestControlPlanningAndJudgmentAgreeAcrossRetries(t *testing.T) {
 		fixture.freeze(name)
 		approvals = append(approvals, fixture.replacement(name, "replace-"+name, fixture.targets[name], fixture.protocols[name].ID, reason))
 	}
-	head := fixture.commitPlan("the owner approves five replacements", planMembers(t, approvals, nil))
+	head := fixture.commitPlan("the lead approves five replacements", planMembers(t, approvals, nil))
 	first, retry, trials := time.Now().Add(time.Minute), time.Now().Add(time.Hour), 2*scorecard.RestorationTrials
 	for name, loads := range map[string][2]float64{"again": {105, 104}, "lost": {140, 105}, "won": {105, 140}, "short": {105, 105}, "changed": {105, 105}} {
 		measured := trials
@@ -962,11 +962,11 @@ func (fixture *restorationFixture) commitArms(command string) {
 	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
 }
 
-// approve freezes name's control and commits the plan in which the owner approves its replacement. It answers the
+// approve freezes name's control and commits the plan in which the lead approves its replacement. It answers the
 // protocol and that commit.
 func (fixture *restorationFixture) approve(name string) (runrecord.RestorationProtocol, string) {
 	protocol := fixture.freeze(name)
-	return protocol, fixture.commitPlan("the owner approves the replacement", planMembers(fixture.t, []map[string]any{
+	return protocol, fixture.commitPlan("the lead approves the replacement", planMembers(fixture.t, []map[string]any{
 		fixture.replacement(name, "replace-"+name, fixture.targets[name], protocol.ID, "its load start was never recorded")}, nil))
 }
 
@@ -1172,7 +1172,7 @@ func TestAContendedRecordLetsTheControlRunAgain(t *testing.T) {
 	})
 }
 
-// answerCalibrations commits the owner's answers to the cap decision capID, 4 ms, to the paired judges' levels and to
+// answerCalibrations commits the recorded answers to the cap decision capID, 4 ms, to the paired judges' levels and to
 // the calibrations' trials an arm, rounds, as the landing after the plan that asked them records them, returning that
 // landing (decided.AnsweringLanding).
 func (fixture *restorationFixture) answerCalibrations(capID string, rounds int) string {
@@ -1188,8 +1188,8 @@ func (fixture *restorationFixture) answerCalibrations(capID string, rounds int) 
 		{"id": "paired-calibration-rounds", "question": roundsQuestion, "options": []string{trials, "5 trials an arm"},
 			"recommendation": trials, "blocks": []string{"restoration-controls/allowances"}, "asked": "2026-12-13"},
 	}
-	fixture.commitPlan("the owner is asked", planMembers(t, nil, asked))
-	return fixture.commitPlan("plan: the owner answers\n\nPlan, since the last landing:\n- decision "+capID+" answered: "+capQuestion+" Answer: 4 ms: its filed slack\n"+
+	fixture.commitPlan("the lead files the question", planMembers(t, nil, asked))
+	return fixture.commitPlan("plan: the lead answers\n\nPlan, since the last landing:\n- decision "+capID+" answered: "+capQuestion+" Answer: 4 ms: its filed slack\n"+
 		"- decision paired-judge-levels answered: "+levelsQuestion+" Answer: one-sided confidence 0.95 and power 0.80: the conventional levels\n"+
 		"- decision paired-calibration-rounds answered: "+roundsQuestion+" Answer: "+trials, "")
 }
@@ -1418,7 +1418,7 @@ func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 		testcheck.NoError(t, err)
 		return protocol, found
 	}
-	// published publishes a calibration of the key frozen on terms, standing on the owner's answers.
+	// published publishes a calibration of the key frozen on terms, standing on the recorded answers.
 	published := func(terms runrecord.RestorationProtocol) artifact.ID {
 		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
 		defer func() { testcheck.NoError(t, store.Close()) }()
@@ -1547,13 +1547,13 @@ func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 			t.Errorf("a freeze of a comparison alike the bound one, from a calibration frozen after it, said:\n%s\nwant it frozen anew after the calibration, not %s kept", said, newer.ID)
 		}
 		if said := command("run"); !strings.Contains(said, "has not approved") || strings.Contains(said, "restoration calibration "+again.ID.String()) {
-			t.Errorf("a run of a key whose comparison was frozen after its calibration said:\n%s\nwant the comparison %s to decide it, refused until the owner approves it", said, latest.ID)
+			t.Errorf("a run of a key whose comparison was frozen after its calibration said:\n%s\nwant the comparison %s to decide it, refused until the lead approves it", said, latest.ID)
 		}
 	})
 }
 
 // TestSubstitutionAllowancesRequireIndependentCalibration holds a target set to a reading by hand, as 32725959b set six,
-// to the owner's answer to substitution-allowance (86be5a6fb): the allowance three attempts measured is rejected, and so
+// to the recorded answer to substitution-allowance (86be5a6fb): the allowance three attempts measured is rejected, and so
 // is any mode no answer named. A calibrated plan reads the owner's practical cap for the key from the landing that
 // recorded it, and a key whose cap no landing answered stops; it fails until the key has an adequate frozen
 // control-against-control calibration record. A calibration of three trials an arm stands on no answer, the owner
@@ -1656,7 +1656,7 @@ func TestSubstitutionAllowancesRequireIndependentCalibration(t *testing.T) {
 	// tight reads within a millisecond of 95 ms: its noise, eight times its consecutive spread, reaches the 4 ms cap, while
 	// its paired losses spread little enough to resolve a 4 ms loss in the decided trials an arm.
 	tight := func(index int) float64 { return 95 + 0.5*float64(index%3) }
-	if said, _ := calibrated(t, 3, tight); !strings.Contains(said, "no longer stands: the owner's decision paired-calibration-rounds") || !strings.Contains(said, "error:") {
+	if said, _ := calibrated(t, 3, tight); !strings.Contains(said, "no longer stands: the recorded decision paired-calibration-rounds") || !strings.Contains(said, "error:") {
 		t.Errorf("a calibration of three trials an arm planned as:\n%s\nwant it standing on no answer, the owner having decided sixteen and no answer below five", said)
 	}
 	// wide reads its control at 95 ms and its second arm, the same code, 12 ms either side of it in turn: no loss on the
@@ -1711,7 +1711,7 @@ func TestSubstitutionAllowancesRequireIndependentCalibration(t *testing.T) {
 	// margin and its plan fails, and its run refuses; one frozen and never run is frozen anew, never kept.
 	adequate := frozen(t, rounds, true)
 	record(t, adequate, tight, time.Now().Add(time.Minute), nil)
-	if said := planned(adequate); !strings.Contains(said, "calibration "+adequate.id.String()+" no longer stands: the owner's decision "+adequate.capID) ||
+	if said := planned(adequate); !strings.Contains(said, "calibration "+adequate.id.String()+" no longer stands: the recorded decision "+adequate.capID) ||
 		!strings.Contains(said, adequate.key+" load phase: target 95, margin 0 ms") || !strings.Contains(said, "error:") {
 		t.Errorf("an adequate calibration whose answers moved planned as:\n%s\nwant it no longer standing, its comparison given no margin, and the plan failing", said)
 	}

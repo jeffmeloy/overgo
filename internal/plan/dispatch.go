@@ -379,7 +379,7 @@ func byRecommendation(document Plan) (Plan, bool) {
 	decided := slices.Clone(document.Decisions)
 	taken := false
 	for at := range decided {
-		if decided[at].Answer == "" && !decided[at].answeredByHand() {
+		if decided[at].Answer == "" && !decided[at].LeadAnswers() {
 			decided[at].Answer = decided[at].Recommendation
 			taken = true
 		}
@@ -392,7 +392,7 @@ func byRecommendation(document Plan) (Plan, bool) {
 func decidedFor(document Plan, ref Ref) []string {
 	var taken []string
 	for _, decision := range document.Decisions {
-		if decision.Answer == "" && !decision.answeredByHand() && decision.Covers(ref) {
+		if decision.Answer == "" && !decision.LeadAnswers() && decision.Covers(ref) {
 			taken = append(taken, decision.ID+": "+decision.Recommendation)
 		}
 	}
@@ -419,7 +419,7 @@ func holdingDecision(document Plan, ref Ref) (Decision, bool) {
 // holding says the decision requires an explicit answer and has none, or
 // it was answered another way than its rows were written for, until they are rewritten or retired.
 func (decision Decision) holding() bool {
-	return decision.Answer != decision.Recommendation && (decision.Answer != "" || decision.answeredByHand())
+	return decision.Answer != decision.Recommendation && (decision.Answer != "" || decision.LeadAnswers())
 }
 
 // holdsRow says the plan holds row, an item or an exact item/step as a decision's blocks name it.
@@ -435,13 +435,11 @@ func (document Plan) holdsRow(row string) bool {
 // holds says why a holding decision holds its rows.
 func (decision Decision) holds() string {
 	switch {
-	case decision.Answer == "" && decision.IsOwnersAct():
-		return "its answer is an act only the owner takes, so it waits for the owner's answer while other rows run"
+	case decision.Answer == "" && decision.Replaces != nil && decision.Replaces.Accepts():
+		return "the lead answers it now (go run ./cmd/plan -answer -title <option> " + decision.ID + ") before accepting a fixed value"
 	case decision.Answer == "" && decision.Replaces != nil:
 		return "the lead answers it now (go run ./cmd/plan -answer -title <option> " + decision.ID + ") before measuring the frozen control"
 	case decision.Answer == "":
-		// The lead answers it, never the owner (owner 2026-11-13, "don't wait for answers from me"): a session read "waits
-		// for the owner's answer" here and sat 8 hours on capacity-record-history (doctrine-answer).
 		return "it changes a standing rule, so no unattended run takes its recommendation: the lead answers it now (go run ./cmd/plan -answer -title <option> " + decision.ID + "), and its rows go on"
 	}
 	return "answered " + strconv.Quote(decision.Answer) + ", and the row was written for another answer; rewrite or retire it"

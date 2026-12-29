@@ -17,14 +17,14 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestADeclineIsFixedOrWaitsOnTheOwner holds a decline to the row the publication files for it (retire-declared-trades).
+// TestADeclineIsFixedOrDecidedByTheLead holds a decline to the row the publication files for it (retire-declared-trades).
 // The fixture's forecast model reads 20 ms to its first output after five readings near 10 ms: the publication's gaps hold
 // the decline, to be restored to what those readings allow. -declare, which wrote such a decline into a trades file the
 // scorecard then read as the cell's accepted level, is no flag, and nothing is written beneath -root. The row's verifier
 // (-gap with -target) fails while the store's cell is worse than its target and passes once the cell is back at it; and
-// the plan holds the row while a decision whose answer is the owner's names it, dispatching it to be fixed once the
-// owner answers so, and holding it for a rewrite or retirement once the owner answers otherwise.
-func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
+// the plan holds the row while a decision whose answer is the lead's names it, dispatching it to be fixed once the
+// lead answers so, and holding it for a rewrite or retirement once the lead answers otherwise.
+func TestADeclineIsFixedOrDecidedByTheLead(t *testing.T) {
 	t.Parallel()
 	roots, repo := measuredFixture(t)
 	var output bytes.Buffer
@@ -86,11 +86,11 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		}}}},
 		Decisions: []plan.Decision{{
 			ID: "keep-the-decline", Question: decline.Title + ", or take its new level?", Options: []string{restore, accept},
-			Recommendation: restore, Blocks: []string{decline.Key}, Asked: "2026-12-10", OwnersAct: plan.OwnersActScopeChange,
+			Recommendation: restore, Blocks: []string{decline.Key}, Asked: "2026-12-10", Doctrine: true,
 		}},
 	}
 	if waiting := plan.DispatchOf(document); waiting.Item != "" || !strings.Contains(waiting.Waiting, decline.Key+" is held by decision keep-the-decline") {
-		t.Errorf("with the owner's decision open, dispatch = %+v, want the row held for the owner's answer", waiting)
+		t.Errorf("with the lead's decision open, dispatch = %+v, want the row held for the lead's answer", waiting)
 	}
 	if fixed := plan.DispatchOf(testcheck.Must(plan.Answer(document, "keep-the-decline", restore))(t)); fixed.Item != decline.Key || fixed.Verify != document.Items[0].Steps[0].Verify {
 		t.Errorf("answered %q, dispatch = %+v, want the row dispatched to be fixed", restore, fixed)

@@ -118,7 +118,7 @@ func TestNextReportsDispatchAndHolders(t *testing.T) {
 		"card held by:",
 		"next-notice synthetic card hold",
 		"quiet machine:",
-		"open decisions (1): open-policy (doctrine)",
+		"open decisions (1): open-policy (lead decision)",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("plan -next output lacks %q:\n%s", want, rendered)

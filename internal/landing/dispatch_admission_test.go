@@ -10,7 +10,7 @@ import (
 )
 
 // TestALandingRefusesWhatDispatchWouldPass lands as a worker over a plan whose first row is ready, whose second waits
-// on it and whose third is ready behind both. The second is refused, and the trunk does not move. A step the owner's
+// on it and whose third is ready behind both. The second is refused, and the trunk does not move. A step the lead's
 // decision holds is refused to the lead too, alone or in a batch after its ready sibling (SQA-816). Under a recorded
 // stop the third row is refused too. Once the stop is resumed it lands, the first row still open before it.
 func TestALandingRefusesWhatDispatchWouldPass(t *testing.T) {
@@ -26,7 +26,7 @@ func TestALandingRefusesWhatDispatchWouldPass(t *testing.T) {
 		{ID: "pair", Title: "pair", Steps: []plan.Step{{ID: "free", Title: "free", Verify: "true", Files: []string{"a.txt", "p"}},
 			{ID: "held", Title: "held", Verify: "true", Files: []string{"a.txt", "p"}}}},
 	}, Decisions: []plan.Decision{{ID: "scope", Question: "Which scope?", Options: []string{"a", "b"}, Recommendation: "a",
-		Blocks: []string{"pair/held"}, Asked: "2026-12-13", OwnersAct: plan.OwnersActScopeChange}}}))
+		Blocks: []string{"pair/held"}, Asked: "2026-12-13", Doctrine: true}}}))
 	fixture.git("add", "-A")
 	fixture.git("commit", "-q", "-m", "plan of four rows")
 	fixture.write("a.txt", "changed\n")
@@ -46,7 +46,7 @@ func TestALandingRefusesWhatDispatchWouldPass(t *testing.T) {
 	}
 	for _, refused := range []string{"pair/held", "pair/free,pair/held"} {
 		if err := landAs(refused, &lead); err == nil || !strings.Contains(err.Error(), plan.DispatchWithheld+" pair/held") {
-			t.Fatalf("the lead's landing of %s, while the owner's decision holds pair/held, ended as %v, want it refused naming pair/held", refused, err)
+			t.Fatalf("the lead's landing of %s, while the lead's decision holds pair/held, ended as %v, want it refused naming pair/held", refused, err)
 		}
 	}
 	event := plan.ControlEvent{Kind: "stop", Lane: worklease.UnassignedRole, Worker: "stop-worker", Worktree: fixture.repo,

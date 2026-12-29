@@ -9,12 +9,12 @@ import (
 	"overgo/internal/plan"
 )
 
-// TestDecisionsListPendingOwnerDecisions holds plan -decisions to the owner's
+// TestDecisionsListOpenQuestions holds plan -decisions to the lead's
 // open questions: an unanswered decision is listed with its wait, its
 // options (the recommended one marked) and the rows it blocks; an answered
 // one is not; and the plan refuses a decision whose recommendation is not
 // one of its options.
-func TestDecisionsListPendingOwnerDecisions(t *testing.T) {
+func TestDecisionsListOpenQuestions(t *testing.T) {
 	t.Parallel()
 	document := plan.Plan{Decisions: []plan.Decision{
 		{ID: "download", Question: "Download the model?", Options: []string{"yes", "no"}, Recommendation: "yes", Blocks: []string{"row"}, Asked: "2026-09-24"},

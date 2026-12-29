@@ -19,7 +19,7 @@ import (
 // TestReplacementEvidenceCannotRewriteHistoricalRecovery holds a matched control to standing beside a key's history,
 // never in place of it (linux-evidence/decisions). Six loads near 100 ms and then 130 ms file a decline; now the load
 // reads 95 ms, or 140 ms. Where the loads recorded no start, the history cannot verify the target, and a control stands
-// in for it only when an owner's decision approved replacing exactly that pin with exactly the protocol its record
+// in for it only when a recorded decision approved replacing exactly that pin with exactly the protocol its record
 // measured, and the trunk held the approval before the candidate's first trial: then a restored record restores the
 // key, and a regressed one is a loss. An approval of another pin or control, none, a late one, a blocker, no frozen
 // protocol, no standing record or a short one restores nothing. Where the loads recorded their files dropped, the
@@ -133,7 +133,7 @@ func replacementCases(t *testing.T) []replacementCase {
 		return []Replacement{{Key: key, Pin: pin, Control: control, Reason: "its load start was never recorded", Decision: "replace-pin", Approved: approved}}
 	}
 	before := measured.Add(-time.Hour)
-	// accepting is the owner's acceptance of value for the dropped key's readings under environment.
+	// accepting is the lead's acceptance of value for the dropped key's readings under environment.
 	accepting := func(value float64, environment artifact.ID) []Replacement {
 		accepted := approval(droppedKey, Target{Value: value}, artifact.ID{}, before)
 		accepted[0].Environment = environment
@@ -177,7 +177,7 @@ func replacementCases(t *testing.T) []replacementCase {
 			standing(ControlRegressed), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementRegressed, "", ""},
 		{"a target whose environment is gone is restored by no control nobody approved", dropped, elsewhere, droppedKey, droppedPin, "",
 			standing(ControlRestored), nil, ReplacementUnapproved, "", ""},
-		{"a value the owner accepted for the environment there is now holds a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
+		{"a value the lead accepted for the environment there is now holds a target whose environment is gone", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
 			accepting(96, gone), ReplacementAccepted, "", ""},
 		{"a reading past the value accepted for its environment is past it", dropped, elsewhere, droppedKey, droppedPin, "", ControlRecords{},
 			accepting(94, gone), ReplacementPastAccepted, "", ""},
@@ -232,7 +232,7 @@ func (test replacementCase) check(t *testing.T) {
 	}
 }
 
-// TestAnAcceptedReplacementHoldsOnlyWithinItsPin holds an owner's accepted value to standing in a decline's target's
+// TestAnAcceptedReplacementHoldsOnlyWithinItsPin holds a value accepted by the lead to standing in a decline's target's
 // place only while the cell stays within it (linux-close/peak-acceptance, SQA-852). A peak device memory read six
 // times to the byte, the sixth the campaign's frozen baseline, and then a mebibyte higher in the newest record, at the
 // row's base prompt and at each longer fresh prompt, files a decline of each of the three cells, its own readings

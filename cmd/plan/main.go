@@ -60,7 +60,6 @@ func main() {
 	status := flag.Bool("status", false, "one line per item")
 	decisions := flag.Bool("decisions", false, "open decisions, who resolves them and how long they have waited")
 	answer := flag.Bool("answer", false, "record the answer to a decision: -answer -title <one of its options> <decision-id>, or -answer -reason <the answer> <decision-id> for one that is none of them")
-	reserved := flag.String("reserved", "", "mark a decision whose answer is one of the listed owner-only acts (store-migration, delete-data, publish-model, push, download, budget, scope-change), so its rows wait for that answer while the others run: -reserved <act> <decision-id>")
 	doctrine := flag.Bool("doctrine", false, "mark a decision as changing a standing rule, so its rows wait for the answer: -doctrine <decision-id>")
 	add := flag.Bool("add", false, "inject a new top-priority task owned by -role: -add <item-id> -title <t> [-before <id>] [-vcmd <cmd>] [-files <a,b>]; or file a document's rows: -add -from <document> [-before <id>]")
 	from := flag.String("from", "", "with -add: a plan-shaped JSON document, or - to read it from standard input so a draft needs no file; every row and decision of it is filed, a row it assigns to no role assigned to -role, an id the plan holds is refused, and no row the plan holds changes. With -next -json: name a clean ref or clone[:branch] for preflight and landing")
@@ -96,7 +95,7 @@ func main() {
 	worker := flag.String("worker", "", "stable session identity a stop is scoped by (default OVERGO_AUTOMATION_WORKER)")
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
-		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, campaignGaps: *campaignGaps, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
+		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, campaignGaps: *campaignGaps, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
 			setdepends: *setdepends, depends: *depends, adoptBaseline: *adoptBaseline,
 			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire, into: *into}, flag.Args())
 	}
@@ -108,7 +107,6 @@ type cli struct {
 	worker                                       string
 	next, prompt, verify, status, add, setverify bool
 	decisions, answer, doctrine                  bool
-	reserved                                     string
 	stop, move, retitle, campaign, json          bool
 	title, class, before, verifyCmd, role        string
 	addstep, note, show, retire                  bool
@@ -255,19 +253,12 @@ func run(c cli, args []string) error {
 	case c.decisions:
 		printDecisions(os.Stdout, document, time.Now())
 		return nil
-	case c.doctrine || c.reserved != "":
-		if len(args) != 1 || c.doctrine && c.reserved != "" {
-			return errors.New("usage: plan -doctrine <decision-id>, or plan -reserved <act> <decision-id>")
-		}
-		mark := plan.MarkDoctrine
-		if c.reserved != "" {
-			act := plan.OwnersAct(strings.TrimSpace(c.reserved))
-			mark = func(document plan.Plan, id string) (plan.Plan, error) {
-				return plan.MarkOwnersAct(document, id, act)
-			}
+	case c.doctrine:
+		if len(args) != 1 {
+			return errors.New("usage: plan -doctrine <decision-id>")
 		}
 		return withPlanMutation(commandWorktree, func(document plan.Plan) error {
-			marked, err := mark(document, args[0])
+			marked, err := plan.MarkDoctrine(document, args[0])
 			if err != nil {
 				return err
 			}
@@ -293,7 +284,7 @@ func run(c cli, args []string) error {
 			return nil
 		})
 	default:
-		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -setdepends, -adopt-baseline, -move, -retitle, -campaign, -campaign-gaps, -setverify, -note, -retire, -stop is required")
+		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -add, -addstep, -setdepends, -adopt-baseline, -move, -retitle, -campaign, -campaign-gaps, -setverify, -note, -retire, -stop is required")
 	}
 }
 
@@ -802,11 +793,8 @@ func printDecisions(output io.Writer, document plan.Plan, now time.Time) {
 		asked, _ := time.Parse(time.DateOnly, decision.Asked)
 		days := int(now.Sub(asked).Hours() / hoursPerDay)
 		fmt.Fprintf(output, "%s (asked %s, %d days): %s\n", decision.ID, decision.Asked, days, decision.Question)
-		switch {
-		case decision.LeadAnswers():
+		if decision.LeadAnswers() {
 			fmt.Fprintf(output, "  lead action: go run ./cmd/plan -answer -title <option> %s\n", decision.ID)
-		case decision.IsOwnersAct():
-			fmt.Fprintf(output, "  reserved action: %s, continue independent rows\n", decision.OwnersAct)
 		}
 		for _, option := range decision.Options {
 			mark := " "

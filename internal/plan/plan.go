@@ -101,7 +101,7 @@ type Plan struct {
 	// Lane names the worktree this plan dispatches for, whose stops and resumptions hold its rows.
 	Lane  string `json:"lane,omitzero"`
 	Items []Item `json:"items"`
-	// Decisions are the questions only the owner answers, as plain data
+	// Decisions are the questions for the lead agent, as plain data
 	// rather than prose in a rationale: plan -decisions lists the open
 	// ones with how long they have waited.
 	Decisions []Decision `json:"decisions,omitempty"`
@@ -111,7 +111,7 @@ type Plan struct {
 	// Answered are the decisions answered since the last landing: the plan's save moves an answer here from Decisions,
 	// and the next landing states each in its message and publishes the plan without it, so git keeps the record.
 	Answered []Decision `json:"answered,omitempty"`
-	// Replacements are the replacements of restoration pins by matched controls, or by accepted values, the owner approved,
+	// Replacements are the replacements of restoration pins by matched controls, or by accepted values, the lead approved,
 	// each by the decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
 	// Answered, until the final landing records them in OvergoDB.
 	Replacements []Replacement `json:"replacements,omitempty"`
@@ -128,7 +128,7 @@ type Plan struct {
 
 // TakesGap says the campaign takes a scorecard gap of kind as a row: one it declares (CampaignGaps), or, where it
 // declares none, a loss alone, a decline or a failure. Any other gap is work nobody asked of it, which the scorecard
-// keeps for the owner's triage.
+// keeps for the lead's triage.
 func (document Plan) TakesGap(kind metric.GapKind) bool {
 	if len(document.CampaignGaps) == 0 {
 		return kind == metric.Regressed || kind == metric.Failing
@@ -152,8 +152,8 @@ func Answer(document Plan, id, option string) (Plan, error) {
 	return answer(document, id, option, true)
 }
 
-// AnswerInOwnWords records the owner's answer to an open decision in their own words, when it is none of the options:
-// an owner may set the question aside for another way, as they did gemma-12b-judge's choice between converting a model
+// AnswerInOwnWords records the lead's answer to an open decision in their own words, when it is none of the options:
+// the lead may set the question aside for another way, as they did gemma-12b-judge's choice between converting a model
 // and labelling cases by hand with "just add the fix to the plan" (2026-11-09). Given once, like an option.
 func AnswerInOwnWords(document Plan, id, words string) (Plan, error) {
 	return answer(document, id, strings.TrimSpace(words), false)
@@ -180,48 +180,15 @@ func answer(document Plan, id, given string, option bool) (Plan, error) {
 	return document, nil
 }
 
-// MarkDoctrine records that a decision changes a standing rule.
+// MarkDoctrine requires the lead to decide a standing rule explicitly.
 func MarkDoctrine(document Plan, id string) (Plan, error) {
-	return markDecision(document, id, func(decision *Decision) { decision.Doctrine = true })
-}
-
-// OwnersAct names the listed owner-only act a decision's answer performs.
-type OwnersAct string
-
-const (
-	// OwnersActStoreMigration marks a decision whose answer migrates the store.
-	OwnersActStoreMigration OwnersAct = "store-migration"
-	// OwnersActDeleteData marks a decision whose answer deletes a model or data.
-	OwnersActDeleteData OwnersAct = "delete-data"
-	// OwnersActPublishModel marks a decision whose answer activates or publishes a model.
-	OwnersActPublishModel OwnersAct = "publish-model"
-	// OwnersActPush marks a decision whose answer pushes commits to a remote.
-	OwnersActPush OwnersAct = "push"
-	// OwnersActDownload marks a decision whose answer downloads a model or dataset.
-	OwnersActDownload OwnersAct = "download"
-	// OwnersActBudget marks a decision whose answer sets or raises a run budget.
-	OwnersActBudget OwnersAct = "budget"
-	// OwnersActScopeChange marks a decision whose answer changes campaign scope or goal.
-	OwnersActScopeChange OwnersAct = "scope-change"
-)
-
-// ValidOwnersActs are the only acts for which a decision may wait on the owner.
-var ValidOwnersActs = []OwnersAct{
-	OwnersActStoreMigration,
-	OwnersActDeleteData,
-	OwnersActPublishModel,
-	OwnersActPush,
-	OwnersActDownload,
-	OwnersActBudget,
-	OwnersActScopeChange,
-}
-
-// MarkOwnersAct records which listed owner-only act a decision's answer is.
-func MarkOwnersAct(document Plan, id string, act OwnersAct) (Plan, error) {
-	if !slices.Contains(ValidOwnersActs, act) {
-		return document, fmt.Errorf("plan: owners_act %q is not one of the listed owner-only acts (%s)", act, listed(ValidOwnersActs))
+	at := slices.IndexFunc(document.Decisions, func(decision Decision) bool { return decision.ID == id })
+	if at < 0 {
+		return document, fmt.Errorf("plan: no decision %q", id)
 	}
-	return markDecision(document, id, func(decision *Decision) { decision.OwnersAct = act })
+	document.Decisions = slices.Clone(document.Decisions)
+	document.Decisions[at].Doctrine = true
+	return document, nil
 }
 
 // listed names each of a vocabulary's words, as a refusal lists the ones it would take.
@@ -231,17 +198,6 @@ func listed[Word ~string](words []Word) string {
 		names[at] = string(word)
 	}
 	return strings.Join(names, ", ")
-}
-
-// markDecision is the plan with mark applied to the decision id names.
-func markDecision(document Plan, id string, mark func(*Decision)) (Plan, error) {
-	at := slices.IndexFunc(document.Decisions, func(decision Decision) bool { return decision.ID == id })
-	if at < 0 {
-		return document, fmt.Errorf("plan: no decision %q", id)
-	}
-	document.Decisions = slices.Clone(document.Decisions)
-	mark(&document.Decisions[at])
-	return document, nil
 }
 
 // Decision is one question: its options, the recommended
@@ -260,12 +216,7 @@ type Decision struct {
 	// Doctrine marks a decision that changes a standing rule: no unattended
 	// run takes its recommendation, and its rows wait for the lead's answer.
 	Doctrine bool `json:"doctrine,omitzero"`
-	// OwnersAct names which listed owner-only act the decision's answer is:
-	// store-migration, delete-data, publish-model, or push. Its rows wait for
-	// the owner's answer while the others run, and no recommendation stands in
-	// for it.
-	OwnersAct OwnersAct `json:"owners_act,omitzero"`
-	// Replaces names one proposed comparison for the lead or one new fixed value for the owner.
+	// Replaces binds a matched comparison or proposed fixed value to the lead's decision.
 	Replaces *Replacement `json:"replaces,omitempty"`
 }
 
@@ -276,18 +227,9 @@ func (decision Decision) Covers(ref Ref) bool {
 	return slices.Contains(decision.Blocks, ref.Item) || slices.Contains(decision.Blocks, ref.String())
 }
 
-// IsOwnersAct reports whether decision names an act only the owner takes.
-func (decision Decision) IsOwnersAct() bool { return decision.OwnersAct != "" }
-
-// LeadAnswers identifies an explicit engineering decision, derived from the proposed action.
-// A frozen control needs neither a routing flag nor intervention by the owner.
+// LeadAnswers keeps recommendations from changing rules, controls or accepted values.
 func (decision Decision) LeadAnswers() bool {
-	return !decision.IsOwnersAct() && (decision.Doctrine || decision.Replaces != nil && !decision.Replaces.Accepts())
-}
-
-// answeredByHand says a recommendation alone cannot authorize this decision.
-func (decision Decision) answeredByHand() bool {
-	return decision.LeadAnswers() || decision.IsOwnersAct()
+	return decision.Doctrine || decision.Replaces != nil
 }
 
 // Load reads the plan from path (Path when empty).
@@ -316,7 +258,7 @@ func parsePlan(data []byte, validate func(Plan) error) (Plan, error) {
 // Save writes the plan back to path (Path when empty).
 func Save(path string, d Plan) error {
 	d.ParagraphsBefore, d.DoctrineBefore = nil, nil
-	// Check the decision while its authority and options are still present.
+	// Check the decision while its binding and options are still present.
 	if err := ValidateReplacements(d); err != nil {
 		return err
 	}
@@ -390,9 +332,6 @@ func Validate(d Plan) error {
 				return !worklease.ValidPlanID(row) && !step
 			}) {
 			return errors.Join(err, fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item or item/step names for what it blocks", decision.ID))
-		}
-		if decision.OwnersAct != "" && !slices.Contains(ValidOwnersActs, decision.OwnersAct) {
-			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, listed(ValidOwnersActs))
 		}
 		seen[decision.ID] = true
 	}

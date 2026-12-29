@@ -95,8 +95,7 @@ type Options struct {
 	// (plan.AdmitLanding). The landing command sets it from its environment; a fixture that tests something else leaves
 	// it off.
 	Dispatch *plan.DispatchRequest
-	// HoldScope refuses a change that widens the plan's scope or loosens its bounds (plan.ScopeChanges), which the owner
-	// commits. The landing command sets it; a fixture that tests something else leaves it off.
+	// HoldScope confines scope changes to the lead's explicit plan landing in the trunk checkout.
 	HoldScope bool
 }
 
@@ -257,14 +256,13 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	if err != nil {
 		return "", err
 	}
-	// Only an explicit, supervised plan edit in the trunk checkout can file
-	// owner scope. An implicit plan reference and unattended runs stay bounded.
+	// The lead owns the trunk checkout in both interactive and unattended runs.
+	// A code landing, implicit plan reference or imported change cannot widen scope.
 	if options.HoldScope && options.Ref == PlanOnlyRef && options.Dispatch != nil && options.From == "" && root == home.Checkout() {
-		mode, err := plan.ExecutionMode(options.Dispatch.Mode)
-		if err != nil {
+		if _, err := plan.ExecutionMode(options.Dispatch.Mode); err != nil {
 			return "", err
 		}
-		options.HoldScope = mode != plan.ExecutionInteractive
+		options.HoldScope = false
 	}
 	if IsPlanOnlyRef(options.Ref) {
 		options.Ref = PlanOnlyRef
@@ -957,7 +955,7 @@ func (l *landing) row(ctx context.Context) error {
 				return err
 			}
 			if changes := plan.ScopeChanges(before, document); l.HoldScope && len(changes) > 0 {
-				return fmt.Errorf("land: the plan %s: the owner edits %s in the trunk checkout and runs go run ./cmd/loop -land plan", strings.Join(changes, "; "), plan.Path)
+				return fmt.Errorf("land: the plan %s: the lead agent edits %s in the trunk checkout and runs go run ./cmd/loop -land plan", strings.Join(changes, "; "), plan.Path)
 			}
 			for _, row := range rowChanges(before, document) {
 				retired := slices.ContainsFunc(document.Retired, func(record plan.Retirement) bool {

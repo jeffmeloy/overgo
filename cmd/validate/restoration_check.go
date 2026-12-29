@@ -91,7 +91,7 @@ func acceptedWorkflows(ctx context.Context, root string, history scorecard.Histo
 // checkout's alone, one only a branch off the trunk holds, and one the trunk's plan held and then dropped approve
 // nothing; one the trunk dropped and holds again is approved from when it was given again, and one whose control names
 // no artifact is refused. An accepted value, which names no control (plan.Replacement.Accepts), carries the landing on
-// the trunk that recorded the owner's answer to its decision (decided.AnsweringLanding): filed in one landing and
+// the trunk that recorded the recorded answer to its decision (decided.AnsweringLanding): filed in one landing and
 // answered in a later one; one the trunk holds that no landing answered is refused, the plan claiming what its history
 // does not hold. The plan at root is returned beside them. A checkout that holds no pinned revision has no
 // history since it, and approves nothing. A plan whose replacements are not each one key's, with a finite pin and a
@@ -272,7 +272,7 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 	for _, draft := range drafts {
 		for _, key := range draft.awaiting {
 			if awaiting {
-				blockers[key] = "its margin is a substitution's, which awaits the owner's decision " + substitutionDecision
+				blockers[key] = "its margin is a substitution's, which requires the lead to resolve decision " + substitutionDecision
 			}
 		}
 	}

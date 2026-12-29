@@ -193,7 +193,7 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 
 // TestALandingRejectsUnauthorizedScopeChanges holds a landing under the command's switch (Options.HoldScope) to the scope
 // of the trunk's plan. A row or step added, the campaign line or its gaps changed, a bound dropped and a value accepted in
-// a target's place are the owner's to commit. A step landed, ordered, noted or split into parts of its check, a loss the
+// a target's place require the lead's explicit plan landing. A step landed, ordered, noted or split into parts of its check, a loss the
 // scorecard files, an answer, and the retirement of a spent training attempt are a session's.
 func TestALandingRejectsUnauthorizedScopeChanges(t *testing.T) {
 	t.Parallel()
@@ -248,7 +248,7 @@ func TestALandingRejectsUnauthorizedScopeChanges(t *testing.T) {
 			l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, HoldScope: true}, scratch: t.TempDir(), details: map[string]string{}}
 			testcheck.NoError(t, l.parents(t.Context()))
 			err := l.shipSet(t.Context())
-			if (err != nil) != (change.refused != "") || err != nil && !(strings.Contains(err.Error(), change.refused) && strings.Contains(err.Error(), "the owner edits")) {
+			if (err != nil) != (change.refused != "") || err != nil && !(strings.Contains(err.Error(), change.refused) && strings.Contains(err.Error(), "the lead agent edits")) {
 				t.Errorf("the landing ended as %v; want it refused for %q, or taken where that is empty", err, change.refused)
 			}
 		})

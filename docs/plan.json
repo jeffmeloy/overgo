@@ -8,29 +8,6 @@
   },
   "items": [
     {
-      "id": "lead-scope",
-      "title": "Make the lead agent responsible for plan scope and engineering decisions.",
-      "steps": [
-        {
-          "id": "authority",
-          "title": "Let the lead file explicit scope changes in interactive and unattended runs and route engineering decisions to the lead.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPlanOnlyLandingNeedsNoPlaceholderStep$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/plan",
-            "cmd/loop",
-            "cmd/validate",
-            "internal/scorecard",
-            "skill.md",
-            "README.md",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "SQA-1067. Keep plan edits separate from code landings. Test both lead modes, preserve scope checks on ordinary and off-trunk edits, explicit stops, prerequisites, measured control and budget decisions, and push only on request. Show pending decisions as lead actions. No experiment, release or model activation is authorized by this change."
-        }
-      ]
-    },
-    {
       "id": "claims",
       "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
       "steps": [

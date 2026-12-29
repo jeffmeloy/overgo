@@ -1541,7 +1541,7 @@ func (c Cell) bar(direction runrecord.Direction) float64 {
 // exceptions turns a decline off: each environment is judged only against its own
 // earlier readings, so a level a change once bought is the baseline its later
 // readings hold, and a decline past what that baseline allows is filed, to be
-// fixed or to wait on the owner's answer in the plan.
+// fixed or explicitly resolved by the lead in the plan.
 func (record Record) Gaps(reference *Record) []Gap {
 	return slices.Concat(
 		record.gaps(reference),

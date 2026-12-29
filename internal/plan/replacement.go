@@ -22,7 +22,7 @@ const (
 
 // Replacement binds one restoration decision to one key: the key and why its pin is replaced, and either the pin it replaces, as the target value
 // the plan holds and the filing that set it where the target names one, with the frozen restoration protocol of its
-// matched control by its identity, judged before the control's candidate is; or, naming no control, the value the owner
+// matched control by its identity, judged before the control's candidate is; or, naming no control, the value the lead
 // accepts in the pin's place, its reason the attribution of the change (Accepts), which holds the key only while its
 // cell stays within that value in its metric's direction (scorecard.DecideReplacement). Decision names the decision that
 // approved it, once it is approved and kept in Plan.Replacements; a decision's own replacement names none.
@@ -38,7 +38,7 @@ type Replacement struct {
 	Environment string `json:"environment,omitzero"`
 }
 
-// Accepts says the replacement names no matched control: its pin is the value the owner accepts, its reason the
+// Accepts says the replacement names no matched control: its pin is the value the lead accepts, its reason the
 // attribution of the change.
 func (replacement Replacement) Accepts() bool {
 	return strings.TrimSpace(replacement.Control) == ""
@@ -55,7 +55,7 @@ func (replacement Replacement) approving() string {
 
 // validReplacement refuses a replacement that names no one key, no finite pin or no reason: a key with a space or comma
 // in it names several, a blanket answer no check can hold to one pin, and an accepted value without its attribution
-// says nothing of why the owner accepts it.
+// says nothing of why the lead accepts it.
 func validReplacement(replacement Replacement) error {
 	switch {
 	case replacement.Key == "" || strings.ContainsAny(replacement.Key, " ,;\t\n"):
@@ -70,7 +70,7 @@ func validReplacement(replacement Replacement) error {
 	return nil
 }
 
-// ValidateReplacements reserves a new fixed value for the owner and assigns a frozen comparison to the lead.
+// ValidateReplacements requires a specific proposal for each lead decision.
 // One decision per key offers exactly its two options and blocks every step it gates while open (ReplacementGates).
 // Each approval must name its decision and be unique for the key and control.
 func ValidateReplacements(document Plan) error {
@@ -83,12 +83,7 @@ func ValidateReplacements(document Plan) error {
 		if err := validReplacement(replacement); err != nil {
 			return fmt.Errorf("plan decision %q: %w", decision.ID, err)
 		}
-		switch {
-		case !replacement.Accepts() && decision.IsOwnersAct():
-			return fmt.Errorf("plan decision %q: remove owners_act for a matched control, the lead decides it before trials", decision.ID)
-		case replacement.Accepts() && decision.OwnersAct != OwnersActScopeChange:
-			return fmt.Errorf("plan decision %q: accepting a new fixed value requires the owner's %s", decision.ID, OwnersActScopeChange)
-		case !slices.Equal(decision.Options, []string{replacement.approving(), KeepThePin}) || replacement.Decision != "":
+		if !slices.Equal(decision.Options, []string{replacement.approving(), KeepThePin}) || replacement.Decision != "" {
 			return fmt.Errorf("plan decision %q replaces a pin: offer exactly %q and %q without naming a prior decision", decision.ID, replacement.approving(), KeepThePin)
 		}
 		if other, twice := asked[replacement.Key]; twice {

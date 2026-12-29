@@ -10,8 +10,8 @@ import (
 )
 
 // ScopeChanges says each way after widens the scope of before or loosens its bounds, none where it does neither: a row or
-// step added, the campaign line or the gaps it takes changed, or a bound dropped. The owner files these
-// through an explicit, interactive plan landing in the trunk checkout. Landing, ordering, noting and
+// step added, the campaign line or the gaps it takes changed, or a bound dropped. The lead agent files these
+// through an explicit plan landing in the trunk checkout. Landing, ordering, noting and
 // answering, a step split into parts of its row's checks, a loss the scorecard files for the campaign, and a retirement
 // of work that holds no bound, a spent training attempt's among them, are the session's.
 func ScopeChanges(before, after Plan) []string {

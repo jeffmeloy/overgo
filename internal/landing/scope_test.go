@@ -206,11 +206,9 @@ func TestWideningAStepsFilesLandsInTheSameCommit(t *testing.T) {
 	}
 }
 
-// TestPlanOnlyLandingNeedsNoPlaceholderStep holds SQA-615: a change to docs/plan.json and
-// docs/sqa_findings.json lands with PlanOnlyRef ("plan") or an empty ref without naming a
-// placeholder step, leaves unrelated dirty files untouched outside the commit, records the
-// plan delta under "Plan, since the last landing:", validates the plan, and refuses an empty
-// plan-only landing.
+// TestPlanOnlyLandingNeedsNoPlaceholderStep checks that both modes let the lead
+// file scope explicitly, with the plan delta recorded and unrelated code left untouched.
+// Empty, malformed and implicit scope changes stay blocked.
 func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{"cmd/x/x.go": "package main\n"})
@@ -231,16 +229,16 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 		})
 	})
 	fixture.write(findingsRegister, `{"findings":[]}`+"\n")
-	owner := Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, HoldScope: true, Dispatch: &plan.DispatchRequest{Mode: plan.ExecutionInteractive}}
-	for _, attempt := range []struct{ ref, mode string }{{"", plan.ExecutionInteractive}, {PlanOnlyRef, plan.ExecutionUnattended}, {"row/do", plan.ExecutionInteractive}} {
-		restricted := owner
+	lead := Options{Repo: fixture.repo, Ref: PlanOnlyRef, Log: io.Discard, HoldScope: true, Dispatch: &plan.DispatchRequest{Mode: plan.ExecutionUnattended}}
+	for _, attempt := range []struct{ ref, mode string }{{"", plan.ExecutionInteractive}, {"", plan.ExecutionUnattended}, {"row/do", plan.ExecutionInteractive}, {"row/do", plan.ExecutionUnattended}} {
+		restricted := lead
 		restricted.Ref = attempt.ref
 		restricted.Dispatch = &plan.DispatchRequest{Mode: attempt.mode}
 		if _, err := Run(t.Context(), restricted); err == nil || !strings.Contains(err.Error(), "adds filed-row/do") {
 			t.Fatalf("%q in %s mode should refuse a new row, got %v", attempt.ref, attempt.mode, err)
 		}
 	}
-	landed := testcheck.Must(Run(t.Context(), owner))(t)
+	landed := testcheck.Must(Run(t.Context(), lead))(t)
 	changed := strings.Fields(fixture.git("diff-tree", "--no-commit-id", "--name-only", "-r", landed))
 	if !slices.Equal(changed, []string{plan.Path, findingsRegister}) {
 		t.Fatalf("plan-only commit touched %v, want [%s %s]", changed, plan.Path, findingsRegister)
@@ -256,7 +254,7 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 		t.Fatalf("plan-only commit message missing plan delta:\n%s", msg)
 	}
 
-	// Empty Ref also lands a plan-only change, and a malformed plan is still refused.
+	// Malformed plans still fail, and an interactive lead can also update scope.
 	validPlan := fixture.read(plan.Path)
 	fixture.write(plan.Path, "{not valid json\n")
 	if _, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard}); err == nil {
@@ -266,7 +264,8 @@ func TestPlanOnlyLandingNeedsNoPlaceholderStep(t *testing.T) {
 	editPlan(t, fixture, func(document *plan.Plan) {
 		document.Campaign = "next-campaign"
 	})
-	second := testcheck.Must(Run(t.Context(), Options{Repo: fixture.repo, Ref: "", Log: io.Discard}))(t)
+	lead.Dispatch.Mode = plan.ExecutionInteractive
+	second := testcheck.Must(Run(t.Context(), lead))(t)
 	if !strings.Contains(fixture.git("log", "-1", "--format=%B", second), "the campaign is now: next-campaign") {
 		t.Fatalf("second plan-only landing missing campaign delta")
 	}

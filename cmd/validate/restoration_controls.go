@@ -62,13 +62,13 @@ func substitutionMode(mode string) error {
 	case "", substitutionBare, substitutionCalibrated:
 		return nil
 	case substitutionRejected:
-		return fmt.Errorf("-substitution-allowance %s: the owner's decision substitution-allowance rejected the allowance three attempts measure (86be5a6fb); give %s or %s",
+		return fmt.Errorf("-substitution-allowance %s: the recorded decision substitution-allowance rejected the allowance three attempts measure (86be5a6fb); give %s or %s",
 			mode, substitutionBare, substitutionCalibrated)
 	}
 	return fmt.Errorf("-substitution-allowance takes %s or %s, not %q", substitutionBare, substitutionCalibrated, mode)
 }
 
-// The owner's decisions a calibration is frozen and judged by: one practical cap for each substitution that needs
+// The recorded decisions a calibration is frozen and judged by: one practical cap for each substitution that needs
 // calibrating, one confidence and power for every paired judge, and the trials an arm every calibration runs.
 const (
 	// capDecisionPrefix opens the decision that answers a substitution key's practical cap (capDecision).
@@ -86,10 +86,10 @@ func capDecision(key string) string {
 	return capDecisionPrefix + digits[:min(len(digits), 12)]
 }
 
-// ownerAnswer is the owner's answer to decision id as the trunk recorded it, and the landing that recorded it
+// recordedAnswer returns the answer and its landing on the trunk
 // (decided.AnsweringLanding): an error, which says why, where no landing on the checkout's first-parent history
 // answered it, so a key that needs it stops.
-func ownerAnswer(ctx context.Context, root, id string) (commit, answer string, err error) {
+func recordedAnswer(ctx context.Context, root, id string) (commit, answer string, err error) {
 	commit, _, answer, err = decided.AnsweringLanding(ctx, root, id)
 	return commit, answer, err
 }
@@ -191,7 +191,7 @@ type controlDraft struct {
 	wall                  time.Duration
 	// substitution marks a key whose target was set to a reading by hand; calibration is the calibration frozen for
 	// it, calibrated the verdict of the record that stands of it (calibrationStanding), superseded why that calibration
-	// no longer stands on the owner's answers it froze (answeredDrafts), and trials the trials an arm its comparison
+	// no longer stands on the recorded answers it froze (answeredDrafts), and trials the trials an arm its comparison
 	// freezes, its calibration's, none where it takes scorecard.RestorationTrials.
 	substitution bool
 	calibration  *runrecord.RestorationCalibration
@@ -487,7 +487,7 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 	return errors.Join(err, reader.Close())
 }
 
-// answeredDrafts holds each draft's calibration to the owner's answers it froze (calibrationAnswered) and to the terms
+// answeredDrafts holds each draft's calibration to the recorded answers it froze (calibrationAnswered) and to the terms
 // a reader knows without listing the cell's files, this machine and the commit that set its target (calibrationMoved),
 // whatever its record says: a draft whose calibration no longer stands on them awaits a calibration frozen anew
 // (supersede), so a plan fails on it and a freeze freezes the calibration again (freezeCalibration), never a comparison
@@ -527,7 +527,7 @@ func (draft *controlDraft) supersede(why string) {
 	}
 }
 
-// calibrationSuperseded says why calibration no longer stands, empty where it does: on the owner's answers it froze
+// calibrationSuperseded says why calibration no longer stands, empty where it does: on the recorded answers it froze
 // (calibrationAnswered), then on this machine, machine read once by its caller, and on control, the commit that set its
 // key's target (calibrationMoved). A run, which knows no such commit, gives the calibration's own.
 func calibrationSuperseded(ctx context.Context, root string, machine func() (string, error), calibration runrecord.RestorationCalibration, control string) (string, error) {
@@ -781,13 +781,13 @@ func printControlDecision(output io.Writer, document plan.Plan, comparison runre
 	return err
 }
 
-// calibrationPlanned prints a substitution's calibration as a calibrated plan reads it: the owner's practical cap for
+// calibrationPlanned prints a substitution's calibration as a calibrated plan reads it: the recorded practical cap for
 // the key, the calibration frozen for it and the verdict of the record that stands of it (scorecard.CalibrationVerdict);
 // and says why it has no adequate frozen calibration record, empty where it has one that still stands on the answers it
 // froze (answeredDrafts).
 func calibrationPlanned(ctx context.Context, output io.Writer, root string, draft controlDraft) (string, error) {
 	key := draft.keys()[0]
-	if commit, answer, err := ownerAnswer(ctx, root, capDecision(key)); err != nil {
+	if commit, answer, err := recordedAnswer(ctx, root, capDecision(key)); err != nil {
 		fmt.Fprintf(output, "   stops: no calibration of it can be frozen: %v\n", err)
 	} else {
 		fmt.Fprintf(output, "   practical cap: %s (%s, recorded at %.12s)\n", answer, capDecision(key), commit)
@@ -847,7 +847,7 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 			}
 		}
 		if len(draft.awaiting) > 0 {
-			refused = append(refused, strings.Join(draft.awaiting, ", ")+": a substitution's margin is the owner's decision substitution-allowance; give -substitution-allowance "+substitutionBare+" or "+substitutionCalibrated)
+			refused = append(refused, strings.Join(draft.awaiting, ", ")+": a substitution's margin is the recorded decision substitution-allowance; give -substitution-allowance "+substitutionBare+" or "+substitutionCalibrated)
 			continue
 		}
 		protocol, err := frozenProtocol(ctx, root, roots, cells, draft)
@@ -929,9 +929,9 @@ func sameTerms(frozen, now runrecord.RestorationProtocol) (bool, error) {
 // freezeCalibration freezes the control-against-control calibration of a substitution draft (draft.substitution) whose
 // key no calibration standing on the terms and answers a freeze reads now is frozen for: its terms as a control's
 // (frozenProtocol), its key's comparison without a margin, both arms building the commit that set its target, at the
-// trials an arm every calibration runs (roundsDecision), judged by the owner's practical cap for the key (capDecision)
+// trials an arm every calibration runs (roundsDecision), judged by the recorded practical cap for the key (capDecision)
 // and the confidence and power every paired judge reads (levelsDecision), each read from the landing that recorded its
-// answer (ownerAnswer). A key whose cap, levels or rounds no landing answered stops, said so. It says whether the
+// answer (recordedAnswer). A key whose cap, levels or rounds no landing answered stops, said so. It says whether the
 // calibration frozen for the key stands, kept: one that still stands on the answers it froze (answeredDrafts) and on the
 // terms a freeze makes now (sameTerms) is kept, unrun for its run, inadequate because its own trials, not a new freeze,
 // say why, as a record whose power is inadequate at the decided rounds stops its key; and an adequate one gives its
@@ -942,7 +942,7 @@ func freezeCalibration(ctx context.Context, output io.Writer, root string, roots
 	key := draft.keys()[0]
 	var answers [3]struct{ commit, answer string }
 	for index, decision := range []string{capDecision(key), levelsDecision, roundsDecision} {
-		commit, answer, err := ownerAnswer(ctx, root, decision)
+		commit, answer, err := recordedAnswer(ctx, root, decision)
 		if err != nil {
 			return false, fmt.Errorf("the key stops: %w", err)
 		}
@@ -1011,7 +1011,7 @@ func freezeCalibration(ctx context.Context, output io.Writer, root string, roots
 
 // calibrationAnswered says why a calibration no longer stands on the answers it froze, empty where it does: its cap's,
 // levels' and rounds' decisions must still be answered by the landings it names, with the values it froze
-// (ownerAnswer).
+// (recordedAnswer).
 func calibrationAnswered(ctx context.Context, root string, calibration runrecord.RestorationCalibration) (string, error) {
 	for _, held := range []struct {
 		decision, commit string
@@ -1030,16 +1030,16 @@ func calibrationAnswered(ctx context.Context, root string, calibration runrecord
 			return rounds == calibration.Terms.Trials, err
 		}},
 	} {
-		commit, answer, err := ownerAnswer(ctx, root, held.decision)
+		commit, answer, err := recordedAnswer(ctx, root, held.decision)
 		same := false
 		if err == nil {
 			same, err = held.read(answer)
 		}
 		if err != nil {
-			return fmt.Sprintf("whether the owner's decision %s is still answered as it froze, by %.12s, cannot be told: %v", held.decision, held.commit, err), nil
+			return fmt.Sprintf("whether the recorded decision %s is still answered as it froze, by %.12s, cannot be told: %v", held.decision, held.commit, err), nil
 		}
 		if commit != held.commit || !same {
-			return fmt.Sprintf("the owner's decision %s is no longer answered as it froze, by %.12s; freeze it again", held.decision, held.commit), nil
+			return fmt.Sprintf("the recorded decision %s is no longer answered as it froze, by %.12s; freeze it again", held.decision, held.commit), nil
 		}
 	}
 	return "", nil
@@ -1292,7 +1292,7 @@ func controlChanges(protocol runrecord.RestorationProtocol, identities map[strin
 // before it, or frozen from it while it no longer stands, runs that calibration, control against control, its candidate
 // the commit its control builds; it times no candidate and needs no approval. One a record of
 // stands already (calibrationStanding) is not run again, adequate or not, and nor is one that no longer stands on the
-// owner's answers it froze (calibrationAnswered) or was frozen on another machine (calibrationMoved): each says why, and
+// recorded answers it froze (calibrationAnswered) or was frozen on another machine (calibrationMoved): each says why, and
 // the freeze that makes a new one. An inadequate calibration had run all its trials again, and the record they made stood for
 // nothing, the earliest standing (SQA-833).
 func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, pinned string, keys []string) error {
@@ -1338,9 +1338,9 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 				fmt.Fprintf(output, "restoration calibration %s for %s: not run: its record %s is adequate; freeze its comparison (%s)\n", calibration.ID, key, calibrated.Record, refreeze)
 				continue
 			case calibrated != nil:
-				// Its terms run again would only pick among readings of the same code: a new calibration waits on the owner's
-				// answers it froze moving, and is frozen anew from them (answeredDrafts).
-				stopped = append(stopped, fmt.Sprintf("%s: its calibration %s has a record that stands, %s, and is no adequate calibration: %s; it runs again only once frozen anew from answers the owner moved (%s)",
+				// Its terms run again would only pick among readings of the same code: a new calibration requires a change to the
+				// recorded answers it froze (answeredDrafts).
+				stopped = append(stopped, fmt.Sprintf("%s: its calibration %s has a record that stands, %s, and is no adequate calibration: %s; it runs again only once frozen anew from updated lead decisions (%s)",
 					key, calibration.ID, calibrated.Record, strings.Join(calibrated.Why, "; "), refreeze))
 				continue
 			}

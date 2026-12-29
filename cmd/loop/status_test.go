@@ -19,12 +19,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestTheDriverWritesItsStatus holds what the owner reads in place of asking for progress: the decisions waiting on
-// the owner's answer, those that are an act no session takes and are unanswered (one that changes a standing rule is the
-// lead's to answer, doctrine-answer), and the campaign's pace from the gate's runs over the window its plan's baseline
-// opens, here, with no plan, the record's first run (no-magic-numbers/delivery: a typed week before): commits a day, the
-// share of commit attempts refused, a preflight no attempt, and the hours nothing was in flight, no run open and no
-// refused row awaiting the run that followed it, where gaps over a typed hour had counted.
+// Status lists outstanding lead decisions in order alongside the campaign pace.
 func TestTheDriverWritesItsStatus(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, time.November, 7, 18, 0, 0, 0, time.UTC)
@@ -44,14 +39,14 @@ func TestTheDriverWritesItsStatus(t *testing.T) {
 		t.Fatalf("the campaign's pace = %+v; want since the first run, 3 commits over 200 hours, 1 of 4 attempts refused and %.2f idle hours", pace, idle.Hours())
 	}
 	document := plan.Plan{Decisions: []plan.Decision{
-		{ID: "push", Question: "Push the release?", OwnersAct: plan.OwnersActPush},
+		{ID: "value", Question: "Accept the pin?", Replaces: &plan.Replacement{Key: "load", Pin: 1, Reason: "new protocol"}},
 		{ID: "rule", Question: "Change the rule?", Doctrine: true},
 		{ID: "loader", Question: "Which loader?", Recommendation: "the view"},
-		{ID: "delete", Question: "Delete the duplicate?", OwnersAct: plan.OwnersActDeleteData, Answer: "keep it"},
+		{ID: "scope", Question: "Extend the scope?", Doctrine: true, Answer: "yes"},
 	}}
 	status := statusOf(now, "row / do: the work", "abc123 a commit", document, pace)
-	if want := []string{"push: Push the release?"}; !slices.Equal(status.WaitingForOwner, want) || status.Pace != pace || status.Dispatched != "row / do: the work" {
-		t.Fatalf("the status = %+v; want the unanswered owner's act waiting for the owner, %v, and the pace", status, want)
+	if want := []string{"rule: Change the rule?", "value: Accept the pin?"}; !slices.Equal(status.LeadDecisions, want) || status.Pace != pace || status.Dispatched != "row / do: the work" {
+		t.Fatalf("the status = %+v; want the open lead decisions, %v, and the pace", status, want)
 	}
 }
 

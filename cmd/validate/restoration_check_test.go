@@ -409,15 +409,15 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 	// The trunk held the approvals two hours ago; the reapproved load's candidate began ninety minutes ago, the trunk dropped
 	// two approvals eighty minutes ago, and held one of them again seventy minutes ago.
 	now := time.Now()
-	fixture.commitPlanAt("the owner approves five replacements and asks of a sixth", planMembers(t, slices.Concat(approvals, dropped), open), now.Add(-2*time.Hour))
+	fixture.commitPlanAt("the lead approves five replacements and asks of a sixth", planMembers(t, slices.Concat(approvals, dropped), open), now.Add(-2*time.Hour))
 	fixture.measure("reapproved", strings.Repeat("0", 40), 105, now.Add(-90*time.Minute), 2*scorecard.RestorationTrials)
-	fixture.commitPlanAt("the owner withdraws two approvals", planMembers(t, approvals, open), now.Add(-80*time.Minute))
+	fixture.commitPlanAt("the lead withdraws two approvals", planMembers(t, approvals, open), now.Add(-80*time.Minute))
 	approvals = append(approvals, dropped[1])
-	fixture.commitPlanAt("the owner approves one of them again", planMembers(t, approvals, open), now.Add(-70*time.Minute))
+	fixture.commitPlanAt("the lead approves one of them again", planMembers(t, approvals, open), now.Add(-70*time.Minute))
 	// The late load's candidate began an hour before its approval reached the trunk; the others' begin a minute after.
 	fixture.measure("late", strings.Repeat("0", 40), 105, time.Now().Add(-time.Hour), 2*scorecard.RestorationTrials)
 	late := append(slices.Clone(approvals), fixture.replacement("late", "replace-late", fixture.targets["late"], fixture.protocols["late"].ID, reason))
-	head := fixture.commitPlan("the owner approves the late replacement", planMembers(t, late, open))
+	head := fixture.commitPlan("the lead approves the late replacement", planMembers(t, late, open))
 	testcheck.NoError(t, rewriteCandidate(fixture, "late", head))
 	testcheck.NoError(t, rewriteCandidate(fixture, "reapproved", head))
 	for _, name := range names {
@@ -530,7 +530,7 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	const rounds = 16
 	capID := capDecision(fixture.keys["restored"])
 	answered := fixture.answerCalibrations(capID, rounds)
-	head := fixture.commitPlan("the owner approves four replacements", planMembers(t, approvals, nil))
+	head := fixture.commitPlan("the lead approves four replacements", planMembers(t, approvals, nil))
 	started := time.Now().Add(time.Minute)
 	fixture.measure("restored", head, 105, started, 2*scorecard.RestorationTrials)
 	fixture.measure("output", head, 105, started, 2*scorecard.RestorationTrials)
@@ -803,11 +803,11 @@ func TestAControlShortOnlyByWorkBesideItStandsForNoCommit(t *testing.T) {
 	}
 }
 
-// TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt holds an owner's accepted value to standing in a decline's
+// TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt holds a value accepted by the lead to standing in a decline's
 // target's place only once a landing on the trunk recorded the answer to the decision that asked it, filed in an earlier
 // landing, and only within the value (linux-close/peak-acceptance, SQA-852). Two loads whose starts their attempts
 // record, so their history verifies each target and no key is open for an unrecorded start, read 130 ms after six near
-// 100 ms, a decline each, and now 128 ms and 129 ms; the owner is asked to accept 128 ms for each. While the decisions
+// 100 ms, a decline each, and now 128 ms and 129 ms; the lead files the question to accept 128 ms for each. While the decisions
 // are open a decline's -gap and the replayed close find both keys open. Answered, the first key holds in each, its
 // inventory saying the decision, the landing that recorded the answer and the reason, and the second, past the value
 // accepted, stays open. A plan whose trunk holds an acceptance no landing answered is refused.
@@ -832,10 +832,10 @@ func TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt(t *testing.T) {
 	question := func(name string) string { return "Accept 128 ms as the pin of the " + name + " load?" }
 	var asked []map[string]any
 	var approved []map[string]any
-	answer := "the owner answers\n\n"
+	answer := "the lead answers\n\n"
 	for _, name := range names {
 		asked = append(asked, map[string]any{"id": "replace-pin-" + name, "question": question(name), "options": []string{"accept the value as the pin", "keep the pin"},
-			"recommendation": "accept the value as the pin", "asked": "2026-12-14", "owners_act": "scope-change", "blocks": []string{"row-" + name + "/do"},
+			"recommendation": "accept the value as the pin", "asked": "2026-12-14", "blocks": []string{"row-" + name + "/do"},
 			"replaces": acceptance(name, false)})
 		approved = append(approved, acceptance(name, true))
 		answer += "- decision replace-pin-" + name + " answered: " + question(name) + " Answer: accept the value as the pin\n"

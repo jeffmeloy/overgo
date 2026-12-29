@@ -399,7 +399,7 @@ func (record Record) workflowValue(key string) (Answer, error) {
 	return Answer{row, warmColumn(value), value}, nil
 }
 
-// AcceptedWorkflow checks an owner-accepted level against the pinned
+// AcceptedWorkflow checks a level accepted by the lead against the pinned
 // publication and the current request. It grants no external parity.
 func (record Record) AcceptedWorkflow(baseline Record, key, environment string, pin float64) (Answer, error) {
 	before, err := baseline.workflowValue(key)

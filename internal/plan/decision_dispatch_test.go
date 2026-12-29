@@ -78,18 +78,18 @@ func TestDispatchPassesRowsAwaitingADecision(t *testing.T) {
 
 // TestAStepDecisionLeavesItsSiblingsRunnable holds a decision that blocks one step to that step: next and named work
 // pass it for its ready sibling, batch admission refuses it and admits the sibling, and it cannot advance, while the
-// sibling does; once the sibling leaves, dispatch reports the step held by name, and the owner's answer releases it. A
+// sibling does; once the sibling leaves, dispatch reports the step held by name, and the lead's answer releases it. A
 // decision naming the item still holds every step of it (SQA-816: linux-restoration-scope could not hold
-// linux-evidence/reconstruct, and -next dispatched it before the owner's answer).
+// linux-evidence/reconstruct, and -next dispatched it before the lead's answer).
 func TestAStepDecisionLeavesItsSiblingsRunnable(t *testing.T) {
 	t.Parallel()
 	document := Plan{Campaign: "fixture", Items: []Item{{ID: "pair", Title: "pair", Steps: []Step{
 		{ID: "held", Title: "held", Verify: "true"}, {ID: "free", Title: "free", Verify: "true"},
 	}}}, Decisions: []Decision{{ID: "scope", Question: "Which scope?", Options: []string{"a", "b"}, Recommendation: "a",
-		Blocks: []string{"pair/held"}, Asked: "2026-12-13", OwnersAct: OwnersActScopeChange}}}
+		Blocks: []string{"pair/held"}, Asked: "2026-12-13", Doctrine: true}}}
 	held, free := Ref{Item: "pair", Step: "held"}, Ref{Item: "pair", Step: "free"}
 	if dispatch := testcheck.Must(selectDispatch(document, ""))(t); dispatch.Item != "pair" || dispatch.Step != "free" {
-		t.Fatalf("with pair/held awaiting the owner, -next dispatched %+v; want its sibling pair/free", dispatch)
+		t.Fatalf("with pair/held awaiting the lead, -next dispatched %+v; want its sibling pair/free", dispatch)
 	}
 	testcheck.NoError(t, Validate(document))
 	if dispatch := testcheck.Must(selectDispatch(document, held.String()))(t); dispatch.Item != "" || dispatch.Waiting == "" {
@@ -99,11 +99,11 @@ func TestAStepDecisionLeavesItsSiblingsRunnable(t *testing.T) {
 		t.Fatalf("pair/free asked for by name dispatched %+v; want it", dispatch)
 	}
 	if err := admits(document, worklease.UnassignedRole, held); err == nil {
-		t.Fatal("a landing of pair/held was admitted while the owner's decision holds it")
+		t.Fatal("a landing of pair/held was admitted while the lead's decision holds it")
 	}
 	testcheck.NoError(t, admits(document, worklease.UnassignedRole, free))
 	if _, err := Advance(document, held.Item, held.Step, ""); err == nil || !strings.Contains(err.Error(), "pair/held is held by decision scope") {
-		t.Fatalf("pair/held advanced under the owner's decision: %v", err)
+		t.Fatalf("pair/held advanced under the lead's decision: %v", err)
 	}
 	alone := testcheck.Must(Advance(document, free.Item, free.Step, ""))(t)
 	if dispatch := testcheck.Must(selectDispatch(alone, ""))(t); dispatch.Item != "" || !strings.Contains(dispatch.Waiting, "pair/held is held by decision scope") {
@@ -165,8 +165,7 @@ func TestARowRunsOnlyUnderTheAnswerItWasWrittenFor(t *testing.T) {
 
 // TestADoctrineDecisionIsNeverTakenByRecommendation: a decision that changes a standing rule holds its rows for the
 // lead's answer, though nothing else is ready, and they cannot land; dispatch names it as the lead's to answer now, with
-// the command, never as waiting for the owner (doctrine-answer: a session read that and sat 8 hours), and an owner's act
-// is not named so; an unanswered ordinary decision goes on as it does.
+// the command to record that answer.
 func TestADoctrineDecisionIsNeverTakenByRecommendation(t *testing.T) {
 	t.Parallel()
 	document := testcheck.Must(MarkDoctrine(decisionFixture(), "choose"))(t)
@@ -181,12 +180,6 @@ func TestADoctrineDecisionIsNeverTakenByRecommendation(t *testing.T) {
 	}
 	if strings.Contains(dispatch.Waiting, "owner") {
 		t.Fatalf("dispatch says a doctrine decision waits on the owner: %s", dispatch.Waiting)
-	}
-	act := decisionFixture()
-	act.Items = act.Items[:1]
-	act.Decisions[0].OwnersAct = OwnersActPush
-	if dispatch, err := selectDispatch(act, ""); err != nil || dispatch.Waiting == "" || len(dispatch.Answer) != 0 {
-		t.Fatalf("with an owner's act unanswered, dispatch = %+v, %v; want it waiting, named for no lead's answer", dispatch, err)
 	}
 	if _, err := Advance(document, "first", "do", ""); err == nil {
 		t.Fatal("a row a doctrine decision holds landed")
@@ -221,61 +214,15 @@ func TestPromptAndNextAgreeOnAnAwaitingRow(t *testing.T) {
 	}
 }
 
-// TestADecisionTakesItsDefaultUnlessItIsTheOwners: an unanswered decision goes on at its recommendation, the row it
-// blocks dispatched once nothing else is ready, so no choice between options halts the plan; one whose answer is an act
-// only the owner takes, a store migration, a deletion, an activation, a publication or a push, is never taken by its
-// recommendation: its row waits, said so, and cannot land, while the other rows run, and its answer releases it.
-func TestADecisionTakesItsDefaultUnlessItIsTheOwners(t *testing.T) {
+func TestOrdinaryDecisionTakesItsRecommendation(t *testing.T) {
 	t.Parallel()
 	ordinary := decisionFixture()
 	ordinary.Items = ordinary.Items[:1]
 	if dispatch := testcheck.Must(selectDispatch(ordinary, ""))(t); dispatch.Item != "first" || len(dispatch.Decided) != 1 {
 		t.Fatalf("under an unanswered ordinary decision, dispatch = %+v; want its row at the recommendation", dispatch)
 	}
-	if _, err := MarkOwnersAct(decisionFixture(), "choose", "card-share"); err == nil {
-		t.Fatal("an unlisted act was accepted as an owner's act")
-	}
-	invalid := decisionFixture()
-	invalid.Decisions[0].OwnersAct = "card-share"
-	if err := Validate(invalid); err == nil {
-		t.Fatal("Validate accepted a decision with an unlisted owners_act")
-	}
-	if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":true}]}`)); err == nil {
-		t.Fatal("Parse accepted bare bool owners_act")
-	}
-	if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":"card-share"}]}`)); err == nil {
-		t.Fatal("Parse accepted unlisted string owners_act")
-	}
-	for _, listed := range ValidOwnersActs {
-		if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":"` + string(listed) + `"}]}`)); err != nil {
-			t.Fatalf("Parse rejected listed owners_act %q: %v", listed, err)
-		}
-	}
-	for _, boundary := range []OwnersAct{"download", "budget", "scope-change"} {
-		marked := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose", boundary))(t)
-		if marked.Decisions[0].OwnersAct != boundary {
-			t.Fatalf("MarkOwnersAct(%q) stored %q", boundary, marked.Decisions[0].OwnersAct)
-		}
-	}
-	owners := testcheck.Must(MarkOwnersAct(decisionFixture(), "choose", OwnersActPush))(t)
-	if _, err := MarkOwnersAct(owners, "unknown", OwnersActPush); err == nil {
-		t.Fatal("an unknown decision was marked")
-	}
-	if dispatch := testcheck.Must(selectDispatch(owners, ""))(t); dispatch.Item != "second" {
-		t.Fatalf("with the owner's act unanswered, dispatch = %+v; want the other row to run", dispatch)
-	}
-	alone := owners
-	alone.Items = alone.Items[:1]
-	dispatch := testcheck.Must(selectDispatch(alone, ""))(t)
-	if dispatch.Item != "" || len(dispatch.Decided) != 0 || !strings.Contains(dispatch.Waiting, "an act only the owner takes") {
-		t.Fatalf("with only the owner's act's row open, dispatch = %+v; want it reported as waiting for the owner", dispatch)
-	}
-	if _, err := Advance(alone, "first", "do", ""); err == nil {
-		t.Fatal("a row the owner's act holds landed")
-	}
-	answered := testcheck.Must(Answer(alone, "choose", "a"))(t)
-	if dispatch := testcheck.Must(selectDispatch(answered, ""))(t); dispatch.Item != "first" {
-		t.Fatalf("answered, dispatch = %+v; want first", dispatch)
+	if _, err := Parse([]byte(`{"campaign":"x","decisions":[{"id":"d","question":"q","options":["a","b"],"recommendation":"a","asked":"2026-11-30","owners_act":"scope-change"}]}`)); err == nil || !strings.Contains(err.Error(), "owners_act") {
+		t.Fatalf("retired scope reservation should be rejected, got %v", err)
 	}
 }
 

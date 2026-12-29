@@ -303,13 +303,22 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 func cutoffWriter(t *testing.T, thinking *[]bool, answer func(int) any) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Template struct {
+			Temperature *float64
+			TopP        *float64 `json:"top_p"`
+			TopK        *int     `json:"top_k"`
+			Penalty     *float64 `json:"presence_penalty"`
+			Template    struct {
 				Thinking bool `json:"enable_thinking"`
 			} `json:"chat_template_kwargs"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 			return
+		}
+		// The server selects the model's sampling for the requested mode.
+		// In particular, a retry can switch from thinking to direct JSON.
+		if req.Temperature != nil || req.TopP != nil || req.TopK != nil || req.Penalty != nil {
+			t.Errorf("writer overrode model sampling with thinking=%t", req.Template.Thinking)
 		}
 		*thinking = append(*thinking, req.Template.Thinking)
 		n := len(*thinking)

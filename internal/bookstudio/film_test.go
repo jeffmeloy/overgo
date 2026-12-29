@@ -879,9 +879,12 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	var sizes [][2]int
 	m.looked = func(body string) string {
 		var asked struct {
-			Temperature float64
-			Penalty     float64 `json:"presence_penalty"`
-			Messages    []struct {
+			Temperature *float64
+			Penalty     *float64 `json:"presence_penalty"`
+			Template    struct {
+				Thinking *bool `json:"enable_thinking"`
+			} `json:"chat_template_kwargs"`
+			Messages []struct {
 				Content string `json:"content"`
 			} `json:"messages"`
 			Format struct {
@@ -893,7 +896,8 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 		testcheck.NoError(t, json.Unmarshal([]byte(body), &asked))
 		switch asked.Messages[0].Content {
 		case talkRules:
-			if asked.Temperature != 0 || asked.Penalty != 0 {
+			if asked.Temperature == nil || *asked.Temperature != 0 || asked.Penalty == nil || *asked.Penalty != 0 ||
+				asked.Template.Thinking == nil || *asked.Template.Thinking {
 				t.Error("speaker labels must allow repetition without sampling")
 			}
 		case shotRules, stageRules:

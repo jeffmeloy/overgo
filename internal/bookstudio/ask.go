@@ -33,23 +33,23 @@ func (st *Studio) Chat(model string) Ask {
 			}
 			asked = parts
 		}
-		// Assigning speakers is classification. Penalizing a name the
-		// model just used pushes the next line to an unrelated person.
-		temperature, penalty := 0.7, 1.5
-		if system == talkRules {
-			temperature, penalty = 0, 0
-		}
-		raw, _, err := st.post(ctx, "/v1/chat/completions", map[string]any{
+		// The server selects the model's sampling settings for each mode.
+		// A direct reply and a thinking one can have different defaults.
+		request := map[string]any{
 			"model":    model,
 			"messages": []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": asked}},
 			"response_format": map[string]any{
 				"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": schema},
 			},
 			"use_remaining_context": true,
-			// Ask the writer to think separately. Only the answer goes into the script.
-			"temperature": temperature, "top_p": 0.8, "top_k": 20, "presence_penalty": penalty,
-			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0 && !truncated.Load()},
-		})
+			"chat_template_kwargs":  map[string]any{"enable_thinking": len(pictures) == 0 && system != talkRules && !truncated.Load()},
+		}
+		// Speaker labels are direct classification. Penalizing a repeated
+		// name pushes the next line to an unrelated person.
+		if system == talkRules {
+			request["temperature"], request["presence_penalty"] = 0, 0
+		}
+		raw, _, err := st.post(ctx, "/v1/chat/completions", request)
 		if err != nil {
 			return "", err
 		}

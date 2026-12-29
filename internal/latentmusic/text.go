@@ -169,7 +169,7 @@ func (m *textModel) graph(rows int, state *codeCache) (input, x *tensor.Tensor, 
 			FeedForwardUp:   weight("mlp.up_proj", width, ff),
 			FeedForwardDown: weight("mlp.down_proj", ff, width),
 		}
-		context := model.CachedBlockContext{Builder: b, Input: x, Positions: positions, Layer: i, CacheWrite: tensor.CacheWriteConcat, CausalBF16: state != nil}
+		context := model.CachedBlockContext{Builder: b, Input: x, Positions: positions, Layer: i, CacheWrite: tensor.CacheWriteConcat, CausalBF16: true}
 		if state != nil && state.pos > 0 {
 			shape := tensor.MustShape(head, uint64(spec.HeadCountKV), uint64(state.pos))
 			context.PastKey = b.Input(fmt.Sprintf("key.%d", i), dtype.F32, shape)
@@ -231,24 +231,8 @@ func (m *textModel) hidden(ctx context.Context, s *graphruntime.ResidentSession,
 			continue
 		}
 		t := m.source.Tensors[node.Name]
-		dims := node.Shape.Slice()
-		slices.Reverse(dims)
-		if t.DType != "BF16" || !slices.Equal(dims, t.Shape) {
-			return nil, fmt.Errorf("ACE-Step expected %s BF16 %v, got %s %v", node.Name, dims, t.DType, t.Shape)
-		}
 		err = s.Bind(ctx, prog, m.dir, node.Name, node, func() ([]byte, error) {
-			if node.Type == dtype.F32 {
-				r, e := safetensors.F32Reader(t)
-				if e != nil {
-					return nil, e
-				}
-				return io.ReadAll(r)
-			}
-			if int64(cap(buf)) < t.Size() {
-				buf = make([]byte, t.Size())
-			}
-			data := buf[:t.Size()]
-			return data, t.ReadPayload(data, 0)
+			return aceWeight(node, t, &buf)
 		})
 		if err != nil {
 			return nil, err
@@ -285,4 +269,24 @@ func (m *textModel) hidden(ctx context.Context, s *graphruntime.ResidentSession,
 		return nil, err
 	}
 	return result[x].Data, nil
+}
+
+func aceWeight(node *tensor.Tensor, t safetensors.Tensor, buf *[]byte) ([]byte, error) {
+	dims := node.Shape.Slice()
+	slices.Reverse(dims)
+	if t.DType != "BF16" || !slices.Equal(dims, t.Shape) {
+		return nil, fmt.Errorf("ACE-Step expected %s BF16 %v, got %s %v", node.Name, dims, t.DType, t.Shape)
+	}
+	if node.Type == dtype.F32 {
+		r, err := safetensors.F32Reader(t)
+		if err != nil {
+			return nil, err
+		}
+		return io.ReadAll(r)
+	}
+	if int64(cap(*buf)) < t.Size() {
+		*buf = make([]byte, t.Size())
+	}
+	data := (*buf)[:t.Size()]
+	return data, t.ReadPayload(data, 0)
 }

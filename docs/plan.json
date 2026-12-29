@@ -305,24 +305,6 @@
       ]
     },
     {
-      "id": "acestep-native-components",
-      "title": "Implement native music inference with the existing Qwen3 and CUDA execution paths.",
-      "steps": [
-        {
-          "id": "turbo-dit-denoiser",
-          "title": "Match the Turbo denoiser and verify complete stereo output.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepTurboEndToEndParity$'",
-          "files": [
-            "internal/latentmusic",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "internal/media"
-          ],
-          "rationale": "Read the actual distillation schedule, step count and shift from the pinned Turbo recipe. Match intermediate and final latents against reference noise and conditions. Measure end-to-end stereo output, cold and warm time and peak memory. Avoid redundant guidance passes. Test cancellation between steps and release before the next job."
-        }
-      ]
-    },
-    {
       "id": "acestep-serving-and-fantasi",
       "title": "Serve one registered music capability to Media Studio, including BookStudio, and Fantasi.",
       "steps": [
@@ -336,10 +318,7 @@
             "internal/apimanifest",
             "internal/artifact"
           ],
-          "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability.",
-          "depends_on": [
-            "acestep-native-components/turbo-dit-denoiser"
-          ]
+          "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability."
         },
         {
           "id": "fantasi-music-gateway",

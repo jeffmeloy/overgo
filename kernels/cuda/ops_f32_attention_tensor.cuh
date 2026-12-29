@@ -88,7 +88,7 @@ extern "C" __global__ void __launch_bounds__(512, 1) attention_native_bf16_f32(
         unsigned int key_value_tokens,
         unsigned int sequences,
         unsigned int head_width,
-        float scale) {
+        float scale, unsigned int window) {
     const unsigned int W = 128u;
     const unsigned int BM = 32u;
     const unsigned int BN = 128u;
@@ -218,7 +218,11 @@ extern "C" __global__ void __launch_bounds__(512, 1) attention_native_bf16_f32(
                 const unsigned int key_token = tile_base + (part / 4u) * 32u + (part % 4u) * 2u + (i % 2u) + 8u * (i / 2u);
                 const float score = __fmul_rn(s_tile[row * SLD + (part / 4u) * 32u + (part % 4u) * 2u + (i % 2u) + 8u * (i / 2u)], scale) +
                     (key_bias != nullptr && key_token < key_value_tokens ? key_bias[key_token] : 0.0f);
-                scaled[i] = __fmul_rn(score, log2e);
+                // A bidirectional window has an inclusive radius. Preserve the
+                // original 128-key panel boundaries for every query.
+                const unsigned int query_token = row_base + row;
+                const unsigned int distance = max(query_token, key_token) - min(query_token, key_token);
+                scaled[i] = window && distance > window / 2u ? -INFINITY : __fmul_rn(score, log2e);
             }
             float local_maximum = -3.402823466e+38F;
             for (unsigned int i = 0; i < 8u; ++i) {

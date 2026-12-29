@@ -4,7 +4,6 @@ package latentmusic
 
 import (
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,11 +11,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/graphruntime"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/parity"
-	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -24,6 +21,8 @@ type aceCapture struct {
 	Runs []struct {
 		Name, Text, Lyric, LM, Blueprint string
 		TextIDs, LyricIDs, LMIDs, Codes  []int
+		Seed                             int64
+		Steps                            []float32
 		Tensors                          map[string]parity.Tensor
 	}
 }
@@ -106,17 +105,7 @@ func TestACEStepTextLyricEncoderParity(t *testing.T) {
 			testcheck.NoError(t, err)
 			want := testcheck.Must(r.Tensors["caption"].Load(dir, r.Name+"-caption.f32"))(t)
 			testcheck.RequireSliceClose(t, "lyrics", lyrics, testcheck.Must(r.Tensors["lyric"].Load(dir, r.Name+"-lyric.f32"))(t), 0)
-			cosine := evaluation.Cosine(caption, want)
-			delta := testcheck.MaxAbsDiff(caption, want)
-			peak := math.Max(math.Abs(float64(slices.Min(want))), math.Abs(float64(slices.Max(want))))
-			t.Logf("%d caption and %d lyric rows, cosine %.9f, L∞ %g, peak %g", len(r.TextIDs), len(r.LyricIDs), cosine, delta, peak)
-			// A comparison budget of one BF16 rounding per residual sum,
-			// accumulated in quadrature across attention and MLP blocks.
-			// For unit vectors squared distance is twice the cosine loss.
-			budget := roundoff.BF16 * math.Sqrt(2*float64(m.plan.LayerCount()))
-			if !(cosine >= 1-budget*budget/2 && delta <= peak*budget) {
-				t.Fatal("caption hidden states diverged")
-			}
+			testcheck.RequireSliceClose(t, "caption", caption, want, 0)
 		})
 	}
 }

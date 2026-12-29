@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 90,
+  "abiVersion": 91,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -92,7 +92,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "f7d73eef3b5fcd076f7d6d47fb6b146333f4d18e9c8e91a443dc9d3412d2d94a"
+          "sha256": "29732c39a9665f04c5c81e3261f85064c3f05e4ec18faab463bee06b85d2f6a8"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -176,9 +176,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "3494f61f3da9a16b54d25ce855892793ffc2786588c2a9a9c1842c9a8991e14b",
+      "assetSha256": "fd3bfa19b7f263a65218e962ccacbcda3356374cbdda7c6cef92388dd31388d0",
       "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
-      "sm80AssetSha256": "d7b038061a230fdd4a30f663509b5ac50a072367b7df5b60ba437b0332980eae",
+      "sm80AssetSha256": "ce52143dd395bc0095d96c70519a0e373a7a9a85c659dff3b6179fcd32b50136",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -866,12 +866,11 @@
             ".u32",
             ".u32",
             ".u32",
-            ".f32"
+            ".f32",
+            ".u32"
           ],
           "functions": [
-            "attention_native_bf16_f32",
-            "attention_registers_bf16_f32",
-            "attention_tiled_bf16_f32"
+            "attention_native_bf16_f32"
           ]
         },
         {
@@ -944,6 +943,26 @@
           ],
           "functions": [
             "attention_online_softmax_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "attention_registers_bf16_f32",
+            "attention_tiled_bf16_f32"
           ]
         },
         {

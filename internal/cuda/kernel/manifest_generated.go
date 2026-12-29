@@ -5,13 +5,13 @@ package kernel
 import _ "embed"
 
 const (
-	BundleABIVersion     = 90
+	BundleABIVersion     = 91
 	BundleTarget         = "compute_89"
 	BundleDefaultThreads = 256
 	BundleVAEConvTile    = 96
 	VectorAddSHA256      = "df777779eb6d0248b4eddd7516adb0f38a8a6fb72844909166e29852b48c76ca"
 	TorchCUDARandnSHA256 = "b93eb4bba2a97474ae0e9c96d0ca0ba7de5e754578941d71b339d9bb4cd8cddd"
-	OpsF32SHA256         = "3494f61f3da9a16b54d25ce855892793ffc2786588c2a9a9c1842c9a8991e14b"
+	OpsF32SHA256         = "fd3bfa19b7f263a65218e962ccacbcda3356374cbdda7c6cef92388dd31388d0"
 	OpsNativeSHA256      = "c1cc4b77c39226920ce568e654ed9b940180defca5a4c006fe65ecae4453e8d7"
 	StrataQsaSHA256      = "7dc47f2828f37b8a2c4396518b1b8dc72efe72cf299124e2bbe3264d45215046"
 	StrataNativeSHA256   = "8be4ead3f79249d3cd6df2e7d88ec42db3419a2806b0c2b441be17420dedcd66"
@@ -38,7 +38,7 @@ var sm80StrataNativePTX []byte
 var bundleAssets = [...]bundleAsset{
 	{name: "vector_add.ptx", data: VectorAddPTX, sha256: VectorAddSHA256, sm80: sm80VectorAddPTX, sm80SHA256: "dd8e4d19f339ea040b04ab972cbb4f898185b76a8c258a18e8aa4497e3f7ec3f"},
 	{name: "torch_cuda_randn.ptx", data: TorchCUDARandnPTX, sha256: TorchCUDARandnSHA256, sm80: sm80TorchCUDARandnPTX, sm80SHA256: "391dcc43593df77a4b4672d4ad600ee480147b06b78e1c28298249023ce4a767"},
-	{name: "ops_f32.ptx", data: OpsF32PTX, sha256: OpsF32SHA256, sm80: sm80OpsF32PTX, sm80SHA256: "d7b038061a230fdd4a30f663509b5ac50a072367b7df5b60ba437b0332980eae"},
+	{name: "ops_f32.ptx", data: OpsF32PTX, sha256: OpsF32SHA256, sm80: sm80OpsF32PTX, sm80SHA256: "ce52143dd395bc0095d96c70519a0e373a7a9a85c659dff3b6179fcd32b50136"},
 	{name: "ops_native.ptx", data: OpsNativePTX, sha256: OpsNativeSHA256, sm80: sm80OpsNativePTX, sm80SHA256: "b5ca8b72d331d16b4616de0f089049915e5077ed5aa354db37af28f72898e55f"},
 	{name: "strata_qsa.ptx", data: StrataQsaPTX, sha256: StrataQsaSHA256, sm80: sm80StrataQsaPTX, sm80SHA256: "06cda7e3d840d23875dd55e50a6f6952b74cff64f0613112765b18d26ae56f07"},
 	{name: "strata_native.ptx", data: StrataNativePTX, sha256: StrataNativeSHA256, sm80: sm80StrataNativePTX, sm80SHA256: "1a211580c8cb98bbf2bcd763d580c1ec29e7b679d87b1fb8c3481b584414d503"},

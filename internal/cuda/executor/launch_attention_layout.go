@@ -269,6 +269,12 @@ func launchBF16Attention(
 		}
 		return nil
 	}
+	if function.id == kernelAttentionNativeBf16F32 {
+		return launchGridSharedABI(state, function, grid, driver.Dim3{X: threads, Y: 1, Z: 1}, shared,
+			&query, &keyStage, &valueStage, &keyBias, &output,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens,
+			&sequences, &keyWidth, &scale, &fusion.window)
+	}
 	return launchGridSharedABI(
 		state, function,
 		grid, driver.Dim3{X: threads, Y: 1, Z: 1}, shared,

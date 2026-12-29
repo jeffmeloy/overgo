@@ -100,3 +100,43 @@ func randomValue(shape tensor.Shape, seed uint64, spread float64) reference.Valu
 	value, _ := reference.NewValue(shape, data)
 	return value
 }
+
+// A uniform score row reads only values within the inclusive radius, even
+// when that row has no visible keys in the first or final 128-key panel.
+func TestNativeBF16SymmetricWindow(t *testing.T) {
+	const width, rows, radius = 128, 301, 3
+	b := tensor.NewBuilder()
+	q := floatInput(b, "q", width, 2, rows)
+	k := floatInput(b, "k", width, 1, rows)
+	v := floatInput(b, "v", width, 1, rows)
+	read := b.AttentionWithOptions(b.BF16RoundNative(q), b.BF16RoundNative(k), b.BF16RoundNative(v),
+		tensor.AttentionOptions{Scale: 1, SymmetricWindow: true, Window: 2 * radius})
+	testcheck.NoError(t, b.Err())
+	graph := testcheck.Must(Compile(read))(t)
+	if f := graph.nodes[graph.orderIndexes[read]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention.window != 2*radius {
+		t.Fatal("symmetric attention did not take the BF16 path")
+	}
+	values := make([]float32, width*rows)
+	for i := range values {
+		values[i] = float32(i / width % 11)
+	}
+	feeds := map[*tensor.Tensor]reference.Value{
+		q: {Shape: q.Shape, Data: make([]float32, 2*width*rows)},
+		k: {Shape: k.Shape, Data: make([]float32, width*rows)},
+		v: {Shape: v.Shape, Data: values},
+	}
+	got := testcheck.Must(newFixtureExecutor(t).Execute(t.Context(), []*tensor.Tensor{read}, feeds))(t)[read].Data
+	for row := range rows {
+		lo, hi := max(0, row-radius), min(rows, row+radius+1)
+		var sum float32
+		for j := lo; j < hi; j++ {
+			sum += values[j*width]
+		}
+		want := sum * (1 / float32(hi-lo))
+		for _, x := range got[2*width*row : 2*width*(row+1)] {
+			if x != want {
+				t.Fatalf("row %d: got %g, want %g", row, x, want)
+			}
+		}
+	}
+}

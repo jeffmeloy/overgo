@@ -160,6 +160,7 @@ type bf16AttentionFusion struct {
 	// registers takes the kernel that keeps the scores in registers (tensor.AttentionAttributes.ScoresInRegisters).
 	registers bool
 	causal    bool
+	window    uint32
 	// int8 takes comfy_kitchen's int8 attention (tensor.AttentionAttributes.Int8), reading the pre-round heads, which its
 	// kernels round to BF16 as they read them.
 	int8     bool
@@ -1326,10 +1327,10 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		}
 		attributes, ok := node.Attrs.(tensor.AttentionAttributes)
 		if !ok || attributes.NativeMath || attributes.NonCausalFlash || attributes.EightBit || attributes.HasSinks || attributes.HasBlockMask ||
-			attributes.SymmetricWindow || attributes.ChunkedWindow || attributes.Routed != (tensor.RoutedAttention{}) ||
+			attributes.ChunkedWindow || attributes.Routed != (tensor.RoutedAttention{}) ||
 			attributes.Softcap != 0 || attributes.MaxALiBiBias != 0 ||
 			(!attributes.Causal && attributes.QueryStart != 0) || attributes.KeyValueTokens != 0 ||
-			attributes.Window != 0 || attributes.RelativeBuckets != 0 {
+			(attributes.Window != 0) != attributes.SymmetricWindow || attributes.RelativeBuckets != 0 {
 			continue
 		}
 		if len(node.Inputs) == 4 && !attributes.HasKeyBias {
@@ -1340,6 +1341,10 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			continue
 		}
 		_, native := query.Attrs.(tensor.NativeBF16Attributes)
+		if attributes.SymmetricWindow && (!native || attributes.ScoresInRegisters || attributes.NaiveF32 ||
+			attributes.Int8 || attributes.Causal || len(node.Inputs) != 3) {
+			continue
+		}
 		if attributes.Causal && (native || !attributes.ScoresInRegisters || len(node.Inputs) != 3 ||
 			attributes.NaiveF32 || attributes.TensorCores || attributes.Int8 ||
 			uint64(attributes.QueryStart)+query.Shape.Dims[2] != key.Shape.Dims[2] ||
@@ -1373,7 +1378,8 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		}
 		fusion := bf16AttentionFusion{
 			query: query.Inputs[0], key: key.Inputs[0], value: value.Inputs[0],
-			scale: attributes.Scale, native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8, causal: attributes.Causal,
+			scale: attributes.Scale, native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8,
+			causal: attributes.Causal, window: attributes.Window,
 		}
 		if attributes.HasKeyBias {
 			fusion.keyBias = node.Inputs[3]

@@ -17,7 +17,8 @@
           "verify": "go test -count=1 ./internal/landing -run '^TestFusionStorageIsIndependent$'",
           "files": [
             "internal/cuda/executor",
-            "internal/landing/what_reruns_test.go"
+            "internal/landing/what_reruns_test.go",
+            "internal/landing/main_test.go"
           ],
           "rationale": "SQA-1073. Keep one payload per descriptor and preserve packed variants, stage decisions and all launch data. Use the real lane reader to check which functions a change to attention storage invalidates and run all fusion cases."
         }

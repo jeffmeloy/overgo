@@ -377,27 +377,44 @@ func TestMovieDialogueAgainstStoredBook(t *testing.T) {
 		shot := &f.Script.Scenes[0].Shots[i]
 		shot.Beats, shot.Talk = []Beat{b}, o.talk[1][i:i+1]
 	}
-	for _, tc := range []struct{ text, mismatch string }{
-		{passage, ""},
-		{strings.Replace(passage, "Seagull", "Kestrel", 1), "Kestrel"},
-		{strings.Replace(passage, "came in.", "said Tomas.", 1), "Seagull"},
-		{passage + " “Come back,” said Ines.", "Come back"},
-	} {
-		id := testcheck.Must(m.Create(ctx, f, tc.text))(t).ID
-		state := testcheck.Must(m.State(ctx, id))(t)
-		var excluded, changed []string
-		for _, finding := range state.Found {
-			switch finding.Code {
-			case "unspoken_quote":
-				excluded = append(excluded, finding.Detail)
-			case "book_dialogue":
-				changed = append(changed, finding.Detail)
+	// Review every saved stage against the actual book, including an
+	// unfinished second shot. The first shot's beats must take priority
+	// over an outdated assignment once it has been written.
+	f.Script.Raw = []rawScene{{Chapter: 1, Place: "jetty", Paragraphs: []rawParagraph{{Number: 1, Source: passage, Talk: o.talk[1]}}}}
+	for _, stage := range []string{"written", "partial", "raw"} {
+		switch stage {
+		case "partial":
+			shots := f.Script.Scenes[0].Shots
+			shots[0].Talk = []Talk{{Who: "ines", Line: "Wait."}}
+			shots[1].Action, shots[1].Beats = "", nil
+		case "raw":
+			f.Script.Scenes = nil
+		}
+		t.Run(stage, func(t *testing.T) {
+			for _, tc := range []struct{ text, mismatch string }{
+				{passage, ""},
+				{strings.Replace(passage, "said Ines", "said Tomas", 1), "Tomas"},
+				{strings.Replace(passage, "Seagull", "Kestrel", 1), "Kestrel"},
+				{strings.Replace(passage, "came in.", "said Tomas.", 1), "Seagull"},
+				{passage + " “Come back,” said Ines.", "Come back"},
+			} {
+				id := testcheck.Must(m.Create(ctx, f, tc.text))(t).ID
+				state := testcheck.Must(m.State(ctx, id))(t)
+				var excluded, changed []string
+				for _, finding := range state.Found {
+					switch finding.Code {
+					case "unspoken_quote":
+						excluded = append(excluded, finding.Detail)
+					case "book_dialogue":
+						changed = append(changed, finding.Detail)
+					}
+				}
+				if tc.text == passage && (len(excluded) != 1 || !strings.Contains(excluded[0], "Seagull")) ||
+					tc.mismatch == "" && len(changed) != 0 || tc.mismatch != "" && (len(changed) != 1 || !strings.Contains(changed[0], tc.mismatch)) {
+					t.Errorf("%q: exclusions %v, changes %v, want %q", tc.text, excluded, changed, tc.mismatch)
+				}
 			}
-		}
-		if tc.text == passage && (len(excluded) != 1 || !strings.Contains(excluded[0], "Seagull")) ||
-			tc.mismatch == "" && len(changed) != 0 || tc.mismatch != "" && (len(changed) != 1 || !strings.Contains(changed[0], tc.mismatch)) {
-			t.Errorf("%q: exclusions %v, changes %v, want %q", tc.text, excluded, changed, tc.mismatch)
-		}
+		})
 	}
 }
 

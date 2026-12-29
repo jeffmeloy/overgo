@@ -263,7 +263,7 @@ func (st *Studio) State(ctx context.Context, id string) (*State, error) {
 	now.Found = film.Review()
 	grid := shotLengths()
 	now.Extension = &grid
-	if film.Book.Valid() && len(film.Script.Scenes) > 0 && !slices.ContainsFunc(now.Needs, func(step Step) bool { return step.Stage == Writing }) {
+	if film.Book.Valid() && (len(film.Script.Raw) > 0 || len(film.Script.Scenes) > 0) {
 		source, err := artifact.RequireTypedContent(ctx, st.Store, film.Book)
 		if err != nil {
 			return nil, err

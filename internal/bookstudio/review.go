@@ -239,7 +239,7 @@ func (s *Script) reviewWriting(sc *Scene, n int) []Finding {
 	return found
 }
 
-// Compare the finished film with the stored book, independent of the
+// Compare each saved stage with the stored book, independent of the
 // editable source excerpts and assignments. A quotation may span shots,
 // and one beat may join several quotations. Keep the first difference
 // advisory, since a director can deliberately adapt the dialogue.
@@ -281,33 +281,58 @@ func (s *Script) reviewBook(book Book) []Finding {
 		}
 	})
 	defer stop()
-	for _, sc := range s.Scenes {
-		for _, shot := range sc.Shots {
-			for _, beat := range shot.Beats {
-				if beat.Line == "" {
-					continue
-				}
-				who := beat.Who
-				if v := s.voice(beat.Voice); beat.narrated() && v != nil {
+	compare := func(chapter int, id string, lines ...Talk) bool {
+		for _, line := range lines {
+			who := line.speaker()
+			if line.Voice != "" {
+				if v := s.voice(line.Voice); v != nil {
 					if v.Tells {
 						continue
 					}
 					who = cmp.Or(v.Of, v.ID)
 				}
-				for w := range strings.FieldsSeq(plainWords(beat.Line)) {
-					want, ok := next()
-					f := Finding{Shot: shot.ID, Code: "book_dialogue", Fix: fix}
-					switch {
-					case !ok:
-						f.Detail = fmt.Sprintf("The book's dialogue has ended before %q", beat.Line)
-					case want.chapter != sc.Chapter || want.text != w:
-						f.Detail = fmt.Sprintf("At %q in chapter %d, the book has %s in chapter %d, paragraph %d", beat.Line, sc.Chapter, want.quote, want.chapter, want.paragraph)
-					case want.speaker != "" && want.speaker != who:
-						f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, s.name(want.speaker), want.quote, s.name(who))
-					}
-					if f.Detail != "" {
-						return append(found, f)
-					}
+			}
+			for w := range strings.FieldsSeq(plainWords(line.Line)) {
+				want, ok := next()
+				f := Finding{Shot: id, Code: "book_dialogue", Fix: fix}
+				switch {
+				case !ok:
+					f.Detail = fmt.Sprintf("The book's dialogue has ended before %q", line.Line)
+				case want.chapter != chapter || want.text != w:
+					f.Detail = fmt.Sprintf("At %q in chapter %d, the book has %s in chapter %d, paragraph %d", line.Line, chapter, want.quote, want.chapter, want.paragraph)
+				case want.speaker != "" && want.speaker != who:
+					f.Detail = fmt.Sprintf("In paragraph %d %s says %s, given to %s in the film", want.paragraph, s.name(want.speaker), want.quote, s.name(who))
+				}
+				if f.Detail != "" {
+					found = append(found, f)
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if len(s.Scenes) == 0 {
+		for _, sc := range s.Raw {
+			for _, p := range sc.Paragraphs {
+				if !compare(sc.Chapter, "", p.Talk...) {
+					return found
+				}
+			}
+		}
+	}
+	for _, sc := range s.Scenes {
+		for _, shot := range sc.Shots {
+			// A plan stops being the record of what is said as soon
+			// as the shot is written, even if its lines were dropped.
+			if shot.Action == "" && len(shot.Beats) == 0 {
+				if !compare(sc.Chapter, shot.ID, shot.Talk...) {
+					return found
+				}
+				continue
+			}
+			for _, beat := range shot.Beats {
+				if beat.Line != "" && !compare(sc.Chapter, shot.ID, Talk{beat.Who, beat.Voice, beat.Line}) {
+					return found
 				}
 			}
 		}

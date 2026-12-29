@@ -55,7 +55,8 @@ func (s *storedStereo) outputSize(shape media.MP4Shape) (image.Point, error) {
 // outside its interval. Retain at most one inline artifact of depth planes.
 // For larger selections reread depth during packing instead of growing
 // memory or scratch with the length of a film.
-func (s *storedStereo) stream(ctx context.Context, ffmpeg, dir string, shape media.MP4Shape, from, to int, sink VideoFrameSink) (err error) {
+func (s *storedStereo) stream(ctx context.Context, ffmpeg string, src storedSource, from, to int, sink VideoFrameSink) (err error) {
+	shape := src.shape
 	read, release, err := s.load(ctx)
 	if err != nil {
 		return err
@@ -81,7 +82,7 @@ func (s *storedStereo) stream(ctx context.Context, ffmpeg, dir string, shape med
 	if to-from <= artifact.MaxContentBytes/float32Bytes/w/h {
 		cached = make([]float32, 0, (to-from)*w*h)
 	}
-	err = streamStoredClip(ctx, ffmpeg, dir, shape, 0, shape.Frames, func(i int, raw []byte) error {
+	err = src.stream(ctx, ffmpeg, 0, shape.Frames, func(i int, raw []byte) error {
 		z, err := estimate(raw)
 		if err != nil {
 			return err
@@ -107,7 +108,7 @@ func (s *storedStereo) stream(ctx context.Context, ffmpeg, dir string, shape med
 	}
 	plane := output.X * h
 	pixels := make([]float32, plane*media.RGBChannels)
-	return streamStoredClip(ctx, ffmpeg, dir, shape, from, to, func(i int, raw []byte) error {
+	return src.stream(ctx, ffmpeg, from, to, func(i int, raw []byte) error {
 		var depth []float32
 		if cached != nil {
 			depth = cached[i*w*h : (i+1)*w*h]

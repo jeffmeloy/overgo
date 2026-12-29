@@ -146,7 +146,8 @@ func vsrRange(from, to, total int, cuts []int) (int, int) {
 	return start, min(last, tail+(1+(to-1-tail)/vsrTemporal)*vsrTemporal+1)
 }
 
-func (s *storedVSR) stream(ctx context.Context, ffmpeg, dir string, shape media.MP4Shape, from, to int, sink VideoFrameSink) (err error) {
+func (s *storedVSR) stream(ctx context.Context, ffmpeg string, src storedSource, from, to int, sink VideoFrameSink) (err error) {
+	shape := src.shape
 	cuts, err := vsrCuts(s.cuts, shape.Frames)
 	if err != nil {
 		return err
@@ -165,7 +166,7 @@ func (s *storedVSR) stream(ctx context.Context, ffmpeg, dir string, shape media.
 	rgb := make([]byte, vsrWindow*stride)
 	var held []float32
 	used := 0
-	return streamStoredClip(ctx, ffmpeg, dir, shape, start, end, func(i int, raw []byte) error {
+	return src.stream(ctx, ffmpeg, start, end, func(i int, raw []byte) error {
 		copy(rgb[used*stride:], raw)
 		used++
 		next := start + i + 1

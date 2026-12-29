@@ -3,15 +3,11 @@
 package latentvideo
 
 import (
-	"bytes"
-	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"overgo/internal/media"
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -48,11 +44,7 @@ func TestAnMP4IsConvertedAndTaggedAsBT709(t *testing.T) {
 	}))(t)
 	path := filepath.Join(t.TempDir(), "patches.mp4")
 	testcheck.NoError(t, os.WriteFile(path, video.Data, 0o600))
-	var described bytes.Buffer
-	_, _ = processcontrol.Run(context.Background(), processcontrol.Command{Path: ffmpeg, Args: []string{"-hide_banner", "-i", path}, Stderr: &described})
-	if !strings.Contains(described.String(), "yuv420p(tv, bt709") {
-		t.Errorf("FFmpeg reads the clip as\n%s\nwant a yuv420p stream tagged limited range BT.709", described.String())
-	}
+	checkBT709Tags(t, path)
 	pictures := testcheck.Must(media.DecodeVideoFile(t.Context(), path, ffmpeg, fps, frames))(t)
 	for corner, drawn := range quadrants {
 		x, y := side/4+corner%2*side/2, side/4+corner/2*side/2

@@ -845,7 +845,10 @@ without sound. Frame numbering starts at zero. **Export full MP4** saves a
 separate copy with the original audio and subtitles. The original take
 remains available for continuation. Repeating the same export reuses it.
 Use unrotated, square-pixel SDR footage with a constant whole-number frame
-rate. The saved file limit is 64 MiB. Previews and stereo exports use H.264.
+rate. For BookStudio takes tagged with the sRGB transfer curve and
+BT.709 primaries and matrix, the finisher converts decoded RGB to BT.709
+before estimating depth or applying effects. HDR is unsupported.
+The saved file limit is 64 MiB. Previews and stereo exports use H.264.
 Other full exports use HEVC where NVENC is available and H.264 otherwise.
 
 **Stereo · depth shift** estimates a second view using Depth Anything V2
@@ -854,7 +857,8 @@ side to keep the original dimensions, or red/cyan for anaglyph glasses.
 Set the maximum shift in source pixels (default 32) and the convergence
 plane from 0 (far) to 1 (near). A preview scans the entire clip so its
 depth range matches the export. The effect fills gaps by extending nearby
-pixels. Reduce the shift if edges stretch. Depth can flicker between frames.
+pixels. At 32 pixels this left streaks around hair and clothing in a
+BookStudio test shot. Reduce the shift if edges stretch. Depth can flicker between frames.
 At a 32-pixel maximum shift, 5,824 of 193,536 overlapping eight-pixel
 cells (3.01%) changed displacement even after aligning 49 crops from one
 still. Across 25 moving takes the rate was 6.37%, which also includes

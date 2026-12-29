@@ -56,10 +56,14 @@ var x264Codec = []string{"-c:v", "libx264", "-threads", "1", "-preset", "slow", 
 var nvencCodec = []string{"-c:v", "hevc_nvenc", "-preset", "p7", "-rc", "vbr", "-cq", "18", "-b:v", "0", "-maxrate", "80M",
 	"-bufsize", "160M", "-tag:v", "hvc1"}
 
+// FFmpeg can replace output options with the raw RGB input's unknown
+// primaries and transfer. Mark the converted frames before encoding.
+const bt709FrameTags = ",setparams=color_primaries=bt709:color_trc=bt709"
+
 // bt709Conversion converts a clip's RGB to 4:2:0 YUV by BT.709's limited-range coefficients and tags the stream with
 // BT.709's primaries, transfer, matrix and range, so a player shows the colours drawn: with no colour options FFmpeg's
 // scaler converts by BT.601 and writes no tags, and a player shows untagged HD as BT.709 (clip-encode/colour-709).
-var bt709Conversion = append([]string{"-vf", "scale=out_color_matrix=bt709:out_range=tv"}, bt709Tags...)
+var bt709Conversion = append([]string{"-vf", "scale=out_color_matrix=bt709:out_range=tv" + bt709FrameTags}, bt709Tags...)
 
 // bt709Tags write 4:2:0 YUV tagged with BT.709's primaries, transfer, matrix and range: a frame handed to FFmpeg
 // already in BT.709 limited-range yuv420p, as a finished frame is (clip-encode/device-bytes), is encoded as it is.
@@ -226,7 +230,7 @@ func (s *mp4Encoder) start(height, width int) error {
 	} else if s.preview != (image.Point{}) && s.preview != image.Pt(width, height) {
 		// Resize in the existing RGB to BT.709 conversion, without a second pipe or a full-size frame copy.
 		filter := fmt.Sprintf("scale=%d:%d:flags=bicubic:out_color_matrix=bt709:out_range=tv,setsar=1", s.preview.X, s.preview.Y)
-		conversion = append([]string{"-vf", filter}, bt709Tags...)
+		conversion = append([]string{"-vf", filter + bt709FrameTags}, bt709Tags...)
 	}
 	args := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo"}, input...)
 	args = append(args, "-s", fmt.Sprintf("%dx%d", width, height), "-r", strconv.Itoa(s.fps), "-i", "pipe:0")

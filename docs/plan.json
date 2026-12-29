@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "clip-transfer",
-      "title": "Convert the sRGB transfer of saved BookStudio clips to BT.709 before depth and effects while preserving existing BT.709 levels and refusing HDR.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Convert the sRGB transfer of saved BookStudio clips to BT.709 before depth and effects while preserving existing BT.709 levels and refusing HDR.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipSRGBTransfer$'",
-          "files": [
-            "internal/latentvideo",
-            "README.md"
-          ]
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [

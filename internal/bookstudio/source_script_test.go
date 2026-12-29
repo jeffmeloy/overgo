@@ -268,7 +268,15 @@ func testSpeechAlone(t *testing.T) {
 	if shot.Beats[0].Tone != "whispered" || shot.Beats[1].Tone != "softly" {
 		t.Errorf("speaker or neutral tag in delivery: %+v", shot.Beats)
 	}
-	for _, text := range []string{"“Listen,” Ines said, lifting her hand.", "Ines nodded. “Listen.”", "“Wait!”\n\nHe turned.", "A notice on the door."} {
+	s.character("tomas").Aliases = []string{"the young sailor"}
+	shot.Source = "“Mate,” the young sailor replied.\n\n“Listen,” whispered the young sailor softly, “the bell is ringing.”"
+	shot.Talk[1].Who = "tomas"
+	testcheck.NoError(t, s.write(t.Context(), ask, nil, sc, 1, ""))
+	if shot.Beats[0].Tone != "" || shot.Beats[1].Tone != "whispered softly" {
+		t.Errorf("delivery with a cast alias: %+v", shot.Beats)
+	}
+	for _, text := range []string{"“Listen,” Ines said, lifting her hand.", "Ines nodded. “Listen.”", "“Wait!”\n\nHe turned.", "A notice on the door.",
+		"“Wait,” said the young sailor, lifting his hand.", "The young sailor waved. “Wait!”", "“Wait,” said the young sailor and left."} {
 		shot.Source = text
 		if err := s.write(t.Context(), ask, nil, sc, 1, ""); err == nil || !strings.Contains(err.Error(), "asked for action") {
 			t.Errorf("lost the action of %q", text)

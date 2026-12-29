@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "writer-actions",
-      "title": "Keep the generated action faithful to the book.",
-      "steps": [
-        {
-          "id": "aliases",
-          "title": "Recognize multiword cast aliases in dialogue-only shots and keep delivery cues.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestScriptAgainstSource|TestTheLinesOfAShotAreTheBooks)$/^speech-only$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "Five shots in the saved chapter acquired events from dialogue alone. Use known cast names in the outline and detailed writer, in either tag order, while retaining explicit actions before or after the line. Exercise both consumers and replay saved sources without rendering."
-        }
-      ]
-    },
-    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [

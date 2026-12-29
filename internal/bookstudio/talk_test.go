@@ -183,8 +183,11 @@ func TestTheLinesOfAShotAreTheBooks(t *testing.T) {
 	}
 	// Asked for a shot, the model can choose no other words, and the review does not ask it to change the book's.
 	m := ferryModel(t)
+	m.book = strings.Replace(ferry, "he said", "the young sailor said", 1)
+	people := m.answers[opening(peopleRules)]
+	people[0] = strings.Replace(people[0], `"name":"Tomas"`, `"name":"Tomas","aliases":["The Young Sailor"]`, 1)
 	s := outlined(t, m)
-	// The source has only a line and "he said". The planner's
+	// The source has only a line and a cast alias. The planner's
 	// proposed pointing gesture has no support in it.
 	bellShot := &s.Scenes[1].Shots[1]
 	if len(bellShot.Events) != 0 {

@@ -986,7 +986,7 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	speech := make([]bool, len(each.shots))
 	for i, shot := range each.shots {
 		speech[i] = len(shot.paragraphs) > 0 && !slices.ContainsFunc(shot.paragraphs, func(p Paragraph) bool {
-			return !speechAlone(p.Text, shot.talk)
+			return !s.speechAlone(p.Text, shot.talk)
 		})
 		fmt.Fprintf(&shots, "SHOT %d\nLINES:\n%s\n%s\n", i+1, cmp.Or(strings.Join(s.told(shot.talk), "\n"), "none"), numbered(shot.paragraphs))
 	}

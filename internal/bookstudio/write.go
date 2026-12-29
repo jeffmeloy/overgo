@@ -49,9 +49,9 @@ func (s *Script) Rewrite(ctx context.Context, ask Ask, id, wish string) error {
 
 // deliveryCue keeps how a line is said. The prompt already identifies
 // the speaker, and a neutral tag like "replied the son" gives no direction.
-func deliveryCue(paragraph string) string {
+func (s *Script) deliveryCue(paragraph string) string {
 	tag := strings.Trim(quoted.ReplaceAllString(paragraph, ""), " \t\n,;:.!?—")
-	parts := speechTag.FindStringSubmatch(tag)
+	parts := s.speechParts(tag)
 	if parts == nil {
 		return ""
 	}
@@ -71,14 +71,14 @@ func (s *Script) write(ctx context.Context, ask Ask, say func(string), scene *Sc
 	// A fully staged exchange needs only its original lines. Asking
 	// for another action paragraph here can invent gestures and props.
 	// Leave requested rewrites and incomplete staging to the writer.
-	if wish == "" && len(shot.Events) == 0 && len(shot.Leaves) == 0 && speechAlone(shot.Source, shot.Talk) {
+	if wish == "" && len(shot.Events) == 0 && len(shot.Leaves) == 0 && s.speechAlone(shot.Source, shot.Talk) {
 		answer := clipAnswer{Action: "The speakers hold their positions as they speak.", Closes: "Everyone remains in place."}
 		*shot = s.apply(planned, &answer, false, scene.continues(n))
 		// Keep delivery cues with their line when each paragraph
 		// supplies one turn. A split speech can span several shots.
 		if paragraphs := strings.Split(shot.Source, "\n\n"); len(paragraphs) == len(shot.Beats) {
 			for i, paragraph := range paragraphs {
-				shot.Beats[i].Tone = deliveryCue(paragraph)
+				shot.Beats[i].Tone = s.deliveryCue(paragraph)
 			}
 		}
 		if len(s.reviewWriting(scene, n)) == 0 {

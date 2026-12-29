@@ -470,10 +470,35 @@ type share struct {
 	talk       []Talk
 }
 
+// speechParts recognizes a cast alias in either order, as in "the old
+// sailor said" or "said the old sailor softly". Only replace the known
+// subject. The whole remainder must still be a speech tag, so a second
+// action cannot disappear into a longer description of the speaker.
+func (s *Script) speechParts(tag string) []string {
+	if parts := speechTag.FindStringSubmatch(tag); parts != nil {
+		return parts
+	}
+	tag = strings.ToLower(tag)
+	for i := range s.Characters {
+		for _, alias := range s.Characters[i].Aliases {
+			if !strings.Contains(alias, " ") {
+				continue
+			}
+			before, after, ok := strings.Cut(tag, strings.ToLower(alias))
+			if ok && (before == "" || strings.HasSuffix(before, " ")) {
+				if parts := speechTag.FindStringSubmatch(before + "they" + after); parts != nil {
+					return parts
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // speechAlone identifies dialogue without a physical action to stage.
 // An unquoted paragraph, a notice or a line from off screen needs its
 // own treatment. Check each gap so that an action cannot hide in a tag.
-func speechAlone(source string, talk []Talk) bool {
+func (s *Script) speechAlone(source string, talk []Talk) bool {
 	if len(talk) == 0 || slices.ContainsFunc(talk, func(t Talk) bool { return t.Who == "" }) {
 		return false
 	}
@@ -482,7 +507,7 @@ func speechAlone(source string, talk []Talk) bool {
 			return false
 		}
 		for _, gap := range quoted.Split(paragraph, -1) {
-			if words := strings.Trim(gap, " \t\n,;:.!?—"); words != "" && !speechTag.MatchString(words) {
+			if words := strings.Trim(gap, " \t\n,;:.!?—"); words != "" && s.speechParts(words) == nil {
 				return false
 			}
 		}

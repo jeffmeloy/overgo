@@ -700,10 +700,12 @@ func inesMouthControls(t *testing.T, base string) (map[string][]float64, func([]
 	}
 }
 
-type eyePair [2][2]float64
+type landmarkPair [2][2]float64
 
-// Outer eye displacement in pixels on equal-size exports.
-func (p eyePair) step(q eyePair) float64 {
+type facePosition struct{ eyes, corners landmarkPair }
+
+// Maximum displacement of either point in pixels on equal-size exports.
+func (p landmarkPair) step(q landmarkPair) float64 {
 	var d float64
 	for i, a := range p {
 		d = max(d, math.Hypot(a[0]-q[i][0], a[1]-q[i][1]))
@@ -715,7 +717,7 @@ func (p eyePair) step(q eyePair) float64 {
 // The offline recorder reads each frame independently, without audio.
 // Normalize inner lip separation by outer eye width on these frontal
 // views so a change of scale or roll does not move the measuring region.
-func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lips map[string][]float64, eyes map[string][]eyePair) {
+func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lips map[string][]float64, positions map[string][]facePosition) {
 	t.Helper()
 	path := filepath.Join(base, file)
 	pinShotFixtures(t, map[string]string{path: digest})
@@ -730,23 +732,23 @@ func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lip
 	if !slices.Equal(marks.Indices, []int{13, 14, 61, 291, 33, 263}) {
 		t.Fatal("unexpected landmark order")
 	}
-	lips, eyes = make(map[string][]float64), make(map[string][]eyePair)
+	lips, positions = make(map[string][]float64), make(map[string][]facePosition)
 	for _, c := range marks.Clips {
 		pinShotFixtures(t, map[string]string{filepath.Join(base, c.File): c.SHA256})
 		if !slices.Contains(frames, len(c.Frames)) || lips[c.File] != nil {
 			t.Fatal("incomplete or duplicate take", c.File)
 		}
-		lips[c.File], eyes[c.File] = make([]float64, len(c.Frames)), make([]eyePair, len(c.Frames))
+		lips[c.File], positions[c.File] = make([]float64, len(c.Frames)), make([]facePosition, len(c.Frames))
 		for i, p := range c.Frames {
-			if len(p) != len(marks.Indices) || p[4] == p[5] {
+			if len(p) != len(marks.Indices) || p[2] == p[3] || p[4] == p[5] {
 				t.Fatalf("%s frame %d has no unique measurable face", c.File, i)
 			}
 			dist := func(a, b int) float64 { return math.Hypot(p[a][0]-p[b][0], p[a][1]-p[b][1]) }
 			lips[c.File][i] = dist(0, 1) / dist(4, 5)
-			eyes[c.File][i] = eyePair{p[4], p[5]}
+			positions[c.File][i] = facePosition{eyes: landmarkPair{p[4], p[5]}, corners: landmarkPair{p[2], p[3]}}
 		}
 	}
-	return lips, eyes
+	return lips, positions
 }
 
 // Estimate the movement of each half of the upper face in both
@@ -945,16 +947,16 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	region, movement := inesFaceTraces(t, base, join+"region-export-marks.json", "bebb479aca262c1fd7549be4660fd58f62a2b8293b91c0bf7597715e9e7a02a5", 2*frames)
 	maps.Copy(joined, region)
 	maps.Copy(motion, movement)
-	var peak float64
+	var peak, matchedEntry, matchedExit float64
 	for i, name := range []string{"original", "held-frame", "matched-frame", "region"} {
 		clip := join + name + "-bt709.mp4"
-		span, eyes := joined[clip], motion[clip]
+		span, pose := joined[clip], motion[clip]
 		if len(span) != 2*frames {
 			t.Fatal("missing paired export", name)
 		}
-		jumps := make([]float64, len(eyes))
-		for k := 1; k < len(eyes); k++ {
-			jumps[k] = eyes[k-1].step(eyes[k])
+		jumps := make([]float64, len(pose))
+		for k := 1; k < len(pose); k++ {
+			jumps[k] = pose[k-1].eyes.step(pose[k].eyes)
 		}
 		if i == 0 {
 			// Repeat two frames at the midpoint of the delayed phrase.
@@ -983,6 +985,9 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 		// The held picture hides the early opening but shifts the head
 		// farther at release than any step of the unedited performance.
 		entry, exit := jumps[frames+shift-6], jumps[frames+shift] // six-frame insert
+		if name == "matched-frame" {
+			matchedEntry, matchedExit = entry, exit
+		}
 		t.Logf("%s eye movement at join %.2f px, at hold %.2f px, at release %.2f px, original peak %.2f px", name, jumps[frames], entry, exit, peak)
 		if jumps[frames] >= peak || entry >= peak || (exit > peak) != (name == "held-frame") {
 			t.Fatal("join control changed", name)
@@ -1041,25 +1046,31 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	replay := func(name string, distance func(int, int) float64, flexible bool) {
 		t.Helper()
 		lips := slices.Clone(joined[original][frames-1:])
-		eyes := slices.Clone(motion[original][frames-1:])
+		pose := slices.Clone(motion[original][frames-1:])
 		for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
 			lo, hi := pause[0], pause[1]
 			start, end, donor := pauseCut(distance, lips, count, lo, hi, flexible)
-			if start < lo || end > hi || donor < lo || donor+end-start > hi || start == end || end >= len(eyes) || donor < end && donor+end-start > start {
+			if start < lo || end > hi || donor < lo || donor+end-start > hi || start == end || end >= len(pose) || donor < end && donor+end-start > start {
 				t.Fatal("no closed run in pause", pause)
 			}
 			if _, _, bad := pauseCut(distance, lips, count, start, end, false); bad >= 0 {
 				t.Fatal("borrowed from outside the pause or reused the opening")
 			}
 			copy(lips[start:end], lips[donor:donor+end-start])
-			copy(eyes[start:end], eyes[donor:donor+end-start])
-			entry := eyes[start-1].step(eyes[start])
-			release := eyes[end-1].step(eyes[end])
+			copy(pose[start:end], pose[donor:donor+end-start])
+			entry := pose[start-1].eyes.step(pose[start].eyes)
+			release := pose[end-1].eyes.step(pose[end].eyes)
 			t.Logf("%s cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", name, frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
-			// Even with both boundaries free the same first release
-			// jumps farther than any original step.
+			// The picture scores overshoot the original peak even with
+			// flexible boundaries. The corner score uses neither eye.
 			want := [][3]int{{218, 222, 192}, {361, 362, 362}}
-			if [3]int{frames - 1 + start, frames - 1 + end, frames - 1 + donor} != want[i] || entry > peak || (release > peak) != (i == 0) {
+			if name == "corners" {
+				want[0][2], want[1][2] = 202, 366
+				if i == 0 {
+					t.Logf("moving replacement minus matched hold, entry %+.2f px, release %+.2f px", entry-matchedEntry, release-matchedExit)
+				}
+			}
+			if [3]int{frames - 1 + start, frames - 1 + end, frames - 1 + donor} != want[i] || entry > peak || (release > peak) != (i == 0 && name != "corners") {
 				t.Fatal("unexpected moving replacement seam")
 			}
 			if a, b, _ := pauseCut(distance, lips, count, lo, hi, flexible); a != b {
@@ -1067,7 +1078,7 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 			}
 		}
 		if !slices.Equal(lips[1+shift:1+shift+n], joined[original][frames+shift:frames+shift+n]) ||
-			!slices.Equal(eyes[1+shift:1+shift+n], motion[original][frames+shift:frames+shift+n]) {
+			!slices.Equal(pose[1+shift:1+shift+n], motion[original][frames+shift:frames+shift+n]) {
 			t.Fatal("pause edit touched spoken frames")
 		}
 		check(name, joined[original][:frames], lips[1:], 0, 0)
@@ -1082,4 +1093,6 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	replay("upper face", luma(upper), false)
 	replay("motion", func(i, j int) float64 { return upperFaceStep(upper[i].y, upper[j].y, stride) }, false)
 	replay("flexible", luma(full), true)
+	marks := motion[original][frames-1:]
+	replay("corners", func(i, j int) float64 { return marks[i].corners.step(marks[j].corners) }, false)
 }

@@ -20,7 +20,16 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func TestACEStepTextLyricEncoderParity(t *testing.T) {
+type aceCapture struct {
+	Runs []struct {
+		Name, Text, Lyric string
+		TextIDs, LyricIDs []int
+		Tensors           map[string]parity.Tensor
+	}
+}
+
+func loadACECapture(t *testing.T) (string, string, aceCapture) {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	root := roots.ResolveModelPath("Ace-Step1.5")
 	testcheck.Must(modelrecipe.ACEStepInventory(t.Context(), root, nil))(t)
@@ -29,15 +38,14 @@ func TestACEStepTextLyricEncoderParity(t *testing.T) {
 	if artifact.SHA256Hex(raw) != "b8b9c653f97ba83aea300f438666197bf8c137e33fc01972fbe957857d610a92" {
 		t.Fatal("ACE-Step capture changed")
 	}
-	var capture struct {
-		Runs []struct {
-			Name, Text, Lyric string
-			TextIDs, LyricIDs []int
-			Tensors           map[string]parity.Tensor
-		}
-	}
+	var capture aceCapture
 	testcheck.NoError(t, json.Unmarshal(raw, &capture))
-	raw = testcheck.Must(os.ReadFile(filepath.Join(dir, "..", "cases.json")))(t)
+	return root, dir, capture
+}
+
+func TestACEStepTextLyricEncoderParity(t *testing.T) {
+	root, dir, capture := loadACECapture(t)
+	raw := testcheck.Must(os.ReadFile(filepath.Join(dir, "..", "cases.json")))(t)
 	if artifact.SHA256Hex(raw) != "75d35b8b3cebd7237b5bf00d4b02895c69ce9e3cd849474f703ef305ca534deb" {
 		t.Fatal("ACE-Step cases changed")
 	}

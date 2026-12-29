@@ -320,18 +320,6 @@
           "rationale": "Reuse Overgo's authoritative Qwen3 transformer and tokenizer (zero duplicated LLM code) to execute the 5Hz LM planner given caption, optional lyrics, target duration, and plain ISO vocal_language code (e.g. 'en', 'pt'). Parse structured output (BPM, key, caption CoT, lyrics, and 5Hz acoustic code sequence) and verify greedy token/code parity against the pinned reference plus clean host-only parser unit tests."
         },
         {
-          "id": "oobleck-audio-vae",
-          "title": "Implement the AutoencoderOobleck 25 Hz stereo audio VAE decoder (and encoder seam) on Overgo's CUDA executor with waveform parity.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepOobleckVAEParity$'",
-          "files": [
-            "internal/latentmusic",
-            "internal/cuda/executor",
-            "internal/audiodsp",
-            "internal/media"
-          ],
-          "rationale": "Reuse CUDA operators for the 1D audio codec, snake activations and transposed convolutions. Compare full and bounded chunk decoding against the pinned output including duration, overlap boundaries, amplitude and both channels. Scale to longer tracks only after the short comparison. Defer encoding until a real caller needs it."
-        },
-        {
           "id": "turbo-dit-denoiser",
           "title": "Match the Turbo denoiser and verify complete stereo output.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepTurboEndToEndParity$'",
@@ -343,8 +331,7 @@
           ],
           "rationale": "Read the actual distillation schedule, step count and shift from the pinned Turbo recipe. Match intermediate and final latents against reference noise and conditions. Measure end-to-end stereo output, cold and warm time and peak memory. Avoid redundant guidance passes. Test cancellation between steps and release before the next job.",
           "depends_on": [
-            "acestep-native-components/lm-planner",
-            "acestep-native-components/oobleck-audio-vae"
+            "acestep-native-components/lm-planner"
           ]
         }
       ]

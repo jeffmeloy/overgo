@@ -153,6 +153,23 @@ scorecard, and files each decline and each open gap as a plan row. There is no
 passed state: progress is each scorecard cell compared with its previous
 measurement.
 
+### Loop count and cache compaction
+
+On the RTX 4090 D, a second loop gave Dory2.0 4B Q8_0 its largest
+accuracy gain on both multiple-choice draws. With the default per-loop
+cache, correct answers rose from 462 to 552 out of 1,209 on MMLU-Pro
+and from 207 to 267 out of 577 on BBH. GPU seconds per correct answer
+also rose, from 0.282 to 0.332 and from 0.329 to 0.365, respectively.
+The [comparison](internal/evaluation/loop_cost_model_test.go) charges
+every answer and excludes model loading. It uses short greedy answers
+and gives no estimate for long-form generation.
+
+The Qwen3.5-4B LPCompact selector needs at least 65,536 cached tokens
+at both 4× and 8× compression. The longest of 1,147 requests from the
+137 [AMI meetings with linked summaries](cmd/evaluate/compaction_model_test.go)
+had 13,131 tokens. No request qualified for a comparison of accuracy,
+memory or speed.
+
 ### Served models
 
 Every model with an active recipe, as the newest scorecard record measured it on

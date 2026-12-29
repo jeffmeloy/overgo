@@ -522,3 +522,24 @@ func (c corpus) retrieval(id string) RetrievalSet {
 	}
 	return set
 }
+
+// LinkedMeetings returns every meeting with human links from summaries to
+// dialogue, regardless of phase. The same team can recur across meetings.
+func LinkedMeetings(t testing.TB, roots dataroot.Roots) ([]RetrievalSet, int) {
+	c := openAMI(t, roots)
+	transcripts := map[string]bool{}
+	for _, name := range testcheck.Must(fs.Glob(c.Reader, "words/*.words.xml"))(t) {
+		id, _, _ := strings.Cut(strings.TrimPrefix(name, "words/"), ".")
+		transcripts[id] = true
+	}
+	var sets []RetrievalSet
+	for _, name := range testcheck.Must(fs.Glob(c.Reader, "extractive/*.summlink.xml"))(t) {
+		id := strings.TrimSuffix(strings.TrimPrefix(name, "extractive/"), ".summlink.xml")
+		if !transcripts[id] {
+			t.Fatal("missing meeting transcript", id)
+		}
+		delete(transcripts, id)
+		sets = append(sets, c.retrieval(id))
+	}
+	return sets, len(transcripts)
+}

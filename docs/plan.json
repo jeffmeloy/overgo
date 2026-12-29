@@ -8,33 +8,46 @@
   },
   "items": [
     {
-      "id": "research-agent",
-      "title": "Serve DR-Tulu2-4B with local tools and grade research across media against human labels before vision, long audio or training.",
+      "id": "stereo-views",
+      "title": "Convert a saved clip to a stereo pair by depth and pixel shift, through the existing finishing operation.",
       "steps": [
         {
-          "id": "vectors",
-          "title": "Measure a vector stage against held lexical search.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchVectorRetrievalAgainstBM25$'",
-          "requires_win": true,
+          "id": "shift-and-pack",
+          "title": "Shift whole cells by depth, find and fill the holes, and pack two views as side-by-side, half-width or red-cyan.",
+          "verify": "go test -count=1 ./internal/media -run '^TestStereoShiftHolesAndPacking$'",
           "files": [
-            "internal/curation",
-            "internal/embedding",
-            "internal/evaluation",
-            "cmd/evaluate"
+            "internal/media"
           ],
-          "rationale": "Freeze labelled groups, retrieval budget, recall metric and paired test. Beat BM25 alone and a permuted vector control on held groups before activation. Preserve locators and report latency, memory and missed questions. Keep lexical search available."
+          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right."
         },
         {
-          "id": "rerank",
-          "title": "Admit a reranker only after a separate controlled gain.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestResearchRerankerAgainstBM25$'",
-          "requires_win": true,
+          "id": "finish-stereo",
+          "title": "Add a stereo layout to the existing clip finishing: depth per frame, pixel shift, packed export with the source's sound.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipStereoFramesAndSize$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserFinishSavedClip$/^stereo$'",
           "files": [
-            "internal/curation",
-            "internal/evaluation",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/bookstudio",
+            "internal/server",
+            "internal/media"
+          ],
+          "rationale": "Expose stereo through finish-clip wherever available, including Video, Gallery, BookStudio and the agent tool. Use a single depth range per clip, pixel shifts, a convergence control and default maximum disparity of 32 px. Preview a frame range with the export scale. Check dimensions per layout, preserve sound, link the derived MP4 to its source and leave ordinary finishing unchanged.",
+          "depends_on": [
+            "stereo-views/shift-and-pack"
+          ]
+        },
+        {
+          "id": "depth-scale-record",
+          "title": "Record how per-frame depth changes the cell shift between consecutive frames on held clips.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestClipDepthScaleRecord$'",
+          "card_work": true,
+          "files": [
             "cmd/evaluate"
           ],
-          "rationale": "SQA-1057. Select a specific eligible local release by revision and digest before use. Check availability and license before pinning a local reranker. Preserve the same retrieval budget and source locators. Compare with BM25, the active first stage and a shuffled reranker on disjoint labelled groups. Require a paired gain over each before exposure. Report resource costs and misses."
+          "rationale": "Depth Anything V2 Small reads each frame alone, with its own scale and offset. One cmd/evaluate option commits, for each pinned v14 clip, each frame's lowest, median and highest raw value, and the share of VAEStride cells whose shift at the publisher's 32 px changes between consecutive frames. Control: windows sliding by whole cells over one still; after the known slide is undone no cell's shift should change, so its share is the reading's own instability. Any result commits.",
+          "depends_on": [
+            "stereo-views/shift-and-pack"
+          ]
         }
       ]
     },
@@ -659,50 +672,6 @@
       ]
     },
     {
-      "id": "stereo-views",
-      "title": "Convert a saved clip to a stereo pair by depth and pixel shift, through the existing finishing operation.",
-      "steps": [
-        {
-          "id": "shift-and-pack",
-          "title": "Shift whole cells by depth, find and fill the holes, and pack two views as side-by-side, half-width or red-cyan.",
-          "verify": "go test -count=1 ./internal/media -run '^TestStereoShiftHolesAndPacking$'",
-          "files": [
-            "internal/media"
-          ],
-          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right."
-        },
-        {
-          "id": "finish-stereo",
-          "title": "Add a stereo layout to the existing clip finishing: depth per frame, pixel shift, packed export with the source's sound.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipStereoFramesAndSize$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserFinishSavedClip$/^stereo$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/bookstudio",
-            "internal/server",
-            "internal/media"
-          ],
-          "rationale": "Expose stereo through finish-clip wherever available, including Video, Gallery, BookStudio and the agent tool. Use a single depth range per clip, pixel shifts, a convergence control and default maximum disparity of 32 px. Preview a frame range with the export scale. Check dimensions per layout, preserve sound, link the derived MP4 to its source and leave ordinary finishing unchanged.",
-          "depends_on": [
-            "stereo-views/shift-and-pack"
-          ]
-        },
-        {
-          "id": "depth-scale-record",
-          "title": "Record how per-frame depth changes the cell shift between consecutive frames on held clips.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestClipDepthScaleRecord$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Depth Anything V2 Small reads each frame alone, with its own scale and offset. One cmd/evaluate option commits, for each pinned v14 clip, each frame's lowest, median and highest raw value, and the share of VAEStride cells whose shift at the publisher's 32 px changes between consecutive frames. Control: windows sliding by whole cells over one still; after the known slide is undone no cell's shift should change, so its share is the reading's own instability. Any result commits.",
-          "depends_on": [
-            "stereo-views/shift-and-pack"
-          ]
-        }
-      ]
-    },
-    {
       "id": "stereo-right-view",
       "title": "Measure once whether Wan can generate the right view by StereoGraft's inversion, branch and refresh walk.",
       "steps": [
@@ -932,20 +901,6 @@
       ],
       "asked": "2026-12-27",
       "owners_act": "budget"
-    },
-    {
-      "id": "stereo-output-scope",
-      "question": "After the Wan spatial mask measurement, should Media Studio offer stereo export by pixel shift?",
-      "options": [
-        "Offer pixel conversion first. Keep the Wan right-view experiment subject to a separate budget decision.",
-        "Defer both stereo items and remove them when recording the decision."
-      ],
-      "recommendation": "Offer pixel conversion first. Keep the Wan right-view experiment subject to a separate budget decision.",
-      "blocks": [
-        "stereo-views"
-      ],
-      "asked": "2026-12-28",
-      "owners_act": "scope-change"
     },
     {
       "id": "wan-right-view-run",

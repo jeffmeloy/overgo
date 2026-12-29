@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "stereo-pauses",
+          "title": "Check whether two presenter pauses identify a safe channel or stereo difference on the existing competing voices.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioGuideFromPauses$'",
+          "files": [
+            "cmd/evaluate/avatar_evidence_model_test.go"
+          ],
+          "rationale": "Reuse the real eight-second speech controls from 563759899. Select only a unique left, right or half-difference that cancels in both annotated target pauses at 16-bit precision and retains a voice. Use neither isolated source for selection. Score against both references on the active phrase, both halves and the end. Check centered and mirrored competitors, identical pans, absent evidence, pan changes across pauses and a swap confined to speech. A wrong voice anywhere rejects the method. Record failures before downstream work. No serving or held credit."
+        },
+        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

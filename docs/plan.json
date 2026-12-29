@@ -8,6 +8,23 @@
   },
   "items": [
     {
+      "id": "retest-impact",
+      "title": "Keep unrelated slow passes current while following actual changes in test helpers.",
+      "steps": [
+        {
+          "id": "removed-methods",
+          "title": "Trace removed fixture methods through the revision that defined them.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTestMethodReaders$'",
+          "files": [
+            "internal/landing/executed_reach.go",
+            "internal/landing/what_reruns_test.go",
+            "README.md"
+          ],
+          "rationale": "Replaying the eyePair rename between 011e15c3a and 0dcb07ba1 selected five model tests. Four only share a field name with the removed method. Follow the original fixture across files, keep actual readers and production selectors due, and replay the same change. Document how to interpret the estimate and check both edges of a portrait hold."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

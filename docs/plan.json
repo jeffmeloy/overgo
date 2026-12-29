@@ -8,6 +8,55 @@
   },
   "items": [
     {
+      "id": "claims",
+      "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
+      "steps": [
+        {
+          "id": "muse-glimmer-standing",
+          "title": "Measure Muse Glimmer against the local models on the development repair panel.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMuseGlimmerOnTheRepairPanel$'",
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "Compare Muse Glimmer Q6_K with Qwen3.8-27B and Qwen4-35B-A3B. Freeze eligible first-wave ranks, worker policies per model, hints, reasoning effort, context-derived output limits, power and cost ceiling first. Dry-run on previously read ranks. Use fresh first-wave ranks once under the frozen protocol only if powered. Report by exposure class. Assign repair roles only from fresh paired results. Keep the second wave sealed. Check the frozen search receipt by base before counting fresh tasks. Use the first scorable spent rank in panel order for a dry run of one tool turn per model, without executing edits. Use the same test visibility, failure terms, source and tool catalog, greedy decoding with thinking off, the remaining model context for output and the panel wall budget per model. Report power against both controls. If no fresh pairs remain, record the supply limit without ranking models or assigning roles."
+        },
+        {
+          "id": "dory-loop-cost",
+          "title": "Measure what each loop count solves and costs.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopCountCostOnHeldOutTasks$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test."
+        },
+        {
+          "id": "lptune-savings",
+          "title": "Test whether the published state edit saves output tokens at an equal pass rate.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStateEditOnTheRepairPanel$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win."
+        },
+        {
+          "id": "compaction-vs-caches",
+          "title": "Compare compaction with the caches Overgo has, on real long histories.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCompactionOnRealHistories$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation"
+          ],
+          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported."
+        }
+      ]
+    },
+    {
       "id": "edit-evidence",
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [
@@ -21,7 +70,7 @@
             "internal/controlvector",
             "internal/evaluation"
           ],
-          "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported."
+          "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported. Resume only with a distinct mechanism. The decimal, generated arithmetic and decision-position trials at 64eb5b416, 2a07fae2b and c796965d4 failed the control ranking. Preserve the remaining test draws."
         },
         {
           "id": "self-edit",
@@ -229,55 +278,6 @@
           "depends_on": [
             "repair-advice/confirm"
           ]
-        }
-      ]
-    },
-    {
-      "id": "claims",
-      "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
-      "steps": [
-        {
-          "id": "muse-glimmer-standing",
-          "title": "Measure Muse Glimmer against the local models on the development repair panel.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMuseGlimmerOnTheRepairPanel$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Compare Muse Glimmer Q6_K with Qwen3.8-27B and Qwen4-35B-A3B. Freeze eligible first-wave ranks, worker policies per model, hints, reasoning effort, context-derived output limits, power and cost ceiling first. Dry-run on previously read ranks. Use fresh first-wave ranks once under the frozen protocol only if powered. Report by exposure class. Assign repair roles only from fresh paired results. Keep the second wave sealed."
-        },
-        {
-          "id": "dory-loop-cost",
-          "title": "Measure what each loop count solves and costs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopCountCostOnHeldOutTasks$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test."
-        },
-        {
-          "id": "lptune-savings",
-          "title": "Test whether the published state edit saves output tokens at an equal pass rate.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStateEditOnTheRepairPanel$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win."
-        },
-        {
-          "id": "compaction-vs-caches",
-          "title": "Compare compaction with the caches Overgo has, on real long histories.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCompactionOnRealHistories$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported."
         }
       ]
     },

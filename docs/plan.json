@@ -19,7 +19,8 @@
           "files": [
             "cmd/evaluate",
             "internal/evaluation",
-            "internal/modelintake/edit_model.go"
+            "internal/modelintake/edit_model.go",
+            "README.md"
           ],
           "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win. Use only the 24 spent ranks of wave one. Freeze ordinary search, permissions, budgets, checks, neighbor and audit. Rotate arms by rank with one model, one cache entry and separate tool stores. Shuffle B and G independently per layer and head with Go PCG(1,2). Require one-sided paired sign flips of token totals at 0.05 and at least as many audited solves against each control. Charge failures. Report timeouts and withdrawals. Record once and replay. No tuning or activation."
         },
@@ -286,7 +287,7 @@
             "internal/inference",
             "cmd/benchmark"
           ],
-          "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture."
+          "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture.\n\nNote: Pin Q8_0 per_loop targets 2-4. Count frozen BF16 prefixes separately. Extend those three prompts to 32 greedy Q8 picks. For each target time all lower counts at widths 1-7. Maximize exact decode tokens/s including recovery, ties lower then narrower. Lock before all LossyPassages comparison first halves by token. Emit 32 fixed picks each, time prefill apart. Alternate order by round and prompt. Require exact tokens and lower summed decode time each round per target. Record once and replay."
         },
         {
           "id": "dflash2",

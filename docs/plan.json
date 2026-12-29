@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "cast-repair",
-      "title": "Recover the complete cast from prose before assigning dialogue.",
-      "steps": [
-        {
-          "id": "omissions",
-          "title": "Ask for all missing portraits and narration together, preserving named roles and the book's point of view.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastReportsAllOmissions$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^Test(CastReportsAllOmissions|ScriptAgainstSource|OneVoiceTellsTheStory)$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "All six full answers at 450365806 left a visible child undescribed and omitted the narrator. Distinguish wardrobe design from book facts. Keep incomplete casts unusable. Retry the original chapter from fresh input without manual corrections or rendering."
-        }
-      ]
-    },
-    {
       "id": "slow-checks",
       "title": "Restore reliable FlashNext loading and reduce unrelated slow test reruns.",
       "steps": [

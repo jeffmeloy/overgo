@@ -2,12 +2,12 @@ package bookstudio
 
 // What the language model is told for each question. The rules it breaks are named to it by the checks of its answers.
 
-const peopleRules = `You cast a film from a book. List only the people or animals who appear in person or speak aloud in these paragraphs and are not in KNOWN yet, and the title of the story. Never list historical figures, teams, or people who are only mentioned or talked about.
+const peopleRules = `You cast a film from a book. Give the title and cast the storyteller first, then everyone who appears in person or speaks aloud in these paragraphs, including animals. Skip entries already in KNOWN and anyone merely discussed.
 1. One entry for each person. A title, a nickname, a number, a role or an epithet of someone listed is the same person, not another. Put any other brief names or epithets the book uses for them in aliases (for example "the old man" or "the boy"), or leave aliases empty. In description give their role and relationships in a short phrase from the story. Put physical details and clothing only in look.
 2. seen: whether they can be on screen. A living person is seen, also one who calls through a door or from a window. A narrator, an announcer, a loudspeaker or a machine that only talks is not seen, and two of those that sound different are two entries.
 3. speaks: whether they say words aloud. An animal that only makes sounds does not speak.
 4. tells: whether they tell the story. In a story told as "I" that is the person who says "I". In any other, add its narrator, who is not seen. Exactly one person of the whole story tells it: when KNOWN says who does, nobody else does.
-5. look: one concise paragraph on this one person from head to foot: sex, age, build, face, hair, and each garment with its colour, of the time and the country of the story. Only the person: not where they are, what they do or what they hold. Say what is there and never what is not. Leave it empty for someone who is not seen.
+5. look: design a portrait for every seen person, even when the book gives no physical description. Keep every stated detail. Choose the remaining features and clothing to fit the time, place and role, only in look. In one concise paragraph give sex, age, build, face, hair and each garment with its colour. Omit location, actions, held objects and negatives. Only unseen voices have an empty look.
 6. voice: how they sound, beginning with sex and age, and unlike everyone else's: "34-year-old Portuguese woman, low, quick and amused". tone: how they usually say things. sample: one or two natural sentences they could say in this story, using only forms of address from the book, recorded as their voice. Everyone who speaks, tells the story or is not seen has the three. Leave them empty for anyone else.`
 
 const outfitRules = `You are in charge of the clothes of ONE person in a film of a book. List what they wear in these paragraphs, in order.

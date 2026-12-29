@@ -301,30 +301,31 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			}
 			a.People = slices.DeleteFunc(a.People, listed)
 			tell := 0
-			var copied, looks []error
+			var required, looks []error
 			for i := range a.People {
 				p := &a.People[i]
 				// Repeating the short role field as the portrait carried
 				// unfinished clothing details into every shot of the actor.
 				if p.Seen && p.Look != "" && p.Look == p.Description {
-					copied = append(copied, fmt.Errorf("%s has the same description and look", p.Name))
+					required = append(required, fmt.Errorf("%s has the same description and look. Give their role in description and a complete portrait ending in whole words in look", p.Name))
 				}
 				p.Look = director.Steady(p.Look)
 				p.Speaks = p.Speaks || tags[plainWords(p.Name)] > 0 || slices.ContainsFunc(p.Aliases, func(alias string) bool {
 					return tags[plainWords(alias)] > 0
 				})
-				switch {
-				case slug(p.Name) == "":
-					return errors.New("a person has no name")
-				case p.Seen && p.Look == "":
-					return fmt.Errorf("%s is seen and has no look", p.Name)
-				case (p.Speaks || p.Tells || !p.Seen) && (p.Voice == "" || p.Sample == ""):
-					return fmt.Errorf("%s speaks, tells the story or is not seen: give them a voice and a sample", p.Name)
+				if slug(p.Name) == "" {
+					required = append(required, errors.New("a person has no name"))
+				}
+				if p.Seen && p.Look == "" {
+					required = append(required, fmt.Errorf("%s is seen. Fill in look with their physical features and clothing. Design any unstated details for their role and period", p.Name))
+				}
+				if (p.Speaks || p.Tells || !p.Seen) && (p.Voice == "" || p.Sample == "") {
+					required = append(required, fmt.Errorf("%s speaks, tells the story or is not seen: give them a voice and a sample", p.Name))
 				}
 				if p.Tells {
 					// Dialogue alone cannot establish first-person narration.
 					if teller == nil && p.Seen && namedInThirdPerson(part, *p) {
-						return fmt.Errorf("%s speaks inside the story. The prose has no first-person narrator. Keep the cast and add a separate unseen narrator with voice, tone and sample", p.Name)
+						required = append(required, fmt.Errorf("%s speaks inside the story. The prose has no first-person narrator. Keep the cast and add a separate unseen narrator with voice, tone and sample", p.Name))
 					}
 					tell++
 				}
@@ -333,10 +334,10 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 				}
 			}
 			if teller == nil && tell != 1 {
-				return fmt.Errorf("%d people tell the story: exactly one does, the person who says \"I\" or a narrator who is not seen", tell)
+				required = append(required, fmt.Errorf("%d people tell the story. Set tells=true on exactly one entry. For first-person prose use its speaker. For third-person prose include a separate narrator with seen=false, voice, tone and sample", tell))
 			}
-			if len(copied) > 0 {
-				return fmt.Errorf("%w. Give each person's role in description and a complete portrait ending in whole words in look", errors.Join(copied...))
+			if len(required) > 0 {
+				return errors.Join(required...)
 			}
 			// Ask for a missing role just as for a missing proper name. A role
 			// can be shared, so do not force an answer on every retry.

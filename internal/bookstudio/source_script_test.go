@@ -457,6 +457,38 @@ func testCastingAfterTruncation(t *testing.T) {
 	}
 }
 
+// A complete JSON answer left the second actor's portrait empty and left
+// out the storyteller six times. The first retry must address both.
+func TestCastReportsAllOmissions(t *testing.T) {
+	t.Parallel()
+	part := []Paragraph{{1, "The pilot met the apprentice. “Come in,” said the pilot."}}
+	actors := []person{
+		{Name: "The Pilot", Seen: true, Speaks: true, Look: "A woman in a navy jacket", Voice: "Low and warm", Sample: "Come in."},
+		{Name: "The Apprentice", Seen: true, Description: "A new recruit"},
+	}
+	calls := 0
+	o := outliner{script: &Script{}, ask: func(_ context.Context, _, about string, _ map[string]any, _ ...string) (string, error) {
+		calls++
+		if calls > 1 {
+			_, correction, _ := strings.Cut(about, "WHAT HAS TO CHANGE IN IT:")
+			for _, want := range []string{"The Apprentice", "look", "clothing", "narrator", "tells"} {
+				if !strings.Contains(correction, want) {
+					t.Errorf("missing %q in correction %q", want, correction)
+				}
+			}
+			actors[1].Look = "A young man in a grey shirt and blue trousers"
+			actors = append(actors, person{Name: "Narrator", Tells: true, Voice: "Gentle", Sample: "The pilot met the apprentice."})
+		}
+		return string(testcheck.Must(json.Marshal(peopleAnswer{People: actors}))(t)), nil
+	}}
+	testcheck.NoError(t, o.cast(t.Context(), part))
+	s := o.script
+	if calls != 2 || len(s.Characters) != 2 || s.Characters[0].Look != actors[0].Look || s.Characters[1].Look != actors[1].Look ||
+		s.Characters[1].Description != actors[1].Description || s.teller() == nil || s.teller().Of != "" {
+		t.Fatalf("cast after %d requests: %+v", calls, s)
+	}
+}
+
 func testIncompleteCast(t *testing.T) {
 	t.Parallel()
 	const clipped = "elderly woman in a dark green skirt and black satin sl"

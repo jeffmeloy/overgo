@@ -33,6 +33,7 @@ type generationCatalog struct {
 	Avatar  media.AvatarRenderer
 	encoder avatarEncoder
 	Execute map[recipe.Task]capabilityruntime.Executor
+	Plan    map[recipe.Task]capabilityruntime.Executor
 	// Preview shows, per task that previews, what a run reads of its input before any run (a MOSS depth section's map).
 	Preview       map[recipe.Task]capabilityruntime.Executor
 	Controls      func(entry recipe.ModuleID, directory string) ([]workflowControl, string)
@@ -51,6 +52,7 @@ type generationCatalog struct {
 func BindGenerationCatalog[
 	Capability interface {
 		Executor() capabilityruntime.Executor
+		Planner() capabilityruntime.Executor
 		// Previewer reports what shows a run's input before any run, nil where the capability previews nothing.
 		Previewer() capabilityruntime.Executor
 		// Leveller reports what reads the levels of the capability's answer from a model's directory, nil where its
@@ -66,6 +68,7 @@ func BindGenerationCatalog[
 ) generationCatalog {
 	execute, preview := make(map[recipe.Task]capabilityruntime.Executor, len(catalog)), map[recipe.Task]capabilityruntime.Executor{}
 	levels := map[recipe.Task]func(string) ([]float64, error){}
+	plan := map[recipe.Task]capabilityruntime.Executor{}
 	var avatar media.AvatarRenderer
 	var encoder avatarEncoder
 	for task, capability := range catalog {
@@ -74,6 +77,9 @@ func BindGenerationCatalog[
 			encoder = capability
 		}
 		execute[task] = capability.Executor()
+		if planner := capability.Planner(); planner != nil {
+			plan[task] = planner
+		}
 		if previewer := capability.Previewer(); previewer != nil {
 			preview[task] = previewer
 		}
@@ -85,6 +91,7 @@ func BindGenerationCatalog[
 		Avatar:  avatar,
 		encoder: encoder,
 		Execute: execute,
+		Plan:    plan,
 		Preview: preview,
 		Controls: func(entry recipe.ModuleID, directory string) ([]workflowControl, string) {
 			declared, refusal := controls(entry, directory)
@@ -335,6 +342,9 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	}
 	task, recipeID, listed := capability.Task, capability.Recipe, capability.execution.Activation.Definition
 	execute, known := workspace.catalog.Execute[task]
+	if capability.planOnly {
+		execute, known = workspace.catalog.Plan[task]
+	}
 	if !known || listed.ID != recipeID || listed.Task != task {
 		return operation.Completion{}, fmt.Errorf("generation workspace: recipe %s is not a listed %s capability", recipeID, task)
 	}

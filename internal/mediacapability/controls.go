@@ -148,6 +148,9 @@ func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
 				controls[i].Required = true
 				controls[i].Bounds = &Bounds{Default: latentmusic.DefaultDuration, Step: 1}
 				controls[i].Help = fmt.Sprintf("Length in seconds, 1 through %d.", latentmusic.MaxDuration)
+			case "audio_codes":
+				controls[i].Advanced = true
+				controls[i].Help = "Optional planned vocal codes, five per second, separated by commas."
 			}
 		}
 	}

@@ -170,6 +170,21 @@ defaults are 120 BPM, C major and 4/4. Set `bpm`, `keyscale` and
 `turbo-8-shift-3`. The service accepts 1–180 seconds. The independent
 numerical comparisons cover two 30-second requests.
 
+Fantasi discovers active music recipes at `/local-ai/models.json` with
+the configured bearer token. Under `/local-ai/{recipe}/`, send vocals to
+`POST lm`, then pass the first song from the result unchanged to
+`POST synth`. The planner creates five audio codes per second from the
+caption and any lyrics you supply. Leave lyrics blank for caption-only
+conditioning. It does not write new lyrics. For an instrumental, send
+just the caption and duration to `POST synth`.
+
+Both requests return a job ID. Poll `GET job?id=…` until `done`, then
+append `&result=1` to fetch the result. Use `POST job?id=…&cancel=1` to
+stop a job. The first multipart part of the synthesis result is an MP3
+encoded by FFmpeg with `libmp3lame`. Overgo keeps the stereo WAV and the
+plan it came from. With one active music recipe the same routes work
+at the server root.
+
 ## Measured improvement
 
 `go run ./cmd/validate -scorecard` prints the user scorecard for every

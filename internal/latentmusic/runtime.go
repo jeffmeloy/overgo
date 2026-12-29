@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"overgo/internal/artifact"
@@ -35,6 +36,7 @@ type Request struct {
 	BPM           int      `json:"bpm,omitempty"`
 	KeyScale      string   `json:"keyscale,omitempty"`
 	TimeSignature int      `json:"timesignature,omitempty"`
+	AudioCodes    string   `json:"audio_codes,omitempty"`
 }
 
 // Fantasi offers songs through three minutes. The reference capture
@@ -79,7 +81,57 @@ func (r Request) blueprint() (Blueprint, error) {
 	return p, p.validate()
 }
 
-func (r Request) Validate() error { _, err := r.blueprint(); return err }
+func (r Request) prepared() (musicPlan, error) {
+	p, err := r.blueprint()
+	if err != nil {
+		return musicPlan{}, err
+	}
+	plan := musicPlan{blueprint: p, seed: r.Seed, instrumental: r.Instrumental}
+	if r.AudioCodes != "" {
+		if r.Instrumental || strings.Count(r.AudioCodes, ",")+1 != r.Duration*codesPerSecond {
+			return musicPlan{}, errors.New("audio_codes require five codes per second of vocal audio")
+		}
+		for s := range strings.SplitSeq(r.AudioCodes, ",") {
+			v, err := strconv.ParseUint(s, 10, 16)
+			if err != nil || v >= semanticCodes {
+				return musicPlan{}, errors.Join(errors.New("invalid semantic audio code"), err)
+			}
+			plan.codes = append(plan.codes, int(v))
+		}
+	}
+	return plan, nil
+}
+
+func (r Request) Validate() error { _, err := r.prepared(); return err }
+
+// Song is the complete synthesis request after planning. It is stored as
+// a separate output so a renderer can cite the exact codes it consumed.
+type Song Request
+
+func (s Song) Content() (artifact.Content, error) {
+	return artifact.JSONContent(artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo.music-plan.v1"}, s)
+}
+
+func (g *Generator) Plan(ctx context.Context, r Request) (Song, error) {
+	if r.AudioCodes != "" {
+		return Song{}, errors.New("planning cannot take precomputed codes")
+	}
+	plan, err := g.plan(ctx, r)
+	if err != nil {
+		return Song{}, err
+	}
+	p := plan.blueprint
+	r.BPM, r.KeyScale, r.TimeSignature = p.BPM, p.KeyScale, p.TimeSignature
+	if !r.Instrumental {
+		r.Language = p.Language
+		codes := make([]string, len(plan.codes))
+		for i, v := range plan.codes {
+			codes[i] = strconv.Itoa(v)
+		}
+		r.AudioCodes = strings.Join(codes, ",")
+	}
+	return Song(r), nil
+}
 
 func (Request) SessionKey() (string, error) { return string(Turbo), nil }
 
@@ -123,15 +175,15 @@ func Open(root string) (*Generator, error) {
 func (g *Generator) Close() error { return g.session.Close() }
 
 func (g *Generator) plan(ctx context.Context, r Request) (musicPlan, error) {
-	p, err := r.blueprint()
+	p, err := r.prepared()
 	if err != nil {
 		return musicPlan{}, err
 	}
 	// The instrumental source is silence. No semantic codes are consumed.
-	if r.Instrumental {
-		return musicPlan{blueprint: p, seed: r.Seed, instrumental: true}, ctx.Err()
+	if r.Instrumental || len(p.codes) > 0 {
+		return p, ctx.Err()
 	}
-	return planTurbo(ctx, g.session, g.root, p, r.Seed, false)
+	return planTurbo(ctx, g.session, g.root, p.blueprint, r.Seed, false)
 }
 
 func (g *Generator) encode(ctx context.Context, p musicPlan) (turboInput, error) {

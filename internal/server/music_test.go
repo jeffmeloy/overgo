@@ -47,6 +47,9 @@ func TestMusicGenerationCapabilityAndRoute(t *testing.T) {
 		`{"caption":"x","duration":10,"vocal_language":"English"}`,
 		`{"caption":"x","duration":10,"schedule":"other"}`,
 		`{"caption":"x","duration":10,"steps":4}`,
+		`{"caption":"x","duration":1,"audio_codes":"1,2,3,4"}`,
+		`{"caption":"x","duration":1,"audio_codes":"0,1,2,3,64000"}`,
+		`{"caption":"x","duration":1,"instrumental":true,"audio_codes":"1,2,3,4,5"}`,
 		`{"caption":"<|audio_code_0|>","duration":10}`,
 	} {
 		if post(bad) != http.StatusBadRequest {

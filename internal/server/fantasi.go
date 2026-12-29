@@ -45,6 +45,7 @@ type fantasiModel struct {
 	Kind       string `json:"kind"`
 	Unit       string `json:"unit"`
 	Edit       bool   `json:"edit"`
+	Vocals     bool   `json:"vocals,omitempty"`
 	projection bool
 	driven     bool
 	mode       string
@@ -74,7 +75,8 @@ func (h *Handler) fantasiRecipes(w http.ResponseWriter, r *http.Request) ([]fant
 nextModel:
 	for _, c := range caps {
 		video := c.Task == recipe.TaskVideoGen
-		if (!video && c.Task != recipe.TaskImageGen) || c.Verification != modelrecipe.StateVerified || c.Refusal != "" {
+		music := c.Task == recipe.TaskAudioGeneration
+		if (!music && !video && c.Task != recipe.TaskImageGen) || c.Verification != modelrecipe.StateVerified || c.Refusal != "" {
 			continue
 		}
 		digest := c.Recipe.DigestHex()
@@ -83,6 +85,12 @@ nextModel:
 		for _, control := range c.Controls {
 			controls[control.Name] = control
 			if control.Required {
+				if music {
+					if control.Name != "caption" && control.Name != "duration" && control.Name != "seed" {
+						continue nextModel
+					}
+					continue
+				}
 				switch control.Name {
 				case "prompt", "width", "height", "seed", "steps":
 				case "frames", "turbo_adapter", "output_format":
@@ -93,6 +101,17 @@ nextModel:
 					continue nextModel
 				}
 			}
+		}
+		if music {
+			if controls["caption"].Type != workflowControlText || controls["duration"].Type != workflowControlInteger ||
+				controls["lyrics"].Type != workflowControlText || controls["vocal_language"].Type != workflowControlText ||
+				controls["audio_codes"].Type != workflowControlText || controls["instrumental"].Type != workflowControlBoolean ||
+				controls["seed"].Type != workflowControlInteger {
+				continue
+			}
+			model.Kind, model.mode, model.Vocals = "music", "synth", true
+			models = append(models, model)
+			continue
 		}
 		steps := controls["steps"]
 		model.steps, _ = steps.Default.(int)
@@ -140,8 +159,13 @@ func (h *Handler) fantasiModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) fantasiModel(w http.ResponseWriter, r *http.Request) (fantasiModel, bool) {
+	return h.selectFantasiModel(w, r, false)
+}
+
+func (h *Handler) selectFantasiModel(w http.ResponseWriter, r *http.Request, music bool) (fantasiModel, bool) {
 	models, ok := h.fantasiRecipes(w, r)
 	if ok {
+		models = slices.DeleteFunc(models, func(m fantasiModel) bool { return (m.Kind == "music") != music })
 		scope := r.PathValue("recipe")
 		for _, model := range models {
 			if scope == model.Recipe || scope == "" && len(models) == 1 {
@@ -465,6 +489,12 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 		writeGenerationError(w, err)
 		return
 	}
+	h.rememberFantasiJob(id, fantasiJob{scope: r.PathValue("recipe"), serve: settings.serve})
+	poll := strings.TrimSuffix(r.URL.Path, settings.mode) + "jobs/" + id.String()
+	writeJSON(w, http.StatusAccepted, map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "queued", "poll_url": poll})
+}
+
+func (h *Handler) rememberFantasiJob(id artifact.ID, job fantasiJob) {
 	h.fantasi.mu.Lock()
 	if h.fantasi.jobs == nil {
 		h.fantasi.jobs = make(map[artifact.ID]fantasiJob)
@@ -476,10 +506,8 @@ func (h *Handler) submitFantasi(w http.ResponseWriter, r *http.Request, model fa
 			}
 		}
 	}
-	h.fantasi.jobs[id] = fantasiJob{scope: r.PathValue("recipe"), serve: settings.serve}
+	h.fantasi.jobs[id] = job
 	h.fantasi.mu.Unlock()
-	poll := strings.TrimSuffix(r.URL.Path, settings.mode) + "jobs/" + id.String()
-	writeJSON(w, http.StatusAccepted, map[string]any{"id": id, "kind": settings.mode, "created": settings.created, "status": "queued", "poll_url": poll})
 }
 
 func (h *Handler) fantasiJob(w http.ResponseWriter, r *http.Request) {
@@ -491,16 +519,21 @@ func (h *Handler) fantasiCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) serveFantasiJob(w http.ResponseWriter, r *http.Request, cancel bool) {
-	id, err := artifact.ParseID(r.PathValue("id"))
-	h.fantasi.mu.Lock()
-	job, found := h.fantasi.jobs[id]
-	h.fantasi.mu.Unlock()
-	status, live := h.operations.Status(id)
-	if err != nil || !found || !live || job.scope != r.PathValue("recipe") {
+	job, status, ok := h.findFantasiJob(r, r.PathValue("id"), false)
+	if !ok {
 		writeError(w, http.StatusNotFound, "job_not_found", "unknown generation job")
 		return
 	}
 	job.serve(h, w, r, status, cancel)
+}
+
+func (h *Handler) findFantasiJob(r *http.Request, raw string, music bool) (fantasiJob, operation.Status, bool) {
+	id, err := artifact.ParseID(raw)
+	h.fantasi.mu.Lock()
+	job, found := h.fantasi.jobs[id]
+	h.fantasi.mu.Unlock()
+	status, live := h.operations.Status(id)
+	return job, status, err == nil && found && live && job.scope == r.PathValue("recipe") && (status.Task == recipe.TaskAudioGeneration) == music
 }
 
 func (settings *fantasiSettings) serve(h *Handler, w http.ResponseWriter, r *http.Request, status operation.Status, cancel bool) {

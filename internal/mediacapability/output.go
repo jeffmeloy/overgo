@@ -40,6 +40,8 @@ func OutputContent(output any) (artifact.Content, error) {
 		})
 	case latentmusic.Audio:
 		return value.Content()
+	case latentmusic.Song:
+		return value.Content()
 	case speechsynth.Audio:
 		return speechsynth.WAVContent(value)
 	// A forecast and a table model's predictions are published as their stages stored them, each under its own

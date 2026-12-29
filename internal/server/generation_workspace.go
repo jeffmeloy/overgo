@@ -99,6 +99,8 @@ type WorkflowCapability struct {
 	// so its run resolves neither again.
 	execution modelrecipe.CapabilityEvidenceSelection
 	directory string
+	// planOnly selects the separately submitted planning stage. Native generation always renders.
+	planOnly bool
 	// Native streaming remains attached to the selected workspace capability;
 	// aggregating workspaces does not create a separate audio registry.
 	avatar              media.AvatarRenderer

@@ -43,6 +43,7 @@ import (
 type Capability struct {
 	Resolve func(context.Context, string, modelartifact.Identifier) (Source, error)
 	Execute capabilityruntime.Executor
+	Plan    capabilityruntime.Executor
 	// ValidationInput derives a bounded functional request from source geometry.
 	// It establishes executable output and repeatability rather than model quality.
 	ValidationInput func(directory, prompt string) (string, error)
@@ -59,6 +60,9 @@ type Capability struct {
 // Executor reports the capability's executor, so a consumer binding a
 // catalog by task names the executor without naming this type.
 func (capability Capability) Executor() capabilityruntime.Executor { return capability.Execute }
+
+// Planner runs a separately queued first stage where clients use its result as input.
+func (capability Capability) Planner() capabilityruntime.Executor { return capability.Plan }
 
 // Previewer reports the capability's preview, nil where it previews nothing.
 func (capability Capability) Previewer() capabilityruntime.Executor { return capability.Preview }
@@ -522,16 +526,24 @@ func speechCapability() Capability {
 // heldClaim names a GGUF file's bytes by the identity the process holds for them (heldfile.Session), so opening it does
 // not read them once more.
 func heldClaim(path string) (modelartifact.Claimer, error) {
-	held, err := heldfile.Session.Identity(path)
+	id, size, err := heldIdentity(path, artifact.KindTensorSet)
 	if err != nil {
 		return nil, err
+	}
+	return func(string) (artifact.ID, uint64, bool) { return id, size, true }, nil
+}
+
+func heldIdentity(path string, kind artifact.Kind) (artifact.ID, uint64, error) {
+	held, err := heldfile.Session.Identity(path)
+	if err != nil {
+		return artifact.ID{}, 0, err
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return artifact.ID{}, 0, err
 	}
-	id, err := artifact.NewID(artifact.KindTensorSet, held.Digest())
-	return func(string) (artifact.ID, uint64, bool) { return id, uint64(info.Size()), true }, err
+	id, err := artifact.NewID(kind, held.Digest())
+	return id, uint64(info.Size()), err
 }
 
 // dramaExecutor keeps Drama 3 loaded between requests, until another model asks for the card.
@@ -610,8 +622,38 @@ func thoughtBankInventory(ctx context.Context, path string, identify modelartifa
 	}, identify)
 }
 
+func planMusic(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) (any, error) {
+	var r latentmusic.Request
+	if err := strictjson.DecodeBytes([]byte(raw), &r); err != nil {
+		return nil, err
+	}
+	current, err := modelrecipe.RefreshCapabilityExecution(ctx, store, selection)
+	if err != nil {
+		return nil, err
+	}
+	inventory, err := modelrecipe.ACEStepInventory(ctx, path, func(_ context.Context, file string, kind artifact.Kind) (artifact.ID, uint64, error) {
+		return heldIdentity(file, kind)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if inventory.Manifest.ID != current.Program.Definition().Model {
+		return nil, errors.New("music planner differs from active model")
+	}
+	input, err := capabilityruntime.RequestContent("music-plan", r)
+	if err != nil {
+		return nil, err
+	}
+	g, err := latentmusic.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	song, err := g.Plan(ctx, r)
+	return capabilityruntime.Measured{Input: input, Output: song}, errors.Join(err, g.Close())
+}
+
 func musicCapability() Capability {
-	return Capability{Resolve: ACEStepSource, Execute: lazyExecutor(func() capabilityruntime.Executor {
+	return Capability{Resolve: ACEStepSource, Plan: capabilityruntime.ExecutorCatalog{modelrecipe.ModuleACEStepPlan: planMusic}.Execute, Execute: lazyExecutor(func() capabilityruntime.Executor {
 		return sessionExecutor(capabilityruntime.NewModelSessionDirector[latentmusic.Request, *latentmusic.Generator, latentmusic.Audio](
 			"audio-generation", imageDevice, recipe.SessionRequestCapacity, latentmusic.Request.Validate,
 			func(ctx context.Context, _ artifact.Repository, path string, _ recipe.Program, _ latentmusic.Request) (*latentmusic.Generator, error) {

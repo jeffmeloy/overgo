@@ -34,6 +34,7 @@ type Handlers[H any] struct {
 	NativeAudioSpeech, NativeAudioTranscriptions                                                 H
 	FantasiModels, FantasiCapabilities, FantasiStatus, FantasiImage, FantasiVideo                H
 	FantasiJob, FantasiCancel                                                                    H
+	FantasiPlan, FantasiSynth, FantasiSongJob                                                    H
 	LiveTranscription, NativeEmbeddings, Rerank, ApplyTemplate, Tokenize, Detokenize, Properties H
 	AnalyzeModel, AnalyzeVocab, AnalyzeStates, ExtractControl, AnalyzeAttention, AnalyzeTensors  H
 	AnalyzeTensorsSimilar, BrowseDatasets, PreviewDataset, DraftDataset, KeepExample             H
@@ -213,7 +214,13 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 	for _, operation := range []string{"create", "edit", "undo", "rewrite", "make", "stop", "alternate", "depth-mask", "difference-mask", "finish-clip", "finish-still"} {
 		routes = append(routes, Endpoint[H]{Path: "/bookstudio/" + operation, Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.StudioOperation})
 	}
-	for _, base := range []string{"/sdcpp/v1/", "/local-ai/{recipe}/sdcpp/v1/"} {
+	for _, base := range []string{"/", "/local-ai/{recipe}/"} {
+		routes = append(routes,
+			Endpoint[H]{Path: base + "lm", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.FantasiPlan},
+			Endpoint[H]{Path: base + "synth", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.FantasiSynth},
+			Endpoint[H]{Path: base + "job", Authentication: Bearer, Methods: []string{http.MethodGet, http.MethodPost}, Handler: h.FantasiSongJob},
+		)
+		base += "sdcpp/v1/"
 		routes = append(routes,
 			Endpoint[H]{Path: base + "capabilities", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiCapabilities},
 			Endpoint[H]{Path: base + "models/status", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.FantasiStatus},

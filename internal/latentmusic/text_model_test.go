@@ -22,9 +22,9 @@ import (
 
 type aceCapture struct {
 	Runs []struct {
-		Name, Text, Lyric string
-		TextIDs, LyricIDs []int
-		Tensors           map[string]parity.Tensor
+		Name, Text, Lyric, LM, Blueprint string
+		TextIDs, LyricIDs, LMIDs, Codes  []int
+		Tensors                          map[string]parity.Tensor
 	}
 }
 
@@ -43,14 +43,54 @@ func loadACECapture(t *testing.T) (string, string, aceCapture) {
 	return root, dir, capture
 }
 
-func TestACEStepTextLyricEncoderParity(t *testing.T) {
-	root, dir, capture := loadACECapture(t)
+func loadACECases(t *testing.T, dir string) []Blueprint {
+	t.Helper()
 	raw := testcheck.Must(os.ReadFile(filepath.Join(dir, "..", "cases.json")))(t)
 	if artifact.SHA256Hex(raw) != "75d35b8b3cebd7237b5bf00d4b02895c69ce9e3cd849474f703ef305ca534deb" {
 		t.Fatal("ACE-Step cases changed")
 	}
 	var cases []Blueprint
 	testcheck.NoError(t, json.Unmarshal(raw, &cases))
+	if len(cases) != 2 {
+		t.Fatal("expected two fixed cases")
+	}
+	return cases
+}
+
+func TestACEStepLMPlannerParity(t *testing.T) {
+	root, dir, capture := loadACECapture(t)
+	cases := loadACECases(t, dir)
+	if len(capture.Runs) != len(cases) {
+		t.Fatal("missing reference runs")
+	}
+	m := testcheck.Must(openText(filepath.Join(root, "acestep-5Hz-lm-1.7B")))(t)
+	defer func() { testcheck.NoError(t, m.source.Close()) }()
+	s := testcheck.Must(graphruntime.NewResidentSession(0))(t)
+	defer func() { testcheck.NoError(t, s.Close()) }()
+	for i, r := range capture.Runs {
+		t.Run(r.Name, func(t *testing.T) {
+			p := testcheck.Must(parseBlueprint(r.Blueprint, cases[i].Lyrics))(t)
+			if p != cases[i] || p.codePrompt() != r.LM || !slices.Equal(testcheck.Must(m.tokenizer.Encode(p.codePrompt()))(t), r.LMIDs) {
+				t.Fatal("planner metadata or input tokens differ")
+			}
+			// Only the prompt is supplied. Each subsequent input is the model's own previous choice.
+			got := testcheck.Must(m.generate(t.Context(), s, p))(t)
+			if len(got) != p.Duration*codesPerSecond || len(got) != len(r.Codes) {
+				t.Fatalf("generated %d codes, want %d", len(got), len(r.Codes))
+			}
+			for j, id := range got {
+				if id != r.Codes[j] {
+					t.Fatalf("first mismatch at code %d: got %d, want %d", j, id, r.Codes[j])
+				}
+			}
+			t.Logf("%d prompt tokens and %d greedy codes matched", len(r.LMIDs), len(got))
+		})
+	}
+}
+
+func TestACEStepTextLyricEncoderParity(t *testing.T) {
+	root, dir, capture := loadACECapture(t)
+	cases := loadACECases(t, dir)
 	m := testcheck.Must(openText(filepath.Join(root, "Qwen3-Embedding-0.6B")))(t)
 	defer func() { testcheck.NoError(t, m.source.Close()) }()
 	s := testcheck.Must(graphruntime.NewResidentSession(0))(t)

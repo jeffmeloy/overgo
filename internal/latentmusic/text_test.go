@@ -18,7 +18,7 @@ func TestTextGraph(t *testing.T) {
  "num_hidden_layers":2,"max_position_embeddings":32,"vocab_size":256,
  "rms_norm_eps":1e-6,"rope_theta":1000000}`)
 	m := textModel{plan: testcheck.Must(textPlan(dir))(t)}
-	in, out, weights, err := m.graph(7)
+	in, out, weights, err := m.graph(7, nil)
 	testcheck.NoError(t, err)
 	if !out.Shape.Equal(tensor.MustShape(256, 7)) {
 		t.Fatal("unexpected caption shape", out.Shape)

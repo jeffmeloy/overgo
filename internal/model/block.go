@@ -200,6 +200,10 @@ func buildPolicyAttentionMix(
 		}
 		attention = cellAttentionStep(c.builder, c.spec, c.plan, cells, query, key, value)
 		cacheKey, cacheValue = nil, nil
+	} else if options.Context.CausalBF16 {
+		b := c.builder
+		attention = b.AttentionWithOptions(b.BF16Round(query), b.BF16Round(cacheKey), b.BF16Round(cacheValue),
+			tensor.AttentionOptions{Scale: attentionScale, Causal: true, QueryStart: queryStart, ScoresInRegisters: true})
 	} else {
 		attention = c.plan.AttentionGraph.Build(
 			c.builder, query, cacheKey, cacheValue, c.weights.AttentionSinks, nil,

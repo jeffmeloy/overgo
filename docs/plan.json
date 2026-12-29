@@ -309,17 +309,6 @@
       "title": "Implement native music inference with the existing Qwen3 and CUDA execution paths.",
       "steps": [
         {
-          "id": "lm-planner",
-          "title": "Plan lyrics, tempo and 5 Hz codes with the shared Qwen3 engine.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepLMPlannerParity$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/latentmusic"
-          ],
-          "rationale": "Reuse Overgo's authoritative Qwen3 transformer and tokenizer (zero duplicated LLM code) to execute the 5Hz LM planner given caption, optional lyrics, target duration, and plain ISO vocal_language code (e.g. 'en', 'pt'). Parse structured output (BPM, key, caption CoT, lyrics, and 5Hz acoustic code sequence) and verify greedy token/code parity against the pinned reference plus clean host-only parser unit tests."
-        },
-        {
           "id": "turbo-dit-denoiser",
           "title": "Match the Turbo denoiser and verify complete stereo output.",
           "verify": "go test -count=1 -tags=modeltest ./internal/latentmusic -run '^TestACEStepTurboEndToEndParity$'",
@@ -329,10 +318,7 @@
             "internal/cuda/kernel",
             "internal/media"
           ],
-          "rationale": "Read the actual distillation schedule, step count and shift from the pinned Turbo recipe. Match intermediate and final latents against reference noise and conditions. Measure end-to-end stereo output, cold and warm time and peak memory. Avoid redundant guidance passes. Test cancellation between steps and release before the next job.",
-          "depends_on": [
-            "acestep-native-components/lm-planner"
-          ]
+          "rationale": "Read the actual distillation schedule, step count and shift from the pinned Turbo recipe. Match intermediate and final latents against reference noise and conditions. Measure end-to-end stereo output, cold and warm time and peak memory. Avoid redundant guidance passes. Test cancellation between steps and release before the next job."
         }
       ]
     },

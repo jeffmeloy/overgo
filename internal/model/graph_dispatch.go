@@ -31,6 +31,8 @@ type CachedBlockContext struct {
 	Layer      uint32
 	Recurrent  bool
 	CacheWrite tensor.CacheWriteMode
+	// CausalBF16 keeps unnormalized BF16 probabilities on both the prompt and cached steps.
+	CausalBF16 bool
 	Sequences  uint64
 	// Checkpoints are the block's token counts, ascending, after which a recurrent or lexical layer also returns its fixed
 	// state (DenseBlockResult.Checkpoints), for a verify span that may keep only its first tokens: its pending tokens and
@@ -83,14 +85,28 @@ func executeCompiledLayer(options blockDispatchOptions) (DenseBlockResult, error
 	if plan.Layer != context.Layer || plan.Recurrent != context.Recurrent {
 		return DenseBlockResult{}, errors.New("compiled layer plan differs from dispatch context")
 	}
+	if context.CausalBF16 && (options.Spec.Arithmetic != ArithmeticPreScaleBF16 ||
+		options.Spec.KeyLength != 128 || options.Spec.ValueLength != 128 || context.MultiPositions != nil ||
+		context.Cells != nil || plan.AttentionGraph.Window != 0 || plan.AttentionGraph.UseSinks ||
+		plan.AttentionGraph.Softcap != 0 || plan.AttentionGraph.MaxALiBiBias != 0 || !plan.AttentionGraph.Causal) {
+		return DenseBlockResult{}, errors.New("causal BF16 requires dense full attention with 128-channel heads")
+	}
 	if options.Spec.Arithmetic.native() {
 		if context.CurrentPositions != nil || context.Sequences != tensor.SingletonExtent || len(context.Positions) == 0 {
 			return DenseBlockResult{}, errors.New("native conditioning requires one unpadded prompt with static positions")
 		}
 		// A prompt with pictures lays its rows on the three-axis grid; one of text alone sits at its indices.
+		var offset uint32
+		if context.CausalBF16 && context.PastKey != nil {
+			length, _, valid := tensor.TrailingExtent32(context.PastKey.Shape, uint64(options.Spec.KeyLength), uint64(options.Spec.HeadCountKV))
+			if !valid || len(context.Positions) != 1 || context.CacheWrite != tensor.CacheWriteConcat {
+				return DenseBlockResult{}, errors.New("cached conditioning requires one appended position")
+			}
+			offset = length
+		}
 		for i, position := range context.Positions {
-			if context.MultiPositions == nil && position != uint32(i) {
-				return DenseBlockResult{}, errors.New("native conditioning requires contiguous positions starting at zero")
+			if context.MultiPositions == nil && position != offset+uint32(i) {
+				return DenseBlockResult{}, errors.New("native conditioning requires contiguous positions after the cached prefix")
 			}
 		}
 	}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hfbpe"
 	"overgo/internal/jsonfile"
@@ -116,11 +118,22 @@ func (m *textModel) encode(ctx context.Context, s *graphruntime.ResidentSession,
 	if err != nil {
 		return nil, nil, err
 	}
-	caption, err = m.hidden(ctx, s, embed, len(ids))
+	caption, err = m.hidden(ctx, s, embed, len(ids), nil)
 	return caption, lyrics, err
 }
 
-func (m *textModel) graph(rows int) (input, x *tensor.Tensor, weights tensor.WeightBindings, err error) {
+// Keep the prompt's program alive so successive one-row graphs share
+// its weights. Each append retains just the new K/V and releases its predecessor.
+type codeCache struct {
+	firstCode       int
+	held            *graphruntime.ResidentProgram
+	past            *executor.RetainedOutputs
+	inputs, outputs []*tensor.Tensor
+	pointers        []driver.DevicePtr
+	pos             int
+}
+
+func (m *textModel) graph(rows int, state *codeCache) (input, x *tensor.Tensor, weights tensor.WeightBindings, err error) {
 	b := tensor.NewBuilder()
 	spec := m.plan.Spec()
 	bind := tensor.WeightInputs{Builder: b, Bindings: &weights, MatrixType: dtype.BF16}
@@ -130,6 +143,9 @@ func (m *textModel) graph(rows int) (input, x *tensor.Tensor, weights tensor.Wei
 	positions := make([]uint32, rows)
 	for i := range positions {
 		positions[i] = uint32(i)
+		if state != nil {
+			positions[i] += uint32(state.pos)
+		}
 	}
 	x = input
 	for i := range spec.BlockCount {
@@ -153,28 +169,67 @@ func (m *textModel) graph(rows int) (input, x *tensor.Tensor, weights tensor.Wei
 			FeedForwardUp:   weight("mlp.up_proj", width, ff),
 			FeedForwardDown: weight("mlp.down_proj", ff, width),
 		}
-		result, err := layer.Build(model.CachedBlockContext{Builder: b, Input: x, Positions: positions, Layer: i}, w)
+		context := model.CachedBlockContext{Builder: b, Input: x, Positions: positions, Layer: i, CacheWrite: tensor.CacheWriteConcat, CausalBF16: state != nil}
+		if state != nil && state.pos > 0 {
+			shape := tensor.MustShape(head, uint64(spec.HeadCountKV), uint64(state.pos))
+			context.PastKey = b.Input(fmt.Sprintf("key.%d", i), dtype.F32, shape)
+			context.PastValue = b.Input(fmt.Sprintf("value.%d", i), dtype.F32, shape)
+			state.inputs = append(state.inputs, context.PastKey, context.PastValue)
+		}
+		result, err := layer.Build(context, w)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("ACE-Step layer %d: %w", i, err)
+		}
+		if state != nil {
+			state.outputs = append(state.outputs, result.Key, result.Value)
 		}
 		x = result.Output
 	}
 	x = m.plan.Normalization().Apply(b, x, bind.Input("norm.weight", width), nil)
+	if state != nil {
+		x = b.FlatSlice(x, width*uint64(rows-1), width, 1)
+		head := bind.Input("audio_head", width, semanticCodes)
+		x = b.TopK(b.BF16RoundNative(b.MulMatWithCompute(head, x, tensor.MulMatComputeNativeTensorCore)), 1)
+	}
 	return input, x, weights, b.Err()
 }
 
-func (m *textModel) hidden(ctx context.Context, s *graphruntime.ResidentSession, embed []float32, rows int) (out []float32, err error) {
-	input, x, weights, err := m.graph(rows)
+func (m *textModel) hidden(ctx context.Context, s *graphruntime.ResidentSession, embed []float32, rows int, state *codeCache) (out []float32, err error) {
+	input, x, weights, err := m.graph(rows, state)
 	if err != nil {
 		return nil, err
 	}
-	prog, err := s.Compile(ctx, "ACE-Step Qwen3", []*tensor.Tensor{input}, x)
+	var inputs []*tensor.Tensor
+	outputs := []*tensor.Tensor{x}
+	if state != nil {
+		inputs = state.inputs
+		outputs = append(outputs, state.outputs...)
+	}
+	prog, err := s.Compile(ctx, "ACE-Step Qwen3", inputs, outputs...)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, s.Release(prog)) }()
+	defer func() {
+		if state != nil && state.held == nil && err == nil {
+			state.held = prog
+			return
+		}
+		err = errors.Join(err, s.Release(prog))
+	}()
 	var buf []byte
 	for _, node := range weights {
+		if node.Name == "audio_head" {
+			err = s.Bind(ctx, prog, m.dir, node.Name, node, func() ([]byte, error) {
+				table := m.source.Tensors["embed_tokens.weight"]
+				rowBytes := uint64(m.plan.Spec().EmbeddingLength) * 2
+				data := make([]byte, semanticCodes*rowBytes)
+				return data, table.ReadPayload(data, uint64(state.firstCode)*rowBytes)
+			})
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
 		t := m.source.Tensors[node.Name]
 		dims := node.Shape.Slice()
 		slices.Reverse(dims)
@@ -198,6 +253,32 @@ func (m *textModel) hidden(ctx context.Context, s *graphruntime.ResidentSession,
 		if err != nil {
 			return nil, err
 		}
+	}
+	if state != nil {
+		retained, e := s.RetainOnce(ctx, prog, map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: embed}}, state.pointers)
+		if e != nil {
+			return nil, e
+		}
+		old := state.past
+		state.past = retained
+		if old != nil {
+			if e := old.Release(); e != nil {
+				return nil, e
+			}
+		}
+		state.pointers = state.pointers[:0]
+		for _, node := range state.outputs {
+			dv, ok := retained.Value(node)
+			if !ok {
+				return nil, errors.New("missing cache")
+			}
+			state.pointers = append(state.pointers, dv.Pointer)
+		}
+		state.pos += rows
+		state.inputs = nil
+		state.outputs = nil
+		pick, e := retained.CopyToHost(ctx, x)
+		return pick.Data, e
 	}
 	result, err := s.Execute(ctx, prog, map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: embed}})
 	if err != nil {

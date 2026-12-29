@@ -220,6 +220,8 @@ func launchBF16Attention(
 	function, rows, shared, threads := functions[kernelAttentionTiledBf16F32], attentionBF16EstablishedRows, attentionBF16EstablishedShared, attentionBF16Threads
 	flashPath := false
 	switch {
+	case fusion.causal:
+		function, rows, shared, threads = functions[kernelAttentionCausalBf16F32], attentionRegistersRows, 0, attentionRegistersThreads
 	case fusion.registers && !fusion.native && keyWidth == attentionBF16Width:
 		function, rows, shared, threads = functions[kernelAttentionFlashBf16F32], attentionRegistersRows, attentionFlashBF16SharedBytes, attentionRegistersThreads
 		flashPath = true
@@ -236,6 +238,10 @@ func launchBF16Attention(
 		Z: sequences,
 	}
 	state.ProfilePhase(processmeasure.LaunchPhaseKernel)
+	if fusion.causal {
+		return launchGridABI(state, function, grid, driver.Dim3{X: threads, Y: 1, Z: 1},
+			&query, &keyStage, &valueStage, &output, &queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &scale)
+	}
 	if flashPath {
 		var outputBF16 driver.DevicePtr
 		if fusion.emitBF16 {

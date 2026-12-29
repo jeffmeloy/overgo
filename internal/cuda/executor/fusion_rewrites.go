@@ -159,6 +159,7 @@ type bf16AttentionFusion struct {
 	native                                          bool
 	// registers takes the kernel that keeps the scores in registers (tensor.AttentionAttributes.ScoresInRegisters).
 	registers bool
+	causal    bool
 	// int8 takes comfy_kitchen's int8 attention (tensor.AttentionAttributes.Int8), reading the pre-round heads, which its
 	// kernels round to BF16 as they read them.
 	int8     bool
@@ -1314,7 +1315,7 @@ func applyRopeAppendRewrite(context *rewriteContext) {
 	}
 }
 
-// applyBF16AttentionRewrite: aligned non-causal attention up to width 128 whose
+// applyBF16AttentionRewrite: aligned attention up to width 128 whose
 // three inputs are single-use BF16Round nodes fuses into the tensor-core
 // flash kernel; the rounds elide entirely (the kernel rounds on stage-in).
 func applyBF16AttentionRewrite(context *rewriteContext) {
@@ -1324,10 +1325,10 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			continue
 		}
 		attributes, ok := node.Attrs.(tensor.AttentionAttributes)
-		if !ok || attributes.NativeMath || attributes.NonCausalFlash || attributes.EightBit || attributes.Causal || attributes.HasSinks || attributes.HasBlockMask ||
+		if !ok || attributes.NativeMath || attributes.NonCausalFlash || attributes.EightBit || attributes.HasSinks || attributes.HasBlockMask ||
 			attributes.SymmetricWindow || attributes.ChunkedWindow || attributes.Routed != (tensor.RoutedAttention{}) ||
 			attributes.Softcap != 0 || attributes.MaxALiBiBias != 0 ||
-			attributes.QueryStart != 0 || attributes.KeyValueTokens != 0 ||
+			(!attributes.Causal && attributes.QueryStart != 0) || attributes.KeyValueTokens != 0 ||
 			attributes.Window != 0 || attributes.RelativeBuckets != 0 {
 			continue
 		}
@@ -1339,6 +1340,12 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			continue
 		}
 		_, native := query.Attrs.(tensor.NativeBF16Attributes)
+		if attributes.Causal && (native || !attributes.ScoresInRegisters || len(node.Inputs) != 3 ||
+			attributes.NaiveF32 || attributes.TensorCores || attributes.Int8 ||
+			uint64(attributes.QueryStart)+query.Shape.Dims[2] != key.Shape.Dims[2] ||
+			value.Shape.Dims[0] != uint64(attentionBF16Width)) {
+			continue
+		}
 		fusable := native || query.Shape.Dims[0] == uint64(attentionBF16Width)
 		for _, round := range [...]*tensor.Tensor{query, key, value} {
 			_, nativeRound := round.Attrs.(tensor.NativeBF16Attributes)
@@ -1366,7 +1373,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		}
 		fusion := bf16AttentionFusion{
 			query: query.Inputs[0], key: key.Inputs[0], value: value.Inputs[0],
-			scale: attributes.Scale, native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8,
+			scale: attributes.Scale, native: native, registers: attributes.ScoresInRegisters, int8: attributes.Int8, causal: attributes.Causal,
 		}
 		if attributes.HasKeyBias {
 			fusion.keyBias = node.Inputs[3]
@@ -1427,7 +1434,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 				continue
 			}
 			f := desc.bf16Attention
-			if !f.registers || f.native || f.int8 || f.addInput != nil || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
+			if !f.registers || f.native || f.int8 || f.causal || f.addInput != nil || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
 				continue
 			}
 			if other == f.query || other == f.key || other == f.value || other == attn || other == branch {
@@ -1884,7 +1891,7 @@ func applyBF16StageEmitRewrite(context *rewriteContext) {
 			targetNode = node
 		case compiledFusionBF16Attention:
 			f := descriptor.bf16Attention
-			if !f.registers || f.native || f.int8 || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
+			if !f.registers || f.native || f.int8 || f.causal || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
 				continue
 			}
 			if node.Shape.Rank == 2 {

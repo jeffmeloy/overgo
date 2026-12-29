@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "abiVersion": 89,
+  "abiVersion": 90,
   "cudaToolkit": "13.4",
   "nvcc": "13.4.92",
   "target": "compute_89",
@@ -92,7 +92,7 @@
         },
         {
           "path": "kernels/cuda/ops_f32_attention_tensor.cuh",
-          "sha256": "48790890c693311cc040dd10c4b74b32996d617d4d32c9d2fa4a8a95ddba28d5"
+          "sha256": "f7d73eef3b5fcd076f7d6d47fb6b146333f4d18e9c8e91a443dc9d3412d2d94a"
         },
         {
           "path": "kernels/cuda/ops_f32_common.cuh",
@@ -176,9 +176,9 @@
         }
       ],
       "asset": "internal/cuda/kernel/ops_f32.ptx",
-      "assetSha256": "abbd97cc8491f833bf031c2866367f65cbe54f3b4fc90a60a068a7cbdb193f87",
+      "assetSha256": "3494f61f3da9a16b54d25ce855892793ffc2786588c2a9a9c1842c9a8991e14b",
       "sm80Asset": "internal/cuda/kernel/sm80/ops_f32.ptx",
-      "sm80AssetSha256": "b8606dc55d1618b7cc3bdb12c70add8977a4bdd357f5d7f10804da66c66b6823",
+      "sm80AssetSha256": "d7b038061a230fdd4a30f663509b5ac50a072367b7df5b60ba437b0332980eae",
       "functions": [
         "activated_gate_f32",
         "activated_gate_q8_0_f32",
@@ -197,6 +197,7 @@
         "attention_flash_256_f32",
         "attention_flash_64_bf16_cache_f32",
         "attention_flash_64_f32",
+        "attention_causal_bf16_f32",
         "attention_flash_bf16_f32",
         "attention_native_bf16_f32",
         "attention_online_bf16_cache_f32",
@@ -813,6 +814,22 @@
             "attention_flash_256_f32",
             "attention_flash_64_bf16_cache_f32",
             "attention_flash_64_f32"
+          ]
+        },
+        {
+          "parameters": [
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u64",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".u32",
+            ".f32"
+          ],
+          "functions": [
+            "attention_causal_bf16_f32"
           ]
         },
         {

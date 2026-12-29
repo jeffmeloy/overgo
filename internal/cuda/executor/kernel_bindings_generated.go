@@ -24,6 +24,7 @@ const (
 	kernelAttentionFlash256F32
 	kernelAttentionFlash64Bf16CacheF32
 	kernelAttentionFlash64F32
+	kernelAttentionCausalBf16F32
 	kernelAttentionFlashBf16F32
 	kernelAttentionNativeBf16F32
 	kernelAttentionOnlineBf16CacheF32
@@ -568,6 +569,7 @@ var kernelFunctionNames = [...]string{
 	"attention_flash_256_f32",
 	"attention_flash_64_bf16_cache_f32",
 	"attention_flash_64_f32",
+	"attention_causal_bf16_f32",
 	"attention_flash_bf16_f32",
 	"attention_native_bf16_f32",
 	"attention_online_bf16_cache_f32",
@@ -1111,6 +1113,7 @@ var kernelFunctionArgumentCounts = [...]uint16{
 	15,
 	15,
 	15,
+	9,
 	14,
 	12,
 	24,
@@ -1655,6 +1658,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
+	{8, 8, 8, 8, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4},
 	{8, 8, 8, 8, 8, 8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
@@ -2185,6 +2189,7 @@ var kernelFunctionArgumentWidths = [...][]uint16{
 const kernelModuleCount = 4
 
 var kernelFunctionModules = [...]uint8{
+	0,
 	0,
 	0,
 	0,

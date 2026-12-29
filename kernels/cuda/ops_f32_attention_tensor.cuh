@@ -1689,3 +1689,174 @@ extern "C" __global__ void concat_f32(
             : right[(outer_index * right_axis + axis_index - left_axis) * inner + inner_index];
     }
 }
+
+// Causal BF16 attention for a prompt or its last cached row. One warp owns
+// sixteen queries. In each four-lane group, lane t owns columns 2t and 2t+1
+// in both halves of the MMA tile. Keep the running maximum unscaled and the
+// mass lane-local until the last tile. Premature rounding changes greedy
+// choices even where the top two BF16 logits would otherwise tie.
+extern "C" __device__ float __nv_logf(float);
+__device__ __forceinline__ unsigned int attention_causal_pair(float a, float b) {
+    const __nv_bfloat162 pair = __floats2bfloat162_rn(a, b);
+    return *reinterpret_cast<const unsigned int *>(&pair);
+}
+
+template <unsigned int N>
+__device__ __forceinline__ void
+attention_causal_heads(const float * query, const unsigned short * key, const unsigned short * value, float * output,
+                       unsigned int heads, unsigned int kvheads, unsigned int rows, unsigned int keys, float scale) {
+    const unsigned lane = threadIdx.x % 32, g = lane / 4, t = lane % 4;
+    const unsigned row = blockIdx.x * 64 + (threadIdx.x / 32) * 16;
+    if (row >= rows)
+        return;
+    const unsigned head = blockIdx.y, seq = blockIdx.z;
+    const unsigned stride = kvheads * 128;
+    const size_t offset = ((size_t)seq * keys * kvheads + head / (heads / kvheads)) * 128;
+    key += offset;
+    value += offset;
+    const unsigned splits = N == 128 ? (keys + 127) / 128 : 1;
+    const float logscale = scale * 1.4426950408889634f;
+    // At most four independent 128-key partitions. Longer sequences stream
+    // in reverse order with constant storage.
+    float part[N == 128 ? 4 : 1][16][4], lse[N == 128 ? 4 : 1][2];
+    for (unsigned partno = 0; partno < splits; ++partno) {
+        float acc[16][4] = {};
+        float peak[2] = {-INFINITY, -INFINITY}, mass[2] = {};
+        const int low = N == 128 ? partno * 128 : 0;
+        const int high = N == 128 ? low : ((min(keys - 1, keys - rows + row + 15)) / N) * N;
+        for (int base = high; base >= low; base -= N) {
+            float scores[N / 8][4] = {};
+#pragma unroll
+            for (unsigned d = 0; d < 128; d += 16) {
+                unsigned a[4];
+#pragma unroll
+                for (unsigned i = 0; i < 4; i++) {
+                    const unsigned r = min(row + g + 8 * (i % 2), rows - 1);
+                    const float * p = query + (((size_t)seq * rows + r) * heads + head) * 128 + d + 2 * t + (i / 2) * 8;
+                    a[i] = attention_causal_pair(p[0], p[1]);
+                }
+#pragma unroll
+                for (unsigned c = 0; c < N / 8; c++) {
+                    const unsigned r = min(base + c * 8 + g, keys - 1);
+                    const unsigned short * p = key + (size_t)r * stride + d + 2 * t;
+                    attention_mma(scores[c], a, *reinterpret_cast<const unsigned *>(p),
+                                  *reinterpret_cast<const unsigned *>(p + 8));
+                }
+            }
+#pragma unroll
+            for (unsigned half = 0; half < 2; half++) {
+                const unsigned limit = keys - rows + row + g + 8 * half;
+                float top = peak[half];
+#pragma unroll
+                for (unsigned c = 0; c < N / 8; c++) {
+#pragma unroll
+                    for (unsigned r = 0; r < 2; r++) {
+                        float & x = scores[c][2 * half + r];
+                        const unsigned index = base + c * 8 + 2 * t + r;
+                        if (index > limit || index >= keys)
+                            x = -INFINITY;
+                        top = fmaxf(top, x);
+                    }
+                }
+                top = fmaxf(top, __shfl_xor_sync(0xffffffffu, top, 2));
+                top = fmaxf(top, __shfl_xor_sync(0xffffffffu, top, 1));
+                const float pivot = top == -INFINITY ? 0.f : top;
+                const float alpha = __nv_exp2f((peak[half] - pivot) * logscale);
+                peak[half] = top;
+                mass[half] *= alpha;
+#pragma unroll
+                for (unsigned c = 0; c < N / 8; c++) {
+#pragma unroll
+                    for (unsigned r = 0; r < 2; r++) {
+                        float & x = scores[c][2 * half + r];
+                        x = __nv_exp2f(__fmul_rn(x, logscale) - __fmul_rn(pivot, logscale));
+                        mass[half] += x;
+                    }
+                }
+#pragma unroll
+                for (unsigned c = 0; c < 16; c++) {
+                    acc[c][half * 2] *= alpha;
+                    acc[c][half * 2 + 1] *= alpha;
+                }
+            }
+#pragma unroll
+            for (unsigned step = 0; step < N / 16; step++) {
+                unsigned a[4];
+#pragma unroll
+                for (unsigned i = 0; i < 4; i++) {
+                    const float * p = scores[2 * step + i / 2] + 2 * (i % 2);
+                    a[i] = attention_causal_pair(p[0], p[1]);
+                }
+#pragma unroll
+                for (unsigned c = 0; c < 16; c++) {
+                    unsigned b[2];
+#pragma unroll
+                    for (unsigned i = 0; i < 2; i++) {
+                        const unsigned r = base + 16 * step + 2 * t + 8 * i;
+                        unsigned x = r < keys ? value[(size_t)r * stride + 8 * c + g] : 0;
+                        unsigned y = r + 1 < keys ? value[(size_t)(r + 1) * stride + 8 * c + g] : 0;
+                        b[i] = x | (y << 16);
+                    }
+                    attention_mma(acc[c], a, b[0], b[1]);
+                }
+            }
+        }
+#pragma unroll
+        for (unsigned h = 0; h < 2; h++) {
+            float sum = mass[h];
+            sum += __shfl_xor_sync(0xffffffffu, sum, 2);
+            sum += __shfl_xor_sync(0xffffffffu, sum, 1);
+            lse[partno][h] = peak[h] * scale + __logf(sum);
+            float inv = attention_row_frcp(sum);
+#pragma unroll
+            for (unsigned c = 0; c < 16; c++) {
+                part[partno][c][2 * h] = acc[c][2 * h] * inv;
+                part[partno][c][2 * h + 1] = acc[c][2 * h + 1] * inv;
+            }
+        }
+    }
+#pragma unroll
+    for (unsigned h = 0; h < 2; h++) {
+        const unsigned r = row + g + 8 * h;
+        if (r >= rows)
+            continue;
+        float * out = output + (((size_t)seq * rows + r) * heads + head) * 128 + 2 * t;
+        // Merge normalized partial products in log space. Use the full
+        // precision exp and log here, even in the fast-math module.
+        float weights[4] = {1, 0, 0, 0};
+        if (N == 128) {
+            float peak = -INFINITY;
+            for (unsigned i = 0; i < splits; i++)
+                peak = fmaxf(peak, lse[i][h]);
+            float terms[4] = {};
+            for (unsigned i = 0; i < splits; i++)
+                terms[i] = __nv_expf(lse[i][h] - peak);
+            float total = peak + __nv_logf((terms[0] + terms[2]) + (terms[1] + terms[3]));
+            for (unsigned i = 0; i < splits; i++)
+                weights[i] = __nv_expf(lse[i][h] - total);
+        }
+#pragma unroll
+        for (unsigned c = 0; c < 16; c++) {
+#pragma unroll
+            for (unsigned j = 0; j < 2; j++) {
+                float v = 0;
+                for (unsigned i = 0; i < splits; i++)
+                    v += weights[i] * part[i][c][2 * h + j];
+                out[c * 8 + j] = v;
+            }
+        }
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(128, 1)
+    attention_causal_bf16_f32(const float * query, const unsigned short * key, const unsigned short * value,
+                              float * output, unsigned int heads, unsigned int kvheads, unsigned int rows,
+                              unsigned int keys, float scale) {
+    if (keys > 128 && keys <= 512) {
+        attention_causal_heads<128>(query, key, value, output, heads, kvheads, rows, keys, scale);
+    } else if (rows == 1) {
+        attention_causal_heads<32>(query, key, value, output, heads, kvheads, rows, keys, scale);
+    } else {
+        attention_causal_heads<64>(query, key, value, output, heads, kvheads, rows, keys, scale);
+    }
+}

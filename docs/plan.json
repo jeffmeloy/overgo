@@ -320,16 +320,6 @@
           "depends_on": [
             "bookstudio-writer/chapter"
           ]
-        },
-        {
-          "id": "music",
-          "title": "Expose the activated music capability through the same tool registry.",
-          "verify": "go test -count=1 ./internal/server -run '^TestMusicToolFollowsActivation$'",
-          "files": [
-            "internal/server",
-            "internal/mediacapability"
-          ],
-          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result."
         }
       ]
     },

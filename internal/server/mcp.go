@@ -56,6 +56,14 @@ func (h *Handler) toolCapabilities(ctx context.Context) ([]WorkflowCapability, e
 		if c.Refusal != "" || c.Task != recipe.TaskTranscription && !slices.Contains(generationTasks, c.Task) {
 			continue
 		}
+		// A music tool must render a recording from a verified activation.
+		// Planning alone only produces a document of semantic codes.
+		if c.Task == recipe.TaskAudioGeneration {
+			def := c.execution.Activation.Definition
+			if c.Verification != modelrecipe.StateVerified || !c.Model.Valid() || c.planOnly || def.Model != c.Model || def.Task != c.Task {
+				continue
+			}
+		}
 		if c.Model.Valid() {
 			// Store generation resolves the activation on each listing. The
 			// resident transcriber pins a recipe at startup, so read its

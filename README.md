@@ -182,6 +182,12 @@ each channel after removing its DC offset and check lyrics with two
 speech recognizers. Listen for missed words, unwanted vocals and
 distortion before using a take. These checks leave held-out quality open.
 
+An authenticated MCP client can discover active, verified music recipes
+with `tools/list` at `/mcp`. Call the returned `audio-generation_…` tool
+with the recording controls above. It returns the job status, run ID and
+output artifact IDs. Disconnecting cancels an unfinished call. Refresh
+the tool list after switching recipes.
+
 Fantasi discovers active music recipes at `/local-ai/models.json` with
 the configured bearer token. Under `/local-ai/{recipe}/`, send vocals to
 `POST lm`, then pass the first song from the result unchanged to

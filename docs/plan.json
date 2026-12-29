@@ -8,6 +8,22 @@
   },
   "items": [
     {
+      "id": "studio-brief",
+      "title": "Keep the H3 prompt focused on what happens in the current shot.",
+      "steps": [
+        {
+          "id": "references",
+          "title": "Use reference pictures and voice samples for identity, preserve the shot's own lighting and distinguish outdoor from indoor cameras.",
+          "verify": "go test -count=1 ./internal/bookstudio/... -run '^(TestABriefSendsWhatThePromptNumbers|TestScriptAgainstSource|TestComposeWritesTheShotInH3sSixSections|TestAContinuationOpensAsTheShotBeforeItCloses)$'",
+          "files": [
+            "internal/bookstudio",
+            "README.md"
+          ],
+          "rationale": "Check speaker, picture and audio numbering, actual wardrobe selection, props, action, continuation and custom prompts. Inspect compiled text without producing media."
+        }
+      ]
+    },
+    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [
@@ -351,7 +367,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "After the slow sweep, verify the integrated handoff on RTX 4090 D with Qwen3.8-27B Q6_K on the supplied Old Man chapter. Check raw and detailed scripts against all 135 source turns for exact words, order and speaker, including P073. Report exclusions, unspoken prose loads and any extra cast. Stop at words. Keep all rendering paused. Check sh01–08 for invented gestures, duplicate actors or fireplaces and room or camera drift. Keep reasoning out. Run The Monkey’s Paw and a second public-domain chapter from plain text. Independently check both raw scripts for every line, order, speaker, exclusion, presence, continuity, action and staging. Keep a54dcc73 lighting and Tom Sawyer e9eecfcf ledger ceff2942 (78 turns, six exclusions) as regressions. Neither is approval."
+          "rationale": "After the slow sweep, verify the integrated handoff on RTX 4090 D with Qwen3.8-27B Q6_K on the supplied Old Man chapter. Pin a9961fd6f9b3. Independently check all 165 quotations across 129 speaking paragraphs for exact words, order and speaker including P073. Count split and joined lines separately. Check raw source and staging for exclusions, invented cast, missing light, moving landmarks and camera errors before writing. Then verify every detailed beat and compiled H3 prompt. Stop at words. Keep all rendering paused. Check sh01–08 for invented gestures, duplicate actors or fireplaces and room or camera drift. Keep reasoning out. Run The Monkey’s Paw and a second public-domain chapter from plain text. Independently check both raw scripts for every line, order, speaker, exclusion, presence, continuity, action and staging. Keep a54dcc73 lighting and Tom Sawyer e9eecfcf ledger ceff2942 (78 turns, six exclusions) as regressions. Neither is approval."
         },
         {
           "id": "chapter",

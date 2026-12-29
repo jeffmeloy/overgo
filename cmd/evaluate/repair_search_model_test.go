@@ -16,9 +16,8 @@ import (
 
 var updateSearch = flag.Bool("update-search", false, "rewrite a panel run's table from the receipt the data root holds")
 
-// panelBaseline reads a run over the panel from its export, checks the receipt against its own protocol and its audit
-// against its own receipt, and returns the run as a table keeps it.
-func panelBaseline(t *testing.T, name string) *searchBaseline {
+// checkedPanelExport verifies both the worker receipt and its matching audit.
+func checkedPanelExport(t *testing.T, name string) presenceExport {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	var held presenceExport
@@ -35,6 +34,13 @@ func panelBaseline(t *testing.T, name string) *searchBaseline {
 		t.Fatalf("the %s run's audit is not the receipt %s", name, held.AuditReceipt)
 	}
 	t.Logf("%s: %d attempts, %d reused, %d tested, %d solved, %d withdrawn, by exposure %v", name, len(p.Attempts), len(p.Reused), held.CasesTested, p.Solved, len(held.Stages.Withdrawn), held.Exposures)
+	return held
+}
+
+func panelBaseline(t *testing.T, name string) *searchBaseline {
+	t.Helper()
+	held := checkedPanelExport(t, name)
+	p := held.Reading
 	return &searchBaseline{
 		Protocol: p.Protocol, Series: testcheck.Must(artifact.JSONID(artifact.KindProfile, p.Protocol))(t), Receipt: held.Receipt,
 		Attempts: len(p.Attempts), Reused: len(p.Reused), Tested: held.CasesTested, Solved: p.Solved, Verdict: p.Verdict, Stages: held.Stages,

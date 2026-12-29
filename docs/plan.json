@@ -12,16 +12,6 @@
       "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
       "steps": [
         {
-          "id": "muse-glimmer-standing",
-          "title": "Measure Muse Glimmer against the local models on the development repair panel.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestMuseGlimmerOnTheRepairPanel$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Compare Muse Glimmer Q6_K with Qwen3.8-27B and Qwen4-35B-A3B. Freeze eligible first-wave ranks, worker policies per model, hints, reasoning effort, context-derived output limits, power and cost ceiling first. Dry-run on previously read ranks. Use fresh first-wave ranks once under the frozen protocol only if powered. Report by exposure class. Assign repair roles only from fresh paired results. Keep the second wave sealed. Check the frozen search receipt by base before counting fresh tasks. Use the first scorable spent rank in panel order for a dry run of one tool turn per model, without executing edits. Use the same test visibility, failure terms, source and tool catalog, greedy decoding with thinking off, the remaining model context for output and the panel wall budget per model. Report power against both controls. If no fresh pairs remain, record the supply limit without ranking models or assigning roles."
-        },
-        {
           "id": "dory-loop-cost",
           "title": "Measure what each loop count solves and costs.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopCountCostOnHeldOutTasks$'",

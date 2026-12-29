@@ -82,7 +82,7 @@ func TestASITUReadsItsProductsHalvesWhereTheyLie(t *testing.T) {
 		compiled, situ, feeds := build(keep)
 		halves := 0
 		for _, frame := range compiled.nodes {
-			if frame.fusion != nil && frame.fusion.kind == compiledFusionMOSSSitu && frame.fusion.situ.halves != 0 {
+			if frame.fusion != nil && frame.fusion.kind == compiledFusionMOSSSitu && frame.fusion.situ().halves != 0 {
 				halves++
 			}
 		}

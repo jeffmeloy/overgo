@@ -564,7 +564,7 @@ func TestCompileFusesSingleUseWeightedRMSNorm(t *testing.T) {
 	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
-		descriptor.weightedRMS.normalization != normalized || descriptor.weightedRMS.weight != weight {
+		descriptor.weightedRMS().normalization != normalized || descriptor.weightedRMS().weight != weight {
 		t.Fatalf("weighted RMSNorm fusion = %+v", descriptor)
 	}
 	if compiled.fusions != nil || descriptor.operands != nil || descriptor.operandCount == 0 {
@@ -588,7 +588,7 @@ func TestCompileFusesResidualAddIntoWeightedRMSNorm(t *testing.T) {
 	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
-		descriptor.weightedRMS.addLeft != left || descriptor.weightedRMS.addRight != right {
+		descriptor.weightedRMS().addLeft != left || descriptor.weightedRMS().addRight != right {
 		t.Fatalf("weighted residual RMSNorm fusion = %+v", descriptor)
 	}
 	if !compiled.nodes[compiled.orderIndexes[residual]].skipped {
@@ -611,10 +611,10 @@ func TestCompileFoldsBroadcastBiasIntoWeightedRMSNorm(t *testing.T) {
 	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS ||
-		descriptor.weightedRMS.normalization != normalized {
+		descriptor.weightedRMS().normalization != normalized {
 		t.Fatalf("weighted RMSNorm fusion = %+v", descriptor)
 	}
-	fusion := descriptor.weightedRMS
+	fusion := descriptor.weightedRMS()
 	if fusion.addLeft != nil || fusion.addRight != nil {
 		t.Fatal("broadcast bias add was folded into full-row residual RMSNorm")
 	}
@@ -662,7 +662,7 @@ func TestCompileFusesStreamSum(t *testing.T) {
 	if descriptor == nil || descriptor.kind != compiledFusionStreamSum {
 		t.Fatalf("stream-sum fusion = %+v", descriptor)
 	}
-	fusion := descriptor.streamSum
+	fusion := descriptor.streamSum()
 	if fusion.gate != gate || fusion.values != up || fusion.kind != activatedGateSigmoid ||
 		fusion.width != width || fusion.streams != streams || fusion.scale != 1/float32(streams) {
 		t.Fatalf("stream-sum fusion = %+v", fusion)
@@ -678,7 +678,7 @@ func TestCompileFusesStreamSum(t *testing.T) {
 		t.Fatal(err)
 	}
 	if descriptor := compiled.nodes[compiled.orderIndexes[plainOutput]].fusion; descriptor == nil ||
-		descriptor.kind != compiledFusionStreamSum || descriptor.streamSum.gate != nil || descriptor.streamSum.values != plain {
+		descriptor.kind != compiledFusionStreamSum || descriptor.streamSum().gate != nil || descriptor.streamSum().values != plain {
 		t.Fatalf("plain stream-sum fusion = %+v", descriptor)
 	}
 	if compiled, err = Compile(output, first); err != nil {
@@ -718,7 +718,7 @@ func TestCompileFusesStreamCombine(t *testing.T) {
 	if descriptor == nil || descriptor.kind != compiledFusionStreamCombine {
 		t.Fatalf("stream-combine fusion = %+v", descriptor)
 	}
-	fusion := descriptor.streamCombine
+	fusion := descriptor.streamCombine()
 	if fusion.residual != residual || fusion.current != current || fusion.gate != x || !fusion.scaled ||
 		fusion.inner != 1/float32(streams) || fusion.outer != 2 {
 		t.Fatalf("stream-combine fusion = %+v", fusion)
@@ -731,7 +731,7 @@ func TestCompileFusesStreamCombine(t *testing.T) {
 	if compiled, err = Compile(output, gate); err != nil {
 		t.Fatal(err)
 	}
-	if descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion; descriptor == nil || descriptor.streamCombine.scaled {
+	if descriptor := compiled.nodes[compiled.orderIndexes[output]].fusion; descriptor == nil || descriptor.streamCombine().scaled {
 		t.Fatalf("a combine whose gate is an output = %+v", descriptor)
 	}
 	if compiled, err = Compile(output, product); err != nil {
@@ -770,13 +770,13 @@ func TestCompileFusesHyperNorms(t *testing.T) {
 	normalized, gate, low, output := hyperNorms(builder, input, weight, down, up)
 	compiled := testcheck.Must(Compile(output))(t)
 	descriptor := compiled.nodes[compiled.orderIndexes[normalized]].fusion
-	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS || descriptor.weightedRMS.weightRows != streams || !descriptor.emitQ8 {
+	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMS || descriptor.weightedRMS().weightRows != streams || !descriptor.emitQ8 {
 		t.Fatalf("hyper-connection normalization fusion = %+v", descriptor)
 	}
 	descriptor = compiled.nodes[compiled.orderIndexes[gate]].fusion
 	if descriptor == nil || descriptor.kind != compiledFusionScaledActivation || !descriptor.emitQ8 ||
-		descriptor.scaledActivation.input != low || descriptor.scaledActivation.kind != activatedGateSiLU ||
-		descriptor.scaledActivation.scale != 1/float32(streams) {
+		descriptor.scaledActivation().input != low || descriptor.scaledActivation().kind != activatedGateSiLU ||
+		descriptor.scaledActivation().scale != 1/float32(streams) {
 		t.Fatalf("scaled activation fusion = %+v", descriptor)
 	}
 }
@@ -797,7 +797,7 @@ func TestCompileFusesWeightedRMSNormAndActivatedGate(t *testing.T) {
 	if descriptor == nil || descriptor.kind != compiledFusionWeightedRMSGate {
 		t.Fatalf("weighted RMS gate fusion = %+v", descriptor)
 	}
-	fusion := descriptor.weightedGate
+	fusion := descriptor.weightedGate()
 	if fusion.normalization != normalized || fusion.weight != weight ||
 		fusion.gate != gate || fusion.kind != activatedGateSiLU {
 		t.Fatalf("weighted RMS gate fusion = %+v", fusion)

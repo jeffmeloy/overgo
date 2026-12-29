@@ -96,7 +96,7 @@ func applyMOSSSituRewrite(context *rewriteContext) {
 			operands, situ.halves = []*tensor.Tensor{product}, width
 			chain.parts = append(chain.parts, gate, gate.Inputs[0], up, up.Inputs[0])
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSSitu, operands: operands, situ: situ})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSSitu, operands: operands, payload: situ})
 		if compiled.skipped == nil {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
@@ -142,7 +142,7 @@ func productHalves(context *rewriteContext, gate, up *tensor.Tensor) (*tensor.Te
 // launchMOSSSitu computes a folded SITU activation from its gate and hidden values into its last rounding's output: two
 // operands of the output's shape, or one gate-and-up product whose rows' halves they are.
 func launchMOSSSitu(state *device.State, functions functionSet, node *tensor.Tensor, fusion *compiledFusion, pointers launchPointerFrame) error {
-	situ := fusion.situ
+	situ := fusion.situ()
 	packIn, packOut := kernelBool(fusion.packedInput), kernelBool(fusion.packedOutput)
 	count := shapeCount32(node.Shape)
 	output, width, stride := pointers.output(), count, count
@@ -173,7 +173,7 @@ func (context *rewriteContext) packRoundedEdges() {
 		want := compiledFusionBF16Linear
 		switch consumer.kind {
 		case compiledFusionMOSSSitu:
-			if consumer.situ.halves == 0 {
+			if consumer.situ().halves == 0 {
 				continue
 			}
 			input, uses = consumer.operands[0], 2
@@ -186,7 +186,14 @@ func (context *rewriteContext) packRoundedEdges() {
 		}
 		producer := context.compiled.fusions[input]
 		// Biased cuBLASLt plans require their aligned staging operands.
-		if producer != nil && producer.kind == want && producer.bf16ProjAdd.addend == nil && consumer.bf16ProjAdd.addend == nil && context.fusableIntermediate(input, uses) {
+		if producer == nil || producer.kind != want {
+			continue
+		}
+		linear := producer
+		if consumer.kind == compiledFusionBF16Linear {
+			linear = consumer
+		}
+		if linear.bf16ProjAdd().addend == nil && context.fusableIntermediate(input, uses) {
 			producer.packedOutput, consumer.packedInput = true, true
 		}
 	}

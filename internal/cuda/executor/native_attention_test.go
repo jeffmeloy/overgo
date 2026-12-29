@@ -107,11 +107,11 @@ func checkWanBlockPrecision(t *testing.T, storage, eight bool, context string) {
 		if f := graph.nodes[index].fusion; f != nil {
 			switch f.kind {
 			case compiledFusionBF16Attention:
-				if f.bf16Attention.key == visionK {
-					residual = node == block.CrossAttention && f.bf16Attention.addInput == node.Inputs[0]
+				if f.bf16Attention().key == visionK {
+					residual = node == block.CrossAttention && f.bf16Attention().addInput == node.Inputs[0]
 				}
 			case compiledFusionBF16GeluLinear:
-				gelu = f.bf16GeluLinear.projection.Inputs[0] == weights.FFNExpand
+				gelu = f.bf16GeluLinear().projection.Inputs[0] == weights.FFNExpand
 			}
 		}
 	}

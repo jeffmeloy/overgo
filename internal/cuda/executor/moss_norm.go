@@ -90,7 +90,7 @@ func applyMOSSNormRewrite(context *rewriteContext) {
 			operands = append(operands, vectors[at])
 			fusion.kinds |= kinds[at] << (rmsNormStepBits * step)
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSNorm, operands: operands, norm: fusion})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSNorm, operands: operands, payload: fusion})
 		skip(compiled, chain.parts)
 	}
 }
@@ -204,7 +204,7 @@ func applyMOSSNormRotaryRewrite(context *rewriteContext) {
 			continue
 		}
 		operands := append(slices.Clone(norm.operands), rotary.operands[mossRotaryCosine], rotary.operands[mossRotarySine])
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSNormRotary, operands: operands, norm: norm.norm})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionMOSSNormRotary, operands: operands, payload: norm.norm()})
 		delete(compiled.fusions, heads)
 		skip(compiled, []*tensor.Tensor{heads})
 	}

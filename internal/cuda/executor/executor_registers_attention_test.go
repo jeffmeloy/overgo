@@ -113,7 +113,7 @@ func TestNativeBF16SymmetricWindow(t *testing.T) {
 		tensor.AttentionOptions{Scale: 1, SymmetricWindow: true, Window: 2 * radius})
 	testcheck.NoError(t, b.Err())
 	graph := testcheck.Must(Compile(read))(t)
-	if f := graph.nodes[graph.orderIndexes[read]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention.window != 2*radius {
+	if f := graph.nodes[graph.orderIndexes[read]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention().window != 2*radius {
 		t.Fatal("symmetric attention did not take the BF16 path")
 	}
 	values := make([]float32, width*rows)

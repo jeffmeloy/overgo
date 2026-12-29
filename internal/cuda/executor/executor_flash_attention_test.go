@@ -478,7 +478,7 @@ func TestProfiledFusedCrossAttentionKeepsBothBranches(t *testing.T) {
 	output := builder.Add(branch("text", 48), branch("image", 32))
 	testcheck.NoError(t, builder.Err())
 	graph := testcheck.Must(Compile(output))(t)
-	if f := graph.nodes[graph.orderIndexes[output]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention.addInput == nil {
+	if f := graph.nodes[graph.orderIndexes[output]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention().addInput == nil {
 		t.Fatal("the addition did not absorb a cross-attention")
 	}
 	run := func(ctx context.Context) []float32 {

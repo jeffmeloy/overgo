@@ -31,7 +31,7 @@ func bf16LinearStagingBytes(operands []*tensor.Tensor) (uint64, error) {
 }
 
 func launchBF16Linear(state *device.State, functions functionSet, blas *blasState, fusion *compiledFusion, pointers launchPointerFrame) error {
-	operands, biased := fusion.bf16ProjAdd.projection.Inputs, fusion.bf16ProjAdd.addend != nil
+	operands, biased := fusion.bf16ProjAdd().projection.Inputs, fusion.bf16ProjAdd().addend != nil
 	bytes, err := bf16LinearStagingBytes(operands)
 	if err != nil {
 		return err

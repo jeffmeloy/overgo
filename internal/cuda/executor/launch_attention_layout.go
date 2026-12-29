@@ -449,7 +449,7 @@ func (c *CompiledGraph) bindAttention(node *tensor.Tensor, frame *compiledNode) 
 	switch {
 	case frame.fusion != nil && frame.fusion.kind == compiledFusionBF16Attention:
 		var ok bool
-		bytes, ok = blasBF16AttentionStagingBytes(frame.fusion.bf16Attention)
+		bytes, ok = blasBF16AttentionStagingBytes(frame.fusion.bf16Attention())
 		if !ok {
 			return errors.New("fused attention BF16 staging size overflows")
 		}

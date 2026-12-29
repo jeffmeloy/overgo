@@ -108,7 +108,7 @@ func modelFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: outputs, kept: []*tensor.Tensor{silu, sigmoid}}
 		}},
 		{"packed heads", 2, func(f *compiledFusion) bool {
-			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
+			return f.kind == compiledFusionPackedHeads && f.weightedRMS().normalization != nil
 		}, func(g *chainGraph, edge bool) fusionChain {
 			heads, step, tokens := pick(edge, 24, 3), pick(edge, 128, 133), pick(edge, 4, 1)
 			packed := packedInput(g, edge, 3*heads*step, tokens)
@@ -149,7 +149,8 @@ func modelFusionCases() []fusionEdgeCase {
 			return chain
 		}},
 		{"packed gate", 2, func(f *compiledFusion) bool {
-			return f.activatedGate.gate != nil && f.kind != compiledFusionActivatedGate
+			gate, ok := f.payload.(activatedGateFusion)
+			return f.kind == compiledFusionPackedFeed && ok && gate.gate != nil
 		}, func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 1)
 			var chain fusionChain
@@ -209,7 +210,8 @@ func modelFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: []*tensor.Tensor{g.Scale(feed, 1.0/128)}, kept: append(kept, packed, gate, up, feed), singleLaunch: true}
 		}},
 		{"packed GELU", 1, func(f *compiledFusion) bool {
-			return f.geluTanh.input != nil && f.kind != compiledFusionGELUTanh
+			gelu, ok := f.payload.(geluTanhFusion)
+			return f.kind == compiledFusionPackedFeed && ok && gelu.input != nil
 		}, func(g *chainGraph, edge bool) fusionChain {
 			head, tokens := pick(edge, 32, 17), pick(edge, 24, 1)
 			width := 4 * head
@@ -423,7 +425,7 @@ func modelFusionCases() []fusionEdgeCase {
 			return chain
 		}},
 		{"gated RMS", 2, func(f *compiledFusion) bool {
-			return f.weightedRMS.normalization != nil && f.kind != compiledFusionWeightedRMS
+			return f.kind == compiledFusionGatedRMS && f.weightedRMS().normalization != nil
 		}, func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 3840, 257), pick(edge, 5, 1)
 			var chain fusionChain

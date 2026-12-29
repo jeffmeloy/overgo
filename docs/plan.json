@@ -8,23 +8,6 @@
   },
   "items": [
     {
-      "id": "slow-checks",
-      "title": "Restore model reference checks and reduce unrelated slow test reruns.",
-      "steps": [
-        {
-          "id": "payload",
-          "title": "Separate independent fusion data so a change to one kernel's options leaves unrelated graphs alone.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestFusionStorageIsIndependent$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/landing/what_reruns_test.go",
-            "internal/landing/main_test.go"
-          ],
-          "rationale": "SQA-1073. Keep one payload per descriptor and preserve packed variants, stage decisions and all launch data. Use the real lane reader to check which functions a change to attention storage invalidates and run all fusion cases."
-        }
-      ]
-    },
-    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [

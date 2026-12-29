@@ -28,6 +28,6 @@ func TestMain(m *testing.M) {
 	os.Exit(suitetest.OwnReads(overgodbtest.MainDataRoot(m),
 		"scripts/githooks/reference-transaction", "scripts/coverguard",
 		"internal/server/main_test.go", "internal/server/webui_static.go",
-		// TestLaunchProfileReach replays storage changes in these sources.
-		profileSource, workerSource, graphSource, launchSource))
+		// The launch and fusion tests replay storage changes in these sources.
+		profileSource, workerSource, graphSource, launchSource, rewritesSource, spatialSource, attentionSource))
 }

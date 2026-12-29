@@ -21,7 +21,7 @@ func applyInt8PrologueRewrite(context *rewriteContext) {
 		if source == nil {
 			continue
 		}
-		swiglu := source.kind == compiledFusionActivatedGate && source.activatedGate.kind == activatedGateSiLU
+		swiglu := source.kind == compiledFusionActivatedGate && source.activatedGate().kind == activatedGateSiLU
 		if !swiglu && source.kind != compiledFusionMOSSNorm && source.kind != compiledFusionMOSSSituHalves {
 			continue
 		}
@@ -91,10 +91,10 @@ func int8PrologueQuantizer(state *device.State, functions functionSet, source *c
 	case compiledFusionMOSSNorm:
 		input := pointers.input(first)
 		var steps [rmsNormSteps]driver.DevicePtr
-		for step := range source.norm.steps {
+		for step := range source.norm().steps {
 			steps[step] = pointers.input(first + 1 + step)
 		}
-		norm := source.norm
+		norm := source.norm()
 		return func(activation, columnScale driver.DevicePtr) error {
 			return launchGridABI(state, functions[kernelQuantizeInt8ConvrotNormColumnsF32], grid, block,
 				&input, &steps[0], &steps[1], &steps[2], &norm.kinds, &norm.epsilon, &activation, &columnScale, &inner, &rows)
@@ -195,7 +195,7 @@ func applyInt8NormRotaryRewrite(context *rewriteContext) {
 		}
 		// The rotation's operands after its heads: the norm's steps, then the cosine and sine tables.
 		compiled.setFusion(node, &compiledFusion{
-			kind: compiledFusionInt8NormRotary, operands: append(operands, rotary.operands[1:]...), product: product, prologue: prologue, norm: rotary.norm,
+			kind: compiledFusionInt8NormRotary, operands: append(operands, rotary.operands[1:]...), product: product, prologue: prologue, payload: rotary.norm(),
 		})
 		delete(compiled.fusions, product)
 		skip(compiled, []*tensor.Tensor{product, heads})
@@ -210,7 +210,7 @@ func launchInt8NormRotary(state *device.State, functions functionSet, blas *blas
 	inner, leftRows, rightRows := uint32(leftNode.Shape.Dims[0]), uint32(leftNode.Shape.Dims[1]), uint32(rightNode.Shape.Dims[1])
 	// The fusion's slots are its node's and then its operands' (compileFusion): the norm's steps, the cosine and the sine
 	// last.
-	left, output, count, norm := pointers.input(0), pointers.output(), fusion.operandCount-1, fusion.norm
+	left, output, count, norm := pointers.input(0), pointers.output(), fusion.operandCount-1, fusion.norm()
 	weightScale := left + driver.DevicePtr(uint64(inner)*uint64(leftRows))
 	cosine, sine := pointers.input(count-2), pointers.input(count-1)
 	var steps [rmsNormSteps]driver.DevicePtr

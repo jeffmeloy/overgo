@@ -97,7 +97,7 @@ func dumpOpCounts(compiled *CompiledGraph) {
 			switch fusion.kind {
 			case compiledFusionWeightedRMS:
 				key = "fused:weighted_rms"
-				if fusion.weightedRMS.addLeft != nil {
+				if fusion.weightedRMS().addLeft != nil {
 					key = "fused:weighted_rms_add"
 				}
 			case compiledFusionActivatedGate:

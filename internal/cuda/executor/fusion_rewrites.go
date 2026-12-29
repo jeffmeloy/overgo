@@ -274,7 +274,7 @@ func applyBF16LinearRewrite(context *rewriteContext) {
 		if bias != nil {
 			operands = append(operands, bias)
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Linear, operands: operands, bf16ProjAdd: bf16ProjAddFusion{projection: product, addend: bias}})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Linear, operands: operands, payload: bf16ProjAddFusion{projection: product, addend: bias}})
 		if compiled.skipped == nil {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
@@ -345,7 +345,10 @@ func (context *rewriteContext) stagePackedFeeds() {
 			continue
 		}
 		f := c.fusions[feed]
-		if f == nil || f.kind != compiledFusionPackedFeed || f.operands[0].Type != dtype.F16 || f.activatedGate.gate == nil {
+		if f == nil || f.kind != compiledFusionPackedFeed || f.operands[0].Type != dtype.F16 {
+			continue
+		}
+		if _, gate := f.payload.(activatedGateFusion); !gate {
 			continue
 		}
 		f.packedOutput = true
@@ -390,7 +393,7 @@ sums:
 					continue sums
 				}
 				head := context.consumers[norms[0]][0]
-				if _, elided := c.skipped[head]; elided || !c.hasFusion(head, compiledFusionPackedHeads) || c.fusions[head].weightedRMS.normalization != norms[0] {
+				if _, elided := c.skipped[head]; elided || !c.hasFusion(head, compiledFusionPackedHeads) || c.fusions[head].weightedRMS().normalization != norms[0] {
 					continue sums
 				}
 				heads[i] = head
@@ -406,12 +409,12 @@ sums:
 		for _, head := range heads {
 			if head.Op == tensor.OpRMSNorm {
 				skip(c, head.Inputs)
-				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs, weightedRMS: weightedRMSFusion{normalization: head}})
+				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs, payload: weightedRMSFusion{normalization: head}})
 			} else if head.Op == tensor.OpGroupSlice {
-				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs})
+				c.setFusion(head, &compiledFusion{kind: compiledFusionPackedHeads, operands: sum.Inputs, payload: weightedRMSFusion{}})
 			} else {
 				f := c.fusions[head]
-				f.operands = []*tensor.Tensor{sum.Inputs[0], f.weightedRMS.weight, sum.Inputs[1]}
+				f.operands = []*tensor.Tensor{sum.Inputs[0], f.weightedRMS().weight, sum.Inputs[1]}
 			}
 		}
 		skip(c, []*tensor.Tensor{sum})
@@ -475,7 +478,7 @@ func applyWeightedRMSRewrite(context *rewriteContext) {
 				}
 			}
 		}
-		compiled.setFusion(node, &compiledFusion{kind: kind, operands: operands, weightedRMS: fusion})
+		compiled.setFusion(node, &compiledFusion{kind: kind, operands: operands, payload: fusion})
 		compiled.skipped[normalization] = struct{}{}
 	}
 }
@@ -490,7 +493,7 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 		if _, native := activation.Attrs.(tensor.NativeMathAttributes); native && activation.Op == tensor.OpSiLU {
 			if context.fusableIntermediate(activation, 1) && activation.Shape.Equal(up.Shape) && node.Shape.Equal(up.Shape) {
 				gate := activatedGateFusion{gate: activation.Inputs[0], up: up, activation: activation, kind: activatedGateSiLU}
-				foldPackedFeed(context, node, &compiledFusion{operands: []*tensor.Tensor{gate.gate, up}, activatedGate: gate}, 1)
+				foldPackedFeed(context, node, &compiledFusion{operands: []*tensor.Tensor{gate.gate, up}, payload: gate}, 1)
 			}
 			continue
 		}
@@ -506,14 +509,14 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 		if _, retained := context.outputSet[activation]; retained {
 			continue
 		}
-		if prior := compiled.fusions[up]; prior != nil && prior.kind == compiledFusionWeightedRMS && prior.weightedRMS.weightRows == 1 && prior.weightedRMS.bias == nil && context.uses[up] == 1 {
+		if prior := compiled.fusions[up]; prior != nil && prior.kind == compiledFusionWeightedRMS && prior.weightedRMS().weightRows == 1 && prior.weightedRMS().bias == nil && context.uses[up] == 1 {
 			if _, retained := context.outputSet[up]; !retained {
-				weighted := prior.weightedRMS
+				weighted := prior.weightedRMS()
 				operands := []*tensor.Tensor{weighted.normalization.Inputs[0], activation.Inputs[0], weighted.weight}
 				if weighted.addLeft != nil {
 					operands = append(operands, weighted.addLeft, weighted.addRight)
 				}
-				compiled.setFusion(node, &compiledFusion{kind: compiledFusionWeightedRMSGate, operands: operands, weightedGate: weightedRMSGateFusion{
+				compiled.setFusion(node, &compiledFusion{kind: compiledFusionWeightedRMSGate, operands: operands, payload: weightedRMSGateFusion{
 					weightedRMSFusion: weighted,
 					gate:              activation.Inputs[0],
 					kind:              kind,
@@ -529,7 +532,7 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 		}
 		compiled.skipped[activation] = struct{}{}
 		gate := activatedGateFusion{gate: activation.Inputs[0], up: up, activation: activation, kind: kind}
-		fusion := &compiledFusion{kind: compiledFusionActivatedGate, operands: []*tensor.Tensor{gate.gate, up}, activatedGate: gate}
+		fusion := &compiledFusion{kind: compiledFusionActivatedGate, operands: []*tensor.Tensor{gate.gate, up}, payload: gate}
 		if kind != activatedGateSiLU || !foldPackedFeed(context, node, fusion, 1) {
 			compiled.setFusion(node, fusion)
 		}
@@ -537,10 +540,11 @@ func applyActivatedGateRewrite(context *rewriteContext) {
 }
 
 func (f *compiledFusion) nativePackedGate() bool {
-	if f.activatedGate.activation == nil {
+	gate, ok := f.payload.(activatedGateFusion)
+	if !ok || gate.activation == nil {
 		return false
 	}
-	_, native := f.activatedGate.activation.Attrs.(tensor.NativeMathAttributes)
+	_, native := gate.activation.Attrs.(tensor.NativeMathAttributes)
 	return native
 }
 
@@ -571,7 +575,7 @@ func foldPackedFeed(context *rewriteContext, node *tensor.Tensor, fusion *compil
 			return false
 		}
 		operands = product.Inputs
-		skip(compiled, []*tensor.Tensor{product, fusion.activatedGate.activation})
+		skip(compiled, []*tensor.Tensor{product, fusion.activatedGate().activation})
 	} else if context.fusableIntermediate(node, 1) && len(context.consumers[node]) == 1 {
 		join := context.consumers[node][0]
 		// H3 rescales the two packed halves and then the gated result.
@@ -641,7 +645,7 @@ func applyStreamSumRewrite(context *rewriteContext) {
 		fusion := streamSumFusion{values: source, width: node.Shape.Dims[0], streams: uint64(len(parts)), scale: scale}
 		operands := []*tensor.Tensor{source}
 		if prior := compiled.fusions[source]; prior != nil && prior.kind == compiledFusionActivatedGate && context.fusableIntermediate(source, len(parts)) {
-			gate := prior.activatedGate
+			gate := prior.activatedGate()
 			fusion.gate, fusion.values, fusion.kind = gate.gate, gate.up, gate.kind
 			operands = []*tensor.Tensor{gate.gate, gate.up}
 			delete(compiled.fusions, source)
@@ -656,7 +660,7 @@ func applyStreamSumRewrite(context *rewriteContext) {
 		for _, item := range interior {
 			compiled.skipped[item] = struct{}{}
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionStreamSum, operands: operands, streamSum: fusion})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionStreamSum, operands: operands, payload: fusion})
 	}
 }
 
@@ -713,7 +717,7 @@ func applyStreamCombineRewrite(context *rewriteContext) {
 			compiled.skipped[item] = struct{}{}
 		}
 		compiled.setFusion(node, &compiledFusion{
-			kind: compiledFusionStreamCombine, operands: []*tensor.Tensor{residual, current, fusion.gate}, streamCombine: fusion,
+			kind: compiledFusionStreamCombine, operands: []*tensor.Tensor{residual, current, fusion.gate}, payload: fusion,
 		})
 	}
 }
@@ -743,7 +747,7 @@ func applyScaledActivationRewrite(context *rewriteContext) {
 		compiled.skipped[scaled] = struct{}{}
 		compiled.setFusion(node, &compiledFusion{
 			kind: compiledFusionScaledActivation, operands: []*tensor.Tensor{scaled.Inputs[0]},
-			scaledActivation: scaledActivationFusion{input: scaled.Inputs[0], kind: kind, scale: scale},
+			payload: scaledActivationFusion{input: scaled.Inputs[0], kind: kind, scale: scale},
 		})
 	}
 }
@@ -810,7 +814,7 @@ func applyQ8PairRewrite(context *rewriteContext) {
 		if descriptor == nil || descriptor.kind != compiledFusionActivatedGate {
 			continue
 		}
-		gate, up := descriptor.activatedGate.gate, descriptor.activatedGate.up
+		gate, up := descriptor.activatedGate().gate, descriptor.activatedGate().up
 		if gate == up || !context.q8DecodeProduct(gate) || !context.q8DecodeProduct(up) || gate.Inputs[1] != up.Inputs[1] ||
 			!gate.Inputs[0].Shape.Equal(up.Inputs[0].Shape) {
 			continue
@@ -820,7 +824,7 @@ func applyQ8PairRewrite(context *rewriteContext) {
 			earlier, later = later, earlier
 		}
 		operands := []*tensor.Tensor{gate.Inputs[0], up.Inputs[0], gate.Inputs[1], earlier}
-		compiled.setFusion(later, &compiledFusion{kind: compiledFusionQ8Pair, operands: operands, q8Pair: q8PairFusion{gate: gate, up: up}})
+		compiled.setFusion(later, &compiledFusion{kind: compiledFusionQ8Pair, operands: operands, payload: q8PairFusion{gate: gate, up: up}})
 		compiled.setFusion(earlier, &compiledFusion{kind: compiledFusionQ8PairPeer, peer: later})
 	}
 }
@@ -1001,7 +1005,7 @@ func applyGELUTanhRewrite(context *rewriteContext) {
 		if fusion.bias != nil {
 			operands = append(operands, fusion.bias)
 		}
-		descriptor := &compiledFusion{kind: compiledFusionGELUTanh, operands: operands, geluTanh: fusion}
+		descriptor := &compiledFusion{kind: compiledFusionGELUTanh, operands: operands, payload: fusion}
 		if fusion.bias != nil || !foldPackedFeed(context, node, descriptor, 5) {
 			compiled.setFusion(node, descriptor)
 		}
@@ -1095,9 +1099,9 @@ func applyLayerNormModulateRewrite(context *rewriteContext) {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
 		compiled.setFusion(node, &compiledFusion{
-			kind:      compiledFusionLayerNormModulate,
-			operands:  []*tensor.Tensor{fusion.normalization.Inputs[0], fusion.scaleVector, fusion.shiftVector},
-			layerNorm: fusion,
+			kind:     compiledFusionLayerNormModulate,
+			operands: []*tensor.Tensor{fusion.normalization.Inputs[0], fusion.scaleVector, fusion.shiftVector},
+			payload:  fusion,
 		})
 		for _, item := range interior {
 			compiled.skipped[item] = struct{}{}
@@ -1123,7 +1127,7 @@ func applyQ8EmissionRewrite(context *rewriteContext) {
 		) || producer.Shape.Dims[0]%q8InputTraits().BlockSize != 0 {
 			continue
 		}
-		if f := compiled.fusions[producer]; f != nil && f.kind == compiledFusionWeightedRMS && f.weightedRMS.bias != nil {
+		if f := compiled.fusions[producer]; f != nil && f.kind == compiledFusionWeightedRMS && f.weightedRMS().bias != nil {
 			continue
 		}
 		if compiled.q8Emit == nil {
@@ -1183,7 +1187,7 @@ func applyBF16GateRewrite(context *rewriteContext) {
 		if descriptor.kind != compiledFusionActivatedGate {
 			continue
 		}
-		fusion := descriptor.activatedGate
+		fusion := descriptor.activatedGate()
 		if _, emit := compiled.q8Emit[node]; emit {
 			continue
 		}
@@ -1192,7 +1196,7 @@ func applyBF16GateRewrite(context *rewriteContext) {
 			gate.Inputs[1] != up.Inputs[1] || gate == up {
 			continue
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Gate, operands: []*tensor.Tensor{gate.Inputs[0], up.Inputs[0], gate.Inputs[1]}, bf16Gate: bf16GateFusion{
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Gate, operands: []*tensor.Tensor{gate.Inputs[0], up.Inputs[0], gate.Inputs[1]}, payload: bf16GateFusion{
 			gate: gate, up: up, kind: fusion.kind,
 		}})
 		compiled.skipped[gate] = struct{}{}
@@ -1220,7 +1224,7 @@ func applyBF16ProjAddRewrite(context *rewriteContext) {
 		if compiled.skipped == nil {
 			compiled.skipped = make(map[*tensor.Tensor]struct{})
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16ProjAdd, operands: []*tensor.Tensor{projection.Inputs[0], projection.Inputs[1], addend}, bf16ProjAdd: bf16ProjAddFusion{
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16ProjAdd, operands: []*tensor.Tensor{projection.Inputs[0], projection.Inputs[1], addend}, payload: bf16ProjAddFusion{
 			projection: projection, addend: addend,
 		}})
 		compiled.skipped[projection] = struct{}{}
@@ -1268,7 +1272,7 @@ func applyBF16AppendRewrite(context *rewriteContext) {
 		if compiled.elided == nil {
 			compiled.elided = make(map[*tensor.Tensor]struct{})
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Append, operands: []*tensor.Tensor{node.Inputs[0], projection.Inputs[0], projection.Inputs[1]}, bf16Append: bf16AppendFusion{
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Append, operands: []*tensor.Tensor{node.Inputs[0], projection.Inputs[0], projection.Inputs[1]}, payload: bf16AppendFusion{
 			projection: projection,
 		}})
 		compiled.elided[projection] = struct{}{}
@@ -1331,7 +1335,7 @@ func applyRopeAppendRewrite(context *rewriteContext) {
 		operands := append([]*tensor.Tensor{node.Inputs[0]}, rope.Inputs...)
 		compiled.setFusion(node, &compiledFusion{
 			kind: compiledFusionRopeAppend, operands: operands,
-			ropeAppend: ropeAppendFusion{rope: rope, attributeIndex: compiled.orderIndexes[rope]},
+			payload: ropeAppendFusion{rope: rope, attributeIndex: compiled.orderIndexes[rope]},
 		})
 		compiled.elided[rope] = struct{}{}
 	}
@@ -1432,7 +1436,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 		if fusion.valueBias != nil {
 			operands = append(operands, fusion.valueBias)
 		}
-		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: fusion})
+		compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, payload: fusion})
 		compiled.skipped[query] = struct{}{}
 		compiled.skipped[key] = struct{}{}
 		compiled.skipped[value] = struct{}{}
@@ -1460,7 +1464,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			if desc == nil || desc.kind != compiledFusionBF16Attention || !context.fusableIntermediate(attn, 1) {
 				continue
 			}
-			f := desc.bf16Attention
+			f := desc.bf16Attention()
 			if !f.registers || f.native || f.int8 || f.causal || f.addInput != nil || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
 				continue
 			}
@@ -1469,7 +1473,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			}
 			f.addInput = other
 			operands := append(append([]*tensor.Tensor(nil), desc.operands...), other)
-			compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: f, peer: attn})
+			compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, payload: f, peer: attn})
 			delete(compiled.fusions, attn)
 			compiled.skipped[attn] = struct{}{}
 			if branch != attn {
@@ -1500,7 +1504,7 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 		if descriptor == nil || descriptor.kind != compiledFusionGELUTanh || !context.fusableIntermediate(geluNode, 1) {
 			continue
 		}
-		gelu := descriptor.geluTanh
+		gelu := descriptor.geluTanh()
 		if gelu.bias == nil || gelu.input == nil {
 			continue
 		}
@@ -1536,9 +1540,9 @@ func applyBF16GeluLinearRewrite(context *rewriteContext) {
 			continue
 		}
 		compiled.setFusion(node, &compiledFusion{
-			kind:           compiledFusionBF16GeluLinear,
-			operands:       []*tensor.Tensor{mulMat.Inputs[0], mulMat.Inputs[1], gelu.bias},
-			bf16GeluLinear: bf16GeluLinearFusion{projection: mulMat, bias: gelu.bias},
+			kind:     compiledFusionBF16GeluLinear,
+			operands: []*tensor.Tensor{mulMat.Inputs[0], mulMat.Inputs[1], gelu.bias},
+			payload:  bf16GeluLinearFusion{projection: mulMat, bias: gelu.bias},
 		})
 		delete(compiled.fusions, geluNode)
 		if compiled.skipped == nil {
@@ -1658,7 +1662,7 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 		}
 		// Both Z-Image and Klein normalize packed heads before slicing.
 		if prior := compiled.fusions[source]; prior != nil && prior.kind == compiledFusionPackedHeads && context.fusableIntermediate(source, len(ropes)) {
-			norm := prior.weightedRMS.normalization
+			norm := prior.weightedRMS().normalization
 			fusion.packed = norm.Inputs[0]
 			fusion.normEpsilon = norm.Attrs.(tensor.RMSNormAttributes).Epsilon
 			operands = prior.operands
@@ -1676,7 +1680,7 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 				context.fusableIntermediate(normNode, 1) && normNode.Shape.Rank == 2 &&
 				normNode.Shape.Dims[0] == node.Shape.Dims[0]*node.Shape.Dims[1] &&
 				normNode.Shape.Dims[1] == node.Shape.Dims[2] {
-				rms := desc.weightedRMS
+				rms := desc.weightedRMS()
 				if rms.addLeft == nil && rms.addRight == nil && rms.weightRows == 1 && rms.weight != nil && len(desc.operands) >= 2 {
 					if rmsAttrs, ok := rms.normalization.Attrs.(tensor.RMSNormAttributes); ok {
 						fusion.hasNorm = true
@@ -1695,7 +1699,7 @@ func applyAxisRoPERewrite(context *rewriteContext) {
 		compiled.setFusion(node, &compiledFusion{
 			kind:     compiledFusionAxisRoPE,
 			operands: operands,
-			axisRoPE: fusion,
+			payload:  fusion,
 		})
 		skip(compiled, parts)
 	}
@@ -1710,7 +1714,7 @@ func foldGatedRMS(context *rewriteContext, node, residual, branch, update, gate 
 	if prior == nil || prior.kind != compiledFusionWeightedRMS || update.Shape.Dims[0] > 256*16 {
 		return false
 	}
-	rms := prior.weightedRMS
+	rms := prior.weightedRMS()
 	if rms.bias != nil || rms.addLeft != nil || rms.weightRows != 1 || rms.normalization.Attrs.(tensor.RMSNormAttributes).MMQ {
 		return false
 	}
@@ -1725,7 +1729,7 @@ func foldGatedRMS(context *rewriteContext, node, residual, branch, update, gate 
 	}
 	delete(compiled.fusions, update)
 	skip(compiled, []*tensor.Tensor{branch, update})
-	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedRMS, operands: operands, weightedRMS: rms})
+	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedRMS, operands: operands, payload: rms})
 	return true
 }
 
@@ -1753,7 +1757,7 @@ func foldIndexedGate(context *rewriteContext, node, residual, branch, update, ga
 			node = sum
 		}
 	}
-	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedBiasAdd, operands: append(operands, gate.Inputs[0]), gatedBiasAdd: f})
+	compiled.setFusion(node, &compiledFusion{kind: compiledFusionGatedBiasAdd, operands: append(operands, gate.Inputs[0]), payload: f})
 	skip(compiled, parts)
 	return true
 }
@@ -1822,9 +1826,9 @@ func applyGatedBiasAddRewrite(context *rewriteContext) {
 					}
 					operands = append(operands, gate)
 					compiled.setFusion(node, &compiledFusion{
-						kind:         compiledFusionGatedBiasAdd,
-						operands:     operands,
-						gatedBiasAdd: gatedBiasAddFusion{hasBias: bias != nil, hasGate: true},
+						kind:     compiledFusionGatedBiasAdd,
+						operands: operands,
+						payload:  gatedBiasAddFusion{hasBias: bias != nil, hasGate: true},
 					})
 					skip(compiled, parts)
 					matched = true
@@ -1839,9 +1843,9 @@ func applyGatedBiasAddRewrite(context *rewriteContext) {
 				}
 				if proj.Shape.Equal(node.Shape) && modulationVectorFor(node, bias) {
 					compiled.setFusion(node, &compiledFusion{
-						kind:         compiledFusionGatedBiasAdd,
-						operands:     []*tensor.Tensor{residual, proj, bias},
-						gatedBiasAdd: gatedBiasAddFusion{hasBias: true, hasGate: false},
+						kind:     compiledFusionGatedBiasAdd,
+						operands: []*tensor.Tensor{residual, proj, bias},
+						payload:  gatedBiasAddFusion{hasBias: true, hasGate: false},
 					})
 					skip(compiled, []*tensor.Tensor{branch})
 					matched = true
@@ -1875,11 +1879,11 @@ func (context *rewriteContext) noStagingBetween(producer, lastConsumer, consumer
 			case compiledFusionBF16Linear, compiledFusionBF16GeluLinear:
 				return false
 			case compiledFusionLayerNormModulate:
-				if f.layerNorm.emitBF16 {
+				if f.layerNorm().emitBF16 {
 					return false
 				}
 			case compiledFusionBF16Attention:
-				if f.bf16Attention.emitBF16 {
+				if f.bf16Attention().emitBF16 {
 					return false
 				}
 			}
@@ -1917,7 +1921,7 @@ func applyBF16StageEmitRewrite(context *rewriteContext) {
 			}
 			targetNode = node
 		case compiledFusionBF16Attention:
-			f := descriptor.bf16Attention
+			f := descriptor.bf16Attention()
 			if !f.registers || f.native || f.int8 || f.causal || f.query.Shape.Dims[0] != uint64(attentionBF16Width) {
 				continue
 			}
@@ -1952,7 +1956,7 @@ func applyBF16StageEmitRewrite(context *rewriteContext) {
 				}
 				found := false
 				for parent, f := range compiled.fusions {
-					if f.kind == compiledFusionBF16GeluLinear && f.bf16GeluLinear.projection == c {
+					if f.kind == compiledFusionBF16GeluLinear && f.bf16GeluLinear().projection == c {
 						target = parent
 						found = true
 						break
@@ -1981,10 +1985,13 @@ func applyBF16StageEmitRewrite(context *rewriteContext) {
 		}
 		switch descriptor.kind {
 		case compiledFusionLayerNormModulate:
-			descriptor.layerNorm.emitBF16 = true
+			norm := descriptor.layerNorm()
+			norm.emitBF16 = true
+			descriptor.payload = norm
 		case compiledFusionBF16Attention:
-			descriptor.bf16Attention.emitBF16 = true
-			descriptor.bf16Attention.stagedTarget = targetNode
+			attention := descriptor.bf16Attention()
+			attention.emitBF16, attention.stagedTarget = true, targetNode
+			descriptor.payload = attention
 		}
 		compiled.stagedOnly[node] = struct{}{}
 		if targetNode != node {

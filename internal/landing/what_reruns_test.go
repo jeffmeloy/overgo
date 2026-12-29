@@ -28,26 +28,56 @@ func fixtureGit(t *testing.T, root string) func(arguments ...string) string {
 }
 
 const (
-	profileSource = "internal/cuda/device/profile.go"
-	workerSource  = "internal/cuda/device/worker.go"
-	graphSource   = "internal/cuda/executor/executor.go"
-	launchSource  = "internal/cuda/executor/fallback.go"
+	profileSource   = "internal/cuda/device/profile.go"
+	workerSource    = "internal/cuda/device/worker.go"
+	graphSource     = "internal/cuda/executor/executor.go"
+	launchSource    = "internal/cuda/executor/fallback.go"
+	rewritesSource  = "internal/cuda/executor/fusion_rewrites.go"
+	spatialSource   = "internal/cuda/executor/convolution.go"
+	attentionSource = "internal/cuda/executor/launch_attention_layout.go"
 )
 
-// A new timing field must reach the recorder, without invalidating ordinary
-// launches. Exercise the real declarations and the same reader used by lanes.
-func TestLaunchProfileReach(t *testing.T) {
-	t.Parallel()
+func executorSources(t *testing.T, paths ...string) (string, map[string]string) {
+	t.Helper()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
 	files := map[string]string{"go.mod": "module overgo\n\ngo 1.26\n"}
-	for _, file := range []string{profileSource, workerSource, graphSource, launchSource} {
+	for _, file := range paths {
 		files[file] = string(testcheck.Must(os.ReadFile(filepath.Join("../..", file)))(t))
 	}
 	writeModule(t, root, files)
 	git("add", "-A")
 	git("commit", "-qm", "base")
+	return root, files
+}
+
+func TestFusionStorageIsIndependent(t *testing.T) {
+	t.Parallel()
+	const declaration = "type bf16AttentionFusion struct {"
+	root, files := executorSources(t, graphSource, rewritesSource, spatialSource, attentionSource)
+	testcheck.WriteTextFile(t, root, rewritesSource, replaceOnce(t, files[rewritesSource], declaration, declaration+"\n\textraWindow uint32"))
+	changed := testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), "HEAD"))(t)
+	for _, function := range []string{rewritesSource + " applyBF16AttentionRewrite", attentionSource + " launchBF16Attention"} {
+		if !changed.functions[function] {
+			t.Errorf("attention field missed %s", function)
+		}
+	}
+	for _, function := range []string{
+		spatialSource + " applySpatialSiLURewrite", graphSource + " compileGraph", graphSource + " launchCompiledFusion",
+		attentionSource + " CompiledGraph.bindAttention", rewritesSource + " applyWeightedRMSRewrite",
+	} {
+		if changed.functions[function] {
+			t.Errorf("attention field invalidated %s", function)
+		}
+	}
+}
+
+// A new timing field must reach the recorder, without invalidating ordinary
+// launches. Exercise the real declarations and the same reader used by lanes.
+func TestLaunchProfileReach(t *testing.T) {
+	t.Parallel()
+	root, files := executorSources(t, profileSource, workerSource, graphSource, launchSource)
 	const declaration = "type LaunchProfile struct {"
 	testcheck.WriteTextFile(t, root, profileSource, strings.Replace(files[profileSource], declaration, declaration+"\n\textraInterval int64", 1))
 	changed := testcheck.Must(changesSince(newTreeAt(t.Context(), root, ""), "HEAD"))(t)

@@ -239,7 +239,7 @@ func mossFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: []*tensor.Tensor{situ}, kept: []*tensor.Tensor{boundedGate}}
 		}},
 		{"SiTU of a product's halves", 1, func(fusion *compiledFusion) bool {
-			return fusion.kind == compiledFusionMOSSSitu && fusion.situ.halves != 0
+			return fusion.kind == compiledFusionMOSSSitu && fusion.situ().halves != 0
 		}, func(g *chainGraph, edge bool) fusionChain {
 			width, tokens := pick(edge, 96, 97), pick(edge, 24, 5)
 			product := g.input("product", 2.9, -0.2, 2*width, tokens)

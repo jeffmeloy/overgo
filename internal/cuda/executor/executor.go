@@ -1064,36 +1064,54 @@ type compiledFusion struct {
 	operands                  []*tensor.Tensor
 	emitQ8                    bool
 	peer                      *tensor.Tensor
-	weightedRMS               weightedRMSFusion
-	activatedGate             activatedGateFusion
-	geluTanh                  geluTanhFusion
-	layerNorm                 layerNormModulateFusion
-	weightedGate              weightedRMSGateFusion
-	bf16Append                bf16AppendFusion
-	ropeAppend                ropeAppendFusion
-	bf16Gate                  bf16GateFusion
 	roundProducts             bool
 	// rounded is the elementwise product a BF16 rounding folds into (applyRoundedElementwiseRewrite).
 	rounded *tensor.Tensor
-	// situ is the bounds of a rounded SITU activation folded into one kernel (applyMOSSSituRewrite).
-	situ mossSituFusion
-	// norm is a rounded native-mean RMS norm and the rounded per-channel steps folded after it (applyMOSSNormRewrite).
-	norm mossNormFusion
 	// prologue is the fused norm or SITU activation an int8 ConvRot product computes as it quantizes its activation
 	// (applyInt8PrologueRewrite).
 	prologue *compiledFusion
 	// product is the int8 ConvRot product a gated residual sum, or a MOSS norm and rotation, runs as its own
 	// (applyInt8GatedAddRewrite, applyInt8NormRotaryRewrite).
-	product          *tensor.Tensor
-	bf16ProjAdd      bf16ProjAddFusion
-	bf16Attention    bf16AttentionFusion
-	streamSum        streamSumFusion
-	streamCombine    streamCombineFusion
-	scaledActivation scaledActivationFusion
-	q8Pair           q8PairFusion
-	axisRoPE         axisRoPEFusion
-	gatedBiasAdd     gatedBiasAddFusion
-	bf16GeluLinear   bf16GeluLinearFusion
+	product *tensor.Tensor
+	// Only the active kernel carries parameters. Keep concrete types out of
+	// the shared launch frame so a layout change stays local to its users.
+	payload any
+}
+
+// Read each payload only after its kind has selected the kernel.
+func (f *compiledFusion) activatedGate() activatedGateFusion { return f.payload.(activatedGateFusion) }
+func (f *compiledFusion) axisRoPE() axisRoPEFusion           { return f.payload.(axisRoPEFusion) }
+func (f *compiledFusion) bf16Append() bf16AppendFusion       { return f.payload.(bf16AppendFusion) }
+func (f *compiledFusion) bf16Attention() bf16AttentionFusion { return f.payload.(bf16AttentionFusion) }
+func (f *compiledFusion) bf16Gate() bf16GateFusion           { return f.payload.(bf16GateFusion) }
+func (f *compiledFusion) bf16GeluLinear() bf16GeluLinearFusion {
+	return f.payload.(bf16GeluLinearFusion)
+}
+func (f *compiledFusion) bf16ProjAdd() bf16ProjAddFusion   { return f.payload.(bf16ProjAddFusion) }
+func (f *compiledFusion) gatedBiasAdd() gatedBiasAddFusion { return f.payload.(gatedBiasAddFusion) }
+func (f *compiledFusion) geluTanh() geluTanhFusion         { return f.payload.(geluTanhFusion) }
+func (f *compiledFusion) layerNorm() layerNormModulateFusion {
+	return f.payload.(layerNormModulateFusion)
+}
+func (f *compiledFusion) norm() mossNormFusion         { return f.payload.(mossNormFusion) }
+func (f *compiledFusion) q8Pair() q8PairFusion         { return f.payload.(q8PairFusion) }
+func (f *compiledFusion) ropeAppend() ropeAppendFusion { return f.payload.(ropeAppendFusion) }
+func (f *compiledFusion) scaledActivation() scaledActivationFusion {
+	return f.payload.(scaledActivationFusion)
+}
+func (f *compiledFusion) situ() mossSituFusion               { return f.payload.(mossSituFusion) }
+func (f *compiledFusion) streamCombine() streamCombineFusion { return f.payload.(streamCombineFusion) }
+func (f *compiledFusion) streamSum() streamSumFusion         { return f.payload.(streamSumFusion) }
+func (f *compiledFusion) weightedGate() weightedRMSGateFusion {
+	return f.payload.(weightedRMSGateFusion)
+}
+func (f *compiledFusion) weightedRMS() weightedRMSFusion { return f.payload.(weightedRMSFusion) }
+
+func (f *compiledFusion) packedFeed() (*tensor.Tensor, uint32, geluTanhFusion) {
+	if gelu, ok := f.payload.(geluTanhFusion); ok {
+		return gelu.input, 1, gelu
+	}
+	return f.activatedGate().gate, 2, geluTanhFusion{}
 }
 
 type dynamicAttributeSlot struct {
@@ -1624,7 +1642,7 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, bytes)
 		}
 		if descriptor := compiled.fusions[node]; descriptor != nil && descriptor.kind == compiledFusionBF16GeluLinear {
-			bytes, err := bf16GeluLinearStagingBytes(descriptor.bf16GeluLinear.projection.Inputs)
+			bytes, err := bf16GeluLinearStagingBytes(descriptor.bf16GeluLinear().projection.Inputs)
 			if err != nil {
 				return nil, err
 			}
@@ -2345,9 +2363,9 @@ func launchCompiledFusion(
 	}
 	switch fusion.kind {
 	case compiledFusionWeightedRMS:
-		return "weighted_rms_norm", launchWeightedRMSNorm(state, functions, q8Input, node, fusion.weightedRMS, fusion.emitQ8, pointers)
+		return "weighted_rms_norm", launchWeightedRMSNorm(state, functions, q8Input, node, fusion.weightedRMS(), fusion.emitQ8, pointers)
 	case compiledFusionActivatedGate:
-		return "activated_gate", launchActivatedGate(state, functions, q8Input, node, fusion.activatedGate, fusion.emitQ8, pointers)
+		return "activated_gate", launchActivatedGate(state, functions, q8Input, node, fusion.activatedGate(), fusion.emitQ8, pointers)
 	case compiledFusionPackedHeads:
 		count, err := elementCount32(node.Shape)
 		if err != nil {
@@ -2356,7 +2374,7 @@ func launchCompiledFusion(
 		part := node
 		var weight, adapter, bias driver.DevicePtr
 		var epsilon float32
-		if norm := fusion.weightedRMS.normalization; norm != nil {
+		if norm := fusion.weightedRMS().normalization; norm != nil {
 			part = norm.Inputs[0]
 			epsilon = norm.Attrs.(tensor.RMSNormAttributes).Epsilon
 		}
@@ -2364,7 +2382,7 @@ func launchCompiledFusion(
 		offset, narrow := packedOffset(part, layout)
 		if layout.Width == 64 {
 			bias = pointers.input(1) + offset
-		} else if fusion.weightedRMS.weight != nil {
+		} else if fusion.weightedRMS().weight != nil {
 			weight = pointers.input(1)
 			if fusion.operandCount == 4 {
 				adapter = pointers.input(2)
@@ -2387,11 +2405,7 @@ func launchCompiledFusion(
 			return "packed_feed", err
 		}
 		packed, result := pointers.input(0), pointers.output()
-		gelu := fusion.geluTanh
-		part, spans := gelu.input, uint32(1)
-		if part == nil {
-			part, spans = fusion.activatedGate.gate, 2
-		}
+		part, spans, gelu := fusion.packedFeed()
 		narrow := kernelBool(part.Inputs[0].Inputs[0].Type == dtype.F16)
 		if fusion.packedOutput {
 			size := uint64(count) * bf16ScalarBytes()
@@ -2422,14 +2436,14 @@ func launchCompiledFusion(
 			&packed, &attention, &adapter, &bias, &result, &stride, &width, &prefix, &spans,
 			&gelu.cubicCoefficient, &gelu.innerScale, &gelu.halfScale, &count, &narrow, &inputScale, &outputScale)
 	case compiledFusionGELUTanh:
-		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh, pointers)
+		return "gelu_tanh", launchGELUTanh(state, functions, node, fusion.geluTanh(), pointers)
 	case compiledFusionLayerNormModulate:
-		return "layer_norm_modulate", launchLayerNormModulate(state, functions, blas, node, fusion.layerNorm, pointers)
+		return "layer_norm_modulate", launchLayerNormModulate(state, functions, blas, node, fusion.layerNorm(), pointers)
 	case compiledFusionWeightedRMSGate:
-		return "weighted_rms_gate", launchWeightedRMSGate(state, functions, q8Input, node, fusion.weightedGate, fusion.emitQ8, pointers)
+		return "weighted_rms_gate", launchWeightedRMSGate(state, functions, q8Input, node, fusion.weightedGate(), fusion.emitQ8, pointers)
 	case compiledFusionBF16Append:
 		return "bf16_append", launchBF16Append(
-			state, functions, node, fusion.bf16Append, pointers, pointers.attribute,
+			state, functions, node, fusion.bf16Append(), pointers, pointers.attribute,
 		)
 	case compiledFusionBF16ArgmaxPartials:
 		return "bf16_argmax", launchBF16ArgmaxPartials(state, functions, node, pointers)
@@ -2437,16 +2451,16 @@ func launchCompiledFusion(
 		return "bf16_argmax", launchQ8ArgmaxReduction(state, functions, fusion.peer, node, pointers)
 	case compiledFusionRopeAppend:
 		return "rope_append", launchRopeAppend(
-			state, functions, node, fusion.ropeAppend, pointers,
-			attributePointers[fusion.ropeAppend.attributeIndex],
+			state, functions, node, fusion.ropeAppend(), pointers,
+			attributePointers[fusion.ropeAppend().attributeIndex],
 		)
 	case compiledFusionAxisRoPE:
-		idx := fusion.axisRoPE.attributeIndexes
+		idx := fusion.axisRoPE().attributeIndexes
 		positions := [4]driver.DevicePtr{attributePointers[idx[0]], attributePointers[idx[1]], attributePointers[idx[2]]}
-		if fusion.axisRoPE.channels[3] != 0 {
+		if fusion.axisRoPE().channels[3] != 0 {
 			positions[3] = attributePointers[idx[3]]
 		}
-		return "axis_rope", launchAxisRoPE(state, functions, node, fusion.axisRoPE, pointers, positions)
+		return "axis_rope", launchAxisRoPE(state, functions, node, fusion.axisRoPE(), pointers, positions)
 	case compiledFusionGatedRMS:
 		width, rows := rowWords(node.Shape)
 		input, weight, gate := pointers.input(0), pointers.input(1), pointers.input(2)
@@ -2455,19 +2469,19 @@ func launchCompiledFusion(
 			residual = pointers.input(3)
 		}
 		output := pointers.output()
-		epsilon := fusion.weightedRMS.normalization.Attrs.(tensor.RMSNormAttributes).Epsilon
+		epsilon := fusion.weightedRMS().normalization.Attrs.(tensor.RMSNormAttributes).Epsilon
 		return "gated_rms", launchNormalizationABI(state, functions[kernelGatedRmsF32], rows,
 			&input, &weight, &gate, &residual, &output, &width, &epsilon)
 	case compiledFusionGatedBiasAdd:
-		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd, pointers, attributePointers)
+		return "gated_bias_add", launchGatedBiasAdd(state, functions, node, fusion.gatedBiasAdd(), pointers, attributePointers)
 	case compiledFusionBF16GeluLinear:
-		return "bf16_gelu_linear", launchBF16GeluLinear(state, functions, blas, node, fusion.bf16GeluLinear, pointers)
+		return "bf16_gelu_linear", launchBF16GeluLinear(state, functions, blas, node, fusion.bf16GeluLinear(), pointers)
 	case compiledFusionBF16Gate:
-		return "bf16_gate", launchBF16Gate(state, functions, node, fusion.bf16Gate, pointers)
+		return "bf16_gate", launchBF16Gate(state, functions, node, fusion.bf16Gate(), pointers)
 	case compiledFusionBF16ProjAdd:
-		return "bf16_projection_add", launchBF16ProjAdd(state, functions, node, fusion.bf16ProjAdd, pointers)
+		return "bf16_projection_add", launchBF16ProjAdd(state, functions, node, fusion.bf16ProjAdd(), pointers)
 	case compiledFusionBF16Attention:
-		return "bf16_attention", launchBF16Attention(state, functions, blas, node, fusion.bf16Attention, pointers)
+		return "bf16_attention", launchBF16Attention(state, functions, blas, node, fusion.bf16Attention(), pointers)
 	case compiledFusionBF16Linear:
 		return "bf16_linear", launchBF16Linear(state, functions, blas, fusion, pointers)
 	case compiledFusionQ8ArgmaxPartials:
@@ -2475,13 +2489,13 @@ func launchCompiledFusion(
 	case compiledFusionQ8ArgmaxReduction:
 		return "q8_argmax", launchQ8ArgmaxReduction(state, functions, fusion.peer, node, pointers)
 	case compiledFusionStreamSum:
-		return "stream_sum", launchStreamSum(state, functions, q8Input, node, fusion.streamSum, fusion.emitQ8, pointers)
+		return "stream_sum", launchStreamSum(state, functions, q8Input, node, fusion.streamSum(), fusion.emitQ8, pointers)
 	case compiledFusionStreamCombine:
-		return "stream_combine", launchStreamCombine(state, functions, node, fusion.streamCombine, pointers)
+		return "stream_combine", launchStreamCombine(state, functions, node, fusion.streamCombine(), pointers)
 	case compiledFusionScaledActivation:
-		return "scaled_activation", launchScaledActivation(state, functions, q8Input, node, fusion.scaledActivation, fusion.emitQ8, pointers)
+		return "scaled_activation", launchScaledActivation(state, functions, q8Input, node, fusion.scaledActivation(), fusion.emitQ8, pointers)
 	case compiledFusionQ8Pair:
-		return "q8_pair", launchQ8Pair(state, functions, q8Input, node, fusion.q8Pair, pointers)
+		return "q8_pair", launchQ8Pair(state, functions, q8Input, node, fusion.q8Pair(), pointers)
 	case compiledFusionQ8PairPeer:
 		// The pair's later product writes this one's output.
 		return "q8_pair", nil
@@ -2510,11 +2524,11 @@ func launchCompiledFusion(
 	case compiledFusionMOSSRotary:
 		return "moss_rotate", launchMOSSRotary(state, functions, node, pointers)
 	case compiledFusionMOSSNormRotary:
-		return "moss_norm_rotate", launchMOSSNormRotary(state, functions, node, fusion.norm, pointers)
+		return "moss_norm_rotate", launchMOSSNormRotary(state, functions, node, fusion.norm(), pointers)
 	case compiledFusionSpatialSiLU:
 		return "spatial_silu", launchNativeGroupNorm(state, functions, blas, node.Inputs[0], pointers, fusion)
 	case compiledFusionMOSSNorm:
-		return "moss_norm", launchMOSSNorm(state, functions, node, fusion.norm, pointers)
+		return "moss_norm", launchMOSSNorm(state, functions, node, fusion.norm(), pointers)
 	case compiledFusionInt8GatedAdd:
 		return "int8_gated_add", launchInt8GatedAdd(state, functions, blas, fusion, pointers)
 	case compiledFusionInt8NormRotary:

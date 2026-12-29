@@ -204,6 +204,25 @@ func TestAnUnrelatedCommitKeepsTheLaneRunning(t *testing.T) {
 		t.Errorf("a re-test told of a commit that changes the first package's code ran %d tests, ended %v, kept %+v and owes %+v; want the first package's test passed over, its result as it was and it alone owed, the second package's and the later lane's run, and the run incomplete\n%s", turns, err, again, owed, said)
 	}
 
+	// A targeted check finished on the repaired code while the old
+	// lane was waiting. The skip from its last sweep must not force
+	// the old test to run again, or turn the yield into a pass.
+	newer := again[first]
+	newer.Commit = relevant
+	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{first: newer}))
+	said, err = run(kept, owes, func() string { return relevant })
+	after := testcheck.Must(plan.ReadTestResults(kept))(t)
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || turns != 2 || after[first].Commit != relevant || !after[plan.LaneTest("models")].Yielded {
+		t.Fatalf("newer pass: turns=%d result=%s err=%v\n%s", turns, after[first].Commit, err, said)
+	}
+	// A pass before the change is no substitute. Run the skipped test.
+	newer.Commit = unimported
+	testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{first: newer}))
+	said, err = run(kept, owes, func() string { return relevant })
+	if err != nil || turns != 3 {
+		t.Fatalf("stale pass: turns=%d err=%v\n%s", turns, err, said)
+	}
+
 	current := func(string, string, string) landing.Standing { return landing.Standing{Holds: true} }
 	said, err = run(kept, current, func() string { return relevant })
 	if err != nil || turns != 0 || strings.Contains(said, "passes over") {

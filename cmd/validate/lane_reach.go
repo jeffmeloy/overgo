@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -24,6 +25,26 @@ func testKey(pkg, test string) string {
 		return plan.LaneTest(test)
 	}
 	return plan.PassedTest(modulePrefix+strings.TrimPrefix(pkg, "./"), test)
+}
+
+// A result from elsewhere on the branch only settles this skip if
+// it is a pass between the pinned checkout and the commit due, with
+// the same inputs. The newer run still judges standing for itself.
+func (r keptReaches) newerPass(ctx context.Context, root, due, lane, pkg, key string, results map[string]plan.TestResult) bool {
+	result := results[key]
+	if result.Commit == "" || result.Commit == r.commit || !result.Passed() || result.Lane != lane {
+		return false
+	}
+	since := landing.CommitSince(ctx, root)
+	if !since(r.commit, result.Commit) || !since(result.Commit, due) {
+		return false
+	}
+	current, err := landing.CurrentTestsAt(ctx, root, due, r.kept, results)
+	if err != nil {
+		fmt.Fprintf(r.output, "validate -run: cannot verify a newer pass of %s, running it here: %v\n", key, err)
+		return false
+	}
+	return current(lane, pkg, key)
 }
 
 // orderKept orders items using the test results kept at kept, returning items

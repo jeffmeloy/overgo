@@ -672,7 +672,14 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 	reach.keep(reaches.known)
 	// flush writes what the run's tests kept so far, results and reaches, each record once, as a package, a lane or the
 	// run ends; records writes them between a package's tests too, as their walls outgrow the writing (recordCadence).
-	records := &recordCadence{write: func() { flushResults(); reaches.flush() }}
+	// A targeted run can finish while the lane waits for the card.
+	// Share one lazy read across a batch, including repeated queue checks.
+	var latest func() (map[string]plan.TestResult, error)
+	records := &recordCadence{write: func() {
+		flushResults()
+		reaches.flush()
+		latest = nil
+	}}
 	flush := records.flush
 	defer flush()
 	if err != nil {
@@ -821,12 +828,26 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			if err != nil || due == "" {
 				return err
 			}
-			// A second skip could starve this test indefinitely. Run on this
-			// checkout only. Standing at the newer commit is still judged by reach.
-			if lane.skipped[testKey(steps[index].path, steps[index].test)] {
-				return nil
-			}
 			yields, why := reach.yieldsBefore(due, suite.Name, &steps[index])
+			key := testKey(steps[index].path, steps[index].test)
+			// Protect a previously skipped test from starvation unless a
+			// newer pass already covers the revision that needs it.
+			if yields && lane.skipped[key] {
+				if latest == nil {
+					latest = sync.OnceValues(func() (map[string]plan.TestResult, error) {
+						return plan.ReadTestResults(selected.LanesKept)
+					})
+				}
+				results, err := latest()
+				if err != nil {
+					fmt.Fprintf(output, "validate -run: checking for a newer pass of %s failed, running it here: %v\n", key, err)
+					return nil
+				}
+				if !reaches.newerPass(ctx, root, due, suite.Name, steps[index].path, key, results) {
+					return nil
+				}
+				why = "newer pass for " + key + " still stands"
+			}
 			switch {
 			case yields:
 				if saidDue != due {
@@ -873,7 +894,11 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 			// leaves behind while the lane moves on (landing.ShareLaneTurn).
 			step := next
 			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(step) }}
-			err := selected.HoldsCard(request, ahead)
+			err := selected.HoldsCard(request, func() error {
+				// A check ahead of us may just have recorded its pass.
+				latest = nil
+				return ahead()
+			})
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
 				// Admission stopped before taking the turn: the step keeps its verdict, and the stop those of the rest.
 				return ahead()

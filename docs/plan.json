@@ -12,15 +12,6 @@
       "title": "Avoid rerunning stale revisions after a newer targeted check.",
       "steps": [
         {
-          "id": "newer-pass",
-          "title": "Yield an older skipped check when a newer run already passed it and that pass still stands.",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestAnUnrelatedCommitKeepsTheLaneRunning|TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst)$'",
-          "files": [
-            "cmd/validate"
-          ],
-          "rationale": "The sweep on 450365806 spent five minutes on old Glimmer code after a verified pass on 743ce87f2. Preserve the protection against consecutive skips when the test is still owed. Never turn a yield into a pass or replace a newer result. Reuse standing and recorded execution evidence."
-        },
-        {
           "id": "guide",
           "title": "Document verified model loading, measured Glimmer performance and the BookStudio script workflow.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadme(References|NamesEveryModelAndItsSamples)$'",

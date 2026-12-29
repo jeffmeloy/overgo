@@ -802,7 +802,7 @@ func upperFaceStep(a, b []byte, width int) float64 {
 // false opening. Keep consecutive frames so the face can still move.
 // Rank by the worse cut in picture space, reserving the eye traces for
 // independent scoring. Never borrow speech or cross the window boundary.
-func pauseCut(distance func(int, int) float64, lips []float64, count func([]float64) int, lo, hi int) (start, end, donor int) {
+func pauseCut(distance func(int, int) float64, lips []float64, count func([]float64) int, lo, hi int, flexible bool) (start, end, donor int) {
 	start, end = lo, hi
 	for start < end && count(lips[start:start+1]) == 0 {
 		start++
@@ -814,20 +814,26 @@ func pauseCut(distance func(int, int) float64, lips []float64, count func([]floa
 	if start == end {
 		return start, end, donor
 	}
+	first, limit := start, end
+	longest := limit - first
+	if flexible {
+		// The donor must fit entirely before or after the cut.
+		longest = min((hi-lo)/2, max(first-lo, hi-limit))
+	}
 	best := math.Inf(1)
-	for i, n := lo, end-start; i+n <= hi; i++ {
-		if i < end && i+n > start || count(lips[i:i+n]) != 0 {
-			continue
-		}
-		var entry, release float64
-		if start > 0 {
-			entry = distance(start-1, i)
-		}
-		if end < len(lips) {
-			release = distance(i+n-1, end)
-		}
-		if score := max(entry, release); score < best {
-			best, donor = score, i
+	// Keep the shortest cut on ties, then earliest cut and donor.
+	for n := limit - first; n <= longest; n++ {
+		for left := max(lo, limit-n, 1); left <= first && left+n <= hi && left+n < len(lips); left++ {
+			right := left + n
+			for i := lo; i+n <= hi; i++ {
+				if i < right && i+n > left || count(lips[i:i+n]) != 0 {
+					continue
+				}
+				score := max(distance(left-1, i), distance(i+n-1, right))
+				if score < best {
+					best, start, end, donor = score, left, right, i
+				}
+			}
 		}
 	}
 	return start, end, donor
@@ -1021,17 +1027,28 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	if !math.IsInf(upperFaceStep(patch, shifted, stride), 1) {
 		t.Fatal("accepted a match at the search boundary")
 	}
-	replay := func(name string, distance func(int, int) float64) {
+	// A single open frame at 5. Only extending left to 4 makes
+	// both cuts exact with the two-frame donor at 1.
+	twoFrames := func(i, j int) float64 {
+		if i == 3 && j == 1 || i == 2 && j == 6 {
+			return 0
+		}
+		return 1
+	}
+	if a, b, d := pauseCut(twoFrames, []float64{0, 0, 0, 0, 0, 1, 0}, count, 1, 6, true); a != 4 || b != 6 || d != 1 {
+		t.Fatalf("missed the only exact extended cut, got [%d,%d) from %d", a, b, d)
+	}
+	replay := func(name string, distance func(int, int) float64, flexible bool) {
 		t.Helper()
 		lips := slices.Clone(joined[original][frames-1:])
 		eyes := slices.Clone(motion[original][frames-1:])
 		for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
 			lo, hi := pause[0], pause[1]
-			start, end, donor := pauseCut(distance, lips, count, lo, hi)
-			if donor < lo || donor+end-start > hi || start == end || end >= len(eyes) {
+			start, end, donor := pauseCut(distance, lips, count, lo, hi, flexible)
+			if start < lo || end > hi || donor < lo || donor+end-start > hi || start == end || end >= len(eyes) || donor < end && donor+end-start > start {
 				t.Fatal("no closed run in pause", pause)
 			}
-			if _, _, bad := pauseCut(distance, lips, count, start, end); bad >= 0 {
+			if _, _, bad := pauseCut(distance, lips, count, start, end, false); bad >= 0 {
 				t.Fatal("borrowed from outside the pause or reused the opening")
 			}
 			copy(lips[start:end], lips[donor:donor+end-start])
@@ -1039,14 +1056,19 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 			entry := eyes[start-1].step(eyes[start])
 			release := eyes[end-1].step(eyes[end])
 			t.Logf("%s cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", name, frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
-			// Both crops and the motion measure choose the same four frames and make
-			// the first release jump farther than any original step.
-			if entry > peak || (release > peak) != (i == 0) || i == 0 && donor != 1 {
+			// Even with both boundaries free the same first release
+			// jumps farther than any original step.
+			want := [][3]int{{218, 222, 192}, {361, 362, 362}}
+			if [3]int{frames - 1 + start, frames - 1 + end, frames - 1 + donor} != want[i] || entry > peak || (release > peak) != (i == 0) {
 				t.Fatal("unexpected moving replacement seam")
 			}
-			if a, b, _ := pauseCut(distance, lips, count, lo, hi); a != b {
+			if a, b, _ := pauseCut(distance, lips, count, lo, hi, flexible); a != b {
 				t.Fatal("clean pause still requires an edit")
 			}
+		}
+		if !slices.Equal(lips[1+shift:1+shift+n], joined[original][frames+shift:frames+shift+n]) ||
+			!slices.Equal(eyes[1+shift:1+shift+n], motion[original][frames+shift:frames+shift+n]) {
+			t.Fatal("pause edit touched spoken frames")
 		}
 		check(name, joined[original][:frames], lips[1:], 0, 0)
 	}
@@ -1056,7 +1078,8 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 			return diff
 		}
 	}
-	replay("whole", luma(full))
-	replay("upper face", luma(upper))
-	replay("motion", func(i, j int) float64 { return upperFaceStep(upper[i].y, upper[j].y, stride) })
+	replay("whole", luma(full), false)
+	replay("upper face", luma(upper), false)
+	replay("motion", func(i, j int) float64 { return upperFaceStep(upper[i].y, upper[j].y, stride) }, false)
+	replay("flexible", luma(full), true)
 }

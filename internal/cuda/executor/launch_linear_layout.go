@@ -141,6 +141,12 @@ func launchLinearLayout(
 		rightRows := uint32(rightNode.Shape.Dims[1])
 		left := pointers.input(0)
 		right := pointers.input(1)
+		if leftNode.Type == dtype.F32 && node.Type == dtype.F16 {
+			return launchStagedHalfMatMul(state, functions, blas, right, output, inner, leftRows, rightRows, true, func(start, rows, count uint32) error {
+				source := left + driver.DevicePtr(uint64(start)*uint64(inner)*f32ScalarBytes())
+				return launch1DABI(state, functions[kernelF32ToF16], count, &source, &blas.staging, &count)
+			})
+		}
 		if leftNode.Type == dtype.I8ConvRot {
 			if !int8ConvRotMulMat(node) {
 				return errors.New("int8 ConvRot mul_mat shape is unsupported")
@@ -1109,6 +1115,10 @@ func launchLayerNormModulate(
 	scale := pointers.input(1)
 	shift := pointers.input(2)
 	epsilon := attributes.Epsilon
+	if attributes.MMQ && !fusion.adaptive && !fusion.emitBF16 {
+		result := pointers.output()
+		return launchNormalizationABI(state, functions[kernelMmqLayerNormF32], rows, &input, &scale, &shift, &result, &width, &epsilon)
+	}
 	adaptive := uint32(0)
 	if fusion.adaptive {
 		adaptive = 1

@@ -26,6 +26,19 @@ func TestProjectorRunnerContracts(t *testing.T) {
 	// overviews have one query, a separator and (only in v1) a newline.
 	const cells = (4 / 2 / 2) * (4 / 2 / 2)
 	towerMeta, towerTensors := tinyGemma4Tower()
+	glimmerMeta := tinyQwen2VLMetadata()
+	for i, m := range glimmerMeta {
+		if m.Key == visionProjectorTypeKey {
+			glimmerMeta[i] = gguftest.Entry(visionTowerTypeKey, "muse-glimmer-1.5")
+		}
+	}
+	glimmerTensors := slices.DeleteFunc(tinyQwen2VLTensors(), func(t gguf.TensorData) bool {
+		return strings.HasPrefix(t.Name, "mm.") && strings.HasSuffix(t.Name, ".bias")
+	})
+	glimmerTensors = append(glimmerTensors, f32Tensor("mm.1.weight", []uint64{16, 16}, nil), f32Tensor("v.position_embd.weight", []uint64{4, 4}, nil))
+	for _, name := range []string{"v.pre_ln.weight", "v.pre_ln.bias", "v.post_ln.weight", "v.post_ln.bias"} {
+		glimmerTensors = append(glimmerTensors, f32Tensor(name, []uint64{4}, nil))
+	}
 	cases := []struct {
 		kind        string
 		metadata    []gguf.Metadata
@@ -39,6 +52,7 @@ func TestProjectorRunnerContracts(t *testing.T) {
 		{"deepseekocr2", tinyDeepSeekOCR2Metadata(), tinyDeepSeekOCR2Tensors(false), (*deepSeekOCR2Runner)(nil), images, &recordingPromptTokenizer{pad: "<image>"}, 3, 1 + 1},
 		{"cogvlm", tinyCogVLMMetadata(), tinyCogVLMTensors(false), (*cogVLMVisionRunner)(nil), images, &cogVLMPromptTokenizer{}, 4, (4/2)*(4/2) + 2},
 		{"gemma3nv", tinyGemma3nVisionMetadata(), tinyGemma3nVisionTensors(false), (*gemma3nVisionRunner)(nil), images, &recordingPromptTokenizer{pad: "<image_soft_token>"}, 4, (256 / 16) * (256 / 16)},
+		{"muse-glimmer-1.5", glimmerMeta, glimmerTensors, (*glimmerVisionRunner)(nil), images, &recordingPromptTokenizer{pad: "<|patch|>"}, 6, cells},
 		{"mimovl", tinyMiMoVLMetadata(), tinyMiMoVLTensors(false), (*miMoVLRunner)(nil), images, &recordingPromptTokenizer{pad: "<|image_pad|>"}, 4, (4 / 2) * (4 / 2)},
 		{"granite4_vision", tinyGranite4VisionMetadata(), tinyGranite4VisionTensors(), (*granite4VisionRunner)(nil), images, &recordingPromptTokenizer{pad: "<image>"}, 4, cells + 1},
 		{"llama4", tinyLlama4VisionMetadata(), tinyLlama4VisionTensors(), (*llama4VisionRunner)(nil), images, &recordingPromptTokenizer{pad: "<|image|>"}, 6, cells},

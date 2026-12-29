@@ -1514,8 +1514,21 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			}
 		}
 		if node.Op == tensor.OpMulMat && node.Type == dtype.F16 {
-			if _, output := outputSet[node]; output || !quantStagedMulMat(node) || node.Inputs[0].Type != dtype.Q8_0 {
-				return nil, errors.New("a packed half product must be an intermediate Q8_0 projection")
+			floating := node.Inputs[0].Type == dtype.F32 && node.Inputs[1].Type == dtype.F32
+			quantized := node.Inputs[0].Type == dtype.Q8_0 && quantStagedMulMat(node)
+			if _, output := outputSet[node]; output || !floating && !quantized {
+				return nil, errors.New("a packed half product must be an intermediate F32 or staged Q8_0 projection")
+			}
+			if floating {
+				left, right := node.Inputs[0].Shape, node.Inputs[1].Shape
+				if left.Dims[0] > math.MaxInt32 || left.Dims[1] > math.MaxInt32 || right.Dims[1] > math.MaxInt32 {
+					return nil, errors.New("half product exceeds cuBLAS geometry")
+				}
+				elements := left.Dims[0] * (left.Dims[1] + right.Dims[1])
+				if elements > math.MaxUint32 {
+					return nil, errors.New("half product staging exceeds addressable elements")
+				}
+				compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, elements*bf16ScalarBytes())
 			}
 			for _, part := range consumers[node] {
 				if part.Op != tensor.OpGroupSlice || part.Type != dtype.F32 {

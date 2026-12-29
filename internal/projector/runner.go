@@ -47,10 +47,7 @@ func describeProjector[S any, T fileRunner](
 			return nil, err
 		}
 		if options.CUDA {
-			var matrices []string
-			if declared, ok := any(spec).(matrixTensors); ok {
-				matrices = declared.matrixTensors()
-			}
+			matrices, _ := any(spec).(matrixTensors)
 			cuda, err := openProjectorCUDA(ctx, file, names, optional, options, matrices)
 			if err != nil {
 				return nil, fmt.Errorf("projector: initialize %s CUDA: %w", label, err)
@@ -128,6 +125,10 @@ var projectorCatalog = sync.OnceValue(func() map[string]projectorDescriptor {
 				return &cogVLMVisionRunner{resources, spec, compileVisionAttention(spec.Hidden, spec.Heads)}
 			}), imagePrompts(compileCogVLMImagePrompt)),
 		gemma3nVisionProjectorType: describeProjector("Gemma 3n", readGemma3nVisionSpec, prepareGemma3nVision, imagePrompts(compileGemma3nVisionImagePrompt)),
+		glimmerProjectorType: describeProjector("Muse Glimmer", readGlimmerVision,
+			catalogRunner(glimmerVisionCatalog, func(resources projectorResources, spec glimmerVisionSpec) *glimmerVisionRunner {
+				return &glimmerVisionRunner{resources, spec}
+			}), imagePrompts(glimmerPromptProgram)),
 		mimoVLProjectorType: describeProjector("MiMo-VL", readMiMoVLSpec,
 			catalogRunner(validateMiMoVLCatalog, func(resources projectorResources, spec miMoVLSpec) *miMoVLRunner {
 				return &miMoVLRunner{resources, spec}

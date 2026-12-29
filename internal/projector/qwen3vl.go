@@ -11,6 +11,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/media"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
 
@@ -129,6 +130,13 @@ func (s qwen3VLSpec) validate() error {
 		return fmt.Errorf("projector: deepstack flags = %d, want %d", len(s.DeepstackLayers), s.Layers)
 	}
 	return nil
+}
+
+func (s qwen3VLSpec) nativeMatrices() func(gguf.TensorInfo) bool {
+	names := s.matrixTensors()
+	return func(info gguf.TensorInfo) bool {
+		return (info.Type == dtype.BF16 || info.Type == dtype.F16) && slices.Contains(names, info.Name)
+	}
 }
 
 // matrixTensors names the tensors the Qwen3-VL graph reads only as a product's weight (qwen3vl_cuda.go): each block's

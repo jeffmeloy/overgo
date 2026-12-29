@@ -1160,7 +1160,9 @@ __device__ __forceinline__ void attention_flash(
         float tau = 0.0f,
         unsigned int sink_keys = 0u,
         unsigned int sink_query_first = 0u,
-        unsigned int sink_query_end = 0u) {
+        unsigned int sink_query_end = 0u,
+        const float * block_ids = nullptr) {
+    constexpr bool vision = MMQ && WIDTH == 96u;
     constexpr unsigned int KEY_STRIDE = WIDTH + ATTENTION_FLASH_KEY_PAD;
     constexpr unsigned int VALUE_STRIDE = WIDTH + ATTENTION_FLASH_VALUE_PAD;
     extern __shared__ float attention_flash_shared[];
@@ -1294,9 +1296,12 @@ __device__ __forceinline__ void attention_flash(
     // b13584 splits the padded KV walk of each 8-token by 8-head group
     // across resident blocks. Preserve those FP16 accumulation boundaries
     // locally and combine the partial softmax results in FP32.
-    const size_t groups = ((size_t) query_tokens + 7u) / 8u;
-    const size_t tiles = groups * (((size_t) query_heads + 7u) / 8u);
-    const size_t depth = (((size_t) key_value_tokens + 255u) / 256u) * (256u / KEYS);
+    // The 96-wide non-causal variant has one head and 64 queries per
+    // tile. Its last KV panel ends at the image boundary without padding.
+    const size_t groups = vision ? gridDim.x : ((size_t) query_tokens + 7u) / 8u;
+    const size_t tiles = groups * (vision ? query_heads : ((size_t) query_heads + 7u) / 8u);
+    const size_t depth = vision ? ((size_t) key_value_tokens + KEYS - 1u) / KEYS :
+        (((size_t) key_value_tokens + 255u) / 256u) * (256u / KEYS);
     const size_t work = tiles * depth;
     if (MMQ) {
         workers = work < workers ? (unsigned int) work : workers;
@@ -1308,13 +1313,29 @@ __device__ __forceinline__ void attention_flash(
     float combined[WIDTH / 8u][4] = {};
     float combined_sum[2] = {};
     float combined_max[2] = {-INFINITY, -INFINITY};
-    unsigned int base = reads_from(MMQ ? key_begin / KEYS * KEYS : key_begin);
+    // b13584 fattn-common.cuh combines partials from the last worker
+    // backwards. Visit its panels forwards inside each worker, so the
+    // half products round in order without storing a second output.
+    const size_t first = (key_value_head * groups + blockIdx.x) * depth;
+    size_t stop = first + depth;
+    const auto previous = [&](size_t end) {
+        if (end <= first) return key_end;
+        const size_t worker = (end * workers - 1) / work;
+        return (unsigned int) ((max(first, worker * work / workers) - first) * KEYS);
+    };
+    unsigned int start = vision ? previous(stop) : 0u;
+    unsigned int base = vision ? start : reads_from(MMQ ? key_begin / KEYS * KEYS : key_begin);
     if (base < key_end) {
         attention_flash_stage<WIDTH, KEYS, KEY_STRIDE>(key_cache, key_tile, base, key_end, token_stride);
         __pipeline_commit();
     }
     while (base < key_end) {
-        const unsigned int following = reads_from(base + KEYS);
+        const bool boundary = vision && first + base / KEYS + 1u >= stop;
+        if (boundary) {
+            stop = first + start / KEYS;
+            start = previous(stop);
+        }
+        const unsigned int following = boundary ? start : reads_from(base + KEYS);
         // The key tile is in, and every warp finished the last value product, so the value tile is free.
         __pipeline_wait_prior(0);
         __syncthreads();
@@ -1362,12 +1383,13 @@ __device__ __forceinline__ void attention_flash(
                 if (key_bias != nullptr && key_token < key_value_tokens) {
                     score += key_bias[key_token];
                 }
-                const bool attended = key_token < row_limit[half] && key_token >= row_first[half];
+                const bool attended = key_token < row_limit[half] && key_token >= row_first[half] &&
+                    (!vision || !block_ids || block_ids[key_token] == block_ids[row_token[half]]);
                 scores[column][element] = attended ? score : -INFINITY;
                 tile_maximum[half] = fmaxf(tile_maximum[half], scores[column][element]);
             }
         }
-        float rescale[2];
+        float rescale[2], previous_sum[2];
 #pragma unroll
         for (unsigned int half = 0; half < 2u; ++half) {
             tile_maximum[half] = fmaxf(tile_maximum[half], __shfl_xor_sync(0xffffffffu, tile_maximum[half], 1));
@@ -1376,7 +1398,13 @@ __device__ __forceinline__ void attention_flash(
             const float next = fmaxf(maximum[half], tile_maximum[half] + (MMQ ? 3.0f * 0.6931f : 0.0f));
             rescale[half] = maximum[half] == -INFINITY ? 0.0f : expf(maximum[half] - next);
             maximum[half] = next;
-            sum[half] *= rescale[half];
+            if (vision) {
+                if (rescale[half] < expf(-20.0f)) rescale[half] = 0.0f;
+                previous_sum[half] = sum[half];
+                sum[half] = 0.0f;
+            } else {
+                sum[half] *= rescale[half];
+            }
         }
 #pragma unroll
         for (unsigned int column = 0; column < KEYS / 8u; ++column) {
@@ -1387,6 +1415,13 @@ __device__ __forceinline__ void attention_flash(
                 const float probability = score == -INFINITY ? 0.0f : expf(score - maximum[half]);
                 scores[column][element] = probability;
                 sum[half] += probability;
+            }
+        }
+#pragma unroll
+        for (unsigned int h = 0; h < 2u; ++h) {
+            if (vision) {
+                sum[h] += previous_sum[h] * rescale[h];
+                rescale[h] = __half2float(__float2half_rn(rescale[h]));
             }
         }
 #pragma unroll
@@ -1448,12 +1483,19 @@ __device__ __forceinline__ void attention_flash(
                 const size_t tile = (row_head[h] / 8u) * groups + row_token[h] / 8u;
                 const size_t index = tile * depth + base / KEYS;
                 // Worker w starts at floor(w * work / workers).
-                if (following < key_end && ((index + 1u) * workers - 1u) / work == ((index + 2u) * workers - 1u) / work) {
+                if (vision ? !boundary : following < key_end &&
+                    ((index + 1u) * workers - 1u) / work == ((index + 2u) * workers - 1u) / work) {
                     continue;
                 }
                 const float top = fmaxf(combined_max[h], maximum[h]);
-                const float kept = combined_max[h] == -INFINITY ? 0.0f : expf(combined_max[h] - top);
-                const float added = maximum[h] == -INFINITY ? 0.0f : expf(maximum[h] - top);
+                const float kept = combined_max[h] == -INFINITY || (vision && combined_max[h] - top < -20.0f)
+                    ? 0.0f : expf(combined_max[h] - top);
+                const float added = maximum[h] == -INFINITY || (vision && maximum[h] - top < -20.0f)
+                    ? 0.0f : expf(maximum[h] - top);
+                if (vision) {
+                    sum[h] += __shfl_xor_sync(0xffffffffu, sum[h], 2);
+                    sum[h] += __shfl_xor_sync(0xffffffffu, sum[h], 1);
+                }
                 combined_sum[h] = kept * combined_sum[h] + added * sum[h];
                 combined_max[h] = top;
                 sum[h] = 0.0f;
@@ -1480,6 +1522,7 @@ __device__ __forceinline__ void attention_flash(
     for (unsigned int half = 0; half < 2u; ++half) {
         if (MMQ) {
             sum[half] = combined_sum[half];
+            if (vision) continue;
         }
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 2 : 1);
         sum[half] += __shfl_xor_sync(0xffffffffu, sum[half], MMQ ? 1 : 2);
@@ -1537,6 +1580,13 @@ extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) attention_flash_128_f32(ATTENTION_FLASH_ARGUMENTS(float)) {
     attention_flash<128u, 32u>(ATTENTION_FLASH_FORWARD);
+}
+
+extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attention_96_f32(
+        const float * query, const float * key, const float * value, const float * block_ids, float * output,
+        unsigned int heads, unsigned int tokens, float scale, unsigned int workers) {
+    attention_flash<96u, 64u, true>(query, key, value, nullptr, output, heads, heads, tokens, tokens, tokens, scale,
+        0u, 0u, 0u, 0.0f, workers, nullptr, 0.0f, 0u, 0u, 0u, block_ids);
 }
 
 extern "C" __global__ void __launch_bounds__(ATTENTION_FLASH_THREADS) mmq_attention_f32(

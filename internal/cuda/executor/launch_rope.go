@@ -45,10 +45,15 @@ func launchRoPE(
 		attentionFactor := attributes.AttentionFactor
 		betaFast := attributes.BetaFast
 		betaSlow := attributes.BetaSlow
-		if attributes.MMQ && node.Op == tensor.OpRoPENeoX && rotary == width && frequencyFactors == 0 && frequencyScale == 1 && extFactor == 0 && attentionFactor == 1 {
+		if attributes.MMQ && rotary == width && frequencyFactors == 0 && frequencyScale == 1 && extFactor == 0 && attentionFactor == 1 {
 			thetaScale := float32(math.Pow(float64(frequencyBase), -2/float64(width)))
 			pairs := count / 2
-			return launch1DABI(state, functions[kernelMmqRotaryF32], pairs, &input, &positions, &output, &width, &heads, &thetaScale, &pairs)
+			function := functions[kernelMmqRotaryF32]
+			if node.Op == tensor.OpRoPENormal {
+				thetaScale = float32(math.Pow(float64(frequencyBase), float64(-2/float32(width))))
+				function = functions[kernelMmqRotaryNormalF32]
+			}
+			return launch1DABI(state, function, pairs, &input, &positions, &output, &width, &heads, &thetaScale, &pairs)
 		}
 		function := functions[kernelRopeNeoxF32]
 		if node.Op == tensor.OpRoPENormal {

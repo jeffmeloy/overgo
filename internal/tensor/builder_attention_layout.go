@@ -338,7 +338,8 @@ type AttentionOptions struct {
 	MemoryEfficientF32 bool
 	// TensorCores admits a prompt's causal attention to the half-precision tensor-core kernel (AttentionAttributes.TensorCores).
 	TensorCores bool
-	// NonCausalFlash admits unmasked F32 attention over 64-channel heads to the tensor-core kernel.
+	// NonCausalFlash selects the tensor-core path for unmasked 64-channel
+	// heads or 96-channel MMQ self-attention with optional block IDs.
 	NonCausalFlash bool
 	// EightBit computes the attention in 8 bits (AttentionAttributes.EightBit).
 	EightBit bool
@@ -360,7 +361,7 @@ func (b *Builder) AttentionWithOptions(
 	options AttentionOptions,
 ) *Tensor {
 	if options.Window == 0 &&
-		(options.SymmetricWindow || options.ChunkedWindow || options.BlockIDs != nil) {
+		(options.SymmetricWindow || options.ChunkedWindow || options.BlockIDs != nil && !options.NonCausalFlash) {
 		b.setError(errors.New("attention window must be positive"))
 		return nil
 	}
@@ -546,11 +547,13 @@ func (b *Builder) buildAttention(
 	if options.keyBias != nil {
 		inputs = append(inputs, options.keyBias)
 	}
+	imageHeads := b.mulMatCompute == MulMatComputeMMQ && query.Shape.Dims[0] == 96 && query.Shape.Rank == 3 &&
+		query.Shape.Equal(key.Shape) && query.Shape.Equal(value.Shape) && options.bias == nil && options.sinks == nil && options.keyBias == nil
 	if options.nonCausalFlash && (query.Type != dtype.F32 || key.Type != dtype.F32 ||
-		query.Shape.Dims[0] != 64 || value.Shape.Dims[0] != 64 || options.causal || options.window != 0 ||
-		options.queryStart != 0 || options.softcap != 0 || options.maxALiBiBias != 0 || len(inputs) != 3 ||
+		!imageHeads && (query.Shape.Dims[0] != 64 || value.Shape.Dims[0] != 64 || len(inputs) != 3) || options.causal || options.window != 0 ||
+		options.queryStart != 0 || options.softcap != 0 || options.maxALiBiBias != 0 ||
 		options.nativeMath || options.naiveF32 || options.scoresInRegisters || key.Op == OpCacheAppend) {
-		b.setError(errors.New("non-causal flash attention requires unmasked F32 heads of 64 channels"))
+		b.setError(errors.New("non-causal flash attention requires unmasked 64-channel F32 heads or 96-channel MMQ self-attention"))
 		return nil
 	}
 	if options.eightBit && (query.Type != dtype.F32 || key.Type != dtype.F32 || value.Type != dtype.F32 ||

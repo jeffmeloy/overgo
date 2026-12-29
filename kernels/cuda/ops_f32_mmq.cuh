@@ -159,6 +159,57 @@ extern "C" __global__ void mmq_norm_f32(const float * x, const float * add, cons
     }
 }
 
+// b13584 norm.cu uses the raw second moment and a warp-first reduction.
+extern "C" __global__ void mmq_layer_norm_f32(const float * input, const float * weight,
+        const float * bias, float * output, unsigned width, float epsilon) {
+    __shared__ float partial[32];
+    const size_t offset = (size_t) blockIdx.x * width;
+    float sum = 0.0f, squares = 0.0f;
+    for (unsigned c = threadIdx.x; c < width; c += blockDim.x) {
+        const float x = input[offset + c];
+        sum = __fadd_rn(sum, x);
+        squares = __fmaf_rn(x, x, squares);
+    }
+    const auto reduce = [&](float x) {
+        unsigned lane = threadIdx.x % 32;
+        for (int i = 16; i; i >>= 1) x = __fadd_rn(x, __shfl_xor_sync(0xffffffff, x, i));
+        if (lane == 0) partial[threadIdx.x / 32] = x;
+        __syncthreads();
+        x = lane < blockDim.x / 32 ? partial[lane] : 0.0f;
+        __syncthreads();
+        for (int i = 16; i; i >>= 1) x = __fadd_rn(x, __shfl_xor_sync(0xffffffff, x, i));
+        return x;
+    };
+    const float inv = approximate_reciprocal((float) width);
+    const float mean = __fmul_rn(reduce(sum), inv);
+    const float variance = __fmaf_rn(reduce(squares), inv, -__fmul_rn(mean, mean));
+    const float scale = rsqrtf(__fadd_rn(variance, epsilon));
+    for (unsigned c = threadIdx.x; c < width; c += blockDim.x) {
+        const float x = __fmul_rn(__fsub_rn(input[offset + c], mean), scale);
+        output[offset + c] = __fmaf_rn(x, weight[c], bias[c]);
+    }
+}
+
+// b13584 unary.cu preserves the negative tail past erff saturation.
+extern "C" __global__ void mmq_gelu_erf_f32(const float * input, float * output, unsigned count) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    const float x = input[i], z = x * 0.7071067811865475f;
+    output[i] = 0.5f * x * (x < -5.5f ? erfcf(-z) : 1.0f + erff(z));
+}
+
+extern "C" __global__ void mmq_rotary_normal_f32(const float * input, const unsigned * positions,
+        float * output, unsigned width, unsigned heads, float theta_scale, unsigned pairs) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= pairs) return;
+    const unsigned row = i / (width/2), pair = i % (width/2);
+    float s, c;
+    sincosf(positions[row/heads] * powf(theta_scale, (float)pair), &s, &c);
+    const float a = input[2*i], b = input[2*i+1];
+    output[2*i] = __fmaf_rn(a,c,-__fmul_rn(b,s));
+    output[2*i+1] = __fmaf_rn(a,s,__fmul_rn(b,c));
+}
+
 extern "C" __global__ void mmq_rotary_f32(const float * input, const unsigned * positions,
         float * output, unsigned width, unsigned heads, float theta_scale, unsigned pairs) {
     const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;

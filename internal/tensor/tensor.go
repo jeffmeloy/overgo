@@ -165,6 +165,7 @@ type MADNormAttributes struct {
 
 type LayerNormAttributes struct {
 	Epsilon float32
+	MMQ     bool
 }
 
 type L2NormAttributes struct {

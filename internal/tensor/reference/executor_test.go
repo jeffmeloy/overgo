@@ -1094,6 +1094,31 @@ func TestExecuteCausalGroupedQueryAttention(t *testing.T) {
 	}
 }
 
+func TestImageWindowsDoNotReadOtherBlocks(t *testing.T) {
+	const width = 96
+	b := tensor.NewBuilder()
+	b.SetMulMatCompute(tensor.MulMatComputeMMQ)
+	shape := tensor.MustShape(width, 1, 3)
+	q := b.Input("query", dtype.F32, shape)
+	v := b.Input("values", dtype.F32, shape)
+	blocks := b.Input("windows", dtype.F32, tensor.MustShape(3))
+	out := b.AttentionWithOptions(q, q, v, tensor.AttentionOptions{BlockIDs: blocks, NonCausalFlash: true, Scale: 1})
+	testcheck.NoError(t, b.Err())
+	// Zero scores give equal weights within each window, including its future keys.
+	values := make([]float32, 3*width)
+	values[0], values[width], values[2*width] = 2, 6, 16
+	result := testcheck.Must(Execute([]*tensor.Tensor{out}, map[*tensor.Tensor]Value{
+		q:      {Shape: shape, Data: make([]float32, len(values))},
+		v:      {Shape: shape, Data: values},
+		blocks: {Shape: blocks.Shape, Data: []float32{0, 0, 1}},
+	}))(t)
+	for row, want := range []float32{4, 4, 16} {
+		if got := result[out].Data[row*width]; got != want {
+			t.Errorf("row %d got %g want %g", row, got, want)
+		}
+	}
+}
+
 func TestExecuteWindowAttentionWithBidirectionalBlocks(t *testing.T) {
 	builder := tensor.NewBuilder()
 	shape := tensor.MustShape(1, 1, 5)

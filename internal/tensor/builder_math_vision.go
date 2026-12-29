@@ -126,7 +126,7 @@ func (b *Builder) LayerNorm(input *Tensor, epsilon float32) *Tensor {
 		b.setError(errors.New("LayerNorm epsilon must be positive"))
 		return nil
 	}
-	return b.unary(OpLayerNorm, input, LayerNormAttributes{Epsilon: epsilon})
+	return b.unary(OpLayerNorm, input, LayerNormAttributes{Epsilon: epsilon, MMQ: b.mulMatCompute == MulMatComputeMMQ})
 }
 
 // AffineLayerNorm: applies LayerNorm and learned per-channel weight and bias
@@ -152,6 +152,9 @@ func (b *Builder) GELU(input *Tensor) *Tensor {
 }
 
 func (b *Builder) GELUErf(input *Tensor) *Tensor {
+	if b.mulMatCompute == MulMatComputeMMQ {
+		return b.unary(OpGELUErf, input, NativeMathAttributes{})
+	}
 	return b.unary(OpGELUErf, input, nil)
 }
 

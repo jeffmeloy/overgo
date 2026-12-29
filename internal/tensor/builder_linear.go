@@ -99,6 +99,21 @@ func (b *Builder) MulMatWithCompute(left, right *Tensor, compute MulMatCompute) 
 	return result
 }
 
+// HalfProduct rounds both F32 operands and the accumulator to binary16.
+// Widen the packed result once for the next graph operation.
+func (b *Builder) HalfProduct(left, right *Tensor) *Tensor {
+	if left == nil || right == nil || left.Type != dtype.F32 || right.Type != dtype.F32 {
+		b.setError(errors.New("half product requires two F32 matrices"))
+		return nil
+	}
+	product := b.projection(left, right, MulMatComputeExact, true)
+	if product == nil {
+		return nil
+	}
+	rows, cols := product.Shape.Dims[0], product.Shape.Dims[1]
+	return b.Reshape(b.GroupSlice(product, 0, rows, 1, rows), rows, cols)
+}
+
 // Q8HalfProjection accumulates in F16 and retains its packed output until GroupSlice.
 func (b *Builder) Q8HalfProjection(left, right *Tensor) *Tensor {
 	if left == nil || right == nil || left.Type != dtype.Q8_0 || right.Type != dtype.F32 || len(b.loras[left.Name]) != 0 {

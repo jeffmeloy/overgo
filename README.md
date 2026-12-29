@@ -119,6 +119,12 @@ The [reference checks](docs/COMPATIBILITY.md) cover output accuracy.
 The [Glimmer Forge RTX 3090 targets](internal/parity/testdata/glimmer_forge.json)
 remain performance goals.
 
+For image prompts, add
+`-mmproj /path/to/Muse-Glimmer-1.5-30B-GGUF/ggml-org/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf`
+to the server command. The projector follows inference placement unless
+you set `-mmproj-cuda` explicitly. Budget about 2.1 GiB of additional device
+memory for the tested 224 × 224, 476 × 476 and 504 × 280 images.
+
 The server binds to loopback by default; see [SECURITY.md](SECURITY.md) for
 authentication and network settings.
 

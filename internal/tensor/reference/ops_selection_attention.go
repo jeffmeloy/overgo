@@ -374,6 +374,12 @@ func attention(
 			queryPosition := int(attributes.QueryStart) + queryToken
 			causalLimit := queryPosition + 1
 			keyLimit := keyValueTokens
+			masked := func(key int) bool {
+				if attributes.NonCausalFlash && blockIDs != nil {
+					return blockIDs.Data[queryPosition] != blockIDs.Data[key]
+				}
+				return attributes.Causal && key >= causalLimit && !sameAttentionBlock(blockIDs, queryPosition, key)
+			}
 			if attributes.Causal {
 				keyLimit = causalLimit
 				if blockIDs != nil && blockIDs.Data[queryPosition] >= 0 {
@@ -408,7 +414,7 @@ func attention(
 				}
 				queryOffset := ((sequence*queryTokens+queryToken)*queryHeads + queryHead) * keyWidth
 				for keyToken := keyFirst; keyToken < keyLimit; keyToken++ {
-					if attributes.Causal && keyToken >= causalLimit && !sameAttentionBlock(blockIDs, queryPosition, keyToken) {
+					if masked(keyToken) {
 						continue
 					}
 					keyOffset := ((sequence*keyCapacityTokens+keyToken)*keyValueHeads + keyValueHead) * keyWidth
@@ -449,7 +455,7 @@ func attention(
 					sum = math.Exp(float64(sinks.Data[queryHead]) - maximum)
 				}
 				for keyToken := keyFirst; keyToken < keyLimit; keyToken++ {
-					if attributes.Causal && keyToken >= causalLimit && !sameAttentionBlock(blockIDs, queryPosition, keyToken) {
+					if masked(keyToken) {
 						continue
 					}
 					probability := math.Exp(scores[keyToken] - maximum)
@@ -460,7 +466,7 @@ func attention(
 				for channel := range valueWidth {
 					var weighted float64
 					for keyToken := keyFirst; keyToken < keyLimit; keyToken++ {
-						if attributes.Causal && keyToken >= causalLimit && !sameAttentionBlock(blockIDs, queryPosition, keyToken) {
+						if masked(keyToken) {
 							continue
 						}
 						valueOffset := ((sequence*keyCapacityTokens+keyToken)*keyValueHeads + keyValueHead) * valueWidth

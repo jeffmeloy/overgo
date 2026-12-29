@@ -504,6 +504,8 @@ func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) atten
 		binding.scores = g.int8StagingBytes(a.Routed != (tensor.RoutedAttention{}))
 	case a.Routed != (tensor.RoutedAttention{}):
 		binding.scores = g.routedStagingBytes()
+	case a.NonCausalFlash && a.MMQ && q.Dims[0] == 96:
+		binding.flash, binding.flashKeys = kernelMmqAttention96F32, 64
 	case decodeCandidate(node, a):
 		binding.splits = decodeSplits(g.keyValueTokens, v.Dims[0])
 		rows := uint64(g.queryHeads) * uint64(g.queryTokens) * uint64(g.sequences)
@@ -959,7 +961,7 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 		sharedBytes := uint64(keys) * uint64(keyWidth+attentionFlashKeyPad+valueWidth+attentionFlashValuePad) * f32Bytes
 		grid := driver.Dim3{X: uint32(blocks), Y: keyValueHeads, Z: sequences}
 		block := driver.Dim3{X: attentionFlashThreads, Y: 1, Z: 1}
-		if function == kernelMmqAttentionF32 {
+		if function == kernelMmqAttentionF32 || function == kernelMmqAttention96F32 {
 			sm, _, err := state.Driver.DeviceProfile(state.Device)
 			if err != nil {
 				return err
@@ -968,6 +970,10 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 			// prompt kernel. K and V reuse the same staging area in this variant.
 			workers := uint32(2 * sm)
 			sharedBytes = uint64(keys) * uint64(keyWidth+attentionFlashKeyPad) * f32Bytes
+			if function == kernelMmqAttention96F32 {
+				return launchGridSharedABI(state, functions[function], grid, block, uint32(sharedBytes),
+					&query, &key, &value, &blockIDs, &output, &queryHeads, &queryTokens, &scale, &workers)
+			}
 			return launchGridSharedABI(state, functions[function], grid, block, uint32(sharedBytes),
 				&query, &key, &value, &keyBias, &output, &queryHeads, &keyValueHeads, &queryTokens,
 				&keyValueTokens, &keyCapacityTokens, &scale, &queryStart, &causal, &window, &softcap, &workers)

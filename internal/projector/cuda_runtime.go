@@ -21,17 +21,16 @@ type projectorCUDA struct {
 	worker   *device.Worker
 	executor *executor.Executor
 	weights  *modeldevice.DeviceConvertedWeights
-	// matrices holds the half-precision matrix weights at their stored precision, which a product reads as the
-	// model's resident weights are read (its prefill upconverts each to F32 into a scratch for the same SGEMM, bit for
-	// bit), where the F32 store doubled them: Flash-Next's Qwen3-VL projector held 1.8 GB of the card for its 908 MB,
-	// twice what Strata's vision encoder takes.
+	// The Glimmer projector uses packed Q8 products. Qwen3-VL holds
+	// half weights here and upconverts them in scratch for SGEMM, saving
+	// the extra 908 MB its full F32 copy occupied on Flash-Next.
 	matrices *modeldevice.DeviceWeights
 }
 
 // matrixTensors names the tensors a projector's graph reads only as a product's weight, which its CUDA runtime may
-// hold at their stored half precision.
+// hold at their stored precision.
 type matrixTensors interface {
-	matrixTensors() []string
+	nativeMatrices() func(gguf.TensorInfo) bool
 }
 
 func openProjectorCUDA(
@@ -39,7 +38,7 @@ func openProjectorCUDA(
 	file *gguf.File,
 	required, optional []string,
 	options OpenOptions,
-	matrices []string,
+	matrices matrixTensors,
 ) (*projectorCUDA, error) {
 	worker, err := device.New(options.DeviceOrdinal)
 	if err != nil {
@@ -65,8 +64,12 @@ func openProjectorCUDA(
 		return fail(err)
 	}
 	var converted, native []gguf.TensorInfo
+	var keep func(gguf.TensorInfo) bool
+	if matrices != nil {
+		keep = matrices.nativeMatrices()
+	}
 	for _, info := range infos {
-		if slices.Contains(matrices, info.Name) && info.Dimensions == tensor.PairedExtent && (info.Type == dtype.BF16 || info.Type == dtype.F16) {
+		if keep != nil && info.Dimensions == tensor.PairedExtent && keep(info) {
 			native = append(native, info)
 		} else {
 			converted = append(converted, info)

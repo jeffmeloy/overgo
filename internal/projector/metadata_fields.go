@@ -175,7 +175,11 @@ func readMetadataBoolArray(file *gguf.File, key string, required bool) ([]bool, 
 }
 
 func readVisionBackbone(file *gguf.File, projectorType string, projection *int, spec *visionBackboneSpec) error {
-	if err := validateVisionProjector(file, visionProjectorTypeKey, projectorType); err != nil {
+	key := visionProjectorTypeKey
+	if _, present := file.MetadataValue(key); !present {
+		key = visionTowerTypeKey
+	}
+	if err := validateVisionProjector(file, key, projectorType); err != nil {
 		return err
 	}
 	if err := readMetadataIntFields(file,

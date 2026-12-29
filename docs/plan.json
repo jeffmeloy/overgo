@@ -400,17 +400,6 @@
       "title": "Build only on what a measurement supported.",
       "steps": [
         {
-          "id": "muse-glimmer-vision",
-          "title": "Add Muse Glimmer's vision tower and projector.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^vision$'",
-          "files": [
-            "internal/projector",
-            "internal/model",
-            "internal/inference"
-          ],
-          "rationale": "Add the vision tower and projector as the pinned release's optional part, from existing projector parts. Read window and merge factors from the file, as the reference does. The record holds each image's embeddings from the reference's card and host; capture-command's rule bounds each row. Compare the answer teacher-forced under the parity step's logit rule. One image per projector path: a grid inside one window, a grid over several with a partial one, a non-square grid. Report the device bytes it adds."
-        },
-        {
           "id": "lptune-expose",
           "title": "Offer the state edit per request where it won.",
           "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^state-edit$'",

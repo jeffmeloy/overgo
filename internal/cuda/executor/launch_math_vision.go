@@ -133,11 +133,15 @@ func launchMathVision(
 			function = functions[kernelExpF32]
 		}
 		if _, native := node.Attrs.(tensor.NativeMathAttributes); native {
-			function = functions[kernelExpNativeF32]
-			if node.Op == tensor.OpSoftplus {
+			switch node.Op {
+			case tensor.OpExp:
+				function = functions[kernelExpNativeF32]
+			case tensor.OpSoftplus:
 				function = functions[kernelSoftplusNativeF32]
-			} else if node.Op == tensor.OpSiLU {
+			case tensor.OpSiLU:
 				function = functions[kernelSiluNativeF32]
+			case tensor.OpGELUErf:
+				function = functions[kernelMmqGeluErfF32]
 			}
 		}
 		return launch1DABI(state, function, count, &input, &output, &count)

@@ -5,6 +5,7 @@ package inference
 import (
 	"encoding/json"
 	"fmt"
+	"image"
 	"maps"
 	"math"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/parity"
+	"overgo/internal/projector"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
@@ -52,6 +54,11 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 	}
 	testcheck.NoError(t, pin.VerifyDigests(ctx))
 	var host struct {
+		Images []struct {
+			Name, RGB     string
+			Width, Height int
+			Embedding     parity.Tensor
+		}
 		Date    string
 		Prompts []struct {
 			Name, Rendered, IDs string
@@ -59,6 +66,7 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 		}
 	}
 	var card struct {
+		Images       []struct{ Name, Embedding string }
 		Host         string
 		Layers       []int32
 		Batch, Vocab int
@@ -119,6 +127,118 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 			t.Fatal("inconsistent reference")
 		}
 	}
+	t.Run("vision", func(t *testing.T) {
+		ctx := t.Context()
+		tower := testcheck.Must(projector.OpenSession(ctx, pin.Paths()[1], projector.OpenOptions{CUDA: true}))(t)
+		defer func() { testcheck.NoError(t, tower.Close()) }()
+		open(t)
+		dir := roots.References("muse-glimmer", "b13584-vision")
+		read(filepath.Join(dir, "answer.cpp"), "55fa271c589fcdf67eb2f94c6ef38d1be86afe841edbfd52fad33ede59501578")
+		var answers []struct {
+			Name, Card, Host, Repeat string
+			IDs, Answer              []tokenizer.TokenID
+		}
+		testcheck.NoError(t, json.Unmarshal(read("testdata/glimmer_vision.json", "84b1a1d693864ad700f62ac62b913f74f0dc0f20ab6edd506ca483b790bf1514"), &answers))
+		if len(answers) != 3 || len(host.Images) != len(answers) || len(card.Images) != len(answers) {
+			t.Fatal("missing vision cases")
+		}
+		for i, pic := range host.Images {
+			t.Run(pic.Name, func(t *testing.T) {
+				ref, a := card.Images[i], answers[i]
+				if ref.Name != pic.Name || a.Name != pic.Name || len(a.Answer) == 0 || a.Repeat != a.Card {
+					t.Fatal("invalid answer capture")
+				}
+				cpu := roots.References("muse-glimmer", "b13584-host")
+				rgb := read(filepath.Join(cpu, pic.Name+".rgb"), pic.RGB)
+				im := image.NewRGBA(image.Rect(0, 0, pic.Width, pic.Height))
+				for j := range pic.Width * pic.Height {
+					copy(im.Pix[j*4:], rgb[j*3:][:3])
+					im.Pix[j*4+3] = 255
+				}
+				testcheck.Must(tower.DeviceMemoryStats(true))(t)
+				got := testcheck.Must(tower.BuildImagePrompt(t.Context(), r, im, "", "Describe the image in one word.", false))(t)
+				stats := testcheck.Must(tower.DeviceMemoryStats(false))(t)
+				if stats.CurrentBytes == 0 || stats.PeakBytes == 0 {
+					t.Fatal("no device projection")
+				}
+				t.Logf("projector current %d peak %d bytes", stats.CurrentBytes, stats.PeakBytes)
+				ids, inputs, err := modelapi.CompileProjectedInputs(got, uint32(r.spec.EmbeddingLength))
+				testcheck.NoError(t, err)
+				rows, width := pic.Embedding.Shape[0], pic.Embedding.Shape[1]
+				if !slices.Equal(ids, a.IDs) || len(inputs.EmbeddingOverrides) != rows || got.EmbeddingWidth != width {
+					t.Fatalf("wrong image prompt: %d ids, %d rows, width %d", len(ids), len(inputs.EmbeddingOverrides), got.EmbeddingWidth)
+				}
+				hostRows := testcheck.Must(pic.Embedding.Load(cpu, pic.Embedding.Sha256+".f32"))(t)
+				cardRows := testcheck.Must((parity.Tensor{Shape: pic.Embedding.Shape, Sha256: ref.Embedding}).Load(roots.References("muse-glimmer", "b13584-cuda"), ref.Embedding+".f32"))(t)
+				var missed int
+				var worst float64
+				for j, row := range inputs.EmbeddingOverrides {
+					if ids[row.TokenIndex] != 200092 {
+						t.Fatal("image rows misplaced")
+					}
+					want := cardRows[j*width:][:width]
+					d := testcheck.MaxAbsDiff(want, hostRows[j*width:][:width])
+					stage := parity.StageComparison{Bound: parity.Bound{CardHost: &d}}
+					testcheck.NoError(t, stage.Add(want, row.Embedding))
+					if stage.Outside != 0 {
+						missed++
+					}
+					worst = max(worst, stage.Worst)
+				}
+				t.Logf("worst embedding difference %g", worst)
+				if missed > 0 {
+					t.Errorf("%d/%d rows outside twice their reference distance", missed, rows)
+				}
+				load := func(sha string) []float32 {
+					return testcheck.Must((parity.Tensor{Shape: []int{len(a.Answer), card.Vocab}, Sha256: sha}).Load(dir, sha+".f32"))(t)
+				}
+				want := load(a.Card)
+				d := testcheck.MaxAbsDiff(want, load(a.Host))
+				scores := parity.StageComparison{Bound: parity.Bound{CardHost: &d}}
+				limit := testcheck.Must(scores.Bound.Limit())(t)
+				h := heldForTest(r)
+				var base *deviceKVCache
+				defer func() {
+					if base != nil {
+						testcheck.NoError(t, base.Release())
+					}
+				}()
+				matched, separated := 0, 0
+				for j, id := range a.Answer {
+					appendix := deviceBatchAppend{Tokens: ids, Projected: &inputs, Reserve: uint32(len(ids) + len(a.Answer))}
+					if j > 0 {
+						appendix.Tokens = a.Answer[j-1 : j]
+						appendix.Projected = nil
+						appendix.Past = base
+					}
+					next := testcheck.Must(h.forwardDeviceCachedBranchedBatchLocked(t.Context(), []deviceBatchAppend{appendix}, deviceOutputPlan{mode: deviceOutputLogits}))(t)
+					if base != nil {
+						testcheck.NoError(t, base.Release())
+					}
+					base = next[0]
+					row := want[j*card.Vocab:][:card.Vocab]
+					testcheck.NoError(t, scores.Add(row, base.Logits))
+					if slices.Index(row, slices.Max(row)) != int(id) {
+						t.Fatal("invalid reference leader")
+					}
+					same := slices.Index(base.Logits, slices.Max(base.Logits)) == int(id)
+					if same {
+						matched++
+					}
+					if glimmerLead(row, int(id)) > 2*limit {
+						separated++
+						if !same {
+							t.Errorf("separated leader differs at %d", j)
+						}
+					}
+				}
+				t.Logf("teacher forced %d/%d leaders match, %d separated, %s", matched, len(a.Answer), separated, scores)
+				if scores.Outside > 0 {
+					t.Fatal("answer logits differ")
+				}
+			})
+		}
+	})
 	for i, p := range card.Prompts {
 		t.Run(p.Name, func(t *testing.T) {
 			open(t)

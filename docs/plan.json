@@ -14,7 +14,7 @@
         {
           "id": "omissions",
           "title": "Ask for all missing portraits and narration together, preserving named roles and the book's point of view.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(CastReportsAllOmissions|ScriptAgainstSource|OneVoiceTellsTheStory)$'",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^TestCastReportsAllOmissions$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^Test(CastReportsAllOmissions|ScriptAgainstSource|OneVoiceTellsTheStory)$'",
           "files": [
             "internal/bookstudio"
           ],

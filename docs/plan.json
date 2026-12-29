@@ -8,6 +8,33 @@
   },
   "items": [
     {
+      "id": "script-handoff",
+      "title": "Integrate the raw and detailed writer changes without rendering.",
+      "steps": [
+        {
+          "id": "direct",
+          "title": "Ask for direct structured answers from the first writer call through retries and new operations.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestAServersModelIsAskedForJSON|TestScriptAgainstSource)$'",
+          "files": [
+            "internal/bookstudio/ask.go",
+            "internal/bookstudio/script_test.go",
+            "internal/bookstudio/source_script_test.go"
+          ],
+          "rationale": "Keep the full remaining context, reject cut-off replies and preserve the model sampling policy and speaker classification settings."
+        },
+        {
+          "id": "continuity",
+          "title": "Resolve recurring names and split turns, bound narration per shot and preserve staging in the raw and detailed scripts.",
+          "verify": "go test -count=1 ./internal/bookstudio/...",
+          "files": [
+            "internal/bookstudio",
+            "README.md"
+          ],
+          "rationale": "Adapt the six writer changes through 3af2b6c. Replay source ledgers and check ambiguous names, spoken versus interior lines, lighting and camera continuity. Host checks grant no live approval."
+        }
+      ]
+    },
+    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [
@@ -351,7 +378,7 @@
           "files": [
             "internal/bookstudio"
           ],
-          "rationale": "Wait for a validated handoff after df94f1cfe0. Check sh01–08 for invented gestures, duplicate actors or fireplaces and room or camera drift. Keep reasoning out. Run The Monkey’s Paw and a second public-domain chapter from plain text. Independently check both raw scripts for every line, order, speaker, exclusion, presence, continuity, action and staging. Keep a54dcc73 lighting and Tom Sawyer e9eecfcf ledger ceff2942 (78 turns, six exclusions) as regressions. Neither is approval."
+          "rationale": "After the slow sweep, verify the integrated handoff on RTX 4090 D with Qwen3.8-27B Q6_K on the supplied Old Man chapter. Check raw and detailed scripts against all 135 source turns for exact words, order and speaker, including P073. Report exclusions, unspoken prose loads and any extra cast. Stop at words. Keep all rendering paused. Check sh01–08 for invented gestures, duplicate actors or fireplaces and room or camera drift. Keep reasoning out. Run The Monkey’s Paw and a second public-domain chapter from plain text. Independently check both raw scripts for every line, order, speaker, exclusion, presence, continuity, action and staging. Keep a54dcc73 lighting and Tom Sawyer e9eecfcf ledger ceff2942 (78 turns, six exclusions) as regressions. Neither is approval."
         },
         {
           "id": "chapter",

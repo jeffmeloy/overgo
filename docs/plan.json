@@ -9,8 +9,18 @@
   "items": [
     {
       "id": "slow-checks",
-      "title": "Restore reliable FlashNext loading and reduce unrelated slow test reruns.",
+      "title": "Restore model reference checks and reduce unrelated slow test reruns.",
       "steps": [
+        {
+          "id": "glimmer",
+          "title": "Preserve Glimmer text rotary arithmetic alongside the image projector.",
+          "verify": "go test -count=1 ./internal/tensor -run '^TestMMQTextRotaryArithmetic$'",
+          "files": [
+            "internal/tensor",
+            "internal/projector"
+          ],
+          "rationale": "The reasoning and draft-prose hidden states exceeded the frozen bounds after the normal-pair image kernel reached text. Check both text pairings and replay the full Glimmer reference including vision on the card. Keep every reference and tolerance unchanged."
+        },
         {
           "id": "reach",
           "title": "Separate independent fusion data and restrict rewrite work to applicable graphs.",

@@ -136,6 +136,19 @@ first and last lines of [the page-open
 record](docs/verification/webui-load.jsonl)). Those page-open measurements were
 recorded on Windows 11.
 
+### Spoken replies in Chat
+
+With transcription and speech synthesis available, turn on **Voice turns**
+and press **Dictate**. Chat sends the transcript when you stop speaking
+and reads the reply aloud. Press the microphone during playback to
+interrupt and start your next turn.
+
+For a picture with the voice, choose **Live avatar** and select a PNG or
+JPEG portrait you have permission to animate. **Fast preview** uses
+192 × 256 frames. Interrupting a turn stops its audio and picture together.
+Leave **Live avatar** off for audio alone. Check lip timing before using
+a preview in a finished video.
+
 ## Measured improvement
 
 `go run ./cmd/validate -scorecard` prints the user scorecard for every
@@ -169,6 +182,15 @@ at both 4× and 8× compression. The longest of 1,147 requests from the
 137 [AMI meetings with linked summaries](cmd/evaluate/compaction_model_test.go)
 had 13,131 tokens. No request qualified for a comparison of accuracy,
 memory or speed.
+
+### Repair token use
+
+On [24 development repairs](cmd/evaluate/lptune_model_test.go), Qwen4-35B-A3B
+kept 3 fixes after independent checks in each of three runs. The published
+LPTune edit used 164,041 output tokens, compared with 187,765 with the
+edit off and 167,006 with the edit shuffled within each head. The totals
+include failed attempts. Neither reduction met the paired test threshold
+of 0.05 (one-sided p = 0.216 and 0.431). The edit stays off.
 
 ### Served models
 

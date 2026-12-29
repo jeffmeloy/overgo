@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "script-handoff",
-      "title": "Integrate the raw and detailed writer changes without rendering.",
-      "steps": [
-        {
-          "id": "continuity",
-          "title": "Resolve recurring names and split turns, bound narration per shot and preserve staging in the raw and detailed scripts.",
-          "verify": "go test -count=1 ./internal/bookstudio/...",
-          "files": [
-            "internal/bookstudio",
-            "README.md"
-          ],
-          "rationale": "Adapt the six writer changes through 3af2b6c. Replay source ledgers and check ambiguous names, spoken versus interior lines, lighting and camera continuity. Host checks grant no live approval."
-        }
-      ]
-    },
-    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [

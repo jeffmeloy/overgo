@@ -135,7 +135,7 @@ func TestScriptAgainstSource(t *testing.T) {
 			}
 			scene := Scene{Chapter: 1}
 			var got []spokenWord
-			for _, piece := range o.pieces(stretch{chapter: 1, paragraphs: part}) {
+			for _, piece := range o.pieces(stretch{chapter: 1, paragraphs: part}, false) {
 				line := piece.talk
 				if line.Line == "" {
 					continue

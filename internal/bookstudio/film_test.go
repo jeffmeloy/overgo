@@ -956,6 +956,27 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 		testcheck.Must(m.Change(context.Background(), film.ID, func(f *Film) error { f.Models.Write = model; return nil }))(t)
 	}
 	write("qwen")
+	// Lose the server after attribution. Reopen the saved script and
+	// resume layout without consuming a second set of cast or line replies.
+	m.refuse = func(_, body string) bool { return strings.Contains(body, opening(shotRules)) }
+	if err := m.run(film.ID, Planning); err == nil || !strings.Contains(err.Error(), "layout") {
+		t.Fatalf("expected an interrupted layout, got %v", err)
+	}
+	m.refuse = nil
+	raw := m.film(film.ID).Script
+	var paragraphs []Paragraph
+	var turns []Talk
+	for _, sc := range raw.Raw {
+		for _, p := range sc.Paragraphs {
+			paragraphs = append(paragraphs, Paragraph{p.Number, p.Source})
+			turns = append(turns, p.Talk...)
+		}
+	}
+	book := testcheck.Must(ReadBook(ferry))(t)
+	if len(raw.Scenes) != 0 || !slices.Equal(paragraphs, slices.Concat(book.Chapters[0].Paragraphs, book.Chapters[1].Paragraphs)) ||
+		len(turns) != 3 || turns[0].Who != "tomas" || turns[0].Line != "The bell, it is ringing by itself." {
+		t.Fatalf("lost source or changed dialogue before layout: %v, %v", paragraphs, turns)
+	}
 	// Between the plan and the writing a person takes a shot away. Undo brings it back, and the others stay written.
 	testcheck.NoError(t, m.run(film.ID, Planning))
 	if !slices.Equal(sizes, [][2]int{{1, 1}, {1, 1}, {3, 3}, {3, 3}, {2, 2}, {2, 2}}) {
@@ -974,6 +995,9 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	}
 	testcheck.NoError(t, m.run(film.ID, Writing))
 	film = m.film(film.ID)
+	if !reflect.DeepEqual(raw.Raw, film.Script.Raw) {
+		t.Error("writing changed the original passage or its speakers")
+	}
 	shots := 0
 	for _, scene := range film.Script.Scenes {
 		for n, shot := range scene.Shots {

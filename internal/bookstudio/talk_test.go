@@ -76,7 +76,7 @@ func TestShotsGoWhereTheBookNeedsThem(t *testing.T) {
 	prose := func(sentences int) stretch {
 		return stretch{paragraphs: []Paragraph{{Number: 100, Text: strings.TrimSpace(strings.Repeat("The bell rang over the water again and again. ", sentences))}}}
 	}
-	for wanted, want := range map[int][]int{0: {1, 3, 19, 3}, 100: {1, 12, 83, 4}, 5: {1, 1, 1, 3}} {
+	for wanted, want := range map[int][]int{0: {1, 1, 1, 3}, 100: {1, 12, 83, 4}, 5: {1, 1, 1, 3}} {
 		stretches := []stretch{prose(1), prose(45), prose(334), saying(o, 20, 20, 20, 5)}
 		o.shotsFor(stretches, wanted)
 		var got []int
@@ -395,5 +395,107 @@ func TestMovieDialogueAgainstStoredBook(t *testing.T) {
 			tc.mismatch == "" && len(changed) != 0 || tc.mismatch != "" && (len(changed) != 1 || !strings.Contains(changed[0], tc.mismatch)) {
 			t.Errorf("%q: exclusions %v, changes %v, want %q", tc.text, excluded, changed, tc.mismatch)
 		}
+	}
+}
+
+// Keep the book's names through casting, assignment and review.
+func TestScriptSpeakerAliases(t *testing.T) {
+	t.Parallel()
+	part := []Paragraph{
+		{1, "The pilot paced the deck. I must be ready, the boy thought."},
+		{2, "“Wait,” the boy told him. “Look up.”"},
+		{3, "“What is it?”"},
+		{4, "“A flare,” said the boy softly. “To port.”"},
+		{5, "“I'll signal,” the pilot said."},
+	}
+	const cast = `{"people":[
+		{"name":"Tomas","aliases":["the boy"],"seen":true,"look":"a boy in blue","voice":"high","sample":"Look up."},
+		{"name":"Ines","aliases":["the pilot"],"seen":true,"look":"a woman in green","voice":"low","sample":"I'll signal."},
+		{"name":"Narrator","tells":true,"voice":"calm","sample":"The pilot paced the deck."}]}`
+	m := &model{t: t, answers: map[string][]string{
+		opening(peopleRules): {cast},
+		opening(talkRules): {
+			`{"quotes":[{"quote":1,"who":"tomas"}]}`,
+			`{"quotes":[{"quote":1,"who":"ines"}]}`,
+		},
+	}}
+	o := outliner{script: &Script{}, ask: m.ask, say: func(string) {}, talk: map[int][]Talk{}}
+	testcheck.NoError(t, o.cast(t.Context(), part))
+	testcheck.NoError(t, o.hear(t.Context(), part))
+	if len(m.asked) != 3 || !strings.Contains(m.asked[1], "(tomas) “Look up.”") || !strings.Contains(m.asked[2], "same speaker") {
+		t.Fatalf("expected one reconsideration of the untagged reply: %v", m.asked)
+	}
+	for i, want := range []Talk{{Who: "tomas", Line: "Wait. Look up."}, {Who: "ines", Line: "What is it?"}, {Who: "tomas", Line: "A flare. To port."}, {Who: "ines", Line: "I'll signal."}} {
+		if got := o.talk[i+2]; !slices.Equal(got, []Talk{want}) {
+			t.Errorf("paragraph %d got %v, want %v", i+2, got, want)
+		}
+	}
+	s := o.script
+	if s.sitter("ines wooden chair") != "Ines" || s.sitter("ines-rock") != "" || s.sitter("tomas seat") != "Tomas" {
+		t.Error("named seats confused with landmarks")
+	}
+	l := s.fixed(Landmark{ID: "rail", Place: "a metal rail, behind the boy, held by ines, on deck"})
+	if l.Place != "a metal rail, on deck" || len(s.reviewPlace("ship", "A deck with the boy at the rail.")) == 0 {
+		t.Errorf("cast not separated from location: %+v", l)
+	}
+	if got := stageLight("as in the shot before", "moonlight"); got != "moonlight" {
+		t.Errorf("lighting %q", got)
+	}
+	// A paragraph can end with a different speaker than the one who
+	// started it. The boy speaks first and third, with a reply in between.
+	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"tomas"},{"quote":2,"who":"ines"}]}`}
+	testcheck.NoError(t, o.hear(t.Context(), []Paragraph{
+		{6, "“Look!” Ines raised her arm. “Which way?”"},
+		{7, "“North,” the boy said."},
+	}))
+	if got := o.talk[6]; len(got) != 2 || got[1].Who != "ines" {
+		t.Errorf("changed speakers within a paragraph: %v", got)
+	}
+}
+
+func TestThoughtsAndSpeechTags(t *testing.T) {
+	t.Parallel()
+	const actor = `{"name":"Ines","aliases":["the pilot"],"seen":true,"look":"a woman in green","voice":"low","sample":"Ready."`
+	const alone = `{"people":[` + actor + `,"tells":true}]}`
+	const separate = `{"people":[` + actor + `},{"name":"Narrator","tells":true,"voice":"quiet","sample":"The pilot waited."}]}`
+	for _, tc := range []struct{ prose, teller string }{
+		{"The pilot waited. I need a coat, she thought.", "narrator"},
+		{"They call me the pilot. I thought about the tide.", "ines"},
+	} {
+		m := &model{t: t, answers: map[string][]string{opening(peopleRules): {alone, separate}}}
+		o := outliner{script: &Script{}, ask: m.ask, say: func(string) {}}
+		testcheck.NoError(t, o.cast(t.Context(), []Paragraph{{1, tc.prose}}))
+		if got := o.script.teller(); got == nil || got.ID != tc.teller {
+			t.Errorf("%q: teller %+v, want %s", tc.prose, got, tc.teller)
+		}
+	}
+	for _, text := range []string{"“Ready,” he told the pilot.", "“Ready,” he told Ines."} {
+		p := Paragraph{Text: text}
+		if name := p.saidAs(p.quotes()[0]); name != "" {
+			t.Errorf("assigned the listener %q in %q", name, text)
+		}
+	}
+}
+
+func TestProseBreaksFollowTheBook(t *testing.T) {
+	t.Parallel()
+	o := &outliner{talk: map[int][]Talk{}}
+	each := saying(o, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10)
+	for i, text := range []string{"Night fell.", strings.Repeat("The rain kept falling. ", 120) + "It stopped.", "Dawn came."} {
+		each.paragraphs = append(each.paragraphs, Paragraph{11 + i, text})
+	}
+	stretches := []stretch{each}
+	o.shotsFor(stretches, 0)
+	var silent []Paragraph
+	for _, shot := range stretches[0].shots {
+		if len(shot.talk) == 0 {
+			if len(shot.paragraphs) != 1 {
+				t.Errorf("merged independent passages into one silent shot")
+			}
+			silent = append(silent, shot.paragraphs...)
+		}
+	}
+	if !slices.Equal(silent, each.paragraphs[10:]) {
+		t.Error("automatic layout shortened or divided the unspoken text")
 	}
 }

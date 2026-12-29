@@ -275,10 +275,10 @@ func TestTheReviewFindsWhatWouldGoWrong(t *testing.T) {
 	}
 }
 
-// The light of four shots ended "in the corners and a h", where its 200 letters were used up.
+// The light of four shots ended "in the corners and a h", where its 400 letters were used up.
 func TestATextThatRanOutOfLettersEndsAtAClause(t *testing.T) {
 	t.Parallel()
-	const most = 200 // a light's
+	const most = 400 // a light's
 	full := func(text string) string { return text + strings.Repeat("x", most-len(text)) }
 	for given, want := range map[string]string{
 		full("From the lamp, and dim in the corners, a h"): "From the lamp, and dim in the corners",

@@ -3,7 +3,9 @@ package bookstudio
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -62,19 +64,41 @@ func (p Paragraph) saidAs(at []int) string {
 	}
 	if match := saidBy.FindStringSubmatch(after); match != nil {
 		line := strings.TrimRight(p.Text[at[0]:at[1]], "\"” ")
-		if match[3] != "" && !strings.HasSuffix(line, ",") && introducesQuote.MatchString(after[len(match[0]):]) {
+		if match[4] != "" && !strings.HasSuffix(line, ",") && introducesQuote.MatchString(after[len(match[0]):]) {
 			return ""
 		}
-		return plainWords(match[1] + match[2] + match[3])
+		return plainWords(match[1] + match[2] + match[3] + match[4])
 	}
-	// An attribution inside a sentence applies to its second half too.
-	if strings.HasSuffix(strings.TrimSpace(before), ",") || strings.HasSuffix(strings.TrimSpace(before), ";") {
+	// An attribution inside a paragraph applies to its continuation too,
+	// whether the bridge ends with a comma/semicolon or closes a single
+	// attribution clause ("We can do that," the boy said. "But what..."),
+	// unless the continuation carries its own pronoun speech tag ("he repeated").
+	if trimmed := strings.TrimSpace(before); strings.HasSuffix(trimmed, ",") || strings.HasSuffix(trimmed, ";") || (strings.HasSuffix(trimmed, ".") && !saidByPronoun.MatchString(after)) {
 		if n := strings.LastIndexAny(before, "\"”"); n >= 0 {
 			bridge := strings.TrimLeft(before[n:], "\"”")
-			if match := saidBy.FindStringSubmatch(bridge); match != nil && !strings.ContainsAny(bridge[len(match[0]):], ".!?\n") {
-				return plainWords(match[1] + match[2] + match[3])
+			if match := saidBy.FindStringSubmatch(bridge); match != nil {
+				rest := strings.TrimRight(strings.TrimSpace(bridge[len(match[0]):]), ".,;:")
+				if !strings.ContainsAny(rest, ".!?\n") {
+					return plainWords(match[1] + match[2] + match[3] + match[4])
+				}
 			}
 		}
+	}
+	return ""
+}
+
+// resolveSpeaker looks up a candidate attribution from saidAs in named.
+// When a verb-first epithet captured trailing modifiers ("the boy softly"),
+// it checks progressively shorter prefixes starting with "the ".
+func resolveSpeaker(name string, named map[string]string) string {
+	for name != "" && name != "the" {
+		if id, ok := named[name]; ok {
+			return id
+		}
+		if !strings.HasPrefix(name, "the ") {
+			break
+		}
+		name = name[:strings.LastIndexByte(name, ' ')]
 	}
 	return ""
 }
@@ -99,6 +123,13 @@ func (s *Script) speakerNames() map[string]string {
 		add(c.Name, c.ID)
 		add(first, c.ID)
 		add(last, c.ID)
+		for _, alias := range c.Aliases {
+			key := plainWords(alias)
+			add(key, c.ID)
+			if trimmed, ok := strings.CutPrefix(key, "the "); ok {
+				add(trimmed, c.ID)
+			}
+		}
 	}
 	for _, v := range s.Voices {
 		if v.Of == "" && !v.Tells {
@@ -120,7 +151,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			// The book can refer to the same person by relationship
 			// ("his father") and age ("the old man").
 			age, _, _ := strings.Cut(v.Profile, ",")
-			details := []string{c.Name}
+			details := append([]string{c.Name}, c.Aliases...)
 			for _, detail := range []string{c.Description, age} {
 				if detail != "" && !slices.Contains(details, detail) {
 					details = append(details, detail)
@@ -144,7 +175,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			if name == "" && termStart.MatchString(line) && termPrefix.MatchString(p.Text[:at[0]]) && !strings.ContainsAny(line, "!?") {
 				continue // Keep this decision in Unspoken for review below.
 			}
-			if id := named[name]; id != "" && slices.Contains(speakers, id) {
+			if id := resolveSpeaker(name, named); id != "" && slices.Contains(speakers, id) {
 				who[quote{i, n}] = id
 			} else {
 				open = append(open, quote{i, n})
@@ -187,7 +218,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 				fmt.Fprintf(&text, "\n%s and %s are taking turns. %s just spoke. The next turn is usually %s's. Check each reply against the preceding one.\n", a, b, b, a)
 			}
 		}
-		_, err := put(ctx, o, question[talkAnswer]{
+		answer, err := put(ctx, o, question[talkAnswer]{
 			rules:   talkRules,
 			about:   "CAST:\n" + cast + "\n\nPARAGRAPHS:\n" + text.String(),
 			choices: map[string][]string{"speakers": speakers},
@@ -208,8 +239,25 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 						return fmt.Errorf("quotation %d has no entry", n+1)
 					}
 				}
+				cand := maps.Clone(who)
 				for _, q := range a.Quotes {
-					who[asked[q.Quote-1]] = q.Who
+					cand[asked[q.Quote-1]] = q.Who
+				}
+				var same []error
+				// Compare the actual last and first lines across a closed
+				// paragraph break. Never challenge two explicit tags.
+				for i := 1; i < len(part); i++ {
+					prev, next := strings.TrimSpace(part[i-1].Text), strings.TrimSpace(part[i].Text)
+					if !(strings.HasSuffix(prev, "”") || strings.HasSuffix(prev, "\"")) || !(strings.HasPrefix(next, "“") || strings.HasPrefix(next, "\"")) {
+						continue
+					}
+					a, b := quote{i - 1, len(part[i-1].quotes()) - 1}, quote{i, 0}
+					if id := cand[a]; id != "" && id == cand[b] && (slices.Contains(asked, a) || slices.Contains(asked, b)) {
+						same = append(same, fmt.Errorf("paragraphs [%d] and [%d] have the same speaker %s across a new quoted paragraph. Check for a change of speaker against the surrounding dialogue", part[i-1].Number, part[i].Number, id))
+					}
+				}
+				if len(same) > 0 {
+					return better{errors.Join(same...)}
 				}
 				return nil
 			},
@@ -217,9 +265,13 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		if err != nil {
 			return err
 		}
+		for _, q := range answer.Quotes {
+			who[asked[q.Quote-1]] = q.Who
+		}
 	}
 	for i, p := range part {
 		var said []Talk
+		prevEnd := 0
 		for n, at := range p.quotes() {
 			id := who[quote{i, n}]
 			text := strings.ReplaceAll(p.Text[at[0]:at[1]], "[*]", "")
@@ -228,12 +280,18 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			case id == "":
 				s.Unspoken = append(s.Unspoken, UnspokenQuote{p.Number, n + 1, p.Text[at[0]:at[1]]})
 			case last >= 0 && said[last].speaker() == id:
+				// When the attribution bridge closed a sentence ("No," he said. "You're..."),
+				// turn the trailing dialogue comma into a period instead of "No, You're...".
+				if bridge := strings.TrimSpace(p.Text[prevEnd:at[0]]); strings.HasSuffix(said[last].Line, ",") && (strings.HasSuffix(bridge, ".") || strings.HasSuffix(bridge, "!") || strings.HasSuffix(bridge, "?")) {
+					said[last].Line = strings.TrimSuffix(said[last].Line, ",") + "."
+				}
 				said[last].Line += " " + line
 			case s.character(id) == nil:
 				said = append(said, Talk{Voice: id, Line: line})
 			default:
 				said = append(said, Talk{Who: id, Line: line})
 			}
+			prevEnd = at[1]
 		}
 		for n := range said {
 			said[n].Line = spokenLine(said[n].Line)
@@ -243,18 +301,18 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	return nil
 }
 
-// sentencesUpTo cuts a text into its sentences, and one of more words than that after a comma.
-func sentencesUpTo(most int, text string, speech bool) []string {
+// sentencesUpTo splits at sentence boundaries. Only speech has a playback budget. When it overflows, prefer a pause.
+func sentencesUpTo(most int, text string) []string {
 	var found []string
 	words := strings.Fields(text)
 	for len(words) > 0 {
 		to, used, pause := 0, 0, 0
 		for to < len(words) {
 			cost, width := 1, 1
-			if speech {
+			if most > 0 {
 				cost, width = wordCost(words[to:])
 			}
-			if used+cost > most && to > 0 {
+			if most > 0 && used+cost > most && to > 0 {
 				if pause > 0 {
 					to = pause
 				}
@@ -265,7 +323,7 @@ func sentencesUpTo(most int, text string, speech bool) []string {
 			if sentenceEnd.MatchString(word) && !titleEnd.MatchString(word) {
 				break
 			}
-			if used > most/3 && strings.ContainsAny(word[len(word)-1:], ",;:") {
+			if most > 0 && used > most/3 && strings.ContainsAny(word[len(word)-1:], ",;:") {
 				pause = to
 			}
 		}
@@ -285,7 +343,7 @@ type piece struct {
 }
 
 // pieces are what the shots of a stretch are made of.
-func (o *outliner) pieces(each stretch) []piece {
+func (o *outliner) pieces(each stretch, divideProse bool) []piece {
 	now := limitsNow()
 	var all []piece
 	asked := false
@@ -299,7 +357,7 @@ func (o *outliner) pieces(each stretch) []piece {
 			perSecond := o.script.speakingRate(t.Voice)
 			lines := []string{t.Line}
 			if most := int(now.talkSeconds() * perSecond); spokenWords(strings.Fields(t.Line)) > most {
-				lines = sentencesUpTo(most, t.Line, true)
+				lines = sentencesUpTo(most, t.Line)
 			}
 			for n, line := range lines {
 				fields := strings.Fields(line)
@@ -313,9 +371,11 @@ func (o *outliner) pieces(each stretch) []piece {
 			all[first].weight += max(0, told)
 			continue
 		}
+		// Sentence boundaries let a requested cut divide prose without a
+		// target word count. In automatic layout, keep paragraphs intact.
 		texts := []string{p.Text}
-		if told > now.WordsPerShot.Value {
-			texts = sentencesUpTo(now.WordsPerShot.count(), p.Text, false)
+		if divideProse {
+			texts = sentencesUpTo(0, p.Text)
 		}
 		for n, text := range texts {
 			all = append(all, piece{Paragraph: Paragraph{p.Number, text}, weight: float64(len(strings.Fields(text))), worn: worn.String(), joined: n > 0})
@@ -358,25 +418,21 @@ func (s share) last() int { return s.paragraphs[len(s.paragraphs)-1].Number }
 // for in all, where the book has the most to tell in each. Its talk is never cut short for that.
 func (o *outliner) shotsFor(stretches []stretch, wanted int) {
 	now := limitsNow()
-	least := now.WordsPerShot.Value
-	if wanted > 0 {
-		least = 0
-	}
 	pieces, needs, counts, total := make([][]piece, len(stretches)), make([]float64, len(stretches)), make([]int, len(stretches)), 0
 	for i, each := range stretches {
-		pieces[i] = o.pieces(each)
+		pieces[i] = o.pieces(each, wanted > 0)
 		seconds := 0.0
 		for _, p := range pieces[i] {
 			needs[i], seconds = needs[i]+p.weight, seconds+p.seconds
 		}
-		counts[i] = min(max(1, int(math.Ceil(seconds/(now.talkSeconds()*now.WordsAskedFor.Value)))), len(pieces[i]))
+		counts[i] = min(max(1, int(math.Ceil(seconds/now.talkSeconds()))), len(pieces[i]))
 		total += counts[i]
 	}
 	if wanted > 0 && total > wanted {
 		o.say(fmt.Sprintf("%d shots are asked for, and the talk of the book needs %d", wanted, total))
 	}
-	for ; wanted == 0 || total < wanted; total++ {
-		neediest, most := -1, least
+	for ; total < wanted; total++ {
+		neediest, most := -1, 0.0
 		for i := range stretches {
 			if words := needs[i] / float64(counts[i]); words > most && counts[i] < len(pieces[i]) {
 				neediest, most = i, words
@@ -388,13 +444,14 @@ func (o *outliner) shotsFor(stretches []stretch, wanted int) {
 		counts[neediest]++
 	}
 	for i := range stretches {
-		stretches[i].shots = cut(pieces[i], counts[i])
+		stretches[i].shots = cut(pieces[i], counts[i], wanted == 0)
 	}
 }
 
 // cut divides pieces into that many shots with about as much to tell in each, and into more where one would have more talk
-// than it has time for, more speakers than H3 takes, lips that move under a voice from elsewhere, or a change of clothes.
-func cut(pieces []piece, shots int) []share {
+// than it has time for, more speakers than H3 takes, lips that move under a voice
+// from elsewhere, or a change of clothes.
+func cut(pieces []piece, shots int, automatic bool) []share {
 	now, n := limitsNow(), len(pieces)
 	// reach is where the longest shot ends that begins with a piece.
 	reach, before := make([]int, n), make([]float64, n+1)
@@ -404,6 +461,8 @@ func cut(pieces []piece, shots int) []share {
 		seconds, heard := 0.0, false
 		for reach[i] = i; reach[i] < n; reach[i]++ {
 			p := pieces[reach[i]]
+			// Give unspoken paragraphs their own shots, including after a long exchange.
+			proseBreak := automatic && p.Number != first.Number && (first.talk.Line == "" || p.talk.Line == "")
 			if seconds += p.seconds; p.talk.Voice != "" {
 				if heard {
 					seconds += now.SecondsBeforeLine.Value
@@ -412,7 +471,7 @@ func cut(pieces []piece, shots int) []share {
 			} else if p.talk.Who != "" && !slices.Contains(speak, p.talk.Who) {
 				speak = append(speak, p.talk.Who)
 			}
-			if reach[i] > i && (seconds > now.talkSeconds() || len(speak) > now.Voices.count() || heard && len(speak) > 0 || p.worn != first.worn) {
+			if reach[i] > i && (seconds > now.talkSeconds() || proseBreak || len(speak) > now.Voices.count() || heard && len(speak) > 0 || p.worn != first.worn) {
 				break
 			}
 		}
@@ -475,6 +534,7 @@ func (each stretch) scenes() []stretch {
 	found := make([]stretch, (shots+most-1)/most)
 	for n := range found {
 		found[n] = each
+		found[n].continuesAfter = n+1 < len(found)
 		found[n].shots, found[n].goesOn = each.shots[n*shots/len(found):(n+1)*shots/len(found)], n > 0
 	}
 	return found

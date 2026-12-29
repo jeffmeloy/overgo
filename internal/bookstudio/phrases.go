@@ -12,7 +12,13 @@ import (
 // properName is a name as a book writes one: "Mr. Gray", "Ines", "Harbour-Master Stone".
 const properName = `(?:(?:Mr|Mrs|Ms|Miss|Dr|Sir|Lady)\.?\s+)?[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+)*`
 
-const speechVerb = `(?:said|asked|yelled|shouted|bawled|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated)`
+// epithet is a definite-article role or description a book uses to attribute speech: "the boy", "the old man", "the sergeant-major".
+const epithet = `[Tt]he\s+[a-z]+(?:-[a-z]+)*(?:\s+[a-z]+(?:-[a-z]+)*){0,2}`
+
+// In “Tomas told Ines”, the name after told is the listener.
+const invertedSpeech = `(?:said|asked|agreed|explained|yelled|shouted|bawled|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated)`
+
+const speechVerb = `(?:told|` + invertedSpeech + `)`
 
 const speechSubject = `(?:` + properName + `|he|she|they|I|(?:the|his|her) [a-z-]+)`
 
@@ -31,10 +37,11 @@ var (
 	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
 	// Only a speech tag and manner of delivery may remain between
 	// lines. An action such as "she said, lifting the glass" needs a writer.
-	speechTag   = regexp.MustCompile(`^(?:(` + speechVerb + `) ` + speechSubject + `|` + speechSubject + ` (` + speechVerb + `))(?:,? ([a-z-]+ly|with (?:[a-z-]+ )*(?:force|emphasis|violence|anger|surprise|delight)))?$`)
-	castFields  = regexp.MustCompile(`(?i)(?:^|[,;.]\s*)(?:seen|speaks|animal|tells):\s*(?:true|false)\b`)
-	voiceFields = regexp.MustCompile(`(?i)(?:^|\s+)(?:tone|sample):\s*`)
-	firstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
+	speechTag    = regexp.MustCompile(`^(?:(` + speechVerb + `) ` + speechSubject + `|` + speechSubject + ` (` + speechVerb + `))(?:,? ([a-z-]+ly|with (?:[a-z-]+ )*(?:force|emphasis|violence|anger|surprise|delight)))?$`)
+	castFields   = regexp.MustCompile(`(?i)(?:^|[,;.]\s*)(?:seen|speaks|animal|tells):\s*(?:true|false)\b`)
+	voiceFields  = regexp.MustCompile(`(?i)(?:^|\s+)(?:tone|sample):\s*`)
+	innerThought = regexp.MustCompile(`(?:^|[,?!.]\s+)(?:he|she|they|` + epithet + `|` + properName + `)\s+thought\b`)
+	firstPerson  = regexp.MustCompile(`(?i)\b(i|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
 	// A lowercase quotation used as part of a noun phrase or indirect
 	// statement can be a term in the prose, as in "made for ‘speed’".
 	termPrefix = regexp.MustCompile(`(?i)\b(?:a|an|the|and|or|but|for|of|to|from|in|on|with|by|as|that|he|she|it|they|we|you|i)\s+$`)
@@ -52,15 +59,17 @@ var (
 	midSentence = regexp.MustCompile(`[a-z,;]\s+(` + properName + `)`)
 	possessive  = regexp.MustCompile(`['’](s\b|\s|$)`)
 	// goesOut is somebody who leaves a room for the outdoors in one sentence, which is easily read over.
-	goesOut   = regexp.MustCompile(`(?i)\b(jump(s|ed)?|ran|runs?|rush(es|ed)?|went|go(es)?|step(s|ped)?|walk(s|ed)?|climb(s|ed)?|hurr(y|ies|ied)|storm(s|ed)?)\s+(\w+\s+){0,2}(outside|outdoors|((on|in)?to) the (street|road|garden|yard|sidewalk|pavement))\b`)
-	jumpsBack = regexp.MustCompile(`(?i)\b((let me|let's|i'll|i should|i need to|i have to) back up|(minutes|hours?|days|weeks|months|years) earlier|earlier that (night|evening|day|morning|afternoon)|before (all )?(this|that) (started|began|happened))\b`)
+	goesOut    = regexp.MustCompile(`(?i)\b(jump(s|ed)?|ran|runs?|rush(es|ed)?|went|go(es)?|step(s|ped)?|walk(s|ed)?|climb(s|ed)?|hurr(y|ies|ied)|storm(s|ed)?)\s+(\w+\s+){0,2}(outside|outdoors|((on|in)?to|up|down|along) the (street|road|path|garden|yard|sidewalk|pavement))\b`)
+	lightShift = regexp.MustCompile(`(?i)\b(the sun (was|went|had gone) down|went to bed in the dark|no light on the table|in the dark(ness)?|by moonlight|before (daylight|dawn)|the next (morning|day|evening|night)|at (sunset|dusk|dawn|nightfall|midnight)|dreamed of [A-Z]\w*)\b`)
+	jumpsBack  = regexp.MustCompile(`(?i)\b((let me|let's|i'll|i should|i need to|i have to) back up|(minutes|hours?|days|weeks|months|years) earlier|earlier that (night|evening|day|morning|afternoon)|before (all )?(this|that) (started|began|happened))\b`)
 
 	// attribution is the book's "I shouted, turning round" after a closing quotation mark, up to the next quotation. Without
 	// the mark the same words are narration ("So I called her up").
 	attribution     = regexp.MustCompile(`(?i)(["”]|[.,!?]['’])\s*,?\s*(?:I|he|she|they)\s+(?:said|asked|yelled|shouted|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|thought|blurted|commanded|ordered|murmured|announced|declared|recalled|continued|added|answered)\b(?:\w['’]\w|[^"“”'‘’])*`)
-	saidBy          = regexp.MustCompile(`^\s*(?:` + speechVerb + `\s+(?:the ([a-z]+-[a-z]+)|(` + properName + `))|(` + properName + `)\s+` + speechVerb + `)\b`)
+	saidBy          = regexp.MustCompile(`^\s*(?:` + invertedSpeech + `\s+(?:the ([a-z]+-[a-z]+)|(` + properName + `)|(` + epithet + `))|(` + properName + `|` + epithet + `)\s+` + speechVerb + `)\b`)
+	saidByPronoun   = regexp.MustCompile(`^\s*(?:(?i:he|she|they|I)\s+` + speechVerb + `|` + speechVerb + `\s+(?i:he|she|they|I))\b`)
 	introducesQuote = regexp.MustCompile(`^\s*[:,]\s*["“]`)
-	saysNext        = regexp.MustCompile(`\b(` + properName + `)\s+` + speechVerb + `\s*[:,]\s*$`)
+	saysNext        = regexp.MustCompile(`\b(` + properName + `|` + epithet + `)\s+` + speechVerb + `\s*[:,]\s*$`)
 	saidInside      = regexp.MustCompile(`(?i),\s*(I|he|she|they)\s+(said|asked|yelled|shouted|muttered|replied|answered|whispered|repeated|cried|screamed|gasped)\b`)
 	// quotation is something the person says, put into the description of their voice: a sentence, or some words at its end.
 	// A "surfer" drawl and a '50s announcer are descriptions.
@@ -72,7 +81,7 @@ var (
 	noAnswer    = regexp.MustCompile(`(?i)^\W*(none|nothing|n/?a|not applicable)\W*$`)
 	// A reference alone adds no lighting information. A change such as
 	// "as before, but the lamp is out" must still reach the shot.
-	sameLight = regexp.MustCompile(`(?i)^\s*(unchanged|same|as before|(same as|as in|unchanged from) (the )?(previous|last) (shot|scene))[.\s]*$`)
+	sameLight = regexp.MustCompile(`(?i)^\s*(unchanged|same|as before|(same as|as in|unchanged from) (the )?((previous|last) (shot|scene)|(shot|scene) before))[.\s]*$`)
 	noLine    = regexp.MustCompile(`(?i)^[(\[\s]*(no\s+(dialogue|line|speech)|none|silent|silence|n/?a|\.\.\.)[)\]\s.]*$`)
 
 	closer        = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)

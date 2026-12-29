@@ -1037,11 +1037,21 @@ shots. FFmpeg assembles the film and subtitles. Review each stage and rerun
 only the work affected by an edit. The `bookstudio` timing in the scorecard
 measures a single H3 shot.
 
-When you start from a book, the writer can use the space left in a local
-model's context after the prompt. Explicit server limits still apply.
-A long reply can still end early. BookStudio retries a cut-off answer
-without thinking and reports an error if it runs out of attempts without
-a usable answer. Choose **Stop** to cancel the current run.
+When you start from a book, the writer asks for a structured answer with
+thinking disabled and uses the context left after the prompt. Explicit
+server limits still apply. BookStudio retries cut-off replies and reports
+an error if it runs out of attempts without a usable answer. Choose
+**Stop** to cancel the current run.
+
+BookStudio saves the complete paragraphs and dialogue in `script.raw`
+before planning shots. The raw script has no word-count target. The
+writer uses cast aliases such as “the pilot” to identify speakers across
+split lines. If layout fails, resume from the saved script.
+
+Use `until=script` to review the raw script and shot layout. Automatic
+layout respects prose paragraph breaks and can divide a long speech
+across clips without shortening it. Use `until=words` to write detailed
+actions and narration. Both stop before making pictures or sound.
 
 Before rendering, compare the script with the book. Check who speaks each
 line, which quotations the writer marked as unspoken, and whether the

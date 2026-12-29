@@ -270,7 +270,7 @@ func (s *Script) reviewBook(book Book) []Finding {
 					if name == "" && unspoken[UnspokenQuote{p.Number, n + 1, q}] {
 						continue
 					}
-					named := names[name]
+					named := resolveSpeaker(name, names)
 					for w := range strings.FieldsSeq(plainWords(spokenLine(q))) {
 						if !yield(word{i + 1, p.Number, w, q, named}) {
 							return
@@ -434,7 +434,7 @@ func (s *Script) reviewSpeaker(shot *Shot, beat Beat, report reporter) {
 		if names == nil {
 			names = s.speakerNames()
 		}
-		who := names[name]
+		who := resolveSpeaker(name, names)
 		if who == "" || named != "" && named != who {
 			return
 		}

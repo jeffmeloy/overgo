@@ -125,7 +125,10 @@ func outlined(t *testing.T, m *model) *Script {
 			t.Log(m.said)
 		}
 	}()
-	return testcheck.Must(Outline(context.Background(), testcheck.Must(ReadBook(cmp.Or(m.book, ferry)))(t), Wishes{Look: Look{Medium: "ink drawing"}, Notes: "The coat is green.", Shots: cmp.Or(m.shots, 6)}, m.ask, func(line string) { m.said = append(m.said, line) }))(t)
+	say := func(line string) { m.said = append(m.said, line) }
+	script := testcheck.Must(outlineBook(t.Context(), testcheck.Must(ReadBook(cmp.Or(m.book, ferry)))(t), Script{Look: Look{Medium: "ink drawing"}, Notes: "The coat is green."}, m.ask, say))(t)
+	testcheck.NoError(t, script.layout(t.Context(), cmp.Or(m.shots, 6), m.ask, say))
+	return script
 }
 
 // changes are what the questions after the first say has to change in the answer before them: of each, the first sentence
@@ -1105,7 +1108,7 @@ func roomOfManyShots(t *testing.T, leaves bool) *model {
 	m := ferryModel(t)
 	m.book, m.shots = bell, 9
 	m.answers[opening(peopleRules)] = m.answers[opening(peopleRules)][:1]
-	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"ines"},{"quote":3,"who":"tomas"},{"quote":4,"who":"ines"},{"quote":5,"who":"ines"}]}`}
+	m.answers[opening(talkRules)] = []string{`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"ines"},{"quote":3,"who":"ines"},{"quote":4,"who":"ines"}]}`}
 	m.answers[opening(outfitRules)] = []string{strings.Replace(m.answers[opening(outfitRules)][1], `"paragraph":6`, `"paragraph":9`, 1)}
 	m.answers[opening(placeRules)] = []string{boathouse}
 	m.answers[opening(pointRules)] = []string{`{"points":[{"paragraph":3,"told":"spoken","summary":"The bell rings by itself."},{"paragraph":8,"told":"spoken","summary":"Nobody pulls the rope."}]}`}
@@ -1128,8 +1131,19 @@ func TestWriterContinuity(t *testing.T) {
 	both := strings.Replace(stageRow("ines", "tomas"), "wide", "medium", 1)
 	seated := strings.Replace(both, `"tomas","place":"beside the post"`, `"tomas","place":"in the chair by the door"`, 1)
 	alone := strings.Replace(stageRow("ines"), "wide", "medium", 1)
-	m.answers[opening(stageRules)] = []string{stageOf(seated, seated, seated, seated), stageOf(alone, strings.Replace(seated, "chair by the door", "chair by the window", 1), both, both, both)}
+	// Shot four ends the first request, but the take continues into shot five.
+	push := strings.Replace(seated, "still camera", "camera pushes closer", 1)
+	dark := strings.ReplaceAll(stageOf(seated, seated, seated, push), "pale fog", "")
+	m.answers[opening(stageRules)] = []string{
+		strings.Replace(dark, "from the left", "", 1),
+		stageOf(seated, seated, seated, seated),
+		stageOf(alone, strings.Replace(seated, "chair by the door", "chair by the window", 1), both, both, both),
+	}
 	shots := outlined(t, m).Scenes[0].Shots
+	retries := strings.Join(m.said, "\n")
+	if !strings.Contains(retries, "has no light") || !strings.Contains(retries, "camera moves in") || movesCloser(shots[3].Camera) {
+		t.Errorf("missed light or camera at the batch boundary: %s", retries)
+	}
 	for _, n := range []int{3, 4, 5} {
 		shot := shots[n]
 		at := find(shot.Places, func(p *Position) bool { return p.Who == "tomas" })

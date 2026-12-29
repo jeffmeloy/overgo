@@ -12,24 +12,35 @@ import (
 	"overgo/internal/bookstudio/director"
 )
 
-// Wishes are what a person asks of a script.
-type Wishes struct {
-	Title string // empty for the book's own
-	Look  Look
-	Notes string // what the director wants, above every rule
-	Shots int    // about how many, zero for as many as the book needs
+// A raw scene has the book's whole paragraphs and turns in reading order.
+// There is no clip length, shot count or prose budget at this stage.
+type rawScene struct {
+	Chapter    int            `json:"chapter"`
+	Place      string         `json:"place"`
+	People     []string       `json:"people,omitzero"`
+	Ahead      int            `json:"ahead,omitzero"`
+	Paragraphs []rawParagraph `json:"paragraphs"`
+}
+
+type rawParagraph struct {
+	Number  int      `json:"number"`
+	Source  string   `json:"source"`
+	Talk    []Talk   `json:"talk,omitzero"`
+	Points  []string `json:"points,omitzero"`
+	Changes []Cast   `json:"changes,omitzero"`
 }
 
 // stretch is the paragraphs that play in one place.
 type stretch struct {
-	chapter    int
-	place      string
-	people     []string // who is there in person
-	paragraphs []Paragraph
-	ahead      int     // the last paragraph of the part it opens, when it is told ahead of what follows
-	shots      []share // what each of its shots tells
-	goesOn     bool    // whether it goes on where the scene before it stops
-	follows    bool    // whether it plays right after the scene before it, also in another place
+	chapter        int
+	place          string
+	people         []string // who is there in person
+	paragraphs     []Paragraph
+	ahead          int     // the last paragraph of the part it opens, when it is told ahead of what follows
+	shots          []share // what each of its shots tells
+	goesOn         bool    // whether it goes on where the scene before it stops
+	continuesAfter bool    // whether the next batch of the same scene continues from this one's last shot
+	follows        bool    // whether it plays right after the scene before it, also in another place
 }
 
 // carry is somebody whom another one has in their arms, or an animal that goes out of a place with them.
@@ -63,10 +74,9 @@ type outliner struct {
 	anew    map[string]bool     // the scenes that do not play right after the one before them
 }
 
-// Outline casts a book, chooses its places, lists what the film has to tell, and divides it into planned shots. Write
-// writes them.
-func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(string)) (*Script, error) {
-	o := outliner{ask: ask, say: say, changes: map[string][]change{}, talk: map[int][]Talk{}, anew: map[string]bool{}, script: &Script{Title: wishes.Title, Look: wishes.Look, Notes: wishes.Notes}}
+// outlineBook records the source decisions before asking about individual shots.
+func outlineBook(ctx context.Context, book Book, initial Script, ask Ask, say func(string)) (*Script, error) {
+	o := outliner{ask: ask, say: say, changes: map[string][]change{}, talk: map[int][]Talk{}, script: &Script{Title: initial.Title, Look: initial.Look, Notes: initial.Notes}}
 	var stretches []stretch
 	points := map[int][]string{}
 	for i, chapter := range book.Chapters {
@@ -100,7 +110,51 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 	if o.script.teller() == nil {
 		return nil, errors.New("nobody tells the story")
 	}
-	o.shotsFor(stretches, wishes.Shots)
+	changes := map[int][]Cast{}
+	for _, c := range o.script.Characters {
+		for _, ch := range o.changes[c.ID] {
+			changes[ch.paragraph] = append(changes[ch.paragraph], Cast{Who: c.ID, Outfit: ch.outfit})
+		}
+	}
+	for _, each := range stretches {
+		scene := rawScene{Chapter: each.chapter, Place: each.place, People: each.people, Ahead: each.ahead}
+		for _, p := range each.paragraphs {
+			scene.Paragraphs = append(scene.Paragraphs, rawParagraph{p.Number, p.Text, o.talk[p.Number], points[p.Number], changes[p.Number]})
+		}
+		o.script.Raw = append(o.script.Raw, scene)
+	}
+	return o.script, nil
+}
+
+// layout plans shots from the saved script without casting or assigning lines again.
+func (s *Script) layout(ctx context.Context, shots int, ask Ask, say func(string)) error {
+	o := outliner{ask: ask, say: say, script: s, changes: map[string][]change{}, talk: map[int][]Talk{}, anew: map[string]bool{}}
+	points := map[int][]string{}
+	var stretches []stretch
+	number := 0
+	for _, scene := range s.Raw {
+		if len(scene.Paragraphs) == 0 || s.place(scene.Place) == nil {
+			return fmt.Errorf("incomplete raw scene at %q", scene.Place)
+		}
+		each := stretch{chapter: scene.Chapter, place: scene.Place, people: slices.Clone(scene.People), ahead: scene.Ahead}
+		for _, p := range scene.Paragraphs {
+			// A title page may precede the first chapter.
+			if number == 0 {
+				number = p.Number - 1
+			}
+			number++
+			if p.Number != number || strings.TrimSpace(p.Source) == "" {
+				return fmt.Errorf("missing source for paragraph %d", number)
+			}
+			each.paragraphs = append(each.paragraphs, Paragraph{p.Number, p.Source})
+			o.talk[p.Number], points[p.Number] = p.Talk, p.Points
+			for _, c := range p.Changes {
+				o.changes[c.Who] = append(o.changes[c.Who], change{p.Number, c.Outfit})
+			}
+		}
+		stretches = append(stretches, each)
+	}
+	o.shotsFor(stretches, shots)
 	for i, whole := range stretches {
 		for _, each := range whole.scenes() {
 			// What is told ahead does not go on in the scene after it, which plays earlier.
@@ -109,19 +163,19 @@ func Outline(ctx context.Context, book Book, wishes Wishes, ask Ask, say func(st
 			}
 			scene, err := o.divide(ctx, each, points)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			o.script.Scenes = append(o.script.Scenes, *scene)
 			o.anew[scene.ID] = !each.follows
 			if err := o.stage(ctx, &o.script.Scenes[len(o.script.Scenes)-1], each); err != nil {
-				return nil, err
+				return err
 			}
 			if each.goesOn {
 				o.script.rejoin()
 			}
 		}
 	}
-	return o.script, nil
+	return nil
 }
 
 // rejoin puts the last scene back into the one before it, which it goes on from: a place is planned in pieces to keep each
@@ -165,16 +219,17 @@ func (s *Script) free(name string) string {
 }
 
 type person struct {
-	Name        string `json:"name" max:"60"`
-	Description string `json:"description" max:"200"`
-	Seen        bool   `json:"seen"`
-	Speaks      bool   `json:"speaks"`
-	Animal      bool   `json:"animal"`
-	Tells       bool   `json:"tells"`
-	Look        string `json:"look" max:"600"`
-	Voice       string `json:"voice" max:"160"`
-	Tone        string `json:"tone" max:"80"`
-	Sample      string `json:"sample" max:"240"`
+	Name        string   `json:"name" max:"60"`
+	Aliases     []string `json:"aliases" max:"4" each:"40"`
+	Description string   `json:"description" max:"200"`
+	Seen        bool     `json:"seen"`
+	Speaks      bool     `json:"speaks"`
+	Animal      bool     `json:"animal"`
+	Tells       bool     `json:"tells"`
+	Look        string   `json:"look" max:"1000"`
+	Voice       string   `json:"voice" max:"240"`
+	Tone        string   `json:"tone" max:"120"`
+	Sample      string   `json:"sample" max:"400"`
 }
 
 type peopleAnswer struct {
@@ -182,16 +237,18 @@ type peopleAnswer struct {
 	People []person `json:"people" max:"12"`
 }
 
-// Avoid guessing from a passage of dialogue alone. The narrator may be
-// one of the cast when the narration itself uses the first person.
-func namedInThirdPerson(part []Paragraph, name string) bool {
+// Quoted speech and a character's unquoted thoughts can both use "I"
+// inside third-person prose. "I thought" itself is first-person evidence.
+func namedInThirdPerson(part []Paragraph, p person) bool {
 	mentioned := false
-	for _, p := range part {
-		text := quoted.ReplaceAllString(p.Text, " ")
-		if firstPerson.MatchString(text) {
+	for _, para := range part {
+		text := quoted.ReplaceAllString(para.Text, " ")
+		if firstPerson.MatchString(text) && !innerThought.MatchString(text) {
 			return false
 		}
-		mentioned = mentioned || named(text, name)
+		mentioned = mentioned || named(text, p.Name) || slices.ContainsFunc(p.Aliases, func(alias string) bool {
+			return alias != "" && nameAt(text, onlyWords(alias)) >= 0
+		})
 	}
 	return mentioned
 }
@@ -212,6 +269,17 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 		fmt.Fprintf(&known, "%s tells the story.\n", teller.Name)
 	}
 	listed := func(p person) bool { return s.character(slug(p.Name)) != nil || s.voice(slug(p.Name)) != nil }
+	// Count each speech tag once per paragraph, even across a split line.
+	tags := map[string]int{}
+	for _, para := range part {
+		seen := map[string]bool{}
+		for _, at := range para.quotes() {
+			if tag := para.saidAs(at); tag != "" && !seen[tag] {
+				tags[tag]++
+				seen[tag] = true
+			}
+		}
+	}
 	asked := false
 	answer, err := put(ctx, o, question[peopleAnswer]{
 		rules: peopleRules,
@@ -242,8 +310,8 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 					copied = append(copied, fmt.Errorf("%s has the same description and look", p.Name))
 				}
 				p.Look = director.Steady(p.Look)
-				p.Speaks = p.Speaks || slices.ContainsFunc(part, func(said Paragraph) bool {
-					return slices.ContainsFunc(said.quotes(), func(at []int) bool { return said.saidAs(at) == plainWords(p.Name) })
+				p.Speaks = p.Speaks || tags[plainWords(p.Name)] > 0 || slices.ContainsFunc(p.Aliases, func(alias string) bool {
+					return tags[plainWords(alias)] > 0
 				})
 				switch {
 				case slug(p.Name) == "":
@@ -255,7 +323,7 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 				}
 				if p.Tells {
 					// Dialogue alone cannot establish first-person narration.
-					if teller == nil && p.Seen && namedInThirdPerson(part, p.Name) {
+					if teller == nil && p.Seen && namedInThirdPerson(part, *p) {
 						return fmt.Errorf("%s speaks inside the story. The prose has no first-person narrator. Keep the cast and add a separate unseen narrator with voice, tone and sample", p.Name)
 					}
 					tell++
@@ -270,7 +338,27 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			if len(copied) > 0 {
 				return fmt.Errorf("%w. Give each person's role in description and a complete portrait ending in whole words in look", errors.Join(copied...))
 			}
-			// The cat of a story was named in every other paragraph, and left out. Asked once, since a name can be a town's.
+			// Ask for a missing role just as for a missing proper name. A role
+			// can be shared, so do not force an answer on every retry.
+			if !asked {
+				claimed := s.speakerNames()
+				for _, p := range a.People {
+					claimed[plainWords(p.Name)] = p.Name
+					for _, alias := range p.Aliases {
+						claimed[plainWords(alias)] = p.Name
+					}
+				}
+				var unclaimed []string
+				for tag, n := range tags {
+					if n >= limitsNow().NamedOften.count() && strings.HasPrefix(tag, "the ") && resolveSpeaker(tag, claimed) == "" {
+						unclaimed = append(unclaimed, tag)
+					}
+				}
+				if len(unclaimed) > 0 {
+					slices.Sort(unclaimed)
+					looks = append(looks, fmt.Errorf("the dialogue repeatedly names %s: put each role in the matching character's aliases if unambiguous", strings.Join(unclaimed, ", ")))
+				}
+			}
 			var names strings.Builder
 			names.WriteString(known.String())
 			for _, p := range a.People {
@@ -301,7 +389,7 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			if at := castFields.FindStringIndex(p.Description); at != nil {
 				p.Description = strings.TrimSpace(p.Description[:at[0]])
 			}
-			s.Characters = append(s.Characters, Character{ID: id, Name: p.Name, Description: p.Description, Look: p.Look, Animal: p.Animal})
+			s.Characters = append(s.Characters, Character{ID: id, Name: p.Name, Aliases: p.Aliases, Description: p.Description, Look: p.Look, Animal: p.Animal})
 		}
 		if p.Speaks || p.Tells || !p.Seen {
 			s.Voices = append(s.Voices, voice)
@@ -451,10 +539,16 @@ func (s *Script) alone(c *Character) (first, last string) {
 	return first, last
 }
 
-// calls are what a character is called by: the whole name, and the first word and the last when nobody else has them.
+// calls are what a character is called by: the whole name, the first word and the last when nobody else has them, and any aliases.
 func (s *Script) calls(c *Character) []string {
 	first, last := s.alone(c)
-	return slices.DeleteFunc([]string{onlyWords(c.Name), first, last}, func(name string) bool { return name == "" })
+	all := slices.DeleteFunc([]string{onlyWords(c.Name), first, last}, func(name string) bool { return name == "" })
+	for _, alias := range c.Aliases {
+		if a := onlyWords(alias); a != "" && !slices.Contains(all, a) {
+			all = append(all, a)
+		}
+	}
+	return all
 }
 
 // nameAt is where a text has a name, given as onlyWords gives it, and -1 where it has none. A name of one word has its
@@ -545,13 +639,13 @@ func (o *outliner) wears(who string, paragraph int) string {
 
 type placeAnswer struct {
 	Places []struct {
-		Name     string   `json:"name" max:"60"`
+		Name     string   `json:"name" max:"80"`
 		First    int      `json:"first" in:"paragraphs"`
 		Outdoors bool     `json:"outdoors"`
 		Ahead    bool     `json:"ahead"`
 		People   []string `json:"people" max:"12" one:"cast"`
-		Look     string   `json:"look" max:"500"`
-	} `json:"places" max:"8"`
+		Look     string   `json:"look" max:"1000"`
+	} `json:"places" max:"16"`
 }
 
 // placeNamed is the place a model means by a name.
@@ -582,6 +676,9 @@ func (o *outliner) places(ctx context.Context, chapter int, part []Paragraph) ([
 	for _, p := range part[1:] {
 		if words := goesOut.FindString(p.Text); words != "" {
 			fmt.Fprintf(&hints, "- Paragraph %d says %q. When somebody of CAST goes out there, a place outdoors starts there.\n", p.Number, words)
+		}
+		if words := lightShift.FindString(p.Text); words != "" {
+			fmt.Fprintf(&hints, "- Paragraph %d says %q. When the light, time of day, or setting shifts there, start a new place there.\n", p.Number, words)
 		}
 	}
 	for _, c := range s.Characters {
@@ -708,7 +805,7 @@ type pointAnswer struct {
 	Points []struct {
 		Paragraph int    `json:"paragraph" in:"paragraphs"`
 		Told      string `json:"told" one:"tellings"`
-		Summary   string `json:"summary" max:"200"`
+		Summary   string `json:"summary" max:"400"`
 	} `json:"points" max:"16"`
 }
 
@@ -747,9 +844,9 @@ func (o *outliner) points(ctx context.Context, part []Paragraph, at map[int][]st
 }
 
 type shotAnswer struct {
-	Title string `json:"title" max:"60"`
+	Title string `json:"title" max:"100"`
 	Shots []struct {
-		Events []string `json:"events" in:"events" each:"100"`
+		Events []string `json:"events" in:"events" each:"300"`
 		Cast   []string `json:"cast" max:"6" one:"cast"`
 		Later  bool     `json:"later"`
 		Leaves []string `json:"leaves" max:"6" one:"cast"`
@@ -1044,26 +1141,26 @@ type framingAnswer struct {
 
 type whereAnswer struct {
 	Who    string `json:"who" one:"cast"`
-	Place  string `json:"place" max:"140"`
+	Place  string `json:"place" max:"300"`
 	HeldBy string `json:"held_by" one:"cast"`
 }
 
 type stageAnswer struct {
 	Landmarks []Landmark  `json:"landmarks" max:"10"`
-	Light     string      `json:"light" max:"200"`
-	UpAndDown string      `json:"up_and_down" max:"200"`
+	Light     string      `json:"light" max:"400"`
+	UpAndDown string      `json:"up_and_down" max:"300"`
 	Shots     []rowAnswer `json:"shots" in:"shots"`
 }
 
 type rowAnswer struct {
-	Camera   string        `json:"camera" max:"200"`
-	Light    string        `json:"light" max:"120"`
-	InView   []string      `json:"in_view" max:"10" each:"40"`
-	Things   []string      `json:"things" max:"4" each:"120"`
+	Camera   string        `json:"camera" max:"400"`
+	Light    string        `json:"light" max:"400"`
+	InView   []string      `json:"in_view" max:"10" each:"60"`
+	Things   []string      `json:"things" max:"4" each:"240"`
 	Opening  framingAnswer `json:"opening"`
 	Closing  framingAnswer `json:"closing"`
 	At       []whereAnswer `json:"at" max:"8"`
-	Readable []string      `json:"readable" max:"4" each:"120"`
+	Readable []string      `json:"readable" max:"4" each:"200"`
 }
 
 // where is what a row says of where someone is, empty when it says nothing.
@@ -1202,7 +1299,15 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 				}
 			}
 			planned := a.apply(s, &divided, here, light, absent)
+			// The next batch is planned separately. Let the same review used
+			// inside a batch check the camera at this boundary as well.
+			if each.continuesAfter {
+				planned.Shots = append(planned.Shots, Shot{Opens: InTake})
+			}
 			for i := range a.Shots {
+				if planned.Shots[first+i].Light == "" {
+					wrong = append(wrong, fmt.Errorf("shot %d has no light: describe the light or darkness in the passage", i+1))
+				}
 				for _, f := range s.reviewPlan(planned, first+i) {
 					wrong = append(wrong, fmt.Errorf("shot %d: %s", i+1, f))
 				}
@@ -1270,7 +1375,15 @@ func (s *Script) sitter(id string) string {
 			if strings.Contains(name, "-") {
 				return strings.Contains("-"+slug(id)+"-", "-"+name+"-") || strings.Contains("-"+owned+"-", "-"+name+"-")
 			}
-			return possessive.MatchString(id) && strings.Contains("-"+owned+"-", "-"+name+"-") || strings.HasSuffix(slug(id), "-"+name) && !strings.HasSuffix("-"+slug(id), "-the-"+name)
+			sl := slug(id)
+			if rest, ok := strings.CutPrefix(sl, name+"-"); ok {
+				tail := rest[strings.LastIndex(rest, "-")+1:]
+				if slices.Contains([]string{"chair", "armchair", "seat", "stool", "bench", "table", "desk", "bed", "spot", "corner"}, tail) {
+					return true
+				}
+			}
+			return possessive.MatchString(id) && strings.Contains("-"+owned+"-", "-"+name+"-") ||
+				strings.HasSuffix(sl, "-"+name) && !strings.HasSuffix("-"+sl, "-the-"+name)
 		}) {
 			return c.Name
 		}
@@ -1286,10 +1399,19 @@ func (s *Script) fixed(l Landmark) Landmark {
 	// the person where a clause ends with it: "beside Stone".
 	calls := func(clause string, c Character) bool {
 		first, _, _ := strings.Cut(c.Name, " ")
-		last := words(c.Name[strings.LastIndex(c.Name, " ")+1:])
-		clause = words(clause)
-		return strings.Contains(clause, words(c.Name)) || !title.MatchString(first) && strings.Contains(clause, words(first)) ||
-			isName.MatchString(last) && clause != last && strings.HasSuffix(clause, last)
+		last := strings.ToLower(words(c.Name[strings.LastIndex(c.Name, " ")+1:]))
+		low := strings.ToLower(words(clause))
+		if strings.Contains(low, strings.ToLower(words(c.Name))) ||
+			!title.MatchString(first) && strings.Contains(low, strings.ToLower(words(first))) ||
+			isName.MatchString(last) && low != last && strings.HasSuffix(low, last) {
+			return true
+		}
+		for _, alias := range c.Aliases {
+			if alias != "" && strings.Contains(low, strings.ToLower(words(alias))) {
+				return true
+			}
+		}
+		return false
 	}
 	clauses := strings.FieldsFunc(l.Place, func(r rune) bool { return r == ',' || r == ';' })
 	stays := slices.DeleteFunc(clauses, func(clause string) bool {

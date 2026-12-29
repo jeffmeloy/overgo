@@ -123,7 +123,7 @@ func TestVoiceSpeakingDurationMatchesStoredRecordings(t *testing.T) {
 	s := Script{Voices: []Voice{system, {ID: "voice-narrator", Tells: true}, {ID: "voice-broadcast-announcer"}}}
 	pieces := func(v, line string) []piece {
 		o := outliner{script: &s, talk: map[int][]Talk{1: {{Voice: v, Line: line}}}}
-		return o.pieces(stretch{paragraphs: []Paragraph{{Number: 1, Text: line}}})
+		return o.pieces(stretch{paragraphs: []Paragraph{{Number: 1, Text: line}}}, false)
 	}
 	// Only v10 and v11 share the v14 system reference WAV
 	// bc21619ce71b0f497f4c3916a1a16c4fe6d8e115f4d519acc31c165fabf32a19.

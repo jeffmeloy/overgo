@@ -21,7 +21,8 @@ type Script struct {
 	Props      []Prop          `json:"props,omitzero"`
 	Points     []StoryPoint    `json:"points,omitzero"`
 	Unspoken   []UnspokenQuote `json:"unspoken,omitzero"`
-	Chapters   []string        `json:"chapters"` // their titles
+	Chapters   []string        `json:"chapters"`     // their titles
+	Raw        []rawScene      `json:"raw,omitzero"` // the source and complete turns before shot timing
 	Scenes     []Scene         `json:"scenes"`
 }
 
@@ -29,6 +30,7 @@ type Script struct {
 type Character struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
+	Aliases     []string `json:"aliases,omitzero"` // other names or epithets the book calls them ("the old man", "the boy")
 	Description string   `json:"description,omitzero"`
 	Look        string   `json:"look"` // from head to foot, for their picture and for every shot they are in
 	Animal      bool     `json:"animal,omitzero"`

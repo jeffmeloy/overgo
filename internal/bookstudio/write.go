@@ -16,23 +16,23 @@ type clipAnswer struct {
 	Action string           `json:"action" max:"1100"`
 	Beats  []beatAnswer     `json:"beats" max:"8"`
 	People []positionAnswer `json:"people" max:"6"`
-	Sound  string           `json:"sound" max:"200"`
-	Closes string           `json:"closes" max:"240"`
+	Sound  string           `json:"sound" max:"400"`
+	Closes string           `json:"closes" max:"400"`
 }
 
 type beatAnswer struct {
 	Who   string `json:"who" one:"cast"`
-	Does  string `json:"does" max:"200"`
-	Feels string `json:"feels" max:"60"`
-	Line  string `json:"line" max:"260" one:"lines"`
+	Does  string `json:"does" max:"350"`
+	Feels string `json:"feels" max:"100"`
+	Line  string `json:"line" max:"500" one:"lines"`
 	Voice string `json:"voice" one:"voices"`
-	Tone  string `json:"tone" max:"80"`
+	Tone  string `json:"tone" max:"120"`
 }
 
 type positionAnswer struct {
 	Who     string `json:"who" one:"cast"`
-	Place   string `json:"place" max:"140"`
-	Posture string `json:"posture" max:"100"`
+	Place   string `json:"place" max:"300"`
+	Posture string `json:"posture" max:"200"`
 }
 
 // Rewrite changes one shot as a person asks for it, and leaves the rest of it as it is.

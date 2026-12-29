@@ -124,7 +124,7 @@ type musicPlan struct {
 	instrumental bool
 }
 
-func planTurbo(ctx context.Context, s *graphruntime.ResidentSession, root string, p Blueprint, seed int64, instrumental bool) (musicPlan, error) {
+func planTurbo(ctx context.Context, s *graphruntime.ResidentSession, root string, p Blueprint, seed int64, instrumental bool, mode Planner) (musicPlan, error) {
 	if err := ctx.Err(); err != nil {
 		return musicPlan{}, err
 	}
@@ -138,7 +138,7 @@ func planTurbo(ctx context.Context, s *graphruntime.ResidentSession, root string
 	if err != nil {
 		return musicPlan{}, err
 	}
-	codes, err := planner.generate(ctx, s, p)
+	codes, err := planner.generate(ctx, s, p, mode, seed)
 	if err = errors.Join(err, planner.source.Close()); err != nil {
 		return musicPlan{}, err
 	}

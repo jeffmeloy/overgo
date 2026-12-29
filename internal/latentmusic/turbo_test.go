@@ -1,13 +1,28 @@
 package latentmusic
 
 import (
+	"slices"
 	"testing"
 
 	"overgo/internal/graphruntime"
+	"overgo/internal/media"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
+
+func TestMusicPeakKeepsStereoBalance(t *testing.T) {
+	quiet := []float32{0.25, -0.5}
+	trimMusicPeak(quiet)
+	if !slices.Equal(quiet, []float32{0.25, -0.5}) {
+		t.Fatal("changed a quiet take", quiet)
+	}
+	loud := []float32{1, -2}
+	trimMusicPeak(loud)
+	if loud[0] <= 0 || loud[1] != -2*loud[0] || media.StoredPCM16(-loud[1]) >= media.StoredPCM16(1) {
+		t.Fatal("channels clipped or changed balance", loud)
+	}
+}
 
 func TestTurboGraphs(t *testing.T) {
 	check := func(g *turboGraph, outputs ...*tensor.Tensor) {

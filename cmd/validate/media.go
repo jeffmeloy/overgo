@@ -48,7 +48,7 @@ func resolveMediaReportScope(name string) (mediaReportScope, error) {
 // mediaTasks are the report's scope: output-producing media
 // capabilities, in ladder order.
 var mediaTasks = []recipe.Task{
-	recipe.TaskSpeech, recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskVQA,
+	recipe.TaskSpeech, recipe.TaskAudioGeneration, recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskVQA,
 }
 
 // reportRow is one media activation row joined with its claim.

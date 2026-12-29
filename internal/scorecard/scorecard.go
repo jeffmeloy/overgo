@@ -384,7 +384,7 @@ const (
 // prediction, rather than as a stream of tokens: their time to first output
 // is their rate.
 var wholeOutputTasks = []recipe.Task{
-	recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskForecast,
+	recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskAudioGeneration, recipe.TaskForecast,
 	recipe.TaskTabular, recipe.TaskImageEmbedding, recipe.TaskReconstruction, recipe.TaskActivityDetection, recipe.TaskTranscription,
 }
 
@@ -2033,18 +2033,19 @@ const trainingProvesRoute = "a training recipe is scored by a held-out verdict, 
 // held-out evaluation lands; inference has none, since every inference
 // recipe runs the derived suites.
 var heldoutProposals = map[recipe.Task]string{
-	recipe.TaskGeneration:     "WikiText-2 test (Salesforce/wikitext wikitext-2-raw-v1, 0.7 MB) perplexity, as a sequence-scoring suite",
-	recipe.TaskProjection:     "the image, video, multi-image and mixed caption-matching sets the store already scores a projection on",
-	recipe.TaskVQA:            "the image caption-matching set the store already scores a projection on, then A-OKVQA validation (HuggingFaceM4/A-OKVQA, 60 MB) multiple-choice accuracy",
-	recipe.TaskImageGen:       "TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image by a local vision-language model",
-	recipe.TaskVideoGen:       "held-out VidGen-1M captions (on disk), each clip matched to its caption by a local vision-language model",
-	recipe.TaskTranscription:  "LibriSpeech test-clean (on disk) word error rate, as evaluate's transcription report",
-	recipe.TaskSpeech:         "LibriSpeech test-clean texts (on disk), synthesized then transcribed by a local speech recognizer: round-trip word error rate",
-	recipe.TaskSeq2Seq:        "BFCL v3 simple (gorilla-llm/Berkeley-Function-Calling-Leaderboard, 0.3 MB) exact match of the parsed call",
-	recipe.TaskTabular:        "a table-prediction objective over BeyondArena credit-g (TabArena/BeyondArena, 0.2 MB), its held-out rows classed by evaluate's table-prediction suite",
-	recipe.TaskForecast:       "a forecast objective over ETTh1 (github.com/zhouhaoyi/ETDataset, 2.6 MB), its held-out windows judged by train -route seriesforecast",
-	recipe.TaskImageEmbedding: "Imagenette 160 px (fast.ai imagenette2-160, 100 MB) k-nearest-neighbour accuracy from the model's own embeddings",
-	recipe.TaskReconstruction: "held-out VidGen-1M frames and clips (on disk) through the autoencoder and back: the mean squared error, in eight-bit levels, of what comes out against what went in",
+	recipe.TaskGeneration:      "WikiText-2 test (Salesforce/wikitext wikitext-2-raw-v1, 0.7 MB) perplexity, as a sequence-scoring suite",
+	recipe.TaskProjection:      "the image, video, multi-image and mixed caption-matching sets the store already scores a projection on",
+	recipe.TaskVQA:             "the image caption-matching set the store already scores a projection on, then A-OKVQA validation (HuggingFaceM4/A-OKVQA, 60 MB) multiple-choice accuracy",
+	recipe.TaskImageGen:        "TIFA v1.0 (github.com/Yushi-Hu/tifa, 10 MB) question answering over each image by a local vision-language model",
+	recipe.TaskVideoGen:        "held-out VidGen-1M captions (on disk), each clip matched to its caption by a local vision-language model",
+	recipe.TaskTranscription:   "LibriSpeech test-clean (on disk) word error rate, as evaluate's transcription report",
+	recipe.TaskSpeech:          "LibriSpeech test-clean texts (on disk), synthesized then transcribed by a local speech recognizer: round-trip word error rate",
+	recipe.TaskAudioGeneration: "held-out original lyrics transcribed by independent recognizers, with instrumental controls and separate listening checks for unintended vocals and distortion",
+	recipe.TaskSeq2Seq:         "BFCL v3 simple (gorilla-llm/Berkeley-Function-Calling-Leaderboard, 0.3 MB) exact match of the parsed call",
+	recipe.TaskTabular:         "a table-prediction objective over BeyondArena credit-g (TabArena/BeyondArena, 0.2 MB), its held-out rows classed by evaluate's table-prediction suite",
+	recipe.TaskForecast:        "a forecast objective over ETTh1 (github.com/zhouhaoyi/ETDataset, 2.6 MB), its held-out windows judged by train -route seriesforecast",
+	recipe.TaskImageEmbedding:  "Imagenette 160 px (fast.ai imagenette2-160, 100 MB) k-nearest-neighbour accuracy from the model's own embeddings",
+	recipe.TaskReconstruction:  "held-out VidGen-1M frames and clips (on disk) through the autoencoder and back: the mean squared error, in eight-bit levels, of what comes out against what went in",
 }
 
 // earned is the readings a row may hold of a model in the state given. A reading taken while nothing verified the model, a

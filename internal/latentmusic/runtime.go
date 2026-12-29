@@ -24,6 +24,19 @@ func (Schedule) Choices() []string { return []string{string(Turbo)} }
 
 func (Schedule) Default() string { return string(Turbo) }
 
+// Planner identifies the semantic code selection in saved requests.
+// Workflows fill the default on submission. Older records with no field
+// retain their original greedy semantics.
+type Planner string
+
+const (
+	Sampled Planner = "sampled"
+	Greedy  Planner = "greedy"
+)
+
+func (Planner) Choices() []string { return []string{string(Sampled), string(Greedy)} }
+func (Planner) Default() string   { return string(Sampled) }
+
 // Request is the single generation input stored for replay and editing.
 type Request struct {
 	Caption       string   `json:"caption" role:"prompt"`
@@ -33,6 +46,7 @@ type Request struct {
 	Duration      int      `json:"duration"`
 	Seed          int64    `json:"seed" role:"seed"`
 	Schedule      Schedule `json:"schedule,omitempty"`
+	Planner       Planner  `json:"planner,omitempty"`
 	BPM           int      `json:"bpm,omitempty"`
 	KeyScale      string   `json:"keyscale,omitempty"`
 	TimeSignature int      `json:"timesignature,omitempty"`
@@ -55,6 +69,9 @@ func (r Request) blueprint() (Blueprint, error) {
 	}
 	if r.Schedule != "" && r.Schedule != Turbo {
 		return Blueprint{}, fmt.Errorf("music schedule must be %s", Turbo)
+	}
+	if r.Planner != "" && r.Planner != Sampled && r.Planner != Greedy {
+		return Blueprint{}, errors.New("music planner must be sampled or greedy")
 	}
 	if r.Instrumental {
 		if strings.TrimSpace(r.Lyrics) != "" || r.Language != "" {
@@ -174,6 +191,12 @@ func Open(root string) (*Generator, error) {
 
 func (g *Generator) Close() error { return g.session.Close() }
 
+// PeakDeviceBytes reports the high-water mark of the shared music session.
+func (g *Generator) PeakDeviceBytes() (uint64, error) {
+	stats, err := g.session.Stats()
+	return stats.Device.PeakBytes, err
+}
+
 func (g *Generator) plan(ctx context.Context, r Request) (musicPlan, error) {
 	p, err := r.prepared()
 	if err != nil {
@@ -183,7 +206,7 @@ func (g *Generator) plan(ctx context.Context, r Request) (musicPlan, error) {
 	if r.Instrumental || len(p.codes) > 0 {
 		return p, ctx.Err()
 	}
-	return planTurbo(ctx, g.session, g.root, p.blueprint, r.Seed, false)
+	return planTurbo(ctx, g.session, g.root, p.blueprint, r.Seed, false, r.Planner)
 }
 
 func (g *Generator) encode(ctx context.Context, p musicPlan) (turboInput, error) {
@@ -199,12 +222,30 @@ func (g *Generator) decode(ctx context.Context, latent []float32) (Audio, error)
 	if err != nil {
 		return Audio{}, err
 	}
+	trimMusicPeak(pcm)
 	data, err := media.EncodePlanarWAVPCM16(pcm, sampleRate, channels)
 	if err != nil {
 		return Audio{}, err
 	}
 	wav, err := media.WAVContract.OwnedContentBytes(data)
 	return Audio{wav}, err
+}
+
+// Keep one code of headroom below the positive PCM16 rail. Only turn
+// down peaks that would otherwise hit a rail, with one gain for both ears.
+func trimMusicPeak(pcm []float32) {
+	rail := media.StoredPCM16(1)
+	ceiling := rail - (1 - rail)
+	var peak float32
+	for _, x := range pcm {
+		peak = max(peak, x, -x)
+	}
+	if peak > ceiling {
+		scale := ceiling / peak
+		for i := range pcm {
+			pcm[i] *= scale
+		}
+	}
 }
 
 func RegisterRuntime(rt *workflowruntime.Runtime, id artifact.ID, g *Generator) error {

@@ -73,7 +73,7 @@ func TestACEStepLMPlannerParity(t *testing.T) {
 				t.Fatal("planner metadata or input tokens differ")
 			}
 			// Only the prompt is supplied. Each subsequent input is the model's own previous choice.
-			got := testcheck.Must(m.generate(t.Context(), s, p))(t)
+			got := testcheck.Must(m.generate(t.Context(), s, p, Greedy, r.Seed))(t)
 			if len(got) != p.Duration*codesPerSecond || len(got) != len(r.Codes) {
 				t.Fatalf("generated %d codes, want %d", len(got), len(r.Codes))
 			}

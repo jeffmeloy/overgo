@@ -44,9 +44,15 @@ func TestServedFantasiSong(t *testing.T) {
 		t.Fatal("missing 5 Hz plan or lyrics")
 	}
 	t.Log("planning", time.Since(started))
+	if n := len(storedServingObservations(t, store)); n != 0 {
+		t.Fatalf("planning alone recorded %d audio generations", n)
+	}
 	started = time.Now()
 	mp3 := fantasiMP3(t, songResult(t, h, base, submitMusic(t, h, base+"synth", string(plans[0]))))
 	t.Log("render and encode", time.Since(started), len(mp3))
+	if obs := storedServingObservations(t, store); len(obs) != 1 || obs[0].Resources.PeakDeviceBytes == 0 {
+		t.Fatal("expected one measured audio generation", obs)
+	}
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	pcm := testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: ffmpeg, Args: []string{"-v", "error", "-f", "mp3", "-i", "pipe:0", "-f", "s16le", "pipe:1"}, Stdin: bytes.NewReader(mp3)}))(t)
 	// Allow MP3 encoder delay and padding of two frames.
@@ -84,6 +90,9 @@ func TestServedTurboStereoReplay(t *testing.T) {
 			held, id = bytes.Clone(data), artifactID
 		} else if id != artifactID || !bytes.Equal(data, held) {
 			t.Fatal("recorded stereo changed")
+		}
+		if n := len(storedServingObservations(t, store)); n != 1 {
+			t.Fatalf("after request %d got %d synthesis observations", attempt+1, n)
 		}
 	}
 }

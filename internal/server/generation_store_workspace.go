@@ -379,7 +379,7 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 	}
 	if err != nil {
 		completion, failed := failWorkflow(ctx, workspace.store, recipeID, sources, generationFailure, err)
-		workspace.observe(ctx, capability.Model, recipeID, completion.Run, task, started, end-begin, measured, failed)
+		workspace.observe(ctx, capability, completion.Run, started, end-begin, measured, failed)
 		return completion, failed
 	}
 	// The recorded request is the run's input: the record a gallery opens.
@@ -434,10 +434,10 @@ func (workspace *storeGenerationWorkspace) ExecuteWorkflow(ctx context.Context, 
 		// A Stop in this window, or any refused publication, ends as a recorded run: the operation's
 		// completion needs one, and no success was stored for it to name.
 		completion, failed := failWorkflow(ctx, workspace.store, recipeID, sources, generationFailure, err)
-		workspace.observe(ctx, capability.Model, recipeID, completion.Run, task, started, end-begin, measured, failed)
+		workspace.observe(ctx, capability, completion.Run, started, end-begin, measured, failed)
 		return completion, failed
 	}
-	workspace.observe(ctx, capability.Model, recipeID, run.ID, task, started, end-begin, measured, nil)
+	workspace.observe(ctx, capability, run.ID, started, end-begin, measured, nil)
 	reporter.Publishing()
 	return operation.Completion{Run: run.ID, Outputs: outputs}, nil
 }
@@ -543,13 +543,17 @@ const generationFailure = "generation_failed"
 // observe records one media execution as the serving attempt the scorecard
 // counts. The output is already made or refused, so a record the store
 // refuses fails nothing.
-func (workspace *storeGenerationWorkspace) observe(ctx context.Context, model, recipeID, run artifact.ID, task recipe.Task, started time.Time, wall time.Duration, measured capabilityruntime.Measured, cause error) {
+func (workspace *storeGenerationWorkspace) observe(ctx context.Context, capability WorkflowCapability, run artifact.ID, started time.Time, wall time.Duration, measured capabilityruntime.Measured, cause error) {
+	// A Fantasi plan returns codes. A recovered recording runs no synthesis stages.
+	if capability.planOnly || (capability.Task == recipe.TaskAudioGeneration && cause == nil && len(measured.Phases) == 0) {
+		return
+	}
 	// The run the executor recorded is the one that made the attempt; the workspace's stands in where it reported none.
 	if measured.Run.Valid() {
 		run = measured.Run
 	}
 	_, _ = servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), workspace.store, servingattempt.WholeOutput{
-		Model: model, Recipe: recipeID, Run: run, Task: task, Started: started, Wall: wall,
+		Model: capability.Model, Recipe: capability.Recipe, Run: run, Task: capability.Task, Started: started, Wall: wall,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
 		// The server's process holds other models, so the executor's own peak is the attempt's, and a zero of it is a
 		// measurement only where the session's meter was read: a model with no meter, a failed read and a stored answer

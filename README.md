@@ -167,8 +167,20 @@ For vocals, omit `instrumental` and supply optional `lyrics` and a two-letter
 `vocal_language` such as `en` or `pt`. English is the default. The other
 defaults are 120 BPM, C major and 4/4. Set `bpm`, `keyscale` and
 `timesignature` to change them. The only supported `schedule` is
-`turbo-8-shift-3`. The service accepts 1–180 seconds. The independent
-numerical comparisons cover two 30-second requests.
+`turbo-8-shift-3`. The service accepts 1–180 seconds.
+
+Vocal requests use `planner: "sampled"` by default. Set `seed` to repeat
+a take. The two 30-second numerical reference comparisons use
+`planner: "greedy"`, which can repeat silent codes on longer vocals.
+Instrumentals and requests with supplied `audio_codes` skip the planner.
+The WAV encoder reduces both channels together when a peak would clip.
+
+The scorecard counts a complete recording as first output. Planning and
+replaying a saved WAV do not count as new recordings. The 30- and
+60-second development checks compare cold and resident runs, measure
+each channel after removing its DC offset and check lyrics with two
+speech recognizers. Listen for missed words, unwanted vocals and
+distortion before using a take. These checks leave held-out quality open.
 
 Fantasi discovers active music recipes at `/local-ai/models.json` with
 the configured bearer token. Under `/local-ai/{recipe}/`, send vocals to

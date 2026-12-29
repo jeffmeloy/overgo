@@ -189,7 +189,7 @@ func (m *textModel) graph(rows int, state *codeCache) (input, x *tensor.Tensor, 
 	if state != nil {
 		x = b.FlatSlice(x, width*uint64(rows-1), width, 1)
 		head := bind.Input("audio_head", width, semanticCodes)
-		x = b.TopK(b.BF16RoundNative(b.MulMatWithCompute(head, x, tensor.MulMatComputeNativeTensorCore)), 1)
+		x = b.BF16RoundNative(b.MulMatWithCompute(head, x, tensor.MulMatComputeNativeTensorCore))
 	}
 	return input, x, weights, b.Err()
 }

@@ -46,6 +46,7 @@ func TestMusicGenerationCapabilityAndRoute(t *testing.T) {
 		`{"caption":"x","duration":10,"instrumental":true,"vocal_language":"en"}`,
 		`{"caption":"x","duration":10,"vocal_language":"English"}`,
 		`{"caption":"x","duration":10,"schedule":"other"}`,
+		`{"caption":"x","duration":10,"planner":"other"}`,
 		`{"caption":"x","duration":10,"steps":4}`,
 		`{"caption":"x","duration":1,"audio_codes":"1,2,3,4"}`,
 		`{"caption":"x","duration":1,"audio_codes":"0,1,2,3,64000"}`,
@@ -68,7 +69,7 @@ func TestMusicGenerationCapabilityAndRoute(t *testing.T) {
 	}
 	var got map[string]any
 	testcheck.NoError(t, json.Unmarshal(w.inputs[0], &got))
-	if got["lyrics"] != "Clouds fold up the rain" || got["seed"] != float64(49) || got["schedule"] != "turbo-8-shift-3" || got["vocal_language"] != "en" || got["model"] != nil {
+	if got["lyrics"] != "Clouds fold up the rain" || got["seed"] != float64(49) || got["schedule"] != "turbo-8-shift-3" || got["planner"] != "sampled" || got["vocal_language"] != "en" || got["model"] != nil {
 		t.Fatal(got)
 	}
 	valid := testcheck.Must(cap.ValidationInput("", "A quiet original instrumental"))(t)

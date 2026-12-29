@@ -290,13 +290,17 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	// made the reviewer see a push-in on three successive attempts.
 	wide := framingAnswer{"wide", "front", "parlour"}
 	medium := framingAnswer{"medium", "front", "mr-white"}
-	rows := stageAnswer{Shots: []rowAnswer{
+	rows := stageAnswer{Light: "Same as the previous scene.", Shots: []rowAnswer{
 		{Camera: "wide, static", Opening: wide, Closing: wide},
-		{Camera: "medium, static", Opening: medium, Closing: medium},
-		{Camera: "medium, static", Opening: medium, Closing: medium},
+		{Camera: "medium, static", Opening: medium, Closing: medium, Light: "as in previous shot"},
+		{Camera: "medium, static", Opening: medium, Closing: medium, Light: "moonlight through the window, the lamp is out"},
 	}}
 	sc := Scene{Shots: []Shot{{Opens: ByCut}, {Opens: InTake}, {Opens: InTake}}}
-	staged := rows.apply(s, &sc, nil, "", nil)
+	light := s.Scenes[1].Shots[0].Light
+	staged := rows.apply(s, &sc, nil, light, nil)
+	if staged.Shots[0].Light != light || staged.Shots[1].Light != light || staged.Shots[2].Light != rows.Shots[2].Light {
+		t.Errorf("shot lighting = %q, %q, %q", staged.Shots[0].Light, staged.Shots[1].Light, staged.Shots[2].Light)
+	}
 	if staged.Shots[1].Opens != ByCut || staged.opening(1) != Framing(medium) || !staged.continues(2) || len(s.reviewPlan(staged, 1)) != 0 {
 		t.Fatalf("static framing change: %+v", staged.Shots)
 	}

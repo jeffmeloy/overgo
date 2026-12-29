@@ -1319,7 +1319,7 @@ func (o *outliner) laidOut(place *Place) []Landmark {
 func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light string, absent []map[string]bool) *Scene {
 	scene := *divided
 	scene.Shots = slices.Clone(scene.Shots)
-	light = cmp.Or(answered(a.Light), light)
+	light = stageLight(a.Light, light)
 	for i, row := range a.Shots {
 		n := len(scene.Shots) - len(a.Shots) + i
 		shot := &scene.Shots[n]
@@ -1331,7 +1331,7 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light stri
 		})
 		shot.Camera, shot.Readable = s.steady(row.Camera), row.Readable
 		// Told anew for each shot, one firelight was dark in the first and bright in the next. A lamp that went out stays out.
-		light = cmp.Or(answered(row.Light), light)
+		light = stageLight(row.Light, light)
 		shot.Light = light
 		shot.Closing = Framing(row.Closing)
 		// A static shot held at a different size from the preceding
@@ -1399,6 +1399,14 @@ func (a *stageAnswer) layout(inView, things []string, shot *Shot) string {
 		}
 	}
 	return strings.Join(slices.DeleteFunc(said, func(s string) bool { return s == "" || noAnswer.MatchString(s) }), " ")
+}
+
+// Each shot is rendered independently. Its prompt needs the actual light.
+func stageLight(text, previous string) string {
+	if sameLight.MatchString(text) {
+		return previous
+	}
+	return cmp.Or(answered(text), previous)
 }
 
 // answered is a light or a slope as the shots are told of it, nothing when the answer is "none".

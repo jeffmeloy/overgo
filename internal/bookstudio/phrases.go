@@ -70,7 +70,10 @@ var (
 	sentenceEnd = regexp.MustCompile(`[.!?…]["'”’)]*$`)
 	titleEnd    = regexp.MustCompile(`\b(Mr|Mrs|Ms|Dr|St)\.$`)
 	noAnswer    = regexp.MustCompile(`(?i)^\W*(none|nothing|n/?a|not applicable)\W*$`)
-	noLine      = regexp.MustCompile(`(?i)^[(\[\s]*(no\s+(dialogue|line|speech)|none|silent|silence|n/?a|\.\.\.)[)\]\s.]*$`)
+	// A reference alone adds no lighting information. A change such as
+	// "as before, but the lamp is out" must still reach the shot.
+	sameLight = regexp.MustCompile(`(?i)^\s*(unchanged|same|as before|(same as|as in|unchanged from) (the )?(previous|last) (shot|scene))[.\s]*$`)
+	noLine    = regexp.MustCompile(`(?i)^[(\[\s]*(no\s+(dialogue|line|speech)|none|silent|silence|n/?a|\.\.\.)[)\]\s.]*$`)
 
 	closer        = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)
 	negatedCloser = regexp.MustCompile(`(?i)\b(never|not|does\s+not|doesn['’]t|do\s+not|don['’]t|without)\s+(?:camera\s+)?$`)

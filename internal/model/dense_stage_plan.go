@@ -116,8 +116,8 @@ func applyQKNorm(
 	}
 	switch kind {
 	case qkNormWeighted, qkNormOptionalWeighted:
-		query = builder.WeightedRMSNorm(query, qWeight, spec.RMSNormEpsilon)
-		key = builder.WeightedRMSNorm(key, kWeight, spec.RMSNormEpsilon)
+		query = spec.Arithmetic.weightedRMS(builder, query, qWeight, spec.RMSNormEpsilon)
+		key = spec.Arithmetic.weightedRMS(builder, key, kWeight, spec.RMSNormEpsilon)
 	case qkNormConfigured:
 		query = normalization.Apply(builder, query, qWeight, weights.AttentionQNormBias)
 		key = normalization.Apply(builder, key, kWeight, weights.AttentionKNormBias)
@@ -248,7 +248,7 @@ func (p attentionOutputPlan) ApplyProjection(
 	if p.subNorm {
 		attention = builder.WeightedRMSNorm(attention, weights.AttentionSubNorm, spec.RMSNormEpsilon)
 	}
-	attention = builder.MulMat(weights.AttentionOutput, attention)
+	attention = spec.Arithmetic.project(builder, weights.AttentionOutput, spec.Arithmetic.round(builder, attention))
 	if p.scaleValue {
 		attention = builder.Scale(attention, p.valueScale)
 	}

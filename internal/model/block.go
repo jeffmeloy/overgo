@@ -229,6 +229,9 @@ func buildPolicyFeedForwardMix(
 ) (*tensor.Tensor, error) {
 	c := newDenseBlockContext(options)
 	usesExperts := c.weights.FeedForwardRouter != nil
+	if c.spec.Arithmetic == ArithmeticPreScaleBF16 {
+		return buildRoutedSwiGLUFeedForwardMix(c.builder, normalized, c.spec, c.weights, c.plan.Experts, c.plan.ExpertComposition)
+	}
 	if usesExperts && c.plan.ExpertComposition.kind == expertDenseRoutedSeparateNorm {
 		feedForward, err := c.plan.ExpertComposition.Build(
 			c.builder, c.input, residual, normalized, c.spec, c.weights, c.plan,
@@ -286,9 +289,9 @@ func (r denseBlockRuntime) projectAttention(normalized *tensor.Tensor) (*tensor.
 				r.builder.GroupSlice(mixed, queryLength+keyLength, valueLength, tensor.SingletonExtent, stride), valueLength, r.tokens,
 			)
 	}
-	query := r.builder.MulMat(r.weights.AttentionQ, normalized)
-	key := r.builder.MulMat(r.weights.AttentionK, normalized)
-	value := r.builder.MulMat(r.weights.AttentionV, normalized)
+	query := r.spec.Arithmetic.project(r.builder, r.weights.AttentionQ, normalized)
+	key := r.spec.Arithmetic.project(r.builder, r.weights.AttentionK, normalized)
+	value := r.spec.Arithmetic.project(r.builder, r.weights.AttentionV, normalized)
 	for _, item := range []struct {
 		tensor **tensor.Tensor
 		scale  *tensor.Tensor
@@ -1244,7 +1247,7 @@ func buildRoutedSwiGLUFeedForwardMix(
 		up := spec.Arithmetic.project(builder, weights.FeedForwardUp, normalized)
 		var mixed *tensor.Tensor
 		switch spec.Arithmetic {
-		case ArithmeticTransformersBF16:
+		case ArithmeticTransformersBF16, ArithmeticPreScaleBF16:
 			mixed = builder.BF16Round(builder.Multiply(builder.BF16Round(builder.SiLUNative(gate)), up))
 		case ArithmeticComfyUIF32:
 			mixed = builder.Multiply(builder.SiLUNative(gate), up)

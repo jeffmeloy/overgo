@@ -224,7 +224,7 @@ func (s Spec) rotaryPlan(profile ArchitectureProfile, layer uint32) rotaryPlan {
 		rotaryDimensions = s.LayerRopeDimensionCount(layer)
 	}
 	plan := rotaryPlan{
-		nativeBF16: s.Arithmetic == ArithmeticTransformersBF16,
+		nativeBF16: s.Arithmetic.bf16(),
 		kind:       rotaryGraphSingle, layout: tensor.RoPELayoutNeoX,
 		rotaryDimensions: rotaryDimensions, frequencyBase: s.RopeFrequencyBase,
 		frequencyScale: tensor.UnitScale,
@@ -330,6 +330,7 @@ type AttentionGraphPlan struct {
 	// TensorCores admits the causal attention to the tensor-core prompt kernel, as the profile admits it
 	// (Runtime.PromptTensorCores).
 	TensorCores bool
+	nativeMath  bool
 }
 
 // Build: materializes compiled attention controls.
@@ -349,7 +350,7 @@ func (p AttentionGraphPlan) Build(
 	return builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{
 		Sinks: sinks, BlockIDs: blockIDs, Scale: scale, Softcap: p.Softcap,
 		MaxALiBiBias: p.MaxALiBiBias, Causal: p.Causal,
-		ChunkedWindow: p.ChunkedWindow, QueryStart: queryStart, Window: p.Window, TensorCores: p.TensorCores,
+		ChunkedWindow: p.ChunkedWindow, QueryStart: queryStart, Window: p.Window, TensorCores: p.TensorCores, NativeMath: p.nativeMath,
 	})
 }
 
@@ -368,7 +369,8 @@ func (s Spec) attentionGraphPlan(profile ArchitectureProfile, layer uint32) Atte
 		plan.Softcap = s.AttentionSoftcap
 	}
 	plan.UseSinks = policy.UseSinks
-	plan.TensorCores = profile.Runtime.PromptTensorCores
+	plan.nativeMath = s.Arithmetic.bf16()
+	plan.TensorCores = profile.Runtime.PromptTensorCores && !plan.nativeMath
 	return plan
 }
 

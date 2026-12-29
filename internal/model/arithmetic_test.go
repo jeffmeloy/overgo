@@ -2,6 +2,7 @@ package model
 
 import (
 	"overgo/internal/tensor"
+	"overgo/internal/testcheck"
 	"strings"
 	"testing"
 )
@@ -55,6 +56,35 @@ func TestNativeArithmeticAdmission(t *testing.T) {
 					t.Fatal("unverified execution admitted", err)
 				}
 			})
+		}
+	}
+}
+
+// The two BF16 normalization orders are not interchangeable. Keep both off
+// the ordinary generation profiles, even for closely related checkpoints.
+func TestQwen3ConditioningAdmission(t *testing.T) {
+	qwen, ok := LookupArchitecture("qwen3")
+	if !ok {
+		t.Fatal("missing Qwen3")
+	}
+	gdn, ok := LookupArchitecture("qwen35")
+	if !ok {
+		t.Fatal("missing Qwen3.5")
+	}
+	s := Spec{CommonSpec: CommonSpec{Arithmetic: ArithmeticPreScaleBF16}}
+	testcheck.NoError(t, s.validateArithmetic(qwen))
+	if s.validateArithmetic(gdn) == nil {
+		t.Fatal("Qwen3 normalization admitted for gated delta")
+	}
+	s.NonCausalAttention = true
+	if s.validateArithmetic(qwen) == nil {
+		t.Fatal("noncausal Qwen3 admitted")
+	}
+	s.NonCausalAttention = false
+	for _, p := range []ArithmeticPolicy{ArithmeticTransformersBF16, ArithmeticComfyUIF32} {
+		s.Arithmetic = p
+		if s.validateArithmetic(qwen) == nil {
+			t.Fatal("gated delta normalization admitted for Qwen3")
 		}
 	}
 }

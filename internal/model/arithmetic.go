@@ -12,6 +12,10 @@ type ArithmeticPolicy string
 // Admission is limited to the validated dense, separate-projection GDN topology.
 const ArithmeticTransformersBF16 ArithmeticPolicy = "transformers-bf16"
 
+// ArithmeticPreScaleBF16 rounds the normalized activations before multiplying
+// by the learned scale, as Qwen3RMSNorm does for a BF16 input.
+const ArithmeticPreScaleBF16 ArithmeticPolicy = "pre-scale-bf16"
+
 // ArithmeticComfyUIF32 computes the native conditioning graph as ComfyUI computes a text encoder: its activations in F32
 // (sd1_clip asks the embeddings and the transformer for torch.float32), each product exact over weights read in F32,
 // no rounding to BF16 between operations, and attention and rotary in F32. On the MOSS Ultra encoder Transformers' BF16
@@ -23,8 +27,12 @@ func (s Spec) validateArithmetic(profile ArchitectureProfile) error {
 	if s.Arithmetic == "" {
 		return nil
 	}
-	if !s.Arithmetic.native() || profile.Attention != AttentionGatedDelta || profile.AttentionGraph.GatedDelta != gatedDeltaSeparateProjections || s.ExpertCount != 0 || s.NextNPredictLayers != 0 || s.HyperConnectionCount != 0 {
-		return fmt.Errorf("source arithmetic %q requires dense separate-projection GDN conditioning without prediction layers", s.Arithmetic)
+	gdn := (s.Arithmetic == ArithmeticTransformersBF16 || s.Arithmetic == ArithmeticComfyUIF32) && profile.Attention == AttentionGatedDelta && profile.AttentionGraph.GatedDelta == gatedDeltaSeparateProjections
+	dense := s.Arithmetic == ArithmeticPreScaleBF16 && profile.Attention == attentionStandard &&
+		profile.DenseStages.QK.Heads == qkNormWeighted && profile.Normalization == NormalizationRMS &&
+		profile.FeedForward == feedForwardSwiGLU && !s.NonCausalAttention && s.Loop == nil
+	if (!gdn && !dense) || s.ExpertCount != 0 || s.NextNPredictLayers != 0 || s.HyperConnectionCount != 0 {
+		return fmt.Errorf("source arithmetic %q unsupported for %s conditioning", s.Arithmetic, profile.Name)
 	}
 	return nil
 }
@@ -32,11 +40,15 @@ func (s Spec) validateArithmetic(profile ArchitectureProfile) error {
 // native says the policy computes the source's own conditioning graph, its gated-delta scan in chunks and its native
 // operations, whatever precision it rounds its activations to.
 func (p ArithmeticPolicy) native() bool {
-	return p == ArithmeticTransformersBF16 || p == ArithmeticComfyUIF32
+	return p.bf16() || p == ArithmeticComfyUIF32
+}
+
+func (p ArithmeticPolicy) bf16() bool {
+	return p == ArithmeticTransformersBF16 || p == ArithmeticPreScaleBF16
 }
 
 func (p ArithmeticPolicy) round(b *tensor.Builder, x *tensor.Tensor) *tensor.Tensor {
-	if p == ArithmeticTransformersBF16 {
+	if p.bf16() {
 		return b.BF16RoundNative(x)
 	}
 	return x
@@ -52,7 +64,7 @@ func (p ArithmeticPolicy) silu(b *tensor.Builder, x *tensor.Tensor) *tensor.Tens
 // project is w's product with x. At Transformers' BF16 a forward-hook adapter set for w (tensor.LowRankHook) adds its
 // own product to the rounded one, as PEFT's hook adds it to a BF16 Linear's output.
 func (p ArithmeticPolicy) project(b *tensor.Builder, w, x *tensor.Tensor) *tensor.Tensor {
-	if p != ArithmeticTransformersBF16 {
+	if !p.bf16() {
 		return b.MulMat(w, x)
 	}
 	y := b.BF16RoundNative(b.MulMatWithCompute(w, x, tensor.MulMatComputeNativeTensorCore))
@@ -70,6 +82,8 @@ func (p ArithmeticPolicy) project(b *tensor.Builder, w, x *tensor.Tensor) *tenso
 
 func (p ArithmeticPolicy) weightedRMS(b *tensor.Builder, x, w *tensor.Tensor, epsilon float32) *tensor.Tensor {
 	switch p {
+	case ArithmeticPreScaleBF16:
+		return p.round(b, b.Multiply(p.round(b, b.RMSNormNative(x, epsilon)), w))
 	case ArithmeticTransformersBF16:
 		return b.BF16Round(b.Multiply(b.RMSNormNative(x, epsilon), w))
 	case ArithmeticComfyUIF32:

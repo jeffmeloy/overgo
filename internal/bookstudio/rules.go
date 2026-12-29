@@ -3,7 +3,7 @@ package bookstudio
 // What the language model is told for each question. The rules it breaks are named to it by the checks of its answers.
 
 const peopleRules = `You cast a film from a book. List the people in these paragraphs who are not in KNOWN yet, and the title of the story.
-1. One entry for each person. A title, a nickname, a number or a rank of someone listed is the same person, not another.
+1. One entry for each person. A title, a nickname, a number or a rank of someone listed is the same person, not another. In description give their role and relationships in a short phrase from the story. Put physical details and clothing only in look.
 2. seen: whether they can be on screen. A living person is seen, also one who calls through a door or from a window. A narrator, an announcer, a loudspeaker or a machine that only talks is not seen, and two of those that sound different are two entries.
 3. speaks: whether they say words aloud. An animal that only makes sounds does not speak.
 4. tells: whether they tell the story. In a story told as "I" that is the person who says "I". In any other, add its narrator, who is not seen. Exactly one person of the whole story tells it: when KNOWN says who does, nobody else does.

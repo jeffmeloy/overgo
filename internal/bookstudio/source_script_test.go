@@ -22,6 +22,7 @@ func TestScriptAgainstSource(t *testing.T) {
 	t.Parallel()
 	t.Run("lighting", testScriptLightingAndNegatedCamera)
 	t.Run("casting", testCastingAfterTruncation)
+	t.Run("incomplete-cast", testIncompleteCast)
 	t.Run("writer-run", testWriterRun)
 	t.Run("attributions", testSourceAttributions)
 	t.Run("speech-only", testSpeechAlone)
@@ -359,6 +360,12 @@ func testCastingAfterTruncation(t *testing.T) {
 			reply.People = reply.People[:1]
 			reply.People[0].Tells = n == 3
 		}
+		if n == 4 {
+			// The first live cast copied a clipped wardrobe description
+			// into the portrait. A complete JSON object can still do this.
+			reply.People[0].Description = "old man with a grey beard in a dark coat and brown trou"
+			reply.People[0].Look = reply.People[0].Description
+		}
 		return reply
 	})
 	studio := Studio{Client: server.Client(), Server: server.URL}
@@ -373,8 +380,30 @@ func testCastingAfterTruncation(t *testing.T) {
 	}
 	testcheck.Must(ask(t.Context(), "another", "question", map[string]any{}))(t)
 	testcheck.Must(studio.Chat("writer")(t.Context(), "a new", "operation", map[string]any{}))(t)
-	if !slices.Equal(requested, []bool{true, false, false, false, false, true}) {
+	if !slices.Equal(requested, []bool{true, false, false, false, false, false, true}) {
 		t.Errorf("thinking requests %v", requested)
+	}
+}
+
+func testIncompleteCast(t *testing.T) {
+	t.Parallel()
+	const clipped = "elderly woman in a dark green skirt and black satin sl"
+	answer := peopleAnswer{People: []person{
+		{Name: "Mrs. White", Seen: true, Description: clipped, Look: clipped},
+		{Name: "Narrator", Tells: true, Voice: "calm", Sample: "The fire burned brightly."},
+	}}
+	raw := string(testcheck.Must(json.Marshal(answer))(t))
+	calls := 0
+	o := outliner{script: &Script{}, ask: func(_ context.Context, _, about string, _ map[string]any, _ ...string) (string, error) {
+		calls++
+		if calls == 2 && !strings.Contains(about, "Mrs. White has the same description and look") {
+			t.Error("retry did not name the copied portrait")
+		}
+		return raw, nil
+	}}
+	err := o.cast(t.Context(), []Paragraph{{1, "Mrs. White sat by the fire."}})
+	if err == nil || !strings.Contains(err.Error(), "Mrs. White has the same description and look") || calls != 2*limitsNow().Answers.count() || len(o.script.Characters)+len(o.script.Voices) != 0 {
+		t.Errorf("repeated incomplete cast after %d answers: %v, script %+v", calls, err, o.script)
 	}
 }
 

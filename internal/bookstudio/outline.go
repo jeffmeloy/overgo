@@ -233,9 +233,14 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			}
 			a.People = slices.DeleteFunc(a.People, listed)
 			tell := 0
-			var looks []error
+			var copied, looks []error
 			for i := range a.People {
 				p := &a.People[i]
+				// Repeating the short role field as the portrait carried
+				// unfinished clothing details into every shot of the actor.
+				if p.Seen && p.Look != "" && p.Look == p.Description {
+					copied = append(copied, fmt.Errorf("%s has the same description and look", p.Name))
+				}
 				p.Look = director.Steady(p.Look)
 				p.Speaks = p.Speaks || slices.ContainsFunc(part, func(said Paragraph) bool {
 					return slices.ContainsFunc(said.quotes(), func(at []int) bool { return said.saidAs(at) == plainWords(p.Name) })
@@ -261,6 +266,9 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 			}
 			if teller == nil && tell != 1 {
 				return fmt.Errorf("%d people tell the story: exactly one does, the person who says \"I\" or a narrator who is not seen", tell)
+			}
+			if len(copied) > 0 {
+				return fmt.Errorf("%w. Give each person's role in description and a complete portrait ending in whole words in look", errors.Join(copied...))
 			}
 			// The cat of a story was named in every other paragraph, and left out. Asked once, since a name can be a town's.
 			var names strings.Builder

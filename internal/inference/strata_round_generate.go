@@ -350,14 +350,14 @@ func (r heldRunner) generateStrataRound(
 		defer func() { _ = r.worker.Spin(ctx, false) }()
 	}
 	out := make([]int32, r.strataWindowCapacity())
-	// A wider window must end before a tier transition. Its successor
-	// can rely on the original six-row swap lead even at that boundary.
+	// Only lookup trials can use the wider verifier. They require fixed
+	// expert placement, so a previous request's swap cadence must not
+	// truncate an offer. Adaptive rounds keep the six-row swap bound.
+	limit := strataRoundMaxTokens
+	if options.Lookup != nil {
+		limit = len(out)
+	}
 	draftLimit := func() int {
-		limit := strataRoundMaxTokens
-		if options.Lookup != nil {
-			untilSwap := int(strataAdaptTokens - round.tier.committed%strataAdaptTokens)
-			limit = max(limit, min(len(out), untilSwap))
-		}
 		return min(limit, options.MaxNewTokens-generated) - 1
 	}
 	// adapting is the adaptive tier's answer while its goroutine runs, nil otherwise.

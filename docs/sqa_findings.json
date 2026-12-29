@@ -3,8 +3,8 @@
   "branch": "master",
   "findings": [
     {
-      "actual": "Single-test micro-file sprawl and serial CPU host tests remain open at HEAD 1b2fda7cf (2,231 of 3,671 tracked *_test.go files or 60.8% with 1,542 \u003c=100 lines; although eaa348d64..1b2fda7cf commendably added 0 new single-test files and nudged the single-test count down by 3 via existing-file extensions while dropping local_forwarders from 709 to 660, 0 existing micro-files were consolidated/deleted, production AST reached 3,189,526 (+388,473 vs c6cc70b98 baseline), test AST reached 3,527,583 (+410,076), webui_refactor longest_fn remains 398, and the 4 pure CPU host tests still omit t.Parallel()), leaving docs/sqa.md §5 test-hygiene consolidation unfinished.",
-      "expected": "Keep the zero-new-micro-file discipline demonstrated in eaa348d64..1b2fda7cf and fold existing single-test micro-files opportunistically when touching their packages into cohesive package-local table-driven t.Run suites (including cmd/evaluate/bridge_trial_model_test.go, internal/projector/glimmer_test.go beside runner_test.go, cmd/evaluate/music_quality_model_test.go, internal/bookstudio/music_test.go, internal/server/fantasi_music_test.go, internal/server/music_test.go, internal/server/music_tool_test.go, cmd/evaluate/ace_step_model_test.go, cmd/evaluate/lptune_model_test.go, internal/inference/loop_window_test.go, internal/latentmusic/oobleck_model_test.go, internal/latentmusic/text_test.go, internal/latentmusic/turbo_model_test.go, cmd/evaluate/compaction_model_test.go, cmd/evaluate/repair_standing_model_test.go, internal/evaluation/loop_cost_model_test.go, internal/server/voice_session_test.go, cmd/evaluate/clip_depth_test.go, internal/strataspec/lookup_test.go, internal/evaluation/recordings_model_test.go, research_model_test.go, internal/inference/e4b_media_model_test.go, internal/parity/glimmer_host_test.go, glimmer_workload_test.go, glimmer_host_model_test.go, internal/modelapi/chat_recipients_test.go, internal/evaluation/reward_math_test.go, internal/trainingdata/split_test.go beside windows_test.go, and the single-test still_drift/wan_spatial/parked_restore test pairs in cmd/evaluate) while preserving narrow executed reach, add t.Parallel() to the four independent CPU host tests (internal/model/block_loop_test.go, internal/model/block_glimmer_test.go, internal/modelapi/chat_recipients_test.go, and internal/tensor/reference/gated_delta_product_test.go), and interleave maintenance-on-touch deletions with open rows rather than running blind blanket rewrites.",
+      "actual": "Single-test micro-file sprawl and net AST growth remain open at HEAD 2c1668012 (2,226 of 3,668 tracked *_test.go files or 60.7% with 1,540 \u003c=100 lines; although c46463dc4 commendably consolidated and deleted the 4 previously cited serial CPU host test files with t.Parallel() and 1b2fda7cf..2c1668012 added 0 new single-test files, 39 previously enumerated single-test micro-files across active packages remain unconsolidated, production AST reached 3,191,750 (+390,697 vs c6cc70b98 baseline), test AST reached 3,531,458 (+413,951), local_forwarders stays at 660, and webui_refactor longest_fn remains 398), leaving docs/sqa.md §5 test-hygiene consolidation unfinished.",
+      "expected": "Keep the zero-new-micro-file and consolidation discipline shown in c46463dc4 and fold remaining single-test micro-files opportunistically when touching their packages into cohesive package-local table-driven t.Run suites (including cmd/evaluate/bridge_trial_model_test.go, internal/projector/glimmer_test.go beside runner_test.go, cmd/evaluate/music_quality_model_test.go, internal/bookstudio/music_test.go, internal/server/fantasi_music_test.go, internal/server/music_test.go, internal/server/music_tool_test.go, cmd/evaluate/ace_step_model_test.go, cmd/evaluate/lptune_model_test.go, internal/inference/loop_window_test.go, internal/latentmusic/oobleck_model_test.go, internal/latentmusic/text_test.go, internal/latentmusic/turbo_model_test.go, cmd/evaluate/compaction_model_test.go, cmd/evaluate/repair_standing_model_test.go, internal/evaluation/loop_cost_model_test.go, internal/server/voice_session_test.go, cmd/evaluate/clip_depth_test.go, internal/strataspec/lookup_test.go, internal/evaluation/recordings_model_test.go, research_model_test.go, internal/inference/e4b_media_model_test.go, internal/parity/glimmer_host_test.go, glimmer_workload_test.go, glimmer_host_model_test.go, internal/evaluation/reward_math_test.go, internal/trainingdata/split_test.go beside windows_test.go, and the single-test still_drift/wan_spatial/parked_restore test pairs in cmd/evaluate) while preserving narrow executed reach, and interleave maintenance-on-touch deletions with open rows rather than running blind blanket rewrites.",
       "files": [
         "cmd/evaluate/ace_step_model_test.go",
         "cmd/evaluate/bridge_trial_model_test.go",
@@ -31,9 +31,6 @@
         "internal/latentmusic/oobleck_model_test.go",
         "internal/latentmusic/text_test.go",
         "internal/latentmusic/turbo_model_test.go",
-        "internal/model/block_glimmer_test.go",
-        "internal/model/block_loop_test.go",
-        "internal/modelapi/chat_recipients_test.go",
         "internal/parity/glimmer_host_model_test.go",
         "internal/parity/glimmer_host_test.go",
         "internal/parity/glimmer_workload_test.go",
@@ -44,14 +41,13 @@
         "internal/server/voice_session_test.go",
         "internal/server/webui_browser_studio_cast_test.go",
         "internal/strataspec/lookup_test.go",
-        "internal/tensor/reference/gated_delta_product_test.go",
         "internal/tokenizer/oracle_model_test.go",
         "internal/trainingdata/split_test.go",
         "internal/trainingdata/windows_test.go",
         "internal/trainingworkflow/heldout_reuse_test.go"
       ],
       "id": "SQA-1064",
-      "input": "At HEAD 1b2fda7cf inspect 1b2fda7cf gate metrics (production AST 3,189,526 (+388,473 vs c6cc70b98 baseline), test AST 3,527,583 (+410,076), local_forwarders=660 vs 709, webui_refactor longest_fn=398 vs 362 at 87792ebbe). Count func Test*/Benchmark*/Fuzz* declarations across tracked *_test.go via git ls-files '*_test.go': 2,231 of 3,671 files (60.8%, 1,542 \u003c=100L) contain a single test (0 added and 0 deleted in 450365806..1b2fda7cf; top sprawl packages: internal/server 315/417, internal/latentimage 107/175, internal/evaluation 104/152, cmd/evaluate 98/155). Verify pure CPU host tests internal/model/block_loop_test.go (182L), internal/model/block_glimmer_test.go (180L), internal/modelapi/chat_recipients_test.go (71L), and internal/tensor/reference/gated_delta_product_test.go (98L) have no t.Setenv/AllocsPerRun and still omit t.Parallel()."
+      "input": "At HEAD 2c1668012 inspect 6c17191f1 gate metrics (production AST 3,191,750 (+390,697 vs c6cc70b98 baseline), test AST 3,531,458 (+413,951), local_forwarders=660, webui_refactor longest_fn=398). Count func Test*/Benchmark*/Fuzz* declarations across tracked *_test.go via git ls-files '*_test.go': 2,226 of 3,668 files (60.7%, 1,540 \u003c=100L) contain a single test (0 added and 4 consolidated/deleted in 1b2fda7cf..2c1668012 via c46463dc4; top sprawl packages: internal/server 315/417, internal/latentimage 107/175, internal/evaluation 104/152, cmd/evaluate 98/155)."
     }
   ],
   "next_finding_number": 1074,

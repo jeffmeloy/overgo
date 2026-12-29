@@ -67,6 +67,7 @@ cases:
 
 type lookupRead struct {
 	rows         [][]tokenizer.TokenID
+	spans        [][][2]int
 	window, kept [strataspec.LookupWindow + 1]int
 	tokens       int
 	elapsed      time.Duration
@@ -75,8 +76,18 @@ type lookupRead struct {
 func (a *lookupRead) run(t *testing.T, r *inference.Runner, edits []lookupEdit, trial *strataspec.LookupTrial) {
 	t.Helper()
 	for _, edit := range edits {
+		var spans [][2]int
+		if trial.Calibrate {
+			spans = make([][2]int, 0, edit.Tokens)
+		}
 		opts := modelapi.GenerateOptions{PromptTokenIDs: edit.Prompt, MaxNewTokens: edit.Tokens, DeviceGreedy: true, ContinueAfterEOG: true, StrataRound: true, Lookup: trial,
-			OnDraftSpan: func(n, accepted int) { a.window[n+1]++; a.kept[n+1] += accepted },
+			OnDraftSpan: func(n, accepted int) {
+				a.window[n+1]++
+				a.kept[n+1] += accepted
+				if trial.Calibrate {
+					spans = append(spans, [2]int{n, accepted})
+				}
+			},
 		}
 		start := time.Now()
 		ids, _, err := r.Generate(t.Context(), "", opts)
@@ -86,6 +97,9 @@ func (a *lookupRead) run(t *testing.T, r *inference.Runner, edits []lookupEdit, 
 			t.Fatal("short edit or changed prompt")
 		}
 		a.rows = append(a.rows, ids[len(edit.Prompt):])
+		if trial.Calibrate {
+			a.spans = append(a.spans, spans)
+		}
 		a.tokens += edit.Tokens
 	}
 }
@@ -110,14 +124,46 @@ func TestLookupDraftsOnRepairEdits(t *testing.T) {
 		t.Fatal("missing full verifier")
 	}
 	dev := lookupEdits(t, r, reading, 0)
-	// Warm the captured graphs before taking the verification costs.
+	// Holding experts prevents promotion, but graph allocation can still
+	// move experts to host memory. Exercise every development width before
+	// comparing runs. The longest prompt alone left 375 evictions to come.
+	cardExperts := func() uint64 {
+		memory := testcheck.Must(r.DeviceMemory(t.Context()))(t)
+		if memory.Experts == nil || memory.Experts.CardExperts == 0 {
+			t.Fatal("missing device experts")
+		}
+		return memory.Experts.CardExperts
+	}
+	before := cardExperts()
 	var warm, calibration lookupRead
+	warm.run(t, r, dev, &strataspec.LookupTrial{Calibrate: true})
+	fixed := cardExperts()
+	t.Logf("graph setup elapsed=%s card experts %d to %d", warm.elapsed, before, fixed)
+	checkPlacement := func() {
+		t.Helper()
+		if got := cardExperts(); got != fixed {
+			t.Fatalf("device expert count changed from %d to %d", fixed, got)
+		}
+	}
+	if before != fixed {
+		// A run spanning two placements cannot be the reference. Allow
+		// one setup pass only, never retry a token or timing mismatch.
+		warm = lookupRead{}
+		warm.run(t, r, dev, &strataspec.LookupTrial{Calibrate: true})
+		checkPlacement()
+	}
 	probe := strataspec.LookupTrial{Calibrate: true}
-	warm.run(t, r, dev, &probe)
-	probe = strataspec.LookupTrial{Calibrate: true}
 	calibration.run(t, r, dev, &probe)
-	if !slices.EqualFunc(warm.rows, calibration.rows, slices.Equal[[]tokenizer.TokenID]) {
-		t.Fatal("calibration changed tokens")
+	checkPlacement()
+	for i, row := range warm.rows {
+		for j, id := range row {
+			if got := calibration.rows[i][j]; got != id {
+				t.Fatalf("calibration edit %d token %d changed from %d to %d", i, j, id, got)
+			}
+		}
+		if !slices.Equal(warm.spans[i], calibration.spans[i]) {
+			t.Fatalf("calibration edit %d changed draft lengths or acceptances from %v to %v", i, warm.spans[i], calibration.spans[i])
+		}
 	}
 	frozen := probe.Profile
 	t.Logf("calibration=%s prompts=%d tokens=%d windows=%v accepted=%v elapsed=%v samples=%v runs=%v", testcheck.Must(artifact.JSONID(artifact.KindEvidence, dev))(t), len(dev), calibration.tokens, calibration.window, calibration.kept, frozen.Elapsed, frozen.Rounds, frozen.Runs)
@@ -142,6 +188,7 @@ func TestLookupDraftsOnRepairEdits(t *testing.T) {
 				initial := trial.Profile
 				a := &runs[arm]
 				a.run(t, r, inputs, &trial)
+				checkPlacement()
 				if trial.Profile != initial {
 					t.Fatal("comparison modified calibration")
 				}

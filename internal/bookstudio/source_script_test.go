@@ -356,7 +356,7 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	}
 }
 
-func cutoffWriter(t *testing.T, thinking *[]bool, answer func(int) any) *httptest.Server {
+func cutoffWriter(t *testing.T, calls *int, answer func(int) any) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Temperature *float64
@@ -364,7 +364,7 @@ func cutoffWriter(t *testing.T, thinking *[]bool, answer func(int) any) *httptes
 			TopK        *int     `json:"top_k"`
 			Penalty     *float64 `json:"presence_penalty"`
 			Template    struct {
-				Thinking bool `json:"enable_thinking"`
+				Thinking *bool `json:"enable_thinking"`
 			} `json:"chat_template_kwargs"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -372,12 +372,14 @@ func cutoffWriter(t *testing.T, thinking *[]bool, answer func(int) any) *httptes
 			return
 		}
 		// The server selects the model's sampling for the requested mode.
-		// In particular, a retry can switch from thinking to direct JSON.
 		if req.Temperature != nil || req.TopP != nil || req.TopK != nil || req.Penalty != nil {
-			t.Errorf("writer overrode model sampling with thinking=%t", req.Template.Thinking)
+			t.Error("writer overrode model sampling")
 		}
-		*thinking = append(*thinking, req.Template.Thinking)
-		n := len(*thinking)
+		if req.Template.Thinking == nil || *req.Template.Thinking {
+			t.Error("writer must explicitly request direct JSON, even on the first attempt")
+		}
+		*calls++
+		n := *calls
 		finish := "stop"
 		if n == 1 {
 			finish = "length"
@@ -402,7 +404,7 @@ func testCastingAfterTruncation(t *testing.T) {
 	actor := person{Name: "Mr. White (Silas White)", Description: "host, seen: true, speaks: true, tells: false", Seen: true, Speaks: true,
 		Look: "old man with a grey beard", Voice: "elderly. Tone: nervous. Sample: Hark at the wind.", Sample: "Hark at the wind."}
 	narrator := person{Name: "Narrator", Tells: true, Voice: "calm", Sample: "The fire burned brightly."}
-	var requested []bool
+	var requested int
 	server := cutoffWriter(t, &requested, func(n int) any {
 		reply := peopleAnswer{People: []person{actor, narrator}}
 		if n == 2 || n == 3 {
@@ -429,8 +431,8 @@ func testCastingAfterTruncation(t *testing.T) {
 	}
 	testcheck.Must(ask(t.Context(), "another", "question", map[string]any{}))(t)
 	testcheck.Must(studio.Chat("writer")(t.Context(), "a new", "operation", map[string]any{}))(t)
-	if !slices.Equal(requested, []bool{true, false, false, false, false, false, true}) {
-		t.Errorf("thinking requests %v", requested)
+	if requested != 7 {
+		t.Errorf("got %d requests, want five casting attempts and two independent questions", requested)
 	}
 }
 
@@ -465,11 +467,11 @@ func testWriterRun(t *testing.T) {
 		f.Script.Scenes[0].Shots[i].Action = ""
 	}
 	film := testcheck.Must(m.Create(t.Context(), f, ""))(t)
-	var thinking []bool
-	m.Server = cutoffWriter(t, &thinking, func(int) any { return json.RawMessage(written) }).URL
+	var calls int
+	m.Server = cutoffWriter(t, &calls, func(int) any { return json.RawMessage(written) }).URL
 	testcheck.NoError(t, m.run(film.ID, Writing))
-	if len(thinking) < 3 || !thinking[0] || slices.Contains(thinking[1:], true) {
-		t.Errorf("retried exhausted reasoning budget across shots: %v", thinking)
+	if calls < 3 {
+		t.Errorf("expected a retry and a second shot, got %d requests", calls)
 	}
 	for _, shot := range m.film(film.ID).Script.Scenes[0].Shots {
 		if shot.Action == "" {

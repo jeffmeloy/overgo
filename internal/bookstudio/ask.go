@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
@@ -19,11 +18,8 @@ import (
 // Ask puts a question to a language model, with pictures as data URLs. The reply is JSON of the shape the schema gives.
 type Ask func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error)
 
-// Chat makes a writer for one operation. Once thinking exhausts the
-// reply budget, give the rest of this operation's requests to the JSON
-// itself. A new operation starts independently.
+// Chat requests direct JSON so the writer can use all remaining context for the answer.
 func (st *Studio) Chat(model string) Ask {
-	var truncated atomic.Bool
 	return func(ctx context.Context, system, question string, schema map[string]any, pictures ...string) (string, error) {
 		var asked any = question
 		if len(pictures) > 0 {
@@ -34,7 +30,6 @@ func (st *Studio) Chat(model string) Ask {
 			asked = parts
 		}
 		// The server selects the model's sampling settings for each mode.
-		// A direct reply and a thinking one can have different defaults.
 		request := map[string]any{
 			"model":    model,
 			"messages": []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": asked}},
@@ -42,7 +37,7 @@ func (st *Studio) Chat(model string) Ask {
 				"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": schema},
 			},
 			"use_remaining_context": true,
-			"chat_template_kwargs":  map[string]any{"enable_thinking": len(pictures) == 0 && system != talkRules && !truncated.Load()},
+			"chat_template_kwargs":  map[string]any{"enable_thinking": false},
 		}
 		// Speaker labels are direct classification. Penalizing a repeated
 		// name pushes the next line to an unrelated person.
@@ -75,7 +70,6 @@ func (st *Studio) Chat(model string) Ask {
 		case "stop", "": // Some servers omit the reason. The answer still needs checking.
 			return choice.Message.Content, nil
 		case "length":
-			truncated.Store(true)
 			return "", cutOff{reply.Usage.CompletionTokens}
 		default:
 			return "", fmt.Errorf("%s ended the answer with %s", model, choice.FinishReason)

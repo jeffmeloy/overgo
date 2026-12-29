@@ -317,7 +317,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 		Remaining bool   `json:"use_remaining_context"`
 		MaxTokens *int   `json:"max_tokens"`
 		Template  struct {
-			Thinking bool `json:"enable_thinking"`
+			Thinking *bool `json:"enable_thinking"`
 		} `json:"chat_template_kwargs"`
 		ResponseFormat struct {
 			JSONSchema struct {
@@ -338,7 +338,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 	st := Studio{Client: server.Client(), Server: server.URL, Key: "key"}
 	ask := st.Chat("qwen")
 	schema := shapeOf(reflect.TypeFor[framingAnswer](), "", map[string][]string{"sizes": {"wide"}, "sides": {"front"}, "subjects": {"b", "a", "b"}}, nil)
-	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" || !got.Template.Thinking || !got.Remaining || got.MaxTokens != nil {
+	if answer := testcheck.Must(ask(context.Background(), "rules", "about", schema))(t); answer != "{}" || got.Model != "qwen" || got.Template.Thinking == nil || *got.Template.Thinking || !got.Remaining || got.MaxTokens != nil {
 		t.Errorf("answered %q as %+v", answer, got)
 	}
 	want := `{"additionalProperties":false,"properties":{"size":{"enum":["wide"],"type":"string"},"side":{"enum":["front"],"type":"string"},"subject":{"enum":["a","b"],"type":"string"}},"required":["size","side","subject"],"type":"object"}`

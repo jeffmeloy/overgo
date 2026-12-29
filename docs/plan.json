@@ -12,17 +12,6 @@
       "title": "Integrate the raw and detailed writer changes without rendering.",
       "steps": [
         {
-          "id": "direct",
-          "title": "Ask for direct structured answers from the first writer call through retries and new operations.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestAServersModelIsAskedForJSON|TestScriptAgainstSource)$'",
-          "files": [
-            "internal/bookstudio/ask.go",
-            "internal/bookstudio/script_test.go",
-            "internal/bookstudio/source_script_test.go"
-          ],
-          "rationale": "Keep the full remaining context, reject cut-off replies and preserve the model sampling policy and speaker classification settings."
-        },
-        {
           "id": "continuity",
           "title": "Resolve recurring names and split turns, bound narration per shot and preserve staging in the raw and detailed scripts.",
           "verify": "go test -count=1 ./internal/bookstudio/...",

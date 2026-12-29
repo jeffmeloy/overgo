@@ -798,8 +798,11 @@ If the voice is on one side and the backing is identical on both,
 choose **Stereo difference** under **Guide source**. It halves the
 difference between left and right to leave room for loud peaks.
 Any voice shared by both channels also cancels. Use **Listen to guide**
-to check a phrase and a pause before animating. If the wrong voice
-remains, choose a single channel or upload an isolated track.
+to check the beginning, middle and end of a line, especially where
+voices overlap. Even with clean pauses at both ends, the guide can
+switch to another speaker midway through a line. If that happens,
+choose a channel that carries the presenter throughout or upload an
+aligned, isolated track.
 
 When the same backing plays at different levels on the two sides,
 select a passage where the presenter is silent and the backing is audible.
@@ -1075,10 +1078,15 @@ for speaker identity. The generated shot prompt specifies the action,
 dialogue, camera and current lighting. A location drawn in daylight can
 serve a night scene without repeating the daylight description.
 
-Before rendering, compare the script with the book. Check who speaks each
-line, which quotations the writer marked as unspoken, and whether the
-cast and action match the passage. A complete reply can still give a line
-to the wrong character.
+Dialogue review starts when BookStudio saves the raw script. It lists
+quotations marked as unspoken and flags the first difference in wording,
+order, chapter or explicitly named speaker it finds against the book.
+During writing it checks the lines already written and the planned lines
+for unfinished shots. These warnings leave the script unchanged.
+
+Before rendering, check the cast and action against the passage. Review
+speaker changes especially closely when the prose leaves the speaker
+unnamed. A complete reply can still give a line to the wrong character.
 
 The BookStudio workspace,
 [cmd/bookstudio](cmd/bookstudio/main.go) and, for agents, the MCP endpoint

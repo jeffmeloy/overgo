@@ -8,6 +8,21 @@
   },
   "items": [
     {
+      "id": "studio-guide",
+      "title": "Keep the user guide current with the verified Studio workflow.",
+      "steps": [
+        {
+          "id": "review",
+          "title": "Explain early dialogue review and how to spot a speaker switch in an audio guide.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadme(References|NamesEveryModelAndItsSamples)$'",
+          "files": [
+            "README.md"
+          ],
+          "rationale": "Document the checks available at each stage of 8e29e16ce and the failure observed at f7feffef7. Preserve the manual guide and script review workflow."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

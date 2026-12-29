@@ -141,20 +141,32 @@ func crossing() *Script {
 func TestABriefSendsWhatThePromptNumbers(t *testing.T) {
 	t.Parallel()
 	s := crossing()
+	s.Places[0].Look = "a jetty in bright midday sun"
+	s.Look.Light = "coastal sunlight"
 	scene := &s.Scenes[0]
+	scene.Shots[0].Light = "blue twilight"
 	first := testcheck.Must(s.Brief(scene, 0))(t)
 	if want := []Picture{{Of: "tomas"}, {"ines", "coat"}, {Of: "jetty"}, {Of: "lantern"}}; !slices.Equal(first.Pictures, want) || !slices.Equal(first.Voices, []string{"ines"}) {
 		t.Errorf("sends %v and %v", first.Pictures, first.Voices)
 	}
 	for _, want := range []string{
-		"<Subject 2> is Ines from <Picture 2>, a woman in a green coat.", "<Subject 4> is the lantern from <Picture 4>", "] The two wait.",
+		"<Subject 2> is Ines from <Picture 2>.", "<Subject 4> is the lantern from <Picture 4>", "] The two wait.",
+		"still camera outdoors at <Subject 3>", "Lighting continuity: blue twilight", "<Subject 2> lifts the lantern",
 		"<d>[English] Nobody is coming back.</d>", "By the closing frame, Ines looks at the river, in a medium view, waist up, of Ines from the front. Hold the final 1.5 seconds",
 	} {
 		if !strings.Contains(first.Prompt, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, first.Prompt)
 		}
 	}
+	for _, leak := range []string{"midday sun", "coastal sunlight", "green coat", "boy of 12", "inside <Subject"} {
+		if strings.Contains(first.Prompt, leak) {
+			t.Errorf("unwanted %q in shot prompt", leak)
+		}
+	}
 	second := testcheck.Must(s.Brief(scene, 1))(t)
+	if !strings.Contains(second.Prompt, "outdoors at <Subject 3>") || strings.Contains(second.Prompt, "room ambience") {
+		t.Error("outdoor continuation moved indoors")
+	}
 	for _, want := range []string{
 		"During the opening 0.917s", "Continuing seamlessly from Ines looks at the river with", "closed on, a medium view, waist up, of Ines from the front,",
 		"<Subject 2> turns. No one speaks.", "water. Pure ambient environmental foley only.",

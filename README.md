@@ -1053,6 +1053,11 @@ layout respects prose paragraph breaks and can divide a long speech
 across clips without shortening it. Use `until=words` to write detailed
 actions and narration. Both stop before making pictures or sound.
 
+H3 uses the selected reference pictures for appearance and voice samples
+for speaker identity. The generated shot prompt specifies the action,
+dialogue, camera and current lighting. A location drawn in daylight can
+serve a night scene without repeating the daylight description.
+
 Before rendering, compare the script with the book. Check who speaks each
 line, which quotations the writer marked as unspoken, and whether the
 cast and action match the passage. A complete reply can still give a line

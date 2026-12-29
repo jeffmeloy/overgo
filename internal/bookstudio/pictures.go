@@ -55,7 +55,7 @@ func (f *Film) pictureRequest(p Picture) (pictureRequest, error) {
 	if err != nil {
 		return request, err
 	}
-	look = s.withoutProps(look, nil)
+	look = s.withoutProps(look)
 	if look == "" {
 		return request, fmt.Errorf("describe %s without a story prop before drawing the portrait", c.Name)
 	}

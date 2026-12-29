@@ -20,7 +20,7 @@ const (
 type Reference struct {
 	Role  Role
 	Name  string
-	Look  string // what stays the same about it in every shot
+	Look  string // optional detail for a prop used in this shot
 	Voice int    // the number of the recording of its voice, zero without one
 }
 
@@ -53,6 +53,7 @@ type Shot struct {
 	Style      string
 	Light      string
 	Camera     string
+	Outdoors   bool
 	Layout     string // the landmarks in view, the light, and what is up and down
 	Sound      string
 	References []Reference
@@ -88,12 +89,10 @@ func Compose(shot Shot) (string, error) {
 	for i, ref := range shot.References {
 		n := i + 1
 		look := ""
-		cleaned := ref.Look
-		if ref.Role == Character {
-			cleaned = strings.Trim(portraitSetting.ReplaceAllString(cleaned, ""), " ,;.")
-		}
-		if cleaned != "" {
-			look = ", " + strings.TrimSuffix(cleaned, ".")
+		// The cards carry identity and appearance. Repeating their drawing
+		// instructions here can put a daylight location in a night shot.
+		if ref.Role == Object && ref.Look != "" {
+			look = ", " + strings.TrimSuffix(ref.Look, ".")
 		}
 		definitions = append(definitions, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s.", n, ref.Name, n, look))
 		keep := "fully_preserved"
@@ -140,7 +139,7 @@ func (shot Shot) describe(speakers map[int]int) string {
 	parts := []string{"[Shot 1]"}
 	say := func(format string, args ...any) { parts = append(parts, fmt.Sprintf(format, args...)) }
 	if from := shot.Continues; from != nil {
-		say("During the opening %.3fs, seamlessly hold the established pose, motion, framing, lighting, and room ambience from the preceding clip before new action or speech begins at 00:01.050.", from.Held)
+		say("During the opening %.3fs, seamlessly hold the established pose, motion, framing, lighting, and ambience from the preceding clip before new action or speech begins at 00:01.050.", from.Held)
 		if start := strings.TrimSuffix(from.From, "."); from.Framing == "" {
 			say("Continuing seamlessly from %s with matching lighting, wardrobe, and camera momentum.", start)
 		} else {
@@ -151,7 +150,11 @@ func (shot Shot) describe(speakers map[int]int) string {
 	}
 	camera := strings.TrimSuffix(shot.Camera, ".")
 	if place := shot.subject(Environment); place > 0 {
-		camera = strings.TrimSpace(fmt.Sprintf("%s inside <Subject %d>", camera, place))
+		where := "inside"
+		if shot.Outdoors {
+			where = "outdoors at"
+		}
+		camera = strings.TrimSpace(fmt.Sprintf("%s %s <Subject %d>", camera, where, place))
 	}
 	if camera != "" {
 		say("%s.", camera)

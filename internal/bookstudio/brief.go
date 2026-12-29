@@ -51,10 +51,12 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		return Brief{}, fmt.Errorf("%s: "+format, append([]any{shot.ID}, args...)...)
 	}
 	light := cmp.Or(shot.Light, s.Look.Light)
+	style := s.Look
+	style.Light = "" // The shot resolves this separately, including the fallback above.
 	told := director.Shot{
 		// Style and light already have their own sections.
 		Action: strings.TrimSpace(shot.Action),
-		Style:  s.Look.Style(), Light: light, Camera: shot.Camera, Layout: shot.Layout, Sound: shot.Sound,
+		Style:  style.Style(), Light: light, Camera: shot.Camera, Layout: shot.Layout, Sound: shot.Sound,
 		Closing: shot.Closes, Leads: sc.leads(n),
 	}
 	if told.Leads {
@@ -73,12 +75,10 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		if who == nil {
 			return fail("nobody in the script is %q", member.Who)
 		}
-		look, err := who.in(member.Outfit)
-		if err != nil {
+		if _, err := who.in(member.Outfit); err != nil {
 			return fail("%w", err)
 		}
-		look = s.withoutProps(look, shot.Props)
-		send(Picture{Of: who.ID, Outfit: member.Outfit}, director.Character, who.Name, look)
+		send(Picture{Of: who.ID, Outfit: member.Outfit}, director.Character, who.Name, "")
 		numbers[who.ID] = len(brief.Pictures)
 		if slices.ContainsFunc(shot.Beats, func(b Beat) bool { return b.spoken() && b.Who == who.ID }) {
 			voice := s.voiceOf(who.ID)
@@ -96,14 +96,20 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		beat := find(shot.Beats, func(b *Beat) bool { return b.spoken() })
 		brief.performance = &narratedLine{key: "performance/" + shot.ID, beat: beat, voice: s.voice(brief.Voices[0])}
 		brief.Voices = nil
-		brief.Prompt = cmp.Or(shot.Prompt, phrase(". ", told.Style, told.Action, shot.Camera, "The person in <Picture 1> speaks to camera, following the recording", beat.Does, beat.Feels))
+		brief.Prompt = cmp.Or(shot.Prompt, phrase(". ", told.Style, told.Light, told.Action, shot.Camera, "The person in <Picture 1> speaks to camera, following the recording", beat.Does, beat.Feels))
 		return brief, nil
 	}
 	place := s.place(sc.Place)
 	if place == nil {
 		return fail("the script has no place %q", sc.Place)
 	}
-	send(Picture{Of: place.ID}, director.Environment, place.Name, place.Look)
+	told.Outdoors = place.Outdoors
+	// An idea starts with just an action and the director's setting.
+	// Until it has staging of its own, that setting is the scene layout.
+	if shot.Source == "" && shot.Layout == "" && shot.Light == "" {
+		told.Layout = place.Look
+	}
+	send(Picture{Of: place.ID}, director.Environment, place.Name, "")
 	for _, id := range shot.Props {
 		prop := s.prop(id)
 		if prop == nil {
@@ -165,12 +171,12 @@ func (s *Script) beats(shot *Shot, numbers map[string]int) []director.Beat {
 	return told
 }
 
-// Reference portraits persist across the whole film. Keep an object out of
-// them and out of the shot description until the shot actually uses it.
-func (s *Script) withoutProps(look string, present []string) string {
+// Reference portraits persist across the whole film. Keep story props
+// off them even when a particular shot uses the prop.
+func (s *Script) withoutProps(look string) string {
 	for _, prop := range s.Props {
 		name := onlyWords(prop.Name)
-		if name == "" || slices.Contains(present, prop.ID) || nameAt(look, name) < 0 {
+		if name == "" || nameAt(look, name) < 0 {
 			continue
 		}
 		parts := strings.FieldsFunc(look, func(r rune) bool { return r == ',' || r == ';' })

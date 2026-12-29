@@ -47,7 +47,7 @@ func TestALongSIsReadLikeAnyLetter(t *testing.T) {
 func TestComposeWritesTheShotInH3sSixSections(t *testing.T) {
 	t.Parallel()
 	const want = `subject_definitions:
-<Subject 1> is Ines from <Picture 1>, a woman in a green coat.
+<Subject 1> is Ines from <Picture 1>.
 <Subject 2> is the ferryman from <Picture 2>.
 <Subject 3> is the landing from <Picture 3>.
 <Subject 4> is The brass lantern from <Picture 4>.

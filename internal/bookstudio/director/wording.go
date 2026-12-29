@@ -207,6 +207,3 @@ func withoutThe(name string) string {
 	}
 	return name
 }
-
-// Do not carry the background of a character sheet into the scene.
-var portraitSetting = regexp.MustCompile(`(?i)(?:single figure )?(?:on a )?(?:(?:clean )?neutral gr[ae]y studio backdrop|clean studio backdrop|plain neutral studio background|character turnaround sheet|isolated on (?:a )?white background)\b`)

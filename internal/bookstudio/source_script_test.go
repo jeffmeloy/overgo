@@ -238,7 +238,8 @@ func testPortraitAndNotes(t *testing.T) {
 	sc.Shots[2].Action = "Tomas stands up."
 	for _, i := range []int{0, 2} {
 		b := testcheck.Must(s.Brief(sc, i))(t)
-		if strings.Contains(b.Prompt, "carrying the lantern") != (i == 0) || !strings.Contains(b.Prompt, "gray coat") {
+		if strings.Contains(b.Prompt, "carrying the lantern") || strings.Contains(b.Prompt, "gray coat") ||
+			strings.Contains(b.Prompt, "the lantern from <Picture") != (i == 0) {
 			t.Error(b.Prompt)
 		}
 	}

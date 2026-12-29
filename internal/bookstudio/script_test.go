@@ -309,6 +309,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 		`{"choices":[{"message":{"reasoning_content":"separate","content":"{}"}}]}`,
 		`{"choices":[{"finish_reason":"length","message":{"content":"{}"}}],"usage":{"completion_tokens":8193}}`,
 		`{"choices":[{"finish_reason":"length","message":{"content":"{"}}]}`,
+		`{"choices":[{"finish_reason":"content_filter","message":{"content":"{}"}}]}`,
 		`{"choices":[]}`,
 	}
 	var got struct {
@@ -344,7 +345,7 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 	if sent := string(got.ResponseFormat.JSONSchema.Schema); sent != want {
 		t.Errorf("the schema is %s", sent)
 	}
-	for _, reason := range []string{"the answer was cut off at 8193 tokens", "the answer was cut off", "qwen gave no answer", "no model is loaded"} {
+	for _, reason := range []string{"the answer was cut off at 8193 tokens", "the answer was cut off", "qwen ended the answer with content_filter", "qwen gave no answer", "no model is loaded"} {
 		if _, err := ask(t.Context(), "rules", "about", schema); err == nil || !strings.HasSuffix(strings.TrimSpace(err.Error()), reason) {
 			t.Errorf("got %v, want %q", err, reason)
 		}

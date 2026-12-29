@@ -442,6 +442,41 @@ func TestAnAnswerThatCannotBeUsedIsAnError(t *testing.T) {
 	}
 }
 
+func TestWriterMayNeverFinish(t *testing.T) {
+	t.Parallel()
+	q := question[outfitAnswer]{rules: outfitRules}
+	calls := 0
+	ask := func(_ context.Context, _, _ string, _ map[string]any, _ ...string) (string, error) {
+		calls++
+		return "", cutOff{200000}
+	}
+	if _, err := q.put(t.Context(), ask); err == nil || !strings.Contains(err.Error(), "cut off at 200000 tokens") || calls != 2*limitsNow().Answers.count() {
+		t.Errorf("repeated length stops: %d calls and %v", calls, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls = 0
+	q.say = func(string) { cancel() }
+	if _, err := q.put(ctx, ask); !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Errorf("cancelled at the first retry, got %d calls and %v", calls, err)
+	}
+	q.say = nil
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	_, err := q.put(ctx, func(context.Context, string, string, map[string]any, ...string) (string, error) {
+		stop()
+		return `{"outfits":[]}`, nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("accepted a late reply after cancellation: %v", err)
+	}
+	// JSON null is not a decision to leave the wardrobe unchanged.
+	m := &model{t: t, answers: map[string][]string{opening(outfitRules): {"null", `{"outfits":[]}`}}}
+	if answer, err := q.put(t.Context(), m.ask); err != nil || answer.Outfits == nil || len(m.asked) != 2 {
+		t.Errorf("null followed by a valid empty list: got %+v and %v in %d calls", answer, err, len(m.asked))
+	}
+}
+
 // A number of a model is held to what its question is about twice. The grammar that Overgo makes of the question's schema
 // leaves the model no other, and an answer from elsewhere is refused before anything is read by its numbers: a shot at
 // paragraph 5000 ended the server, an outfit at one was worn from the beginning of its part, and a place whose second entry

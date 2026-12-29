@@ -431,7 +431,11 @@ func testWriterRun(t *testing.T) {
 
 func testSourceAttributions(t *testing.T) {
 	t.Parallel()
-	s := Script{Characters: []Character{{ID: "m", Name: "Sergeant-Major Morris"}, {ID: "w", Name: "Mrs. White"}, {ID: "h", Name: "Herbert White"}}}
+	s := Script{Characters: []Character{
+		{ID: "m", Name: "Sergeant-Major Morris"},
+		{ID: "w", Name: "Mrs. White"},
+		{ID: "h", Name: "Herbert White", Description: "son of Mr. and Mrs. White", Look: "dark blue jacket"},
+	}}
 	for _, c := range s.Characters {
 		s.Voices = append(s.Voices, Voice{ID: c.ID, Of: c.ID})
 	}
@@ -449,6 +453,9 @@ func testSourceAttributions(t *testing.T) {
 	}
 	if len(prompts) != 2 || prompts[0] != prompts[1] {
 		t.Fatal("the dialogue request depends on casting order")
+	}
+	if !strings.Contains(prompts[0], "Herbert White, son of Mr. and Mrs. White") || strings.Contains(prompts[0], "dark blue jacket") {
+		t.Fatal("speaker assignment needs the family relationship without the portrait")
 	}
 	turn := Paragraph{Text: "“When?” Herbert replied: “Today.”"}
 	if turn.saidAs(turn.quotes()[0]) != "" || turn.saidAs(turn.quotes()[1]) != "herbert" {

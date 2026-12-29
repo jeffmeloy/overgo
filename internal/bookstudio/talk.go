@@ -117,10 +117,16 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	for _, v := range s.Voices {
 		if c := s.character(v.Of); c != nil {
 			speakers = append(speakers, c.ID)
-			// The first phrase of a voice often gives the age and role
-			// behind attributions such as "said the old man".
-			role, _, _ := strings.Cut(v.Profile, ",")
-			list = append(list, fmt.Sprintf("- %s: %s", c.ID, strings.TrimSuffix(c.Name+", "+role, ", ")))
+			// The book can refer to the same person by relationship
+			// ("his father") and age ("the old man").
+			age, _, _ := strings.Cut(v.Profile, ",")
+			details := []string{c.Name}
+			for _, detail := range []string{c.Description, age} {
+				if detail != "" && !slices.Contains(details, detail) {
+					details = append(details, detail)
+				}
+			}
+			list = append(list, fmt.Sprintf("- %s: %s", c.ID, strings.Join(details, ", ")))
 		} else if !v.Tells {
 			speakers = append(speakers, v.ID)
 			list = append(list, fmt.Sprintf("- %s: %s, who is not seen: %s", v.ID, v.Name, v.Profile))

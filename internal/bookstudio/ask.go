@@ -70,11 +70,16 @@ func (st *Studio) Chat(model string) Ask {
 		if len(reply.Choices) == 0 {
 			return "", fmt.Errorf("%s gave no answer", model)
 		}
-		if reply.Choices[0].FinishReason == "length" {
+		choice := reply.Choices[0]
+		switch choice.FinishReason {
+		case "stop", "": // Some servers omit the reason. The answer still needs checking.
+			return choice.Message.Content, nil
+		case "length":
 			truncated.Store(true)
 			return "", cutOff{reply.Usage.CompletionTokens}
+		default:
+			return "", fmt.Errorf("%s ended the answer with %s", model, choice.FinishReason)
 		}
-		return reply.Choices[0].Message.Content, nil
 	}
 }
 
@@ -133,7 +138,13 @@ func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
 		if wrong != "" {
 			about += "\n\nYOUR LAST ANSWER:\n" + last + "\n\nWHAT HAS TO CHANGE IN IT:\n" + wrong
 		}
+		if err := ctx.Err(); err != nil {
+			return none, err
+		}
 		raw, err := ask(ctx, q.rules, about, schema, q.pictures...)
+		if canceled := ctx.Err(); canceled != nil {
+			return none, canceled
+		}
 		if _, ok := errors.AsType[cutOff](err); ok {
 			reason, last, wrong = err, "", err.Error()+": say it in fewer words, and repeat nothing"
 			continue
@@ -141,8 +152,11 @@ func (q question[T]) put(ctx context.Context, ask Ask) (T, error) {
 		if err != nil {
 			return none, err
 		}
-		answer := new(T)
-		reason = strictjson.DecodeBytes([]byte(raw), answer)
+		var answer *T
+		reason = strictjson.DecodeBytes([]byte(raw), &answer)
+		if reason == nil && answer == nil {
+			reason = errors.New("give the requested JSON object instead of null")
+		}
 		if reason == nil {
 			trim(reflect.ValueOf(answer), "")
 		}

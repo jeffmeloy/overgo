@@ -908,6 +908,17 @@ shots. FFmpeg assembles the film and subtitles. Review each stage and rerun
 only the work affected by an edit. The `bookstudio` timing in the scorecard
 measures a single H3 shot.
 
+When you start from a book, the writer can use the space left in a local
+model's context after the prompt. Explicit server limits still apply.
+A long reply can still end early. BookStudio retries a cut-off answer
+without thinking and reports an error if it runs out of attempts without
+a usable answer. Choose **Stop** to cancel the current run.
+
+Before rendering, compare the script with the book. Check who speaks each
+line, which quotations the writer marked as unspoken, and whether the
+cast and action match the passage. A complete reply can still give a line
+to the wrong character.
+
 The BookStudio workspace,
 [cmd/bookstudio](cmd/bookstudio/main.go) and, for agents, the MCP endpoint
 `/bookstudio/mcp` do the same [operations](internal/bookstudio/operations.go).

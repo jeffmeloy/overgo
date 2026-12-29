@@ -40,7 +40,7 @@ func TestControlVectorRanksAmongRealControls(t *testing.T) {
 	// Match the existing projection fixture's single tap pending layer-scan.
 	layer := 2 * depth / 3
 	t.Logf("development path=%s layer=%d preservation=%s k=%d real controls=%d alpha=%g", path, layer, keep.Source, len(keep.Cases), n, alpha)
-	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, panelDirection{}, panelCapture(t, r))
+	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, panelDirection{}, panelContrasts, panelCapture(t, r))
 
 	measure := developmentScorer(t, r, draw(2), draw(3))
 	var scores []panelScore
@@ -141,7 +141,13 @@ func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
 	draw := func(index int) evaluation.GroupedChoiceSuite {
 		return testcheck.Must(evaluation.TextCalibrationDraw(reading.Model, reading.Selected, index))(t)
 	}
-	training := testcheck.Must(taskContrasts(draw(2), draw(3)))(t)
+	// Draw zero already selected the length. Reuse only its unanswered
+	// prompts, in the same order for the candidate and every real control.
+	probes := draw(0).Cases
+	training := decisionContrasts(testcheck.Must(taskContrasts(draw(2), draw(3)))(t), probes)
+	controls := func(i int) []controlvector.Contrast {
+		return decisionContrasts(panelContrasts(i), probes)
+	}
 	direction := testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, 1, depth-1, training, nil, capture))(t)
 	direction.Mode = "project-pos"
 	measure := developmentScorer(t, r, draw(4), draw(5))
@@ -182,7 +188,7 @@ func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
 	keep := draw(1)
 	alpha := evaluation.SignPower(len(keep.Cases)).Alpha
 	n := panelControls(alpha)
-	arms, zero := panelArms(t, spec.Architecture, depth, width, chosen, keep, panelDirection{"generated arithmetic", direction.Directions[chosen]}, capture)
+	arms, zero := panelArms(t, spec.Architecture, depth, width, chosen, keep, panelDirection{"generated arithmetic", direction.Directions[chosen]}, controls, capture)
 	rankOn := developmentScorer(t, r, draw(6), draw(7))
 	rankOn(zero)
 	var scores []panelScore

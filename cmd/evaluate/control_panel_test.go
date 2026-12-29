@@ -64,7 +64,7 @@ const preservationChoices = 4
 // Share captures, random draws and the unprotected unit row across all
 // preservation choices. Each generated template contributes one protected
 // contrast, with an independent Gaussian row per template as the control.
-func panelArms(t *testing.T, model string, depth, width, layer int, keep evaluation.GroupedChoiceSuite, candidate panelDirection,
+func panelArms(t *testing.T, model string, depth, width, layer int, keep evaluation.GroupedChoiceSuite, candidate panelDirection, topicPairs func(int) []controlvector.Contrast,
 	capture func(context.Context, string, []int32) ([]float32, error)) (arms []editArm, zero *controlvector.Program) {
 	t.Helper()
 	extract := func(pairs []controlvector.Contrast) []float32 {
@@ -72,11 +72,11 @@ func panelArms(t *testing.T, model string, depth, width, layer int, keep evaluat
 		return m.Directions[layer]
 	}
 	if candidate.row == nil {
-		candidate = panelDirection{panelTopics[0].relation, extract(panelContrasts(0))}
+		candidate = panelDirection{panelTopics[0].relation, extract(topicPairs(0))}
 	}
 	directions := []panelDirection{candidate}
 	for i := 1; i < len(panelTopics); i++ {
-		directions = append(directions, panelDirection{panelTopics[i].relation, extract(panelContrasts(i))})
+		directions = append(directions, panelDirection{panelTopics[i].relation, extract(topicPairs(i))})
 	}
 	rng := rand.New(rand.NewChaCha8(sha256.Sum256(fmt.Appendf(nil, "%s/layer/%d", keep.Source, layer))))
 	gaussian := func(n int) []float32 {
@@ -243,7 +243,7 @@ func TestControlVectorDevelopmentPanel(t *testing.T) {
 	}
 	run := func() []editArm {
 		seen := map[string]bool{}
-		arms, zero := panelArms(t, "fixture", 3, width, 2, keep, panelDirection{}, func(_ context.Context, text string, taps []int32) ([]float32, error) {
+		arms, zero := panelArms(t, "fixture", 3, width, 2, keep, panelDirection{}, panelContrasts, func(_ context.Context, text string, taps []int32) ([]float32, error) {
 			if seen[text] || !slices.Equal(taps, []int32{2}) {
 				t.Fatalf("repeated or misplaced capture %q at %v", text, taps)
 			}
@@ -345,6 +345,23 @@ func taskContrasts(draws ...evaluation.GroupedChoiceSuite) ([]controlvector.Cont
 	return nil, errors.New("not enough distinct development answers to balance the contrast")
 }
 
+// Capture the next decision, not the newline after an answer. Each side
+// shows all demonstrations, so even within a prompt the answer frequencies
+// match. Rotate which example is nearest the unanswered question.
+func decisionContrasts(pairs []controlvector.Contrast, probes []evaluation.DemonstratedChoice) []controlvector.Contrast {
+	out := make([]controlvector.Contrast, len(pairs))
+	for i := range out {
+		for j := range pairs {
+			pair := pairs[(i+j)%len(pairs)]
+			out[i].Positive += pair.Positive
+			out[i].Negative += pair.Negative
+		}
+		out[i].Positive += probes[i].Prompt
+		out[i].Negative += probes[i].Prompt
+	}
+	return out
+}
+
 func TestTaskContrastsBalanceAnswerDigits(t *testing.T) {
 	t.Parallel()
 	draw := func(answers ...int) evaluation.GroupedChoiceSuite {
@@ -361,6 +378,15 @@ func TestTaskContrastsBalanceAnswerDigits(t *testing.T) {
 	want := []controlvector.Contrast{{Positive: "q0 0\n", Negative: "q0 1\n"}, {Positive: "q2 2\n", Negative: "q2 0\n"}, {Positive: "q3 1\n", Negative: "q3 2\n"}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("unexpected rotation %+v", got)
+	}
+	probes := []evaluation.DemonstratedChoice{{Prompt: "a? "}, {Prompt: "b? "}, {Prompt: "c? "}}
+	decisions := decisionContrasts(got, probes)
+	if !slices.Equal(decisions, []controlvector.Contrast{
+		{Positive: "q0 0\nq2 2\nq3 1\na? ", Negative: "q0 1\nq2 0\nq3 2\na? "},
+		{Positive: "q2 2\nq3 1\nq0 0\nb? ", Negative: "q2 0\nq3 2\nq0 1\nb? "},
+		{Positive: "q3 1\nq0 0\nq2 2\nc? ", Negative: "q3 2\nq0 1\nq2 0\nc? "},
+	}) {
+		t.Fatalf("unbalanced demonstrations or answered probe %+v", decisions)
 	}
 }
 

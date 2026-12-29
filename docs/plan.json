@@ -12,6 +12,15 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
+          "id": "sampling",
+          "title": "Use the served model's sampling for the writer's chosen mode and preserve direct speaker classification.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(AFilmIsPlannedFromItsBook|AServersModelIsAskedForJSON|ScriptAgainstSource)$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestAModelIsServedTheSamplingOfItsMode$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "The live writer sent Qwen thinking-off sampling while asking it to think. Check the live request against the model card, including after a cutoff. Keep both full source reviews and actual export open."
+        },
+        {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

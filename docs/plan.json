@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "writer-camera",
-      "title": "Avoid false camera corrections in the generated layout.",
-      "steps": [
-        {
-          "id": "continuity",
-          "title": "Distinguish a still view after a cut from a push and tell the writer when the next shot continues.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestWriterContinuity|TestScriptAgainstSource)$/^lighting$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "The 466fcee13 chapter repeated a fixed close framing twice after inheriting a medium opening. Use both framing endpoints and explicit camera wording. Preserve reviews of real moves and unstated transitions. Include the boundary beyond the writer's current batch. No rendering."
-        }
-      ]
-    },
-    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [

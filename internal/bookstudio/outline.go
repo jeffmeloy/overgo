@@ -1229,7 +1229,11 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 			}
 		}
 		cast, subjects = append(cast, seen...), append(subjects, seen...)
-		fmt.Fprintf(&rows, "SHOT %d. cast: %s. also in this scene: %s. continues: %t. events: %s\n%s\n\n", i+1, strings.Join(seen, ", "), cmp.Or(strings.Join(also, ", "), "nobody"), shot.Opens == InTake, strings.Join(shot.Events, "; "), shot.Source)
+		fmt.Fprintf(&rows, "SHOT %d. cast: %s. also in this scene: %s. continues: %t.", i+1, strings.Join(seen, ", "), cmp.Or(strings.Join(also, ", "), "nobody"), shot.Opens == InTake)
+		if scene.continues(i+1) || i+1 == len(scene.Shots) && each.continuesAfter {
+			rows.WriteString(" The next shot continues this take. Keep this framing size.")
+		}
+		fmt.Fprintf(&rows, " events: %s\n%s\n\n", strings.Join(shot.Events, "; "), shot.Source)
 		absent = append(absent, maps.Clone(away))
 		shot.passes(away)
 	}

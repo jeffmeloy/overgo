@@ -86,7 +86,7 @@ var (
 
 	closer        = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)
 	negatedCloser = regexp.MustCompile(`(?i)\b(never|not|does\s+not|doesn['’]t|do\s+not|don['’]t|without)\s+(?:camera\s+)?$`)
-	fixedCamera   = regexp.MustCompile(`(?i)\b(?:static|locked[- ]off|still camera|fixed camera)\b`)
+	fixedCamera   = regexp.MustCompile(`(?i)\b(?:static|locked[- ]off|still camera|fixed camera)\b|(?:^|,)\s*still\.?\s*$`)
 	bracketed     = regexp.MustCompile(`\s*\([^)]*\)$`)
 	wrecked       = regexp.MustCompile(`(?i)\b(ruin|collaps|destr[ou]|wreck|burn|flood|broken|explo|damag|rubble)`)
 	// inALight ends the name of a place that is drawn again in another light: "The Jetty by Day".

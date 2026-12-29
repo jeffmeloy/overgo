@@ -370,10 +370,21 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	if staged.Shots[1].Opens != ByCut || staged.opening(1) != Framing(medium) || !staged.continues(2) || len(s.reviewPlan(staged, 1)) != 0 {
 		t.Fatalf("static framing change: %+v", staged.Shots)
 	}
-	rows.Shots[1].Camera = "camera pushes closer"
-	staged = rows.apply(s, &sc, nil, "", nil)
-	if !staged.continues(1) || !slices.ContainsFunc(s.reviewPlan(staged, 1), func(f Finding) bool { return f.Code == "moves_in_before_a_continuation" }) {
-		t.Error("a real camera move escaped review")
+	// The writer also puts the camera direction after the subject. A
+	// stationary subject alone says nothing about camera movement.
+	for camera, wantCut := range map[string]bool{
+		"medium view of the room from the front, still": true,
+		"Still.":                           true,
+		"camera pushes closer":             false,
+		"tracks past a man standing still": false,
+		"push in, still":                   false,
+	} {
+		rows.Shots[1].Camera = camera
+		staged = rows.apply(s, &sc, nil, "", nil)
+		moving := slices.ContainsFunc(s.reviewPlan(staged, 1), func(f Finding) bool { return f.Code == "moves_in_before_a_continuation" })
+		if (staged.Shots[1].Opens == ByCut) != wantCut || moving == wantCut {
+			t.Errorf("camera %q, opens %s, move reported %t, want cut %t", camera, staged.Shots[1].Opens, moving, wantCut)
+		}
 	}
 }
 

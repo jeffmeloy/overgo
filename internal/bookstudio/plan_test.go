@@ -1141,6 +1141,14 @@ func TestWriterContinuity(t *testing.T) {
 	}
 	shots := outlined(t, m).Scenes[0].Shots
 	retries := strings.Join(m.said, "\n")
+	const hold = "The next shot continues this take. Keep this framing size."
+	_, last, found := strings.Cut(m.asked[len(m.asked)-1], "SHOT 5. cast")
+	if !slices.ContainsFunc(m.asked, func(q string) bool {
+		_, fourth, ok := strings.Cut(q, "SHOT 4. cast")
+		return ok && !strings.Contains(fourth, "SHOT 5. cast") && strings.Contains(fourth, hold)
+	}) || !found || strings.Contains(last, hold) {
+		t.Error("the writer needs to know when the take continues beyond this batch")
+	}
 	if !strings.Contains(retries, "has no light") || !strings.Contains(retries, "camera moves in") || movesCloser(shots[3].Camera) {
 		t.Errorf("missed light or camera at the batch boundary: %s", retries)
 	}

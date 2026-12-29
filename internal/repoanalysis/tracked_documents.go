@@ -56,7 +56,7 @@ type TrackedDocument struct {
 	// names of those declarations: the code a change to it reaches, where a read outside any declaration, a //go:embed
 	// line, leaves the package's tests unattributed and absent here.
 	TestDeclarations map[string][]string `json:"test_declarations,omitempty"`
-	// ProductionDeclarations identifies the production declarations whose literals name this document.
+	// ProductionDeclarations identifies the production declarations that name this document or open it through a recorder.
 	// An unattributed or computed read still covers the package.
 	ProductionDeclarations map[string][]string `json:"production_declarations,omitempty"`
 }
@@ -213,12 +213,6 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	}
 	constants, index := packageStrings(packages), newDocumentIndex(documents)
 	for pkg := range goPackages {
-		writes, reads := map[int]bool{}, map[int]bool{}
-		for _, syntax := range packages[pkg] {
-			for _, name := range documentArguments(pkg, syntax, constants, true) {
-				index.named(pkg, name, writes)
-			}
-		}
 		// Reuse the same literal index for production and test code.
 		declarations := func(uses []documentNames) map[int][]string {
 			declared, hits := map[int][]string{}, map[int]bool{}
@@ -233,6 +227,14 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			}
 			return declared
 		}
+		calls := func(writing bool) map[int][]string {
+			var uses []documentNames
+			for _, syntax := range packages[pkg] {
+				uses = append(uses, documentArguments(pkg, syntax, constants, writing)...)
+			}
+			return declarations(uses)
+		}
+		writes, reads := calls(true), map[int]bool{}
 		production := declarations(literals[pkg])
 		for at := range production {
 			reads[at] = true
@@ -246,15 +248,16 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		// A recorder can also open the same file (SQA-842). Only packages
 		// writing a document need this second scan to distinguish the uses.
+		// Keep the calling declaration too. A path imported from a different
+		// package need not occur among this package's literals.
 		if len(writes) != 0 {
-			for _, syntax := range packages[pkg] {
-				for _, name := range documentArguments(pkg, syntax, constants, false) {
-					index.named(pkg, name, reads)
-				}
+			for at, names := range calls(false) {
+				reads[at] = true
+				recordDeclarations(production, at, names)
 			}
 		}
 		for at := range reads {
-			if names := production[at]; len(names) != 0 && !writes[at] {
+			if names := production[at]; len(names) != 0 {
 				if census[at].ProductionDeclarations == nil {
 					census[at].ProductionDeclarations = map[string][]string{}
 				}
@@ -917,9 +920,10 @@ func packageStrings(packages map[string][]*ast.File) map[string][]string {
 // imported one, or as a local variable assigned from either; each top-level
 // declaration starts with no locals, so one function's variable is not
 // another's.
-func documentArguments(pkg string, syntax *ast.File, constants map[string][]string, writing bool) (arguments []string) {
+func documentArguments(pkg string, syntax *ast.File, constants map[string][]string, writing bool) (uses []documentNames) {
 	imports := fileImports(syntax)
 	for _, declaration := range syntax.Decls {
+		var arguments []string
 		locals := map[string][]string{}
 		resolve := func(node ast.Node) (names []string) {
 			ast.Inspect(node, func(node ast.Node) bool {
@@ -963,8 +967,11 @@ func documentArguments(pkg string, syntax *ast.File, constants map[string][]stri
 			}
 			return true
 		})
+		if len(arguments) != 0 {
+			uses = append(uses, documentNames{names: arguments, declarations: declarationNames(declaration)})
+		}
 	}
-	return arguments
+	return uses
 }
 
 // callsFileWriter reports whether the callee is named as a file writer is: a

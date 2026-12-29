@@ -121,6 +121,41 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 // package's directory named as a package, read nothing.
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
 	// Serial: AllocsPerRun measures process-wide allocation counts.
+	t.Run("recorder reads", func(t *testing.T) {
+		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+			"internal/paths/paths.go": []byte("package paths\nconst File = \"docs/table.json\"\n"),
+			"cmd/tool/main.go": []byte(`package main
+import ("os"; "overgo/internal/paths")
+func record() { os.WriteFile(paths.File, nil, 0600) }
+func compare() { target := paths.File; os.ReadFile(target) }
+func check() { os.ReadFile("docs/table.json") }
+func other() {}
+`),
+			"internal/scan/main.go": []byte(`package scan
+import "os"
+func save() { os.WriteFile("docs/table.json", nil, 0600) }
+func load() { os.ReadFile("docs/table.json") }
+func scan(file string) { os.ReadFile("docs/" + file + ".json") }
+`),
+			"docs/main.go": []byte(`package docs
+import ("os"; _ "embed")
+//go:embed table.json
+var table []byte
+func save() { os.WriteFile("docs/table.json", table, 0600) }
+func load() { os.ReadFile("docs/table.json") }
+`),
+		}))(t)
+		const file = "docs/table.json"
+		got := DocumentReaches(testcheck.Must(TrackedDocumentCensus(tree, []string{file}))(t))[file]
+		if !slices.Equal(got.ProductionDeclarations["cmd/tool"], []string{"check", "compare"}) {
+			t.Fatalf("lost recorder readers: %+v", got)
+		}
+		for _, pkg := range []string{"docs", "internal/scan"} {
+			if !slices.Contains(got.Production, pkg) || len(got.ProductionDeclarations[pkg]) != 0 {
+				t.Errorf("failed to keep package reach for %s: %+v", pkg, got)
+			}
+		}
+	})
 	t.Run("status paths and package selectors", func(t *testing.T) {
 		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
 			"cmd/tool/main.go": []byte("package main\n"),
@@ -284,6 +319,10 @@ func TestWalk(t *testing.T) {
 		"internal/walk/testdata/rows/b.json", "report.json", "internal/globs/testdata/a.jinja", "internal/globs/testdata/nested/b.jinja",
 	}
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, documents))(t)
+	pins := DocumentReaches(census)["docs/verification/exact-pins.json"]
+	if !slices.Contains(pins.ProductionDeclarations["internal/pins"], "load") {
+		t.Fatalf("missing reader of generated pins: %+v", pins)
+	}
 	var measured []string
 	for _, document := range census {
 		line := document.Path + " W=" + strings.Join(document.Writers, ",") + " R=" + strings.Join(document.Readers, ",")

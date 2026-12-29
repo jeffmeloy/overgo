@@ -67,6 +67,7 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 import "os"
 const shared = "fixtures/e4b/shared.json"
 type Loader struct{}
+func Record(data []byte) error { return os.WriteFile(shared, data, 0600) }
 func (Loader) Load() { _, _ = os.ReadFile("fixtures/e4b/production-manifest.json") }
 func Palette() { _, _ = os.ReadFile(shared); _, _ = os.ReadFile("fixtures/e4b/mixed.json") }
 `,
@@ -76,8 +77,13 @@ func TestLoad(t *testing.T) { Loader{}.Load(); _, _ = os.ReadFile("../../fixture
 func TestPalette(t *testing.T) { Palette() }
 func TestDocs(t *testing.T) { _, _ = os.ReadFile("../../skill.md") }
 `,
-		"internal/clip/startup.go": "package clip\nimport \"os\"\nvar startup, _ = os.ReadFile(\"fixtures/e4b/startup.json\")\n",
-		"internal/clip/clip.go":    documentClip, "internal/clip/clip_test.go": documentClipTest,
+		"internal/clip/startup.go": `package clip
+import "os"
+const name = "fixtures/e4b/startup.json"
+var startup, _ = os.ReadFile(name)
+func Record(data []byte) error { return os.WriteFile(name, data, 0600) }
+`,
+		"internal/clip/clip.go": documentClip, "internal/clip/clip_test.go": documentClipTest,
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -106,7 +112,7 @@ func TestDocs(t *testing.T) { _, _ = os.ReadFile("../../skill.md") }
 	}{
 		{name: "nothing"},
 		{name: "production method through a manifest", edits: map[string]string{"fixtures/e4b/production.json": "{ }"}, owed: []string{"TestLoad"}},
-		{name: "production constant", edits: map[string]string{"fixtures/e4b/shared.json": "{ }"}, owed: []string{"TestPalette"}},
+		{name: "production constant shared with writer", edits: map[string]string{"fixtures/e4b/shared.json": "{ }"}, owed: []string{"TestPalette"}},
 		{name: "test and production readers", edits: map[string]string{"fixtures/e4b/mixed.json": "{ }"}, owed: []string{"TestLoad", "TestPalette"}},
 		{name: "production startup", edits: map[string]string{"fixtures/e4b/startup.json": "{ }"}, owed: []string{"TestClip", "TestOther"}},
 		{name: "checkout file with the name of an external model file", edits: map[string]string{"README.md": "amended checkout\n"}},

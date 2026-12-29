@@ -861,10 +861,11 @@ Use **Restore original picture** to remove the insert.
 For a precise hold, set **Snap to** to **Frame**. Focus **Scrub timeline**
 and use the left and right arrow keys to move one frame at a time within
 the shot. **Set out** includes the frame you see, so setting both marks
-on the same frame selects one picture. Check the first frame after the
-hold too. In a 16-second whisper test the hold removed four early mouth
-openings, but the head jumped when motion resumed. Choosing an earlier
-closed-mouth frame with a closer head position reduced the jump.
+on the same frame selects one picture. Step across both ends of the hold.
+Choose a closed-mouth frame that matches the head position just before
+and just after the selection. In a 16-second whisper test, repeating the
+previous frame removed four early mouth openings but left a jump when
+motion resumed. An earlier frame reduced the largest jump across the two cuts.
 
 To keep a blink or head movement, hold just the mouth. On a closed-mouth
 frame, draw a **Box** around the lips with a little space on each side.
@@ -1166,6 +1167,11 @@ from their recorded passes. Each test counts once even when multiple changes
 reach it. The time sums previous test durations. It can overlap with work
 already due and excludes queue time. A drop in the number of current passes
 means more results need verification. Failures are reported separately.
+
+When a test method disappears, the checker follows its callers in the
+earlier revision and any new tests that invoke them by name. This keeps
+a fixture rename from invalidating tests that only read a field with
+the same name as the old method.
 
 The re-test log lists overlapping code changes. For an edit confined to one
 named switch case, a previous zero counter can predict that the test will

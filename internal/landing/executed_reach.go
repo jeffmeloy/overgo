@@ -1621,7 +1621,35 @@ func changedTests(base, tree treeAt, file string, before, after []byte, traceRea
 			return nil, true, err
 		}
 	}
-	return testsNaming(tree, path.Dir(file), changed)
+	// A removed fixture type no longer identifies its methods in the new
+	// tree. Looking them up there would charge every use of a selector
+	// with the same spelling, even a field. Follow the old readers first,
+	// then include any new tests that run those readers by name.
+	directory := path.Dir(file)
+	removed := map[string]bool{}
+	for name := range changed {
+		if !strings.Contains(name, ".") {
+			continue
+		}
+		index, err := testDeclarations(tree, directory)
+		if err != nil {
+			return nil, true, err
+		}
+		if !index.methods[name] {
+			removed[name] = true
+			delete(changed, name)
+		}
+	}
+	if len(removed) > 0 {
+		readers, all, err := testsNaming(base, directory, removed)
+		if err != nil || all {
+			return nil, all, err
+		}
+		for _, reader := range readers {
+			changed[reader] = true
+		}
+	}
+	return testsNaming(tree, directory, changed)
 }
 
 // testsNaming are the test functions of the test files the tree holds in directory that changed names, or whose code
@@ -1683,6 +1711,7 @@ type testDeclaration struct {
 // testIndex holds the test declarations and the receiver types defined in tests.
 type testIndex struct {
 	fixtures     map[string]bool
+	methods      map[string]bool
 	declarations []testDeclaration
 }
 
@@ -1713,7 +1742,10 @@ func readTestDeclarations(tree treeAt, directory string) (testIndex, error) {
 	if err != nil {
 		return testIndex{}, err
 	}
-	index := testIndex{fixtures: map[string]bool{}}
+	if err := tree.prefetch(files); err != nil {
+		return testIndex{}, err
+	}
+	index := testIndex{fixtures: map[string]bool{}, methods: map[string]bool{}}
 	for _, file := range files {
 		parsed, err := tree.syntax(file)
 		if err != nil {
@@ -1757,7 +1789,9 @@ func readTestDeclarations(tree treeAt, directory string) (testIndex, error) {
 				read.names = []string{typed.Name.Name}
 				read.whole = typed.Recv == nil && (typed.Name.Name == "TestMain" || typed.Name.Name == "init")
 				if typed.Recv != nil {
-					if receiver, method, ok := strings.Cut(gosyntax.FunctionName(typed), "."); ok {
+					name := gosyntax.FunctionName(typed)
+					index.methods[name] = true
+					if receiver, method, ok := strings.Cut(name, "."); ok {
 						read.names = index.method(receiver, method)
 					}
 				}

@@ -560,17 +560,32 @@ func TestOther(t *testing.T) { _ = build().other() }
 func TestProduct(t *testing.T) { _ = build().inspect() }
 func TestImplicit(t *testing.T) { t.Log(product{}) }
 func TestUnrelated(t *testing.T) {
+	r := struct{ check, Write int }{}
+	t.Log(r.check, r.Write)
 	check, inspect := true, true
 	if !check || !inspect { t.Fatal("check Write inspect verify") }
 }
 `
 	writeModule(t, root, map[string]string{
 		"go.mod":   "module fixture\n\ngo 1.26\n",
-		reranCode:  "package work\ntype product struct{}\nfunc build() product { return product{} }\n",
+		reranCode:  "package work\ntype embedded struct{}\nfunc (embedded) inspect() int { return 0 }\ntype product struct{ embedded }\nfunc build() product { return product{} }\n",
 		reranTests: helpers, reranStage: tests,
 	})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
+	checkReaders := func(t *testing.T, want ...string) {
+		t.Helper()
+		tree := newTreeAt(t.Context(), root, "")
+		changes := testcheck.Must(compareFiles(tree, "HEAD", true))(t).code
+		var got []string
+		for name := range changes.testEntries {
+			got = append(got, strings.TrimPrefix(name, "internal/work "))
+		}
+		slices.Sort(got)
+		if changes.testPackages["internal/work"] || !slices.Equal(got, want) {
+			t.Errorf("whole %v, reached %v, want %v", changes.testPackages, got, want)
+		}
+	}
 	for _, edit := range []struct {
 		from string
 		want []string
@@ -583,18 +598,30 @@ func TestUnrelated(t *testing.T) {
 	} {
 		t.Run(edit.from, func(t *testing.T) {
 			testcheck.WriteTextFile(t, root, reranTests, strings.Replace(helpers, edit.from, "println(0); "+edit.from, 1))
-			tree := newTreeAt(t.Context(), root, "")
-			changes := testcheck.Must(compareFiles(tree, "HEAD", true))(t).code
-			var got []string
-			for name := range changes.testEntries {
-				got = append(got, strings.TrimPrefix(name, "internal/work "))
-			}
-			slices.Sort(got)
-			if changes.testPackages["internal/work"] || !slices.Equal(got, edit.want) {
-				t.Errorf("whole %v, reached %v, want %v", changes.testPackages, got, edit.want)
-			}
+			checkReaders(t, edit.want...)
 		})
 	}
+	t.Run("rename fixture across files", func(t *testing.T) {
+		renamed := strings.ReplaceAll(helpers, "fixture", "replacement")
+		testcheck.WriteTextFile(t, root, reranStage, strings.ReplaceAll(tests, "fixture", "replacement"))
+		testcheck.WriteTextFile(t, root, reranTests, renamed)
+		checkReaders(t, "TestChild", "TestDirect", "TestParent")
+
+		// Removing a method from a production receiver exposes a promoted
+		// method to the unchanged build().inspect() call in TestProduct.
+		testcheck.WriteTextFile(t, root, reranTests, strings.Replace(renamed, "func (p product) inspect() int { return 3 }", "", 1))
+		checkReaders(t, "TestChild", "TestDirect", "TestParent", "TestProduct")
+	})
+	t.Run("old readers of a deleted method file", func(t *testing.T) {
+		// Attribute the deletion independently of edits to the callers.
+		tree := newTreeAt(t.Context(), t.TempDir(), "")
+		base := newTreeAt(t.Context(), root, "HEAD")
+		got, whole, err := changedTests(base, tree, reranTests, []byte(helpers), nil, true)
+		testcheck.NoError(t, err)
+		if whole || !slices.Equal(got, []string{"TestChild", "TestDirect", "TestImplicit", "TestOther", "TestParent", "TestProduct"}) {
+			t.Errorf("deleted helpers reached %v, whole package %t", got, whole)
+		}
+	})
 }
 
 // TestBuildWidthReplayPreservesCoverage replays a leaf edit before and after

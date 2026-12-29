@@ -26,11 +26,10 @@ import (
 	"overgo/internal/testutil"
 )
 
-// Compare the center filter, native separator and manual guides on the
-// same known sources before spending a portrait draw.
-// The center of a stereo image need not be the selected presenter.
-func TestStudioVocalGuideAgainstMix(t *testing.T) {
-	roots := testcheck.Must(dataroot.Resolve())(t)
+const whisperLead = 30 * inesRate / inesFPS
+
+func whisperPair(t *testing.T, roots dataroot.Roots) ([]float32, []float32) {
+	t.Helper()
 	root := roots.RoleRoot(dataroot.RoleExperiments)
 	line := filepath.Join(root, "h3-video", "studio-whisper-30f98825e", "late.wav")
 	other := filepath.Join(root, "drama3", "served-0.wav")
@@ -47,6 +46,132 @@ func TestStudioVocalGuideAgainstMix(t *testing.T) {
 		return audio.Samples
 	}
 	voice, competing := mono(line), mono(other)
+	if len(voice) != 8*inesRate || guideRMS(voice[:whisperLead]) != 0 {
+		t.Fatal("expected the eight-second whisper with a quiet lead-in")
+	}
+	level := guideRMS(voice)
+	// Match power over the complete mix, including the repeated portion.
+	interference := make([]float32, len(voice))
+	for i := range interference {
+		interference[i] = competing[i%len(competing)]
+	}
+	scale := level / guideRMS(interference)
+	for i := range interference {
+		interference[i] *= scale
+	}
+	return voice, interference
+}
+
+func guideRMS(samples []float32) float32 {
+	var energy float64
+	for _, x := range samples {
+		energy += float64(x) * float64(x)
+	}
+	return float32(math.Sqrt(energy / float64(len(samples))))
+}
+
+// Ask which existing manual choice would remove a competitor in both
+// marked pauses. No isolated reference or speaker identity is given here.
+func guideFromPauses(left, right []float32, start, end int) []float32 {
+	audible := func(x []float32) bool {
+		return slices.ContainsFunc(x, func(v float32) bool { return media.StoredPCM16(v) != 0 })
+	}
+	if !audible(left[:start]) && !audible(right[:start]) || !audible(left[end:]) && !audible(right[end:]) {
+		return nil
+	}
+	difference := make([]float32, len(left))
+	for i := range left {
+		difference[i] = (left[i] - right[i]) / 2
+	}
+	var selected []float32
+	for _, channel := range [][]float32{left, right, difference} {
+		if !audible(channel[:start]) && !audible(channel[end:]) && audible(channel[start:end]) {
+			if selected != nil {
+				return nil
+			}
+			selected = channel
+		}
+	}
+	return selected
+}
+
+func TestStudioGuideFromPauses(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	voice, other := whisperPair(t, roots)
+	// Bound the scored phrase by the original unpadded whisper.
+	source := filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "drama3", "after-card.wav")
+	pinShotFixtures(t, map[string]string{source: "e561e8b5cd695fbe9b5078f4ddb9430d6293461818498f458b3a8f810a3c424c"})
+	audio, _, err := media.DecodeAudio(t.Context(), testcheck.Must(artifact.ReadContentFile(source))(t), uint64(len(voice)))
+	testcheck.NoError(t, err)
+	const start = whisperLead
+	end := start + len(audio.Samples)
+	if end >= len(voice) || !slices.Equal(voice[start:end], audio.Samples) || guideRMS(voice[end:]) != 0 {
+		t.Fatal("unexpected phrase or pause")
+	}
+	mid := (start + end) / 2
+	for _, name := range []string{"competitor left", "competitor right", "target left", "target right", "same pan", "missing pause", "moved", "swap inside"} {
+		t.Run(name, func(t *testing.T) {
+			left, right := make([]float32, len(voice)), make([]float32, len(voice))
+			for i, x := range voice {
+				y := other[i]
+				l, r := x+y, x
+				switch name {
+				case "competitor right":
+					l, r = r, l
+				case "target left":
+					r = y
+				case "target right":
+					l, r = y, l
+				case "same pan":
+					r = l
+				case "missing pause":
+					if i >= end {
+						l, r = 0, 0
+					}
+				case "moved":
+					if i >= mid {
+						l, r = r, l
+					}
+				case "swap inside":
+					if i >= mid && i < end {
+						r = y
+					}
+				}
+				left[i], right[i] = media.StoredPCM16(l), media.StoredPCM16(r)
+			}
+			guide := guideFromPauses(left, right, start, end)
+			if name == "same pan" || name == "missing pause" || name == "moved" {
+				if guide != nil {
+					t.Fatal("accepted ambiguous stereo")
+				}
+				return
+			}
+			if len(guide) != len(voice) {
+				t.Fatal("lost the guide or changed its clock")
+			}
+			// A mirrored difference reverses polarity. Compare both voices
+			// without a time shift and with the same polarity freedom.
+			for _, span := range [][2]int{{start, end}, {start, mid}, {mid, end}, {end - inesRate/5, end}} {
+				a, b := span[0], span[1]
+				match := func(ref []float32) float64 { return math.Abs(evaluation.Cosine(guide[a:b], ref[a:b])) }
+				x, y := match(voice), match(other)
+				t.Logf("[%d,%d) target %.5f competitor %.5f", a, b, x, y)
+				if math.IsNaN(x+y) || x == y || (x < y) != (name == "swap inside" && a >= mid) {
+					t.Error("unexpected speaker attribution")
+				}
+			}
+		})
+	}
+}
+
+// Compare the center filter, native separator and manual guides on the
+// same known sources before spending a portrait draw.
+// The center of a stereo image need not be the selected presenter.
+func TestStudioVocalGuideAgainstMix(t *testing.T) {
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	voice, interference := whisperPair(t, roots)
+	level := guideRMS(voice)
+	const pause = whisperLead
 	ffmpeg := testcheck.Must(media.FFmpeg())(t)
 	center := func(input []float32, delay int) []float32 {
 		t.Helper()
@@ -81,27 +206,6 @@ func TestStudioVocalGuideAgainstMix(t *testing.T) {
 		t.Fatal("lost or mistimed a pulse")
 	}
 
-	rms := func(samples []float32) float32 {
-		var energy float64
-		for _, x := range samples {
-			energy += float64(x) * float64(x)
-		}
-		return float32(math.Sqrt(energy / float64(len(samples))))
-	}
-	const pause = 30 * inesRate / inesFPS
-	if len(voice) != 8*inesRate || rms(voice[:pause]) != 0 {
-		t.Fatal("expected the eight-second whisper with a quiet lead-in")
-	}
-	level := rms(voice)
-	// Match power over the complete mix, including the repeated portion.
-	interference := make([]float32, len(voice))
-	for i := range interference {
-		interference[i] = competing[i%len(competing)]
-	}
-	scale := level / rms(interference)
-	for i := range interference {
-		interference[i] *= scale
-	}
 	rng := rand.New(rand.NewPCG(44, 55))
 	db := func(got, want []float32) float64 { return testcheck.Must(testutil.LatentDecibels(got, want))(t) }
 	for _, name := range []string{"noise", "competing left", "target left"} {
@@ -123,7 +227,7 @@ func TestStudioVocalGuideAgainstMix(t *testing.T) {
 			guide[i] /= gain
 		}
 		before, after := db(mix, voice), db(guide, voice)
-		oldGap, newGap := rms(mix[:pause]), rms(guide[:pause])
+		oldGap, newGap := guideRMS(mix[:pause]), guideRMS(guide[:pause])
 		t.Logf("%s: mix %.2f dB, guide %.2f dB, leakage RMS during pause %.6f to %.6f", name, before, after, oldGap, newGap)
 		if name == "target left" {
 			wrong := db(guide, interference)
@@ -160,7 +264,7 @@ func TestStudioVocalGuideAgainstMix(t *testing.T) {
 		}{{"mix", mix[from:to]}, {"center", guide[from:to]}, {"left", left}, {"right", right}, {"difference", difference}, {"native", vocal}, {"isolated", target}} {
 			const tail = modelrecipe.VocalWindow - inesRate/5
 			score := db(arm.pcm, target)
-			t.Logf("%s %s target %.2f dB, final 200 ms %.2f dB, pause RMS %.6f", name, arm.label, score, db(arm.pcm[tail:], target[tail:]), rms(arm.pcm[:pause-from]))
+			t.Logf("%s %s target %.2f dB, final 200 ms %.2f dB, pause RMS %.6f", name, arm.label, score, db(arm.pcm[tail:], target[tail:]), guideRMS(arm.pcm[:pause-from]))
 			if name != "noise" {
 				// The voices have different energy in this window. Compare
 				// their normalized correlations, independent of guide gain.

@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/strataspec"
+	"overgo/internal/tokenizer"
 )
 
 const (
@@ -38,12 +39,13 @@ func (s strataControl) matches(residency recipe.RealizedResidency) bool {
 	return residency == recipe.RealizedExpertOffloaded && s.MaxDraftTokens == want
 }
 
-// Calibration pays for two passes. Only the second supplies window costs.
+// Calibration includes graph setup. Only the final pass supplies window costs.
 // The benchmark carries the profile with the model, pack and device identity.
 type lookupCalibration struct {
-	Prompts  string                   `json:"workload_digest"`
-	Profile  strataspec.LookupProfile `json:"profile"`
-	Duration time.Duration            `json:"duration_ns"`
+	CardExperts uint64                   `json:"card_experts,omitzero"`
+	Prompts     string                   `json:"workload_digest"`
+	Profile     strataspec.LookupProfile `json:"profile"`
+	Duration    time.Duration            `json:"duration_ns"`
 }
 
 func (c lookupCalibration) valid() bool {
@@ -65,7 +67,24 @@ func (c lookupCalibration) valid() bool {
 	return false
 }
 
-func (c *lookupCalibration) calibrate(ctx context.Context, r *inference.Runner, opts options, measured []string) error {
+type lookupRunner interface {
+	DeviceMemory(context.Context) (devicestats.DeviceMemory, error)
+	Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error)
+}
+
+func lookupExperts(ctx context.Context, r lookupRunner) (uint64, error) {
+	memory, err := r.DeviceMemory(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if memory.Experts == nil || memory.Experts.CardExperts == 0 {
+		return 0, errors.New("benchmark: missing device experts for lookup calibration")
+	}
+	return memory.Experts.CardExperts, nil
+}
+
+func (c *lookupCalibration) calibrate(ctx context.Context, r lookupRunner, opts options, measured []string) error {
+	*c = lookupCalibration{}
 	prompts, err := benchmarkPrompts(options{PromptSuite: opts.LookupCalibration})
 	if err != nil {
 		return err
@@ -75,21 +94,22 @@ func (c *lookupCalibration) calibrate(ctx context.Context, r *inference.Runner, 
 			return errors.New("benchmark: calibration and measurement share a prompt")
 		}
 	}
-	c.Prompts = benchmarkWorkloadDigest(prompts)
 	begin := time.Now()
-	pass := func() ([]string, error) {
-		probe := strataspec.LookupTrial{Calibrate: true}
+	var warm []string
+	profile, fixed, err := strataspec.Calibrate(func() (uint64, error) {
+		return lookupExperts(ctx, r)
+	}, func(probe *strataspec.LookupTrial, measure bool) error {
 		picks := make([]string, len(prompts))
 		for i, p := range prompts {
 			var metrics runMetrics
 			gen, err := metrics.generationOptions(opts)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			gen.Lookup = &probe
+			gen.Lookup = probe
 			ids, _, err := r.Generate(ctx, p, gen)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			digest := newTokenDigest()
 			for _, id := range ids {
@@ -97,24 +117,21 @@ func (c *lookupCalibration) calibrate(ctx context.Context, r *inference.Runner, 
 			}
 			picks[i] = digest.sum()
 		}
-		c.Profile = probe.Profile
-		return picks, nil
-	}
-	warm, err := pass()
+		if !measure {
+			warm = picks
+		} else if !slices.Equal(warm, picks) {
+			return errors.New("benchmark: calibration changed token choices")
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	calibrated, err := pass()
-	if err != nil {
-		return err
-	}
-	if !slices.Equal(warm, calibrated) {
-		return errors.New("benchmark: calibration changed token choices")
-	}
-	c.Duration = time.Since(begin)
-	if !c.valid() {
+	candidate := lookupCalibration{CardExperts: fixed, Prompts: benchmarkWorkloadDigest(prompts), Profile: profile, Duration: time.Since(begin)}
+	if !candidate.valid() {
 		return errors.New("benchmark: calibration needs successful measurements at all widths and at least one complete lookup offer")
 	}
+	*c = candidate
 	return nil
 }
 

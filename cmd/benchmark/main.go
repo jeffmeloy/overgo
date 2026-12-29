@@ -530,6 +530,15 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		if generationErr != nil {
 			return runMetrics{}, generationErr
 		}
+		if lookup != nil {
+			count, err := lookupExperts(ctx, runner)
+			if err != nil {
+				return runMetrics{}, err
+			}
+			if count != round.Lookup.CardExperts {
+				return runMetrics{}, fmt.Errorf("benchmark: device expert count changed from %d to %d after calibration", round.Lookup.CardExperts, count)
+			}
+		}
 		if timingErr != nil {
 			return runMetrics{}, timingErr
 		}

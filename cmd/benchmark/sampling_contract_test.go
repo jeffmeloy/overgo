@@ -1,19 +1,75 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"math"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/strataspec"
 	"overgo/internal/testcheck"
+	"overgo/internal/tokenizer"
 )
 
+type lookupReplay struct {
+	counts []uint64
+	picks  []tokenizer.TokenID
+	calls  int
+}
+
+func (r *lookupReplay) DeviceMemory(context.Context) (devicestats.DeviceMemory, error) {
+	return devicestats.DeviceMemory{Experts: &devicestats.ExpertPlacement{CardExperts: r.counts[r.calls]}}, nil
+}
+
+func (r *lookupReplay) Generate(_ context.Context, _ string, opts modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	id := r.picks[r.calls]
+	r.calls++
+	for width := 1; width <= strataspec.LookupWindow; width++ {
+		opts.Lookup.Profile.RecordTime(width, time.Duration(r.calls)*time.Millisecond)
+	}
+	opts.Lookup.Profile.RecordRun(9, 7)
+	return []tokenizer.TokenID{id}, "", nil
+}
+
 func TestBenchmarkSamplingContract(t *testing.T) {
+	t.Run("lookup setup and stable measurements", func(t *testing.T) {
+		root := t.TempDir()
+		testcheck.WriteTextFile(t, root, "dev.json", `["development"]`)
+		opts := testcheck.Must(parseOptions([]string{"-draft", "draft.gguf", "-lookup-calibration", filepath.Join(root, "dev.json"), "model.gguf", "held"}))(t)
+		var c lookupCalibration
+		for _, tc := range []struct {
+			counts []uint64
+			picks  []tokenizer.TokenID
+			ok     bool
+		}{
+			{[]uint64{9, 9, 9}, []tokenizer.TokenID{1, 1}, true},
+			{[]uint64{9, 8, 8, 8}, []tokenizer.TokenID{2, 1, 1}, true},
+			{[]uint64{9, 8, 8, 8}, []tokenizer.TokenID{2, 1, 2}, false},
+			{[]uint64{9, 8, 7}, []tokenizer.TokenID{1, 1}, false},
+			{[]uint64{9, 9, 8}, []tokenizer.TokenID{1, 1}, false},
+			{[]uint64{9, 9, 9}, []tokenizer.TokenID{1, 2}, false},
+		} {
+			replay := &lookupReplay{counts: tc.counts, picks: tc.picks}
+			err := c.calibrate(t.Context(), replay, opts, []string{"held"})
+			if (err == nil) != tc.ok || c.valid() != tc.ok || replay.calls != len(tc.picks) {
+				t.Fatalf("counts %v picks %v calls %d: %v", tc.counts, tc.picks, replay.calls, err)
+			}
+			if tc.ok && (c.CardExperts != tc.counts[1] || c.Profile.Elapsed[1] != time.Duration(replay.calls)*time.Millisecond || c.Profile.Rounds[1] != 1) {
+				t.Fatalf("setup or reference entered the profile: %+v", c)
+			}
+		}
+		if err := c.calibrate(t.Context(), &lookupReplay{}, opts, []string{"development"}); err == nil {
+			t.Fatal("measured a calibration prompt")
+		}
+	})
 	t.Run("explicit served Strata draft", func(t *testing.T) {
 		args := []string{"-draft", "pack.gguf", "-cache-prompt", "model.gguf", "hello"}
 		opts := testcheck.Must(parseOptions(args))(t)

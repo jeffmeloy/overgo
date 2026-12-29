@@ -1218,10 +1218,13 @@ Use `go run ./cmd/benchmark -draft draft.gguf -tokens 128 model.gguf "prompt"`
 to measure the served Strata suffix and MTP policy. Add
 `-lookup-calibration edits.json` to try longer matches with fixed expert
 placement. Supply a JSON array of separate edit prompts with enough repeated
-text for all eight window widths. The first pass warms the graphs. The
-second measures costs and checks the same tokens. The report includes
-calibration time, the prompt digest, measured costs and counts of wider
-offers. These options use greedy single-sequence decoding and leave serving
+text for all eight window widths. If preparing the graphs moves experts
+off the GPU, the first pass counts as setup. Calibration requires two
+passes with the same GPU expert count and matching tokens. Only the
+last pass supplies window costs. A later change in the count stops the
+benchmark. The report includes setup in calibration time, the device
+expert count, prompt digest, measured costs and counts of wider offers.
+These options use greedy single-sequence decoding and leave serving
 defaults unchanged.
 
 On six development edits outside calibration, Flash-Next IQ4_XS with the

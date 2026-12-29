@@ -1,6 +1,9 @@
 package strataspec
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // LookupWindow is the verifier and CPU pool's common capacity.
 const LookupWindow = windowMaxT
@@ -74,6 +77,42 @@ type LookupTrial struct {
 	Profile   LookupProfile
 	Calibrate bool
 	policy    DraftPolicy
+}
+
+// Calibrate runs a reference and a measurement with independent policies.
+// Graph allocation can evict held experts during the first pass. Only in
+// that case is it setup, and the next pass must replace the reference.
+// The caller compares outputs and keeps only the measured costs.
+func Calibrate(cardExperts func() (uint64, error), run func(trial *LookupTrial, measure bool) error) (LookupProfile, uint64, error) {
+	before, err := cardExperts()
+	if err != nil {
+		return LookupProfile{}, 0, err
+	}
+	if before == 0 {
+		return LookupProfile{}, 0, fmt.Errorf("lookup calibration: no device experts")
+	}
+	measure := false
+	for pass := 0; ; pass++ {
+		trial := LookupTrial{Calibrate: true}
+		if err := run(&trial, measure); err != nil {
+			return LookupProfile{}, 0, err
+		}
+		after, err := cardExperts()
+		if err != nil {
+			return LookupProfile{}, 0, err
+		}
+		if after != before {
+			if pass != 0 || after > before || after == 0 {
+				return LookupProfile{}, 0, fmt.Errorf("lookup calibration: device expert count changed from %d to %d", before, after)
+			}
+			before = after
+			continue
+		}
+		if measure {
+			return trial.Profile, after, nil
+		}
+		measure = true
+	}
 }
 
 // Baseline keeps the unmodified online policy local to this run.

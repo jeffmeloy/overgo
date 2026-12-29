@@ -8,27 +8,6 @@
   },
   "items": [
     {
-      "id": "lookup-replay",
-      "title": "Use the verified fixed-placement calibration protocol in the benchmark.",
-      "steps": [
-        {
-          "id": "benchmark",
-          "title": "Share the bounded graph setup and stable reference rule across the benchmark and repair replay.",
-          "verify": "go test -count=1 ./cmd/benchmark -run '^TestBenchmarkSamplingContract$' \u0026\u0026 go test -count=1 ./internal/strataspec -run '^TestLookupWindowsFromRunsAndCosts$'",
-          "files": [
-            "cmd/benchmark/sampling_contract.go",
-            "cmd/benchmark/sampling_contract_test.go",
-            "cmd/benchmark/main.go",
-            "cmd/evaluate/lookup_model_test.go",
-            "internal/strataspec/lookup.go",
-            "internal/strataspec/lookup_test.go",
-            "README.md"
-          ],
-          "rationale": "The CLI repeated the same two-pass assumption as the model check. Keep setup time in the report. Discard the initial policy only when graph setup changes placement. Reject subsequent movement or disagreement, keep measured prompts separate and check the CLI with controlled counts and token choices. Retain the exact GPU replay in the normal suite."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

@@ -134,27 +134,26 @@ func TestLookupDraftsOnRepairEdits(t *testing.T) {
 		}
 		return memory.Experts.CardExperts
 	}
-	before := cardExperts()
 	var warm, calibration lookupRead
-	warm.run(t, r, dev, &strataspec.LookupTrial{Calibrate: true})
-	fixed := cardExperts()
-	t.Logf("graph setup elapsed=%s card experts %d to %d", warm.elapsed, before, fixed)
+	frozen, fixed, err := strataspec.Calibrate(func() (uint64, error) {
+		return cardExperts(), nil
+	}, func(trial *strataspec.LookupTrial, measure bool) error {
+		if measure {
+			calibration.run(t, r, dev, trial)
+		} else {
+			warm = lookupRead{}
+			warm.run(t, r, dev, trial)
+			t.Logf("reference elapsed=%s", warm.elapsed)
+		}
+		return nil
+	})
+	testcheck.NoError(t, err)
 	checkPlacement := func() {
 		t.Helper()
 		if got := cardExperts(); got != fixed {
 			t.Fatalf("device expert count changed from %d to %d", fixed, got)
 		}
 	}
-	if before != fixed {
-		// A run spanning two placements cannot be the reference. Allow
-		// one setup pass only, never retry a token or timing mismatch.
-		warm = lookupRead{}
-		warm.run(t, r, dev, &strataspec.LookupTrial{Calibrate: true})
-		checkPlacement()
-	}
-	probe := strataspec.LookupTrial{Calibrate: true}
-	calibration.run(t, r, dev, &probe)
-	checkPlacement()
 	for i, row := range warm.rows {
 		for j, id := range row {
 			if got := calibration.rows[i][j]; got != id {
@@ -165,7 +164,6 @@ func TestLookupDraftsOnRepairEdits(t *testing.T) {
 			t.Fatalf("calibration edit %d changed draft lengths or acceptances from %v to %v", i, warm.spans[i], calibration.spans[i])
 		}
 	}
-	frozen := probe.Profile
 	t.Logf("calibration=%s prompts=%d tokens=%d windows=%v accepted=%v elapsed=%v samples=%v runs=%v", testcheck.Must(artifact.JSONID(artifact.KindEvidence, dev))(t), len(dev), calibration.tokens, calibration.window, calibration.kept, frozen.Elapsed, frozen.Rounds, frozen.Runs)
 	if slices.Contains(frozen.Rounds[1:], 0) {
 		t.Fatal("missing window timings during calibration")

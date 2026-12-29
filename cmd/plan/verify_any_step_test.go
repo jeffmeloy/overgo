@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -18,6 +19,9 @@ import (
 // unchanged.
 func TestVerifyRunsANamedStepsCheck(t *testing.T) {
 	// Serial: t.Chdir sets the process working directory.
+	base := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(dataroot.ForBase(base).Store, 0o700))
+	t.Setenv(dataroot.Env, base)
 	repo := t.TempDir()
 	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, repo, "p/p.go", "// Package p is a fixture.\npackage p\n\n// Value returns one.\nfunc Value() int { return 1 }\n")
@@ -58,8 +62,23 @@ func TestVerifyRunsANamedStepsCheck(t *testing.T) {
 	git("commit", "-q", "-m", "base")
 
 	t.Chdir(repo)
-	// Named later step passes even though first/one is top open (with Verify: false)
-	// and second/later depends on first/one.
+	// A passing baseline establishes no new win. Neither a change to
+	// another package nor a reviewer edit belongs to this candidate.
+	assertBaseline := func() {
+		t.Helper()
+		if err := run(cli{verify: true}, []string{"second/later"}); err == nil || !strings.Contains(err.Error(), "unchanged candidate") {
+			t.Fatalf("a passing baseline must not qualify the trial: %v", err)
+		}
+	}
+	assertBaseline()
+	testcheck.WriteTextFile(t, repo, "docs/sqa_findings.json", "{}\n")
+	testcheck.WriteTextFile(t, repo, "other.go", "package other\n")
+	assertBaseline()
+
+	// The named step can still be verified before first/one. Its new
+	// assertion must distinguish the candidate from the original code.
+	testcheck.WriteTextFile(t, repo, "p/p.go", "package p\n\nfunc Value() int { return 2 }\n")
+	testcheck.WriteTextFile(t, repo, "p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestLater(t *testing.T) { if Value() != 2 { t.Fatal(Value()) } }\n")
 	testcheck.NoError(t, run(cli{verify: true}, []string{"second/later"}))
 
 	// Unknown step is refused.

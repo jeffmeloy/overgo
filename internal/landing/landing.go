@@ -1007,6 +1007,11 @@ func (l *landing) row(ctx context.Context) error {
 		// A named check may run before its prerequisites. It has no trial
 		// result and cannot publish a plan or satisfy a dependency.
 		if l.checkOnly {
+			// With only plan or review edits there is nothing to undo.
+			// The check has just passed on the baseline itself.
+			if step.RequiresWin && l.planOnly() {
+				return fmt.Errorf("land: %s requires a win, but its check already passes on the unchanged candidate", row)
+			}
 			continue
 		}
 		if l.advanced, err = plan.Advance(l.advanced, row.item, row.step, l.results[row.String()]); err != nil {

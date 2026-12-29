@@ -8,22 +8,6 @@
   },
   "items": [
     {
-      "id": "qualification",
-      "title": "Distinguish trial evidence from an already passing regression check.",
-      "steps": [
-        {
-          "id": "unchanged",
-          "title": "Refuse a passing win-required check on an unchanged candidate in plan verification.",
-          "verify": "go test -count=1 ./cmd/plan -run '^(TestVerifyRunsANamedStepsCheck|TestCheckingAStepJudgesItsCheckAsTheAttemptDoes)$'",
-          "files": [
-            "cmd/plan",
-            "internal/landing"
-          ],
-          "rationale": "SQA-1071. Use the same scoped changes as the landing gate. A plan edit or an unrelated edit supplies no new trial evidence. Preserve ordinary named verification and checks that catch a candidate change. Report success only after the gate judges the check."
-        }
-      ]
-    },
-    {
       "id": "drafting",
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [

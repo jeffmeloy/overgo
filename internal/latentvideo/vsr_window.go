@@ -115,16 +115,17 @@ func (s *storedVSR) record(codec string) *media.Finish {
 	return &media.Finish{Method: "kandinsky-vsr-2.0-window5-v1", Scale: s.scale, Runtime: []artifact.ID{s.model}, Encoder: codec}
 }
 
-func (s *storedVSR) layout(shape media.MP4Shape) (vsrLayout, error) {
+func (s *storedVSR) outputSize(shape media.MP4Shape) (image.Point, error) {
 	side := 256
 	if s.scale == 4 {
 		side = 128
 	}
 	if shape.Width != side || shape.Height != side {
-		return vsrLayout{}, fmt.Errorf("for Kandinsky VSR %g× choose %d×%d input", s.scale, side, side)
+		return image.Point{}, fmt.Errorf("for Kandinsky VSR %g× choose %d×%d input", s.scale, side, side)
 	}
 	shape.Frames = vsrWindow
-	return planVSR(shape, s.scale)
+	layout, err := planVSR(shape, s.scale)
+	return layout.output, err
 }
 
 // Align a preview to the same shot-relative windows as the complete export.

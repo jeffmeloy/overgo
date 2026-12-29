@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
 	"overgo/internal/pytorchzip"
@@ -60,6 +62,23 @@ type DepthModel struct {
 	refine           [4]fusionBlock
 	output1, output2 depthConv
 	output3          depthConv
+}
+
+// DepthAnythingPath selects the same local weights for still and clip depth.
+func DepthAnythingPath() (string, error) {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return "", err
+	}
+	const name = "depth_anything_v2_vits.pth"
+	path := roots.ResolveModelPath(filepath.Join("moss-ultra", "depth", name))
+	if !filepath.IsAbs(path) {
+		path = roots.ResolveModelPath(filepath.Join("depth-anything-v2-small", name))
+	}
+	if !filepath.IsAbs(path) {
+		return "", errors.New("install Depth Anything V2 Small for depth processing")
+	}
+	return path, nil
 }
 
 // LoadDepthAnything reads a Depth Anything V2 PyTorch checkpoint (depth_anything_v2_vits.pth) by its reviewed

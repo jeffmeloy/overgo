@@ -31,6 +31,9 @@ type StillFinisher func(context.Context, image.Image, StillEnhancement) ([]byte,
 // ClipEnhancement identifies an immutable source and an optional preview
 // interval. A full export has both frame numbers zero.
 type ClipEnhancement struct {
+	Stereo       string      `json:"stereo,omitzero" says:"Use sbs for full side-by-side, half-sbs for half-width views or red-cyan for anaglyph. Use separately from other effects."`
+	Disparity    int         `json:"disparity,omitzero" says:"Maximum stereo shift in source pixels. Defaults to 32."`
+	Convergence  float64     `json:"convergence,omitzero" says:"Stereo zero-disparity plane from 0 (far) to 1 (near)."`
 	VideoSR      float64     `json:"video_sr,omitzero" says:"Kandinsky VSR scale 2, 2.25 or 4, without RTX effects. Requires 24 fps."`
 	Cuts         string      `json:"cuts,omitzero" says:"Comma-separated first frame numbers of new shots for Video SR, starting at zero."`
 	Source       artifact.ID `json:"source" says:"The saved MP4 to finish. The original stays available for continuation."`
@@ -63,6 +66,12 @@ func (e StillEnhancement) DeviceBytes(src image.Image) uint64 {
 // sharing one RTX 4090 D session. Both 256² scales peak at the same
 // transformer workspace. The 128² source uses the larger 4× upscaler.
 func (e ClipEnhancement) DeviceBytes(src []byte) uint64 {
+	// Depth Anything V2 Small keeps one graph per clip. Two consecutive
+	// frames on the RTX 4090 D at 512x128 peaked at 665357824 bytes,
+	// above the transposed 4:1, square, 320x180 and 960x544 probes.
+	if e.Stereo != "" {
+		return 665357824
+	}
 	switch e.VideoSR {
 	case 2, 2.25:
 		return 18945480960

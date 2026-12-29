@@ -364,6 +364,13 @@
       "recorded": "internal/composition/testdata/record_moss_donor_requests.py (sha256 2f7a4feaeb9a241d914e3d9311f5a6325c3e541dd0fe65ccd7169493d683cb3d) on the host with the ComfyUI interpreter (Python 3.13.18, transformers 5.24.1, tokenizers 0.23.3, torch 2.14.1+cu130), reading the data root read-only: each processor's files held to the repository fixture that already names them, the native ids held to fixtures/moss/tokenizer.safetensors and the environment to fixtures/chat_modes/Qwen3.5-4B.json's thinking-on ids before anything is written; the reference's byte ends, alignments, preset text, template prefix and suffix, layer choice and streaming statistics computed by the pinned reference itself, the statistics over fixtures/moss/model-small-v3-cuda.safetensors"
     },
     {
+      "path": "cmd/evaluate/testdata/clip_depth.json",
+      "obtained": [
+        "The 25 selected takes of BookStudio project proj-20261224-055534-625f5d in dcc_v14_painterly. The project and ordered video hashes are pinned in cmd/evaluate/clip_depth.go. Each take, the Depth Anything V2 Small checkpoint and FFmpeg are identified in the record."
+      ],
+      "recorded": "go run ./cmd/evaluate -clip-depth-scale $OVERGO_DATA_ROOT/bookstudio/dcc_v14_painterly reads 81 frames per take at 24 fps with resident CUDA depth. It measures the center 512 square after resizing to 896 by 512 and aligns 49 overlapping crops of the first still by one eight-pixel cell per pair."
+    },
+    {
       "path": "cmd/evaluate/testdata/still_drift.json",
       "obtained": [
         "BookStudio project proj-20261224-055534-625f5d revision 1, loc-ch1-02-bedroom.png and loc-ch2-03-level1-tunnel.png. The stillScenes table in cmd/evaluate/still_drift_test.go pins both source digests, rectangles and instructions."

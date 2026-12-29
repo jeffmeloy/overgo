@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 
+	"overgo/internal/artifact"
+	"overgo/internal/cuda/device"
 	"overgo/internal/graphruntime"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -35,6 +37,33 @@ type depthProgram struct {
 // the session open.
 func (m *DepthModel) OpenCard(session *graphruntime.ResidentSession) *DepthCard {
 	return &DepthCard{model: m, session: session, programs: map[[2]int]*depthProgram{}}
+}
+
+// ClipDepth reads raw inverse depth for successive frames on one card.
+type ClipDepth func(unit []float32, height, width int) ([]float32, error)
+
+// OpenClipDepth keeps the encoder resident for a conversion or measurement.
+// Check the weights against the identity used to look up a saved result.
+func OpenClipDepth(ctx context.Context, path string, id artifact.ID) (ClipDepth, func() error, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	m, err := LoadDepthAnything(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	current, err := artifact.IdentifyFile(artifact.KindFile, path)
+	if err != nil || current != id {
+		return nil, nil, errors.Join(err, errors.New("depth weights changed during setup"))
+	}
+	session, err := graphruntime.NewResidentSession(device.DefaultOrdinal())
+	if err != nil {
+		return nil, nil, err
+	}
+	card := m.OpenCard(session)
+	return func(unit []float32, h, w int) ([]float32, error) {
+		return card.RawDepth(ctx, unit, h, w)
+	}, func() error { return errors.Join(card.Close(), session.Close()) }, nil
 }
 
 // DepthMap is the model's DepthMap with its depth read on the card.

@@ -8,50 +8,6 @@
   },
   "items": [
     {
-      "id": "stereo-views",
-      "title": "Convert a saved clip to a stereo pair by depth and pixel shift, through the existing finishing operation.",
-      "steps": [
-        {
-          "id": "shift-and-pack",
-          "title": "Shift whole cells by depth, find and fill the holes, and pack two views as side-by-side, half-width or red-cyan.",
-          "verify": "go test -count=1 ./internal/media -run '^TestStereoShiftHolesAndPacking$'",
-          "files": [
-            "internal/media"
-          ],
-          "rationale": "Share a shift for pixels and VAEStride cells. Normalize inverse depth z over the clip. Shift left by round-half-even(d_max × (z − convergence) / cell width), zero on flat depth. Convergence sets the zero-disparity plane, default 0. Nearer cells win collisions. Fill holes from the next covered cell on the right, using the left at the edge. Pad to the right. Check both edges and ties by hand. Pack full or bicubic half-width pairs, or red from left and cyan from right."
-        },
-        {
-          "id": "finish-stereo",
-          "title": "Add a stereo layout to the existing clip finishing: depth per frame, pixel shift, packed export with the source's sound.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipStereoFramesAndSize$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserFinishSavedClip$/^stereo$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/mediacapability",
-            "internal/bookstudio",
-            "internal/server",
-            "internal/media"
-          ],
-          "rationale": "Expose stereo through finish-clip wherever available, including Video, Gallery, BookStudio and the agent tool. Use a single depth range per clip, pixel shifts, a convergence control and default maximum disparity of 32 px. Preview a frame range with the export scale. Check dimensions per layout, preserve sound, link the derived MP4 to its source and leave ordinary finishing unchanged.",
-          "depends_on": [
-            "stereo-views/shift-and-pack"
-          ]
-        },
-        {
-          "id": "depth-scale-record",
-          "title": "Record how per-frame depth changes the cell shift between consecutive frames on held clips.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestClipDepthScaleRecord$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "Depth Anything V2 Small reads each frame alone, with its own scale and offset. One cmd/evaluate option commits, for each pinned v14 clip, each frame's lowest, median and highest raw value, and the share of VAEStride cells whose shift at the publisher's 32 px changes between consecutive frames. Control: windows sliding by whole cells over one still; after the known slide is undone no cell's shift should change, so its share is the reading's own instability. Any result commits.",
-          "depends_on": [
-            "stereo-views/shift-and-pack"
-          ]
-        }
-      ]
-    },
-    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
@@ -683,11 +639,7 @@
             "internal/latentvideo",
             "internal/sampling"
           ],
-          "rationale": "Wan's loop holds its sample on the host and calls the card once per pass (denoiser.go:941), so inversion, branch and refresh are host arithmetic: no kernel. Move the guided velocity out of DenoiseWithBackend's closure unchanged, admit flow Euler on the UniPC table, then write J fixed-point iterations per reverse step, the branch after r0 and refreshes after r1..rm, a new sampler per segment. A scripted backend with a closed-form velocity gives the expected states. Publisher values sit in one preset.",
-          "depends_on": [
-            "stereo-views/finish-stereo",
-            "stereo-views/depth-scale-record"
-          ]
+          "rationale": "Wan's loop holds its sample on the host and calls the card once per pass (denoiser.go:941), so inversion, branch and refresh are host arithmetic: no kernel. Move the guided velocity out of DenoiseWithBackend's closure unchanged, admit flow Euler on the UniPC table, then write J fixed-point iterations per reverse step, the branch after r0 and refreshes after r1..rm, a new sampler per segment. A scripted backend with a closed-form velocity gives the expected states. Publisher values sit in one preset."
         },
         {
           "id": "right-view-record",
@@ -700,8 +652,7 @@
           ],
           "rationale": "One cmd/evaluate option converts the eligible pinned v14 clips once at StereoGraft's published Wan settings (512 x 512, 81 frames, 100 Euler steps, 70 reverse steps x 2 iterations, warps after 30..80 by 10, guidance 5, empty prompt, 32 px, padding 1): 278 passes a clip against 100 for text-to-video. Commit wall time, peak device memory, holes and padding per refresh, and outside holes the difference between the decoded right view and the pixel shift of the left. Any result commits.",
           "depends_on": [
-            "stereo-right-view/right-view-walk",
-            "stereo-views/depth-scale-record"
+            "stereo-right-view/right-view-walk"
           ]
         }
       ]

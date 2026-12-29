@@ -423,7 +423,7 @@ var Operations = sync.OnceValue(func() []Operation {
 		operation("finish-still", "Save a separate PNG from a picture using Lanczos, RTX or Kandinsky ImageSR. Keep the source and settings.", false, func(ctx context.Context, st *Studio, asked askStillFinish) (any, error) {
 			return st.finishStill(ctx, asked)
 		}),
-		operation("finish-clip", "Preview a silent frame range or export a separate RTX or Kandinsky VSR MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
+		operation("finish-clip", "Preview a silent frame range or export a separate stereo, RTX or Kandinsky VSR MP4 with original audio and subtitles.", false, func(ctx context.Context, st *Studio, asked media.ClipEnhancement) (any, error) {
 			return st.finishClip(ctx, asked)
 		}),
 		operation("depth-mask", "Select the connected area under a drag by inverse depth, with optional far and near limits.", false, func(ctx context.Context, st *Studio, asked askDepthMask) (any, error) {

@@ -211,7 +211,7 @@
   // bind every action to this exact take, independent of the current draft.
   window.overgo.finishClip = function (source, frames) {
     const overgo = this;
-    const panel = overgo.fold("Finish clip · NVIDIA RTX or Kandinsky VSR", false);
+    const panel = overgo.fold("Finish clip · RTX, Kandinsky VSR or stereo", false);
     panel.addEventListener("toggle", () => {
       if (!panel.open || panel.childElementCount > 1) return;
       const { el, field, controlInput, action } = overgo;
@@ -220,28 +220,35 @@
       const noise = strength("Clip noise reduction"), blur = strength("Clip deblur");
       const scale = pick("Clip scale", [["", "Original"], ["2", "2×"], ["3", "3×"], ["4", "4×"]]);
       const level = pick("Clip upscale quality", overgo.rtxQualities);
-      const method = pick("Clip finishing method", [["", "NVIDIA RTX"], ["2", "Kandinsky VSR · 2×"], ["2.25", "Kandinsky VSR · 2.25×"], ["4", "Kandinsky VSR · 4×"]]);
+      const method = pick("Clip finishing method", [["", "NVIDIA RTX"], ["2", "Kandinsky VSR · 2×"], ["2.25", "Kandinsky VSR · 2.25×"], ["4", "Kandinsky VSR · 4×"], ["stereo", "Stereo · depth shift"]]);
+      const layout = pick("Stereo layout", [["sbs", "Full side by side"], ["half-sbs", "Half side by side"], ["red-cyan", "Red / cyan glasses"]]);
+      const disparity = pick("Stereo disparity", [["32", "32 px"], ["16", "16 px"], ["48", "48 px"]]);
+      const convergence = controlInput({ label: "Stereo convergence", attrs: { type: "number", class: "text", min: 0, max: 1, step: "any", value: 0, required: true } });
+      const stereo = [field("Layout", layout), field("Maximum shift", disparity), field("Zero-depth plane · 0 far to 1 near", convergence)];
       const cuts = controlInput({ label: "Shot cut frames", attrs: { type: "text", class: "text", placeholder: "e.g. 48, 120" } });
       const frame = (label, min, value) => controlInput({ label, attrs: { type: "number", class: "text", min, value, required: true } });
       const first = frame("Preview start frame", 0, 0), count = frame("Preview frames", 1, Math.min(frames || 12, 12));
       const rtx = [field("Noise reduction", noise), field("Deblur", blur), field("Scale", scale), field("Upscale quality", level)];
       const shots = field("New shots · first frames", cuts);
-      const settings = el("div", { class: "control-grid" }, field("Method", method), ...rtx, shots,
+      const settings = el("div", { class: "control-grid" }, field("Method", method), ...rtx, shots, ...stereo,
         field("Start frame · from 0", first), field("Preview frames", count));
       const hint = el("p", { class: "note" });
       const button = text => action("secondary", { type: "button", text });
       const preview = button("Preview range"), save = button("Export full MP4"), cancel = button("Cancel");
       cancel.hidden = true;
       const status = el("p", { class: "note", role: "status" }), result = el("div");
-      const controls = [method, cuts, scale, level, noise, blur, first, count];
+      const controls = [method, cuts, scale, level, noise, blur, first, count, layout, disparity, convergence];
       const update = () => {
-        const sr = !!method.value;
-        for (const box of rtx) box.hidden = sr;
-        shots.hidden = hint.hidden = !sr;
+        const pair = method.value === "stereo";
+        for (const box of stereo) box.hidden = !pair;
+        for (const box of rtx) box.hidden = !!method.value;
+        hint.hidden = !method.value;
+        shots.hidden = pair || hint.hidden;
         const side = method.value === "4" ? 128 : 256;
-        hint.textContent = "Experimental · 24 fps, " + side + "×" + side + " input. May invent details. Enter cut frames from zero, separated by commas, or leave blank for a single shot.";
+        hint.textContent = pair ? "Experimental · Scans the full clip on the GPU for consistent preview depth. Motion can cause depth flicker. Reduce the shift if edges stretch." :
+          "Experimental · 24 fps, " + side + "×" + side + " input. May invent details. Enter cut frames from zero, separated by commas, or leave blank for a single shot.";
         level.disabled = !scale.value;
-        preview.disabled = save.disabled = !(sr || scale.value || noise.value || blur.value);
+        preview.disabled = save.disabled = !(method.value || scale.value || noise.value || blur.value);
         status.textContent = save.disabled ? "Choose an effect. The original stays available for continuation." :
           "Preview is silent. Full export keeps audio and subtitles.";
         result.replaceChildren();
@@ -255,7 +262,9 @@
       });
       const finish = partial => run(async signal => {
         if (partial && (!first.reportValidity() || !count.reportValidity())) return;
-        const ask = method.value ? { source, video_sr: +method.value, cuts: cuts.value.trim() || undefined } :
+        if (method.value === "stereo" && !convergence.reportValidity()) return;
+        const ask = method.value === "stereo" ? { source, stereo: layout.value, disparity: +disparity.value, convergence: +convergence.value } :
+          method.value ? { source, video_sr: +method.value, cuts: cuts.value.trim() || undefined } :
           { source, upscale: +scale.value || undefined, upscale_level: scale.value ? level.value : undefined,
           denoise: +noise.value || undefined, deblur: +blur.value || undefined };
         if (partial) { ask.from = +first.value; ask.to = ask.from + +count.value; }

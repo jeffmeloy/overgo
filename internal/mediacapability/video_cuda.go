@@ -34,17 +34,9 @@ func StillDepth(pic image.Image) ([]float32, error) {
 	if max(size.X, size.Y) > 4*min(size.X, size.Y) {
 		return nil, errors.New("crop the picture to at most 4:1 before selecting by depth")
 	}
-	roots, err := dataroot.Resolve()
+	path, err := vitencoder.DepthAnythingPath()
 	if err != nil {
 		return nil, err
-	}
-	const name = "depth_anything_v2_vits.pth"
-	path := roots.ResolveModelPath(filepath.Join("moss-ultra", "depth", name))
-	if !filepath.IsAbs(path) {
-		path = roots.ResolveModelPath(filepath.Join("depth-anything-v2-small", name))
-	}
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("install Depth Anything V2 Small to select by depth")
 	}
 	m, err := vitencoder.LoadDepthAnything(path)
 	if err != nil {

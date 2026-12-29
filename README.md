@@ -838,15 +838,30 @@ Every export preserved the encoded audio and decoded samples. No path
 won on time, memory and all five review criteria across both draws.
 The comparison covers one portrait and one recording.
 
-For an existing MP4, open **Finish clip · NVIDIA RTX or Kandinsky VSR** in Gallery, on a
+For an existing MP4, open **Finish clip · RTX, Kandinsky VSR or stereo** in Gallery, on a
 generated result or beside a Media Studio take or imported video. Choose an
 effect and **Preview range** to compare the selected frames side by side
 without sound. Frame numbering starts at zero. **Export full MP4** saves a
 separate copy with the original audio and subtitles. The original take
 remains available for continuation. Repeating the same export reuses it.
 Use unrotated, square-pixel SDR footage with a constant whole-number frame
-rate. The saved file limit is 64 MiB. Previews use H.264. Full exports use
-HEVC where NVENC is available and H.264 otherwise.
+rate. The saved file limit is 64 MiB. Previews and stereo exports use H.264.
+Other full exports use HEVC where NVENC is available and H.264 otherwise.
+
+**Stereo · depth shift** estimates a second view using Depth Anything V2
+Small on CUDA. Choose full side by side for twice the width, half side by
+side to keep the original dimensions, or red/cyan for anaglyph glasses.
+Set the maximum shift in source pixels (default 32) and the convergence
+plane from 0 (far) to 1 (near). A preview scans the entire clip so its
+depth range matches the export. The effect fills gaps by extending nearby
+pixels. Reduce the shift if edges stretch. Depth can flicker between frames.
+At a 32-pixel maximum shift, 5,824 of 193,536 overlapping eight-pixel
+cells (3.01%) changed displacement even after aligning 49 crops from one
+still. Across 25 moving takes the rate was 6.37%, which also includes
+real motion. These measurements use 512×512 windows and do not establish
+stereo viewing comfort. Use this effect separately from RTX and Kandinsky.
+Install the weights at
+`$OVERGO_DATA_ROOT/models/depth-anything-v2-small/depth_anything_v2_vits.pth`.
 
 **Kandinsky VSR** is experimental. Use 24 fps at 256×256 for 2× or 2.25×,
 or 128×128 for 4×. The model may invent details. Enter the first frame of

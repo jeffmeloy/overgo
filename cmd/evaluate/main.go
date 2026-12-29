@@ -147,6 +147,7 @@ func (o *evaluationOptions) benchmarkFlags(flags *flag.FlagSet) {
 
 // evaluationTools adds the options for preparing data, rendering and offline analysis.
 type evaluationTools struct {
+	clipDepthScale   string
 	searchDocuments  string
 	editForecast     string
 	editVerdict      string
@@ -224,6 +225,7 @@ func (o *evaluationOptions) toolFlags(flags *flag.FlagSet) *evaluationTools {
 	flags.StringVar(&tools.promptCases, "read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
 	flags.StringVar(&tools.exportPath, "replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
 	flags.BoolVar(&tools.bookStudioFaults, "bookstudio-faults", false, "with -check-bookstudio, group saved take findings. Add -reference-render <project directory> to measure selected shots, joins and cuts")
+	flags.StringVar(&tools.clipDepthScale, "clip-depth-scale", "", "measure depth and stereo shift stability under the pinned v14 project directory")
 	flags.StringVar(&tools.checkBookStudio, "check-bookstudio", "", "check a compiled BookStudio screenplay, project file or stored replay evidence ID before rendering")
 	flags.BoolVar(&tools.recordBookStudio, "record-bookstudio", false, "with -replay-bookstudio, archive project lineage and the full timeline audit in OvergoDB without promoting the release")
 	flags.StringVar(&tools.bookStudioRelease, "replay-bookstudio", "", "read a stored replay evidence ID, or decode the release under -reference-render pinned by manifest SHA-256")
@@ -518,6 +520,16 @@ func (o *evaluationTools) evaluate(ctx context.Context) error {
 			return errors.New("usage: evaluate -splice-bookstudio in:out -reference-render source.mp4 -media patch.mp4 -media-out new.mp4")
 		}
 		return spliceBookStudio(ctx, o.referenceRender, o.motionMedia, o.mediaOut, o.spliceBookStudio)
+	}
+	if given.Has("clip-depth-scale") {
+		if len(given) != 1 || flag.NArg() != 0 || o.clipDepthScale == "" {
+			return errors.New("usage: evaluate -clip-depth-scale <dcc_v14_painterly directory>")
+		}
+		record, err := measureClipDepth(ctx, o.clipDepthScale)
+		if err != nil {
+			return err
+		}
+		return clioptions.WriteJSON(os.Stdout, record)
 	}
 	if given.Has("check-bookstudio") || given.Has("bookstudio-faults") {
 		count := 1

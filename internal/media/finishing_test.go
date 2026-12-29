@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -153,5 +154,59 @@ func TestSharpenRefusesWhatItCannotSharpen(t *testing.T) {
 		if _, _, err := canvas.Size(); err == nil {
 			t.Errorf("sized %+v", canvas)
 		}
+	}
+}
+
+func TestStereoShiftHolesAndPacking(t *testing.T) {
+	t.Parallel()
+	e := ClipEnhancement{Stereo: "sbs", Disparity: 2}
+	check := func(depth []float32, cell, pad int, want []int, missing []bool) {
+		t.Helper()
+		donors, holes := make([]int, len(depth)), make([]bool, len(depth))
+		e.stereoDonors(depth, 0, 1, cell, pad, donors, holes)
+		if !slices.Equal(donors, want) || !slices.Equal(holes, missing) {
+			t.Fatalf("depth %v: donors %v holes %v, want %v %v", depth, donors, holes, want, missing)
+		}
+	}
+	// 0.5 rounds to zero, 1.5 to two. Source 2 beats 0.
+	z := []float32{0, .25, .75, 0}
+	check(z, 1, 0, []int{2, 1, 3, 3}, []bool{false, false, true, false})
+	check(z, 1, 1, []int{2, 1, 3, 3}, []bool{false, false, true, true})
+	check([]float32{0, 0, 1, 1}, 1, 0, []int{2, 3, 3, 3}, []bool{false, false, true, true})
+	e.Convergence = 1
+	check([]float32{0, .5, 1, 1}, 1, 0, []int{2, 2, 2, 3}, []bool{true, true, false, false})
+	e.Convergence = 0
+	e.Disparity = 0
+	check([]float32{0, .125, .375, 0}, 8, 0, []int{2, 1, 3, 3}, []bool{false, false, true, false})
+	e.Disparity = 2
+	left := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+	right := []byte{7, 8, 9, 4, 5, 6, 10, 11, 12, 10, 11, 12}
+	frame := func() []byte { return testcheck.Must(e.StereoFrame(left, z, 0, 1, 4, 1))(t) }
+	if got := frame(); !slices.Equal(got, slices.Concat(left, right)) {
+		t.Fatalf("full pair %v", got)
+	}
+	e.Stereo = "half-sbs"
+	half := func(rgb []byte) []byte { return testcheck.Must(CubicResizeLevels(rgb, 1, 4, 3, 1, 2))(t) }
+	if got := frame(); !slices.Equal(got, slices.Concat(half(left), half(right))) {
+		t.Fatalf("half pair %v", got)
+	}
+	e.Stereo = "red-cyan"
+	if got := frame(); !slices.Equal(got, []byte{1, 8, 9, 4, 5, 6, 7, 11, 12, 10, 11, 12}) {
+		t.Fatalf("anaglyph %v", got)
+	}
+	e.Convergence = 1
+	if got := testcheck.Must(e.StereoFrame(left, make([]float32, 4), 0, 0, 4, 1))(t); !slices.Equal(got, left) {
+		t.Fatalf("flat depth shifted %v", got)
+	}
+	e.Convergence = 0
+	check([]float32{1, 1}, 1, 0, []int{1, 1}, []bool{true, true})
+	e.Convergence = 1
+	check([]float32{0, 0}, 1, 0, []int{0, 0}, []bool{true, true})
+	e.Convergence = 0
+	if _, err := e.StereoFrame(left, []float32{0, 0, float32(math.NaN()), 1}, 0, 1, 4, 1); err == nil {
+		t.Fatal("non-finite depth was accepted")
+	}
+	if _, err := e.StereoFrame(left, z[:3], 0, 1, 4, 1); err == nil {
+		t.Error("accepted short depth")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -14,6 +15,12 @@ import (
 	"overgo/internal/processcontrol"
 )
 
+type storedEffect interface {
+	outputSize(media.MP4Shape) (image.Point, error)
+	record(string) *media.Finish
+	stream(context.Context, string, string, media.MP4Shape, int, int, VideoFrameSink) error
+}
+
 // FinishStoredClip streams a saved MP4 through the same device effects and
 // encoder as newly drawn frames. A preview is a half-open frame interval
 // played alongside the original. Only a full export copies the source tracks.
@@ -21,7 +28,7 @@ func (finish ClipFinish) FinishStoredClip(ctx context.Context, data []byte, from
 	return finish.renderStored(ctx, data, from, to, nil)
 }
 
-func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to int, sr *storedVSR) (out EncodedVideo, err error) {
+func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to int, effect storedEffect) (out EncodedVideo, err error) {
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -31,7 +38,7 @@ func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to
 	if !media.OpensAsMP4(data) {
 		return out, errors.New("choose an MP4 video to finish")
 	}
-	if sr == nil && finish.None() && from == 0 && to == 0 {
+	if effect == nil && finish.None() && from == 0 && to == 0 {
 		err = out.DecodeContent(artifact.Content{Data: data, Descriptor: artifact.Descriptor{MediaType: media.MP4MediaType}})
 		return out, err
 	}
@@ -43,17 +50,17 @@ func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to
 	if full {
 		to = shape.Frames
 	}
-	if sr == nil && finish.None() || from < 0 || from >= to || to > shape.Frames {
+	if effect == nil && finish.None() || from < 0 || from >= to || to > shape.Frames {
 		return out, errors.New("choose effects and an interval within the saved clip")
 	}
 	scale := max(1, finish.Upscale)
 	width, height := shape.Width*scale, shape.Height*scale
-	if sr != nil {
-		layout, err := sr.layout(shape)
+	if effect != nil {
+		size, err := effect.outputSize(shape)
 		if err != nil {
 			return out, err
 		}
-		width, height = layout.output.X, layout.output.Y
+		width, height = size.X, size.Y
 	}
 	if width > artifact.MaxContentBytes/float32Bytes/height || width%chromaSubsampling != 0 || height%chromaSubsampling != 0 {
 		return out, errors.New("the finished frame must fit a decoded image with even sides")
@@ -69,15 +76,15 @@ func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to
 	if err := checkStoredClip(ctx, dir, shape); err != nil {
 		return out, err
 	}
-	encoder, codec, err := storedEncoder(ctx, shape.FPS, !full)
+	encoder, codec, err := storedEncoder(ctx, shape.FPS, !full, effect)
 	if err != nil {
 		return out, err
 	}
 	encoder.muxDir, encoder.storedSource, encoder.copyTracks = dir, true, full
-	if sr != nil {
-		encoder.encoding.Finish = sr.record(codec)
+	if effect != nil {
+		encoder.encoding.Finish = effect.record(codec)
 		out, err = writeClip(ctx, encoder, func(sink VideoFrameSink) error {
-			return sr.stream(ctx, encoder.ffmpeg, dir, shape, from, to, sink)
+			return effect.stream(ctx, encoder.ffmpeg, dir, shape, from, to, sink)
 		})
 	} else {
 		f, setupErr := newFinishingEncoder(encoder, finish, UnitPixels)
@@ -89,11 +96,7 @@ func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to
 			plane := shape.Width * shape.Height
 			pixels := make([]float32, media.RGBChannels*plane)
 			return streamStoredClip(ctx, encoder.ffmpeg, dir, shape, from, to, func(i int, raw []byte) error {
-				for j := range plane {
-					for c := range media.RGBChannels {
-						pixels[c*plane+j] = float32(raw[j*media.RGBChannels+c]) / 255
-					}
-				}
+				storedRGB(pixels, raw)
 				return sink(i, pixels, shape.Height, shape.Width)
 			})
 		})
@@ -109,15 +112,28 @@ func (finish ClipFinish) renderStored(ctx context.Context, data []byte, from, to
 	return out, errors.Join(err, ctx.Err())
 }
 
+func storedRGB(pixels []float32, raw []byte) {
+	plane := len(raw) / media.RGBChannels
+	for j := range plane {
+		for c := range media.RGBChannels {
+			pixels[c*plane+j] = float32(raw[j*media.RGBChannels+c]) / 255
+		}
+	}
+}
+
 // Use AVC for comparisons even on machines with NVENC. Some browsers
 // playing the original AVC take have no HEVC decoder.
-func storedEncoder(ctx context.Context, fps int, preview bool) (*mp4Encoder, string, error) {
-	if preview {
+func storedEncoder(ctx context.Context, fps int, preview bool, effect storedEffect) (*mp4Encoder, string, error) {
+	_, stereo := effect.(*storedStereo)
+	if preview || stereo {
 		ffmpeg, err := media.FFmpeg()
 		if err != nil {
 			return nil, "", err
 		}
 		encoder, err := NewMP4Encoder(ctx, ffmpeg, fps, UnitPixels)
+		if stereo {
+			return encoder, "libx264: pixel stereo", err
+		}
 		return encoder, "libx264: browser preview", err
 	}
 	ffmpeg, err := media.ResolveFFmpeg("", nvencEncoder)
@@ -133,29 +149,41 @@ func (finish ClipFinish) PrepareStoredClip(ctx context.Context, e media.ClipEnha
 	if err := finish.Validate(); err != nil {
 		return media.Encoding{}, nil, err
 	}
-	var sr *storedVSR
-	if e.VideoSR != 0 {
+	var effect storedEffect
+	if e.Stereo == "" && (e.Disparity != 0 || e.Convergence != 0) {
+		return media.Encoding{}, nil, errors.New("choose a stereo layout before setting disparity or convergence")
+	}
+	if e.Stereo != "" {
+		if !finish.None() || e.VideoSR != 0 || e.Cuts != "" {
+			return media.Encoding{}, nil, errors.New("choose stereo separately from RTX and Kandinsky VSR")
+		}
+		stereo, err := newStoredStereo(e)
+		if err != nil {
+			return media.Encoding{}, nil, err
+		}
+		effect = stereo
+	} else if e.VideoSR != 0 {
 		if !finish.None() {
 			return media.Encoding{}, nil, errors.New("choose either Kandinsky VSR or RTX effects")
 		}
 		var err error
-		sr, err = newStoredVSR(ctx, e, fps)
+		effect, err = newStoredVSR(ctx, e, fps)
 		if err != nil {
 			return media.Encoding{}, nil, err
 		}
 	} else if finish.None() || e.Cuts != "" {
 		return media.Encoding{}, nil, errors.New("choose a video effect and use cut frames only with Kandinsky VSR")
 	}
-	encoder, codec, err := storedEncoder(ctx, fps, e.To != 0)
+	encoder, codec, err := storedEncoder(ctx, fps, e.To != 0, effect)
 	if err != nil {
 		return media.Encoding{}, nil, err
 	}
 	identity := encoder.encoding
 	render := finish.FinishStoredClip
-	if sr != nil {
-		identity.Finish = sr.record(codec)
+	if effect != nil {
+		identity.Finish = effect.record(codec)
 		render = func(ctx context.Context, data []byte, from, to int) (EncodedVideo, error) {
-			return finish.renderStored(ctx, data, from, to, sr)
+			return finish.renderStored(ctx, data, from, to, effect)
 		}
 	} else {
 		identity.Finish, err = finish.record(codec)

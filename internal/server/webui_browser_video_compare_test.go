@@ -50,9 +50,21 @@ func TestWebUIBrowserFinishSavedClip(t *testing.T) {
 	preview := syntheticPlayableMP4Variant(t, 160, 96, 8, 16, true)
 	full := syntheticPlayableMP4Variant(t, 160, 96, 16, 16, true)
 	vsr := make(chan struct{}, 1)
+	stereo := make(chan media.ClipEnhancement, 2)
 	h.studio.FinishClip = func(_ context.Context, e media.ClipEnhancement, fps int) (media.Encoding, func([]byte) ([]byte, media.Encoding, error), error) {
 		enc := media.Encoding{Tool: source, Finish: &media.Finish{Scale: 1, Runtime: []artifact.ID{source}}}
 		return enc, func([]byte) ([]byte, media.Encoding, error) {
+			if e.Stereo != "" {
+				select {
+				case stereo <- e:
+				default:
+					t.Error("duplicate stereo render")
+				}
+				if e.To != 0 {
+					return preview, enc, nil
+				}
+				return full, enc, nil
+			}
 			if e.VideoSR != 0 {
 				if e.VideoSR != 2.25 || e.Cuts != "6, 10" || e.Source != source || e.From != 0 || e.To != 0 || e.Denoise != 0 || e.Deblur != 0 || e.Upscale != 0 || e.UpscaleLevel != "" {
 					t.Errorf("unexpected VSR settings %+v", e)
@@ -92,6 +104,29 @@ func TestWebUIBrowserFinishSavedClip(t *testing.T) {
   };
   return true;
 })()`)
+	t.Run("stereo", func(t *testing.T) {
+		check(`(setEffect("Clip noise reduction", 2),setEffect("Clip finishing method","stereo"),
+  fx.querySelector('[aria-label="Clip noise reduction"]').closest("[hidden]") !== null &&
+  fx.querySelector('[aria-label="Shot cut frames"]').closest("[hidden]") !== null &&
+  fx.querySelector('[aria-label="Stereo disparity"]').value === "32")`)
+		check(`(setEffect("Stereo layout","half-sbs"),setEffect("Stereo disparity",16),setEffect("Stereo convergence",0.375),
+  setEffect("Preview start frame",4),setEffect("Preview frames",8),buttonFor("Preview range").click(),true)`)
+		settle(`fx.querySelector(".ab-scrub")?.disabled === false`)
+		check(`(buttonFor("Export full MP4").click(),true)`)
+		settle(`!!fx.querySelector('a[download="finished.mp4"]')`)
+		want := media.ClipEnhancement{Source: source, Stereo: "half-sbs", Disparity: 16, Convergence: 0.375, From: 4, To: 12}
+		if len(stereo) != 2 {
+			t.Fatalf("got %d stereo renders", len(stereo))
+		}
+		for range 2 {
+			if got := <-stereo; got != want {
+				t.Errorf("stereo got %+v, want %+v", got, want)
+			}
+			want.From, want.To = 0, 0
+		}
+		check(`(setEffect("Clip finishing method",""),setEffect("Clip noise reduction",""),
+  fx.querySelector('[aria-label="Stereo layout"]').closest("[hidden]") !== null && !fx.querySelector("video,a[download]"))`)
+	})
 	settle(`!!buttonFor("Preview range")?.disabled`)
 	check(`(setEffect("Clip noise reduction",2),setEffect("Preview start frame",4),setEffect("Preview frames",8),buttonFor("Preview range").click(),true)`)
 	settle(`fx.querySelector(".ab-scrub")?.disabled === false`)

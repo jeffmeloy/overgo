@@ -8,11 +8,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/driver"
 	"overgo/internal/media"
-	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
 
@@ -24,14 +25,7 @@ func TestFinishStoredClipKeepsTimingAndSound(t *testing.T) {
 	if !ok {
 		t.Fatal("cannot finish an existing clip")
 	}
-	dir := t.TempDir()
-	ffmpeg := testcheck.Must(media.FFmpeg())(t)
-	run := func(args ...string) []byte {
-		return testcheck.Must(processcontrol.Output(t.Context(), processcontrol.Command{Path: ffmpeg, Dir: dir, Args: append([]string{"-v", "error"}, args...)}))(t)
-	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "words.srt"), []byte("1\n00:00:00,050 --> 00:00:00,200\nSample\n\n"), 0600))
-	run("-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=0.25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=0.25", "-i", "words.srt", "-c:v", "libx264", "-c:a", "aac", "-c:s", "mov_text", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "in.mp4")
-	data := testcheck.Must(os.ReadFile(filepath.Join(dir, "in.mp4")))(t)
+	dir, run, data := storedClipFixture(t)
 	untouched := testcheck.Must(any(ClipFinish{}).(renderer).FinishStoredClip(t.Context(), data, 0, 0))(t)
 	if !bytes.Equal(untouched.Data, data) || !untouched.Encoding.IsZero() {
 		t.Fatal("a no-op re-encoded the clip")
@@ -60,12 +54,26 @@ func TestFinishStoredClipKeepsTimingAndSound(t *testing.T) {
 	if done.Frames != 6 || done.FPS != 24 || done.Width != 640 || done.Height != 360 || done.Encoding.Finish == nil || done.Encoding.Finish.Scale != 2 || len(done.Encoding.Finish.Runtime) == 0 || done.SourceClip != testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t) {
 		t.Fatalf("finished %dx%d, %d frames at %d fps, %+v", done.Width, done.Height, done.Frames, done.FPS, done.Encoding)
 	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "out.mp4"), done.Data, 0600))
-	for _, format := range []string{"s16le", "srt"} {
-		before := run("-i", "in.mp4", "-f", format, "pipe:1")
-		after := run("-i", "out.mp4", "-f", format, "pipe:1")
-		if len(before) == 0 || !bytes.Equal(before, after) {
-			t.Errorf("changed %s: %d bytes to %d", format, len(before), len(after))
-		}
+	checkStoredTracks(t, dir, run, done.Data)
+}
+
+func TestStereoDepthExport(t *testing.T) {
+	dir, run, src := storedClipFixture(t)
+	e := media.ClipEnhancement{Stereo: "sbs", Convergence: 0.25}
+	identity, render, err := (ClipFinish{}).PrepareStoredClip(t.Context(), e, 24)
+	testcheck.NoError(t, err)
+	before := driver.ProcessCurrentBytes()
+	driver.ResetStagePeakBytes()
+	data, got, err := render(src)
+	testcheck.NoError(t, err)
+	peak, after := driver.StagePeakBytes(), driver.ProcessCurrentBytes()
+	t.Logf("device bytes before %d peak %d after %d", before, peak, after)
+	if after != before || peak <= before || peak-before > e.DeviceBytes(src) {
+		t.Fatal("unexpected depth residency")
 	}
+	shape := testcheck.Must(media.MP4FrameGrid(data))(t)
+	if shape.Width != 640 || shape.Height != 180 || shape.Frames != 6 || shape.FPS != 24 || identity.Finish == nil || len(identity.Finish.Runtime) != 1 || !reflect.DeepEqual(identity.Finish, got.Finish) || identity.Tool != got.Tool {
+		t.Fatalf("export %+v, encoding %+v", shape, got)
+	}
+	checkStoredTracks(t, dir, run, data)
 }

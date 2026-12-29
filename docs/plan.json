@@ -8,96 +8,35 @@
   },
   "items": [
     {
-      "id": "claims",
-      "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
+      "id": "drafting",
+      "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [
         {
-          "id": "lptune-savings",
-          "title": "Test whether the published state edit saves output tokens at an equal pass rate.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStateEditOnTheRepairPanel$'",
-          "requires_win": true,
+          "id": "suffix-screen",
+          "title": "Measure how much of each Forge stream the existing suffix drafter can recover without a model.",
+          "verify": "go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
           "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/modelintake/edit_model.go",
+            "cmd/benchmark",
+            "internal/strataspec",
+            "internal/inference/strata_round_generate.go",
             "README.md"
           ],
-          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win. Use only the 24 spent ranks of wave one. Freeze ordinary search, permissions, budgets, checks, neighbor and audit. Rotate arms by rank with one model, one cache entry and separate tool stores. Shuffle B and G independently per layer and head with Go PCG(1,2). Require one-sided paired sign flips of token totals at 0.05 and at least as many audited solves against each control. Charge failures. Report timeouts and withdrawals. Record once and replay. No tuning or activation."
+          "rationale": "6143d799e missed the 24 GB RTX 3090 floors. Replay the exact token streams on host. Compare causal offers from the prompt and accepted prefix with an output-only control. Account for the first token, mismatches, bonus picks and tail. Price the required time per target pass against the published floors for all reported decode shapes. No inferred speed credit or GPU rerun."
         },
         {
-          "id": "compaction-vs-caches",
-          "title": "Compare compaction with the caches Overgo has, on real long histories.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCompactionOnRealHistories$'",
+          "id": "forge-targets",
+          "title": "Qualify a new Glimmer verifier against the published RTX 3090 24 GB floors.",
+          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
           "requires_win": true,
           "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "README.md"
+            "internal/inference",
+            "internal/model",
+            "internal/modelintake",
+            "cmd/benchmark"
           ],
-          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported. Count every AMI transcript, separating those without manual summary links. Use each linked meeting as one history at its native length, with the deployed chat template, page IDs and human queries. Check the selector on the longest excluded request. Explain measured loop costs and cache eligibility in the README."
-        },
-        {
-          "id": "dory-loop-cost",
-          "title": "Measure what each loop count solves and costs.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestLoopCountCostOnHeldOutTasks$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test. Use the standing chat-template shares of MMLU-Pro and BBH. Report each family separately. Flip whole subjects or BBH tasks, joining groups that share a source. Test the signed cross product of total card time and solves for the cost comparison. Charge every attempt. Require both effects and the larger net gain on both families for the declared default cache mode. Report the other mode and Qwen as controls. Rotate schedules on each question and save the first run for replay."
-        }
-      ]
-    },
-    {
-      "id": "edit-evidence",
-      "title": "Judge an edit to a model against controls drawn from what was measured.",
-      "steps": [
-        {
-          "id": "layer-scan",
-          "title": "Find the smallest layer set where a direction changes an answer.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorLayerScanHoldsOnUnseenPrompts$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector",
-            "internal/evaluation"
-          ],
-          "rationale": "As live-weights does, find the smallest layer set where removing a direction changes a generated task's answer, over the control program with First equal to Last, on a dense cached graph with no draft. It replaces the trial's unmeasured central-third range. Strength is compiled into the graph, so use 0, 1 and the reversed direction. Keep a layer whose effect ranks first among the panel's controls. Win: the set passes the arm panel's exact test on tasks the scan never used. Sets less one layer are reported. Resume only with a distinct mechanism. The decimal, generated arithmetic and decision-position trials at 64eb5b416, 2a07fae2b and c796965d4 failed the control ranking. Preserve the remaining test draws."
-        },
-        {
-          "id": "self-edit",
-          "title": "Let a model inspect itself and propose a bounded edit through agent tools.",
-          "verify": "go test -count=1 ./internal/agenttool -run '^TestSelfInspectionManualsAndOneMutation$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestSelfEditRestoresBitEqualOutputs$'",
-          "files": [
-            "internal/agenttool",
-            "internal/agentloop",
-            "cmd/evaluate"
-          ],
-          "rationale": "live-weights lets a model propose its own edits; none passed its sealed test. Add a builtin tool set beside repair.go: inspection tools over states, readout, continuation log-probability and routes (Strata round only: no control binds there), and one mutation tool: a control over the layers the scan admitted, at the operation's strengths. As now, a mutation needs a committed human decision. Restore: bit-equal outputs. The decision: the arm panel's exact test on prompts the proposing model never saw.",
+          "rationale": "Require a new verifier with measured savings over 6143d799e. Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.\n\nNote: For Q6_K with the pinned Q8_0 drafter, check first proposals against b13584. Choose the fastest exact width 1-15 by total decode time on draft-prose and draft-code, 32 greedy picks each, ties narrower. Then alternate five pairs on each Forge prompt at 48 and 192 picks, greedy and separately the recorded sampler defaults. Time decode after first. Report each miss and unknown. No credit for unavailable HTTP inputs or unverified output.",
           "depends_on": [
-            "edit-evidence/layer-scan",
-            "control-vectors/capability-preservation-check"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "control-vectors",
-      "title": "Use one optional control vector across Chat, the server and Media Studio without changing model weights.",
-      "steps": [
-        {
-          "id": "capability-preservation-check",
-          "title": "Require measured steering, retention and cost before recommending a control vector or enabling one by default.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestControlVectorProjectionPreservation$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/controlvector"
-          ],
-          "rationale": "Freeze held-out style and neutral prompts, retention limits and performance budgets before the trial. Pair stock, zero, active and unrelated directions. Measure target improvement, KL divergence, top-1 agreement, prose perplexity, forced-token latency and peak memory. Verify exact zero identity. Qualify each family and quant separately, and claim transfer only after a second compatible quant passes. Q8_0 missed at 1 and 1/16 (b0467d713). Require a new candidate, intact dev retention and fresh held prompts.",
-          "depends_on": [
-            "edit-evidence/layer-scan"
+            "drafting/suffix-screen"
           ]
         }
       ]
@@ -107,8 +46,8 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "sync",
-          "title": "Qualify the portrait performance on held recordings before promising reliable lip sync.",
+          "id": "held-audio",
+          "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
           "requires_win": true,
           "files": [
@@ -117,11 +56,11 @@
             "internal/bookstudio",
             "internal/speechactivity"
           ],
-          "rationale": "Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
+          "rationale": "The tracked hold at 1fb53fe7a crossed the mouth threshold in both pauses. Use the matched-frame control and reject an open-mouth cut or a release jump before any held run. Never rerun the failed hold for a better draw. Freeze tolerances on consented annotated speech, narrative, mixed audio and silence. Use independent mouth landmarks or closures and sustained notes, shifted guides, identity crops and blind review. Check framing, ends, drift, joins and false openings. Require Ines controls before held trials, with one-frame timing on both halves (1fb53fe7a). Report by source type. Use AED for overlapping singing and music spans. Qualify speech separately from singing."
         },
         {
-          "id": "guide",
-          "title": "Derive an optional isolated voice guide while retaining the full original mix.",
+          "id": "speaker-guide",
+          "title": "Test target-speaker selection on mixtures with a competing voice.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioVocalGuideAgainstMix$'",
           "requires_win": true,
           "files": [
@@ -132,10 +71,10 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Add the native separator to the existing comparison with the original mix, manual channels, subtraction and isolated sources. Keep aligned supplied stems usable without weights. Test speech over noise and singing over instruments, centered and off-center competitors, delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject wrong voices. Offer automatic guidance, A/B preview and discard only after qualification. Deliver the original mix."
+          "rationale": "563759899 followed the competitor. Require a distinct target-selection method that rejects ambiguous mixtures before new draws. Add the native separator to the existing comparison with the original mix, manual channels, subtraction and isolated sources. Keep aligned supplied stems usable without weights. Test speech over noise and singing over instruments, centered and off-center competitors, delay, duration, tail loss, consonants, crosstalk and downstream sync. Reject wrong voices. Offer automatic guidance, A/B preview and discard only after qualification. Deliver the original mix."
         },
         {
-          "id": "dub",
+          "id": "replace-dialogue",
           "title": "Drive a selected face in existing footage with a replacement recording.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioDubbingPreservesFootage$'",
           "requires_win": true,
@@ -147,11 +86,11 @@
           ],
           "rationale": "Qualify a native editor on consented footage with turns, speech pauses and an occlusion. Require changed mouth timing versus shifted audio while preserving head pose, other faces, background and timestamps. Compare with the unchanged clip and a portrait overlay. A still-face overlay alone cannot establish dubbing. Keep unqualified recipes unavailable.",
           "depends_on": [
-            "studio-performance/sync"
+            "studio-performance/held-audio"
           ]
         },
         {
-          "id": "direct",
+          "id": "dub-range",
           "title": "Audition a dub or a new performance on a selected video interval.",
           "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioDubInterval$'",
           "files": [
@@ -160,7 +99,7 @@
           ],
           "rationale": "Select the face, source range, guide offset, audio to deliver and available expression or lip controls. Resolve shorter or longer recordings explicitly with trim, pad or a revised range. Compare before and after with the same playhead. Save as a take and undo. Prove the neighboring frames and unselected audio remain intact.",
           "depends_on": [
-            "studio-performance/dub"
+            "studio-performance/replace-dialogue"
           ]
         }
       ]
@@ -170,7 +109,7 @@
       "title": "Offer music videos, nonverbal visuals and live work as optional directions inside the same project.",
       "steps": [
         {
-          "id": "full-song",
+          "id": "complete-track",
           "title": "Verify a complete singing performance beyond speech and short previews.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioFullSongPlayback$'",
           "requires_win": true,
@@ -182,7 +121,7 @@
           ],
           "rationale": "Use one complete, authorized song with a clean lead vocal, accompaniment, breaths, held notes and a quiet ending. Reuse approved windows and re-render one chorus. Verify decoded mix alignment and final sample, mouth timing at annotated events, identity, joins and no lip motion on instrumental cutaways. Record total cost and saved work. A clipped demo or a speech-only result cannot qualify this preset. Compare against shifted vocal controls and use blind review with predefined acceptance thresholds.",
           "depends_on": [
-            "studio-performance/sync"
+            "studio-performance/held-audio"
           ]
         }
       ]
@@ -275,36 +214,6 @@
       ]
     },
     {
-      "id": "drafting",
-      "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
-      "steps": [
-        {
-          "id": "dory-self-speculation",
-          "title": "Draft at a lower loop count and verify at the request's count.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/inference -run '^TestSelfSpeculationKeepsTheSampledDistribution$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestDoryMatchesItsReference$/^self-speculation$'",
-          "requires_win": true,
-          "files": [
-            "internal/inference",
-            "cmd/benchmark"
-          ],
-          "rationale": "NVIDIA reports 1.73x to 1.78x with four drafts at one loop; copy neither setting: on the captured greedy continuations count accepted tokens for every draft count and lower loop count, time each one's draft step and verify window, take the pair with the most tokens per second. Win: faster than plain decoding in all five interleaved rounds on prompts the choice never read. A rejected draft restores saved states. Greedy equals plain decoding. Sampling: enumerate the output distribution on a hermetic fixture.\n\nNote: Pin Q8_0 per_loop targets 2-4. Count frozen BF16 prefixes separately. Extend those three prompts to 32 greedy Q8 picks. For each target time all lower counts at widths 1-7. Maximize exact decode tokens/s including recovery, ties lower then narrower. Lock before all LossyPassages comparison first halves by token. Emit 32 fixed picks each, time prefill apart. Alternate order by round and prompt. Require exact tokens and lower summed decode time each round per target. Record once and replay."
-        },
-        {
-          "id": "dflash2",
-          "title": "Draft Muse Glimmer with DFlash-2 and check the published RTX 3090 thresholds from Glimmer Forge v0.2.5 P1 (README tables 1–3 at 3349606) against the scorecard.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
-          "requires_win": true,
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modelintake",
-            "cmd/benchmark"
-          ],
-          "rationale": "Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.\n\nNote: For Q6_K with the pinned Q8_0 drafter, check first proposals against b13584. Choose the fastest exact width 1-15 by total decode time on draft-prose and draft-code, 32 greedy picks each, ties narrower. Then alternate five pairs on each Forge prompt at 48 and 192 picks, greedy and separately the recorded sampler defaults. Time decode after first. Report each miss and unknown. No credit for unavailable HTTP inputs or unverified output."
-        }
-      ]
-    },
-    {
       "id": "later-integration",
       "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
       "steps": [
@@ -357,7 +266,7 @@
             "internal/cuda",
             "cmd/validate"
           ],
-          "rationale": "Its condition from the master plan was lost in the 12-22 restore: the owner accepted the 5-14% gap to ComfyUI when the references closed (3d1d6517c, 0e9dba5ba), so it starts when the owner asks for more Wan speed and a fresh Ada profile names attention or FFN. Then isolate packing and text KV reuse, split queries and overlapped loads, FP16 P/V partial sums and measured centering. Combine only single wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
+          "rationale": "The earlier campaign accepted the 5–14% gap to ComfyUI (3d1d6517c, 0e9dba5ba). Reopen only when a fresh Ada profile identifies attention or FFN as the bottleneck. Then isolate packing and text KV reuse, split queries and overlapped loads, FP16 P/V partial sums and measured centering. Combine only single wins beyond noise on frozen interleaved clips. Bind SM, kernel, workspace and precision."
         },
         {
           "id": "matched-target-image",
@@ -400,47 +309,6 @@
       "title": "Build only on what a measurement supported.",
       "steps": [
         {
-          "id": "lptune-expose",
-          "title": "Offer the state edit per request where it won.",
-          "verify": "go test -count=1 ./internal/server -run '^TestRequestOptionsResolveInOnePlace$/^state-edit$'",
-          "files": [
-            "internal/server",
-            "internal/runrecord"
-          ],
-          "rationale": "Offer the state edit per request through the one request-option resolution, only for the base model and the exact task set where lptune-savings won, at the strength measured there; any other strength is refused, and a model whose recurrent layout differs from the adapter's is refused with a reason. List it in workspace capabilities and the WebUI as experimental, off by default, like control vectors. Record adapter digest, strength and task set in each run record.",
-          "depends_on": [
-            "claims/lptune-savings"
-          ]
-        },
-        {
-          "id": "loop-policy",
-          "title": "Choose a loop count per request from what the request carries.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopPolicyOnHeldOutTasks$'",
-          "requires_win": true,
-          "files": [
-            "internal/inference",
-            "internal/server",
-            "cmd/evaluate"
-          ],
-          "rationale": "Inputs are only what a request carries: max_tokens, prompt token count, tools present, or a class the caller declares. Fit the rule on development tasks and judge it on held-out groups the fit never saw, against every fixed count and the same rule with its inputs shuffled among tasks. Win: fewer card seconds per solved task by the exact grouped sign test; solved tasks read as no loss with the least detectable rate printed. Until it wins, the caller's count or the publisher's default stays.",
-          "depends_on": [
-            "claims/dory-loop-cost"
-          ]
-        },
-        {
-          "id": "bridge",
-          "title": "Hand a session from a small model to a larger one without re-reading the prompt.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBridgedStateAgainstOwnPrefill$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/inference",
-            "internal/modelintake",
-            "README.md"
-          ],
-          "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds."
-        },
-        {
           "id": "research-bookstudio",
           "title": "Add a BookStudio production's shots as research tasks.",
           "verify": "go test -count=1 ./internal/evaluation -run '^TestResearchTasksFromLabelledSources$/^bookstudio$'",
@@ -456,57 +324,9 @@
       ]
     },
     {
-      "id": "training-prep",
-      "title": "Eliminate redundant base held-out scoring, enforce powered splits and scorecard targets, and measure reward-pool signal before training.",
-      "steps": [
-        {
-          "id": "reward-selector",
-          "title": "Compare solve-rate selection with uniform sampling at equal total cost before exposing that option.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestRewardSelectionAgainstMatchedRandom$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Freeze a selector only on development draws. Compare against a random subset matched by items and tokens. Charge every sweep token and second within equal total sampled tokens. Use disjoint reporting draws, never sweep held groups. Report informative groups per cost and uncertainty. No arbitrary pass-rate band, replay share or training change. Require a paired gain before any later use. A negative leaves standard sampling available."
-        }
-      ]
-    },
-    {
       "id": "training-last",
       "title": "Train only after native parity and a measured gap, cheapest first.",
       "steps": [
-        {
-          "id": "own-edit",
-          "title": "Train Overgo’s recurrent-state edit on Qwen3.5-4B.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestTrainedStateEditOnHeldOutRanks$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "cmd/train",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Train a bias and gain for Qwen3.5-4B, with Overgo's GRPO, shapes read from its recipe. Reward is an unweighted order: correct before incorrect, then fewer tokens. One pass over named training ranks; held-out ranks and their power stated first. Win: lptune-savings' rule on held-out ranks against strength zero and a norm-matched shuffle of the edit. Muon's rate rule on a state bias is a hypothesis: find the rate on one part of the development ranks, confirm on a disjoint part.",
-          "depends_on": [
-            "claims/lptune-savings"
-          ]
-        },
-        {
-          "id": "depth-distill",
-          "title": "Test depth distillation against a matched control.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestDepthDistillationAgainstItsControl$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "cmd/train",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "NVIDIA's depth distillation scores a k-loop student's tokens with the same model at k+1 loops. Test it beside a control with the same prompts, steps and compute and no teacher, only for the k where dory-loop-cost's exact test shows k+1 gaining. Measure peak device bytes first. Prompts are outside the held-out suites by digest; one pass. Win: at each trained k, trained beats base by the exact paired test over held-out groups and the control in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain. Other counts reported.",
-          "depends_on": [
-            "claims/dory-loop-cost"
-          ]
-        },
         {
           "id": "research-rl",
           "title": "Train the research agent on the built tasks and test it on a held-out source.",
@@ -518,22 +338,6 @@
             "internal/trainingworkflow"
           ],
           "rationale": "GRPO reads the order of rewards, so the count of rubric items passed is the reward. Rollout length is the baseline's measured lengths; group size is the largest that fits the card at that length. Report the share of groups whose rewards are not all equal. One pass over training questions. Hold out one whole source, named in the frozen protocol. Win: exact grouped test on its questions against the untrained model, the media-off and no-tools controls kept; a claim about the method needs 5 of 5 paired seeds."
-        },
-        {
-          "id": "looped-scratch",
-          "title": "Test a looped block at matched compute in Overgo's from-scratch training.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopedBlockAtMatchedCompute$'",
-          "requires_win": true,
-          "files": [
-            "internal/scratchmodel",
-            "internal/scratchtrain",
-            "internal/model",
-            "cmd/evaluate"
-          ],
-          "rationale": "Does a looped block gain at matched compute in Overgo's from-scratch training (internal/scratchtrain)? Compute: layer visits per token times tokens; input and output layers are visited once. Arms: unlooped of equal parameters, unlooped of equal depth, looped with mixed counts from the first step, and Dory's one-loop-then-mixed schedule named as its recipe. Win: the Dory-schedule arm beats both unlooped arms on held-out loss by the exact paired test over groups and in 5 of 5 paired seeds, 0.5^5 \u003c= falseGain.",
-          "depends_on": [
-            "claims/dory-loop-cost"
-          ]
         },
         {
           "id": "qwen-adapter",

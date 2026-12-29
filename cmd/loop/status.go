@@ -171,21 +171,35 @@ func passSaid(pass plan.Pass) string {
 // each lane owed as the re-test last read them, at the commit of the newest reading and how long ago, with the oldest
 // pass among them.
 type retestOwes struct {
-	Unknown    []string       `json:"unknown,omitempty"`
-	Skipped    int            `json:"skipped,omitzero"`
-	Commit     string         `json:"commit,omitempty"`
-	Tests      int            `json:"tests"`
-	NeverRun   int            `json:"never_run,omitzero"`
-	Lanes      map[string]int `json:"lanes,omitempty"`
-	At         string         `json:"at,omitempty"`
-	ReadAgo    time.Duration  `json:"read_ago_ns,omitzero"`
-	OldestPass plan.Pass      `json:"oldest_pass,omitzero"`
+	Progress   *retestProgress `json:"progress,omitempty"`
+	Mixed      bool            `json:"mixed_revisions,omitzero"`
+	Unknown    []string        `json:"unknown,omitempty"`
+	Skipped    int             `json:"skipped,omitzero"`
+	Commit     string          `json:"commit,omitempty"`
+	Tests      int             `json:"tests"`
+	NeverRun   int             `json:"never_run,omitzero"`
+	Lanes      map[string]int  `json:"lanes,omitempty"`
+	At         string          `json:"at,omitempty"`
+	ReadAgo    time.Duration   `json:"read_ago_ns,omitzero"`
+	OldestPass plan.Pass       `json:"oldest_pass,omitzero"`
+}
+
+// retestProgress covers one measured revision, which can be older than
+// the queued commit. No fraction is available until all lanes report.
+type retestProgress struct {
+	Current   int           `json:"current"`
+	Total     int           `json:"total"`
+	Failing   int           `json:"failing"`
+	PriorWall time.Duration `json:"prior_wall_ns"`
+	Untimed   int           `json:"untimed"`
 }
 
 // retestOwesOf is what the re-test owes (retestOwes) by the lanes' standings and the commit due, none where it owes
 // nothing: no commit is due that a run has not passed, and no lane owed a test as the re-test last read it.
 func retestOwesOf(due string, standings []laneStanding) *retestOwes {
 	owes := retestOwes{Commit: due, Lanes: map[string]int{}}
+	var progress retestProgress
+	complete := true
 	var newest time.Time
 	for _, standing := range standings {
 		lane := standing.Owes
@@ -193,8 +207,20 @@ func retestOwesOf(due string, standings []laneStanding) *retestOwes {
 			owes.Unknown = append(owes.Unknown, standing.Lane)
 		}
 		if lane == nil {
+			complete = false
 			continue
 		}
+		if lane.Commit == "" || lane.Read.IsZero() {
+			complete = false
+		}
+		if owes.At != "" && lane.Commit != owes.At {
+			owes.Mixed = true
+		}
+		progress.Total += lane.Tests
+		progress.Current += lane.Tests - lane.Owed - lane.Failing
+		progress.Failing += lane.Failing
+		progress.PriorWall += lane.PriorWall
+		progress.Untimed += lane.Owed - lane.Timed
 		if lane.Owed > 0 {
 			owes.Tests += lane.Owed
 			owes.Skipped += len(lane.Skipped)
@@ -208,8 +234,13 @@ func retestOwesOf(due string, standings []laneStanding) *retestOwes {
 			owes.OldestPass = pass
 		}
 	}
-	if owes.Commit == "" && owes.Tests == 0 {
+	if owes.Commit == "" && owes.Tests == 0 && progress.Failing == 0 {
 		return nil
+	}
+	if owes.Mixed {
+		owes.At, owes.ReadAgo = "", 0
+	} else if complete && progress.Total > 0 {
+		owes.Progress = &progress
 	}
 	return &owes
 }
@@ -218,6 +249,8 @@ func retestOwesOf(due string, standings []laneStanding) *retestOwes {
 func (owes retestOwes) String() string {
 	said := "re-test owes"
 	switch {
+	case owes.Mixed:
+		said += fmt.Sprintf(" %d tests across mixed revisions", owes.Tests)
 	case owes.At == "":
 		said += " what is not current: no re-test has read what the lanes owe"
 	default:
@@ -226,6 +259,15 @@ func (owes retestOwes) String() string {
 			lanes = append(lanes, fmt.Sprintf("%s %d", lane, owes.Lanes[lane]))
 		}
 		said += fmt.Sprintf(" %d tests at %.12s, read %s ago", owes.Tests, owes.At, owes.ReadAgo)
+		if p := owes.Progress; p != nil {
+			said += fmt.Sprintf(", %d/%d current, %d failing", p.Current, p.Total, p.Failing)
+			if owes.Tests > 0 {
+				if p.Untimed < owes.Tests {
+					said += fmt.Sprintf(", %s summed prior time", p.PriorWall.Round(time.Millisecond))
+				}
+				said += fmt.Sprintf(", %d untimed", p.Untimed)
+			}
+		}
 		if owes.NeverRun > 0 {
 			said += fmt.Sprintf(", %d never run", owes.NeverRun)
 		}
@@ -401,7 +443,11 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 		}
 	}
 	if owes := status.RetestOwes; owes != nil && len(owes.Unknown) > 0 {
-		if _, err = fmt.Fprintf(said, "%d lanes without a current reading: %s\n", len(owes.Unknown), strings.Join(owes.Unknown, ", ")); err != nil {
+		reading := "a current reading"
+		if owes.Commit != "" {
+			reading = fmt.Sprintf("a reading at %.12s", owes.Commit)
+		}
+		if _, err = fmt.Fprintf(said, "%d lanes without %s: %s\n", len(owes.Unknown), reading, strings.Join(owes.Unknown, ", ")); err != nil {
 			return err
 		}
 	}

@@ -129,7 +129,7 @@ func TestStatusReportsNewTestsInMixedLanes(t *testing.T) {
 	testcheck.WriteTextFile(t, root, filepath.Join(processlock.StateDirectory, processlock.TestResults.Name()), `{
 		"tests": {},
 		"lanes": {
-			"cuda": {"commit":"new","read":"2026-01-03T00:00:00Z","owed":4,"tests":5,"never_run":2,"oldest_pass":{"commit":"prior","ended":"2026-01-02T00:00:00Z"}},
+			"cuda": {"commit":"new","read":"2026-01-03T00:00:00Z","owed":4,"tests":7,"failing":1,"timed":2,"prior_wall_ns":9000000000,"never_run":2,"oldest_pass":{"commit":"prior","ended":"2026-01-02T00:00:00Z"}},
 			"models": {"commit":"new","read":"2026-01-03T00:00:00Z","owed":1,"tests":1,"oldest_pass":{"commit":"older","ended":"2026-01-01T00:00:00Z"}}
 		}
 	}`)
@@ -144,6 +144,17 @@ func TestStatusReportsNewTestsInMixedLanes(t *testing.T) {
 	}
 	if summary := retestOwesOf("new", standings).String(); !strings.Contains(summary, "2 never run") || !strings.Contains(summary, "at older") {
 		t.Fatalf("unexpected re-test summary: %s", summary)
+	}
+	if summary := retestOwesOf("queued", standings[:2]).String(); !strings.Contains(summary, "2/8 current, 1 failing") ||
+		!strings.Contains(summary, "9s summed prior time, 3 untimed") || !strings.Contains(summary, "at new,") || !strings.Contains(summary, "due at queued") {
+		t.Errorf("expected progress at the measured revision with one legacy lane: %s", summary)
+	}
+	if summary := retestOwesOf("new", append(standings[:2:2], laneStanding{Lane: "missing"})).String(); strings.Contains(summary, "/8 current") {
+		t.Errorf("counted missing lane as complete: %s", summary)
+	}
+	standings[1].Owes.Commit = "old"
+	if summary := retestOwesOf("new", standings[:2]).String(); strings.Contains(summary, "/8 current") || !strings.Contains(summary, "mixed revisions") {
+		t.Errorf("combined different revisions: %s", summary)
 	}
 	if plan.CompareWaited(plan.LaneOwed{Owed: 1, FailedDue: 1}, standings[0].owes()) >= 0 {
 		t.Fatal("a new check outranked a due failure")

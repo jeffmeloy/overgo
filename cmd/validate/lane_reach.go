@@ -118,6 +118,10 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 		if result.Failed {
 			owed.FailedDue++
 		}
+		if result.Wall > 0 {
+			owed.Timed++
+			owed.PriorWall += result.Wall
+		}
 		if pass := result.LastPassed(); pass.Commit != "" && (owed.OldestPass.Commit == "" || pass.Ended.Before(owed.OldestPass.Ended)) {
 			owed.OldestPass = pass
 		}
@@ -208,8 +212,7 @@ func (lane dueLane) reportImpact(output io.Writer, results map[string]plan.TestR
 	if now.Owed == 0 && previous.Owed == 0 && previous.Failing == 0 && now.Failing == 0 {
 		return
 	}
-	var repeated, overlap, untimed int
-	var wall time.Duration
+	var repeated, overlap int
 	for _, step := range lane.steps {
 		last := stepResult(step, results)
 		if last.Commit != "" && last.Passed() {
@@ -218,13 +221,8 @@ func (lane dueLane) reportImpact(output io.Writer, results map[string]plan.TestR
 		if step.overlap {
 			overlap++
 		}
-		if last.Wall > 0 {
-			wall += last.Wall
-		} else {
-			untimed++
-		}
 	}
-	fmt.Fprintf(output, "validate -run: %s %d/%d current, %d failing, %d due (%d previous passes, %d with multiple causes, %s summed prior time, %d untimed)", name, now.Tests-now.Owed-now.Failing, now.Tests, now.Failing, now.Owed, repeated, overlap, wall.Round(time.Millisecond), untimed)
+	fmt.Fprintf(output, "validate -run: %s %d/%d current, %d failing, %d due (%d previous passes, %d with multiple causes, %s summed prior time, %d untimed)", name, now.Tests-now.Owed-now.Failing, now.Tests, now.Failing, now.Owed, repeated, overlap, now.PriorWall.Round(time.Millisecond), now.Owed-now.Timed)
 	if previous.Tests > 0 {
 		fmt.Fprintf(output, ", previously %d/%d current at %.12s", previous.Tests-previous.Owed-previous.Failing, previous.Tests, previous.Commit)
 	}

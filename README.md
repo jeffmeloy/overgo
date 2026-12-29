@@ -1168,6 +1168,13 @@ reach it. The time sums previous test durations. It can overlap with work
 already due and excludes queue time. A drop in the number of current passes
 means more results need verification. Failures are reported separately.
 
+Run `go run ./cmd/loop -status` during a re-test to see how many checks
+are current, failing or still due. The combined count appears when all
+lanes report on the same revision. A newer commit may already be queued.
+The time shown adds up the previous durations of the checks still due,
+including any in progress. It excludes queue time and checks marked
+untimed. Older runners report counts alone.
+
 When a test method disappears, the checker follows its callers in the
 earlier revision and any new tests that invoke them by name. This keeps
 a fixture rename from invalidating tests that only read a field with

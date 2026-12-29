@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -58,6 +59,31 @@ func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 // alongside previously passed kernels across two interrupted re-tests.
 func TestNewChecksInAMixedLaneRunBeforeOlderPasses(t *testing.T) {
 	t.Parallel()
+	t.Run("only outstanding checks contribute prior time", func(t *testing.T) {
+		steps := []laneStep{{path: "./gpu", test: "TestDone"}, {path: "./gpu", test: "TestDeferred"}, {path: "./gpu", test: "TestNew"}}
+		results := map[string]plan.TestResult{
+			testKey("./gpu", "TestDone"):     {Commit: "old", Wall: time.Minute},
+			testKey("./gpu", "TestDeferred"): {Commit: "old", Wall: 3 * time.Second},
+		}
+		lane := dueLane{skipped: map[string]bool{testKey("./gpu", "TestDeferred"): true}}
+		trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+		for i, want := range []time.Duration{63 * time.Second, 3 * time.Second} {
+			done := i == 1
+			owed := lane.owes(results, steps, []bool{done}, []error{nil})
+			testcheck.NoError(t, plan.RecordResults(trunk, nil, map[string]plan.LaneOwed{"cuda": owed}))
+			var record struct {
+				Lanes map[string]struct {
+					Timed int           `json:"timed"`
+					Wall  time.Duration `json:"prior_wall_ns"`
+				} `json:"lanes"`
+			}
+			testcheck.NoError(t, jsonfile.Decode(processlock.TestResults.Path(trunk), &record))
+			got := record.Lanes["cuda"]
+			if got.Timed != 2-i || got.Wall != want {
+				t.Errorf("done %t, expected only timed, outstanding work in %+v, got %+v", done, owed, got)
+			}
+		}
+	})
 	t.Run("only missing named results count as new", func(t *testing.T) {
 		old := plan.TestResult{Commit: "old", Ended: time.Unix(1, 0)}
 		results := map[string]plan.TestResult{

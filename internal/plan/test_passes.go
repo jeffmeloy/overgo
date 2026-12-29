@@ -220,6 +220,10 @@ type LaneOwed struct {
 	FailedDue  int             `json:"failed_due,omitzero"`
 	NeverRun   int             `json:"never_run,omitzero"`
 	OldestPass Pass            `json:"oldest_pass,omitzero"`
+	// PriorWall sums the last observed durations of Timed outstanding
+	// checks. Older inventories leave all outstanding checks untimed.
+	Timed     int           `json:"timed,omitzero"`
+	PriorWall time.Duration `json:"prior_wall_ns,omitzero"`
 }
 
 // CompareWaited orders lanes for both re-test and status. Among lanes owing

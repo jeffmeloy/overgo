@@ -8,6 +8,21 @@
   },
   "items": [
     {
+      "id": "clip-transfer",
+      "title": "Convert the sRGB transfer of saved BookStudio clips to BT.709 before depth and effects while preserving existing BT.709 levels and refusing HDR.",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Convert the sRGB transfer of saved BookStudio clips to BT.709 before depth and effects while preserving existing BT.709 levels and refusing HDR.",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestStoredClipSRGBTransfer$'",
+          "files": [
+            "internal/latentvideo",
+            "README.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "saved-state-and-prefix",
       "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
       "steps": [
@@ -628,36 +643,6 @@
       ]
     },
     {
-      "id": "stereo-right-view",
-      "title": "Measure once whether Wan can generate the right view by StereoGraft's inversion, branch and refresh walk.",
-      "steps": [
-        {
-          "id": "right-view-walk",
-          "title": "Write Wan's inversion, branch and refresh walk on the host and check it against a scripted backend.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestWanStereoWalkOnScriptedBackend$'",
-          "files": [
-            "internal/latentvideo",
-            "internal/sampling"
-          ],
-          "rationale": "Wan's loop holds its sample on the host and calls the card once per pass (denoiser.go:941), so inversion, branch and refresh are host arithmetic: no kernel. Move the guided velocity out of DenoiseWithBackend's closure unchanged, admit flow Euler on the UniPC table, then write J fixed-point iterations per reverse step, the branch after r0 and refreshes after r1..rm, a new sampler per segment. A scripted backend with a closed-form velocity gives the expected states. Publisher values sit in one preset."
-        },
-        {
-          "id": "right-view-record",
-          "title": "Record one video-to-stereo conversion per held clip at StereoGraft's published Wan settings.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestWanStereoRightViewRecord$'",
-          "card_work": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/latentvideo"
-          ],
-          "rationale": "One cmd/evaluate option converts the eligible pinned v14 clips once at StereoGraft's published Wan settings (512 x 512, 81 frames, 100 Euler steps, 70 reverse steps x 2 iterations, warps after 30..80 by 10, guidance 5, empty prompt, 32 px, padding 1): 278 passes a clip against 100 for text-to-video. Commit wall time, peak device memory, holes and padding per refresh, and outside holes the difference between the decoded right view and the pixel shift of the left. Any result commits.",
-          "depends_on": [
-            "stereo-right-view/right-view-walk"
-          ]
-        }
-      ]
-    },
-    {
       "id": "after-wins",
       "title": "Build only on what a measurement supported.",
       "steps": [
@@ -851,20 +836,6 @@
         "training-last"
       ],
       "asked": "2026-12-27",
-      "owners_act": "budget"
-    },
-    {
-      "id": "wan-right-view-run",
-      "question": "After viewing the pixel conversion and reviewing depth stability and Wan mask preservation, is a 278-pass Wan comparison per eligible clip worth the card time?",
-      "options": [
-        "Run once on eligible pinned clips only if visible holes remain, depth is stable and a cheaper mask fill looks insufficient.",
-        "Skip the Wan trial and remove the right-view item when recording the decision."
-      ],
-      "recommendation": "Run once on eligible pinned clips only if visible holes remain, depth is stable and a cheaper mask fill looks insufficient.",
-      "blocks": [
-        "stereo-right-view"
-      ],
-      "asked": "2026-12-28",
       "owners_act": "budget"
     }
   ]

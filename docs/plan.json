@@ -14,13 +14,13 @@
         {
           "id": "dory-loop-cost",
           "title": "Measure what each loop count solves and costs.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLoopCountCostOnHeldOutTasks$'",
+          "verify": "go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestLoopCountCostOnHeldOutTasks$'",
           "requires_win": true,
           "files": [
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test."
+          "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test. Use the standing chat-template shares of MMLU-Pro and BBH. Report each family separately. Flip whole subjects or BBH tasks, joining groups that share a source. Test the signed cross product of total card time and solves for the cost comparison. Charge every attempt. Require both effects and the larger net gain on both families for the declared default cache mode. Report the other mode and Qwen as controls. Rotate schedules on each question and save the first run for replay."
         },
         {
           "id": "lptune-savings",

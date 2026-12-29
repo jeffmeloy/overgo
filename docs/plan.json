@@ -8,6 +8,22 @@
   },
   "items": [
     {
+      "id": "lookup-replay",
+      "title": "Restore repeatable calibration of Flash-Next lookup drafts for repair edits.",
+      "steps": [
+        {
+          "id": "fixed-placement",
+          "title": "Keep the offered verification widths independent of previous requests when expert placement is fixed.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
+          "files": [
+            "internal/inference/strata_round_generate.go",
+            "cmd/evaluate/lookup_model_test.go"
+          ],
+          "rationale": "TestLookupDraftsOnRepairEdits failed at 52e8f914e3a1. The calibration starts a fresh policy but limits wide offers by a previous request's expert swap schedule even though lookup trials require fixed placement. Check the windows as well as the exact token stream, identify the first divergence, retain the independent repair and ordinary comparisons and leave adaptive serving intact."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

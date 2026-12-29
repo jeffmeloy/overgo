@@ -20,6 +20,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
+	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
 )
 
@@ -422,4 +423,132 @@ func ranInOrder(record *benchmarkrecord.PairedServingRecord, forced int) {
 			}
 		}
 	}
+}
+
+// Keep the token streams in the host replay. A fast but wrong or truncated
+// answer cannot earn a rate, even if its length happens to look plausible.
+type forgeTurn struct {
+	Name         string
+	Width, Limit int
+	Sampled      bool
+	Output       []uint32
+	Decode       int64
+}
+
+func (b forgeTurn) rate(a forgeTurn) (float64, bool) {
+	if a.Width != 0 || b.Width <= 0 || a.Decode <= 0 || b.Decode <= 0 || b.Name != a.Name || b.Sampled != a.Sampled || b.Limit != a.Limit || len(b.Output) < 2 || !slices.Equal(b.Output, a.Output) || len(b.Output) > b.Limit {
+		return 0, false
+	}
+	for i, id := range b.Output {
+		if id == 200001 || id == 200008 {
+			if i != len(b.Output)-1 {
+				return 0, false
+			}
+			break
+		}
+		if i == len(b.Output)-1 && i+1 != b.Limit {
+			return 0, false
+		}
+	}
+	return float64(len(b.Output)-1) * 1e9 / float64(b.Decode), true
+}
+
+func TestPublishedSpeedTargets(t *testing.T) {
+	t.Parallel()
+	t.Run("muse-glimmer", func(t *testing.T) {
+		data := testcheck.Must(os.ReadFile("../../internal/parity/testdata/glimmer_forge.json"))(t)
+		if artifact.SHA256Hex(data) != "0900c4ed0821764564bb216445ee9c0b510eaf59359599c8fc88b760b8b8b540" {
+			t.Fatal("changed published targets")
+		}
+		type bounds struct {
+			Floor   map[string]float64 `json:"min_tokens_per_second"`
+			Ceiling map[string]float64 `json:"max_ms"`
+		}
+		var target struct {
+			Runs int
+			Spec struct {
+				Prompts []struct {
+					Name  string
+					Limit int     `json:"max_tokens"`
+					Floor float64 `json:"min_tokens_per_second"`
+				}
+			} `json:"spec_bench"`
+			Decode, Prefill, HTTP bounds
+		}
+		testcheck.NoError(t, json.Unmarshal(data, &target))
+		raw := testcheck.Must(os.ReadFile("testdata/glimmer_blocks.json"))(t)
+		if artifact.SHA256Hex(raw) != "bf5a8264b03e86ee65b4a085486008d9935163ed5358e244d57b2b6384f21a94" {
+			t.Fatal("changed comparison records")
+		}
+		var turns []forgeTurn
+		testcheck.NoError(t, json.Unmarshal(raw, &turns))
+		if target.Runs != 5 || len(target.Spec.Prompts) != 2 || len(turns) != 4*target.Runs*len(target.Spec.Prompts) {
+			t.Fatal("incomplete Forge comparison")
+		}
+		for i, p := range target.Spec.Prompts {
+			for _, sample := range []bool{false, true} {
+				var rates []float64
+				faster, wrong := 0, 0
+				for round := range target.Runs {
+					a, b := turns[0], turns[1]
+					turns = turns[2:]
+					if (round+i)%2 != 0 {
+						a, b = b, a
+					}
+					if a.Name != p.Name || a.Limit != p.Limit || a.Sampled != sample || b.Width != 5 {
+						t.Fatal("wrong pair", p.Name, round)
+					}
+					rate, ok := b.rate(a)
+					if !ok {
+						wrong++
+						continue
+					}
+					rates = append(rates, rate)
+					if b.Decode < a.Decode {
+						faster++
+					}
+				}
+				if wrong > 0 {
+					t.Logf("%s sampled=%t unqualified, %d/%d incomplete or wrong", p.Name, sample, wrong, target.Runs)
+					continue
+				}
+				median := tensorstats.Median(rates)
+				t.Logf("%s sampled=%t median %.2f tokens/s floor %.1f met=%t faster %d/%d", p.Name, sample, median, p.Floor, median >= p.Floor, faster, target.Runs)
+			}
+		}
+		// Prior Q6_K five-run medians from the pre-tiling cell comparison in
+		// 7d694b2d6. These describe that implementation only.
+		prior := map[string]float64{"1": 28.131, "4": 50.567, "8": 66.446, "16": 166.118, "32": 320.986, "64": 631.310, "128": 1256.053, "512": 4961.647, "1024": 9932.428}
+		for _, s := range []bounds{target.Decode, target.Prefill} {
+			for m, limit := range s.Ceiling {
+				ms, ok := prior[m]
+				if !ok {
+					t.Fatal("missing historical shape", m)
+				}
+				delete(prior, m)
+				t.Logf("prior cells M=%s %.3f ms ceiling %.2f met=%t", m, ms, limit, ms <= limit)
+			}
+		}
+		if len(prior) != 0 || len(target.HTTP.Floor)+len(target.HTTP.Ceiling) != 12 {
+			t.Fatal("missing Forge targets")
+		}
+		for name, floor := range target.HTTP.Floor {
+			t.Logf("%s >= %.1f tokens/s unknown, missing HTTP request", name, floor)
+		}
+		for name, ceiling := range target.HTTP.Ceiling {
+			t.Logf("%s <= %.2f ms unknown, missing HTTP request", name, ceiling)
+		}
+		a := forgeTurn{Name: "control", Limit: 3, Output: []uint32{3, 4, 5}, Decode: 2e9}
+		b := a
+		b.Width, b.Decode = 1, 1e9
+		if rate, ok := b.rate(a); !ok || rate != 2 {
+			t.Fatal("the first token belongs to prefill")
+		}
+		for _, bad := range [][]uint32{nil, {3, 4}, {3, 4, 6}, {3, 200008, 5}} {
+			b.Output = bad
+			if _, ok := b.rate(a); ok {
+				t.Fatal("credited missing or wrong output", bad)
+			}
+		}
+	})
 }

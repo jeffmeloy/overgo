@@ -36,6 +36,11 @@ type glimmerCalibration struct {
 type glimmerTrace struct {
 	Name, Inputs, Logits string
 	Greedy               []tokenizer.TokenID
+	Rounds               []struct {
+		Anchor   tokenizer.TokenID
+		Position int
+		Proposed []tokenizer.TokenID
+	}
 }
 
 func TestMuseGlimmerMatchesItsReference(t *testing.T) {
@@ -73,24 +78,51 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 	sources := roots.References("muse-glimmer", "b13584-forced")
 	read(filepath.Join(sources, "forced.cpp"), "b6f771a510d13a6f115d0d23b3f14f4436628de70f49daa69a0dbb5dad655bcb")
 	read(filepath.Join(sources, "calibrate.go"), "9b39033cc9006a19582fe115edb48b75431d09e862c7b6c8d5e3978c875bcd99")
-	start := time.Now()
-	r := testcheck.Must(openNativeFixtureRunner(t, pin.Paths()[0], OpenOptions{}))(t)
-	defer func() { testcheck.NoError(t, r.Close()) }()
-	h := heldForTest(r)
-	if h.realizedProjections() != (ProjectionPath{NativeProducts, F32Cache}) {
-		t.Fatal("the served path differs from the full-precision KV reference")
-	}
-	cold := time.Since(start)
-	restore := testcheck.Must(r.ReleaseDevice(ctx))(t)
-	start = time.Now()
-	testcheck.NoError(t, restore(ctx))
-	t.Logf("cold runner open and placement %s, warm device reload %s (file cache uncontrolled)", cold, time.Since(start))
-	r.promptChunkTokens = card.Batch
-	if r.VocabularyLen() != card.Vocab || len(card.Prompts) != len(host.Prompts) {
-		t.Fatal("inconsistent reference")
+
+	t.Run("dflash2", func(t *testing.T) {
+		checkDraftArithmetic(t)
+		var dev []draftPrompt
+		for i, p := range card.Prompts {
+			if p.Name != "draft-code" && p.Name != "draft-prose" {
+				continue
+			}
+			if len(p.Rounds) == 0 || i >= len(host.Prompts) || host.Prompts[i].Name != p.Name {
+				t.Fatal("missing reference draft")
+			}
+			var ids []tokenizer.TokenID
+			testcheck.NoError(t, json.Unmarshal(read(roots.References("muse-glimmer", "b13584-host", p.Name+".json"), host.Prompts[i].IDs), &ids))
+			dev = append(dev, draftPrompt{p, ids})
+		}
+		blockComparison(t, roots, pin, dev, read)
+	})
+	// A replay of the draft capture needs the pins but no second device load.
+	parent := t
+	var r *Runner
+	open := func(t *testing.T) {
+		if r != nil {
+			return
+		}
+		start := time.Now()
+		r = testcheck.Must(openNativeFixtureRunner(t, pin.Paths()[0], OpenOptions{}))(t)
+		parent.Cleanup(func() { testcheck.NoError(parent, r.Close()) })
+		h := heldForTest(r)
+		if h.realizedProjections() != (ProjectionPath{NativeProducts, F32Cache}) {
+			t.Fatal("the served path differs from the full-precision KV reference")
+		}
+		cold := time.Since(start)
+		restore := testcheck.Must(r.ReleaseDevice(ctx))(t)
+		start = time.Now()
+		testcheck.NoError(t, restore(ctx))
+		t.Logf("cold runner open and placement %s, warm device reload %s (file cache uncontrolled)", cold, time.Since(start))
+		r.promptChunkTokens = card.Batch
+		if r.VocabularyLen() != card.Vocab || len(card.Prompts) != len(host.Prompts) {
+			t.Fatal("inconsistent reference")
+		}
 	}
 	for i, p := range card.Prompts {
 		t.Run(p.Name, func(t *testing.T) {
+			open(t)
+			h := heldForTest(r)
 			ref := host.Prompts[i]
 			bounds := calibration[p.Name]
 			if ref.Name != p.Name || len(bounds) != 2 || len(bounds[0].Distances) != len(card.Layers) || len(bounds[1].Distances) != 1 || bounds[0].Card != p.Inputs || bounds[1].Card != p.Logits {
@@ -225,6 +257,7 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 		})
 	}
 	t.Run("cells", func(t *testing.T) {
+		open(t)
 		for i, p := range card.Prompts {
 			if p.Name != "draft-prose" && p.Name != "long" {
 				continue
@@ -245,6 +278,7 @@ func TestMuseGlimmerMatchesItsReference(t *testing.T) {
 		}
 	})
 	t.Run("chat", func(t *testing.T) {
+		open(t)
 		testcheck.NoError(t, r.ServeProjections(t.Context(), ProjectionPath{NativeProducts, F32Cache}))
 		for i, p := range card.Prompts {
 			if p.Name != "plain" && p.Name != "tool" && p.Name != "tool-result" && p.Name != "reasoning" {

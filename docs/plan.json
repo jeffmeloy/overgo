@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "verification-pace",
-      "title": "Avoid rerunning stale revisions after a newer targeted check.",
-      "steps": [
-        {
-          "id": "guide",
-          "title": "Document verified model loading, measured Glimmer performance and the BookStudio script workflow.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestReadme(References|NamesEveryModelAndItsSamples)$'",
-          "files": [
-            "README.md"
-          ],
-          "rationale": "Keep measured limits and experimental paths separate from serving defaults. Describe what the script stages actually save, and retain the pause on rendering."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

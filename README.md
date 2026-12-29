@@ -117,7 +117,16 @@ The server uses full-precision KV by default. The experimental int8 cache
 saved memory but changed two close token choices in the initial comparison.
 The [reference checks](docs/COMPATIBILITY.md) cover output accuracy.
 The [Glimmer Forge RTX 3090 targets](internal/parity/testdata/glimmer_forge.json)
-remain performance goals. In a host replay of the saved code edit, the
+remain performance goals. On a 48 GiB RTX 4090 D, an experimental Q8_0
+drafter started with seven guesses and expanded to fifteen after two
+fully accepted rounds. All 20 outputs matched plain decoding. Median
+greedy throughput after the first token was 57.88 tokens/s on zero-entropy
+and 134.66 on code edit. The five-guess control reached 56.71 and 72.28.
+Both workloads fell short of the published 24 GB RTX 3090 minimums of
+261.2 and 938.6 tokens/s with Forge’s UD-Q4_K_XL profile. The experimental
+drafter stays off in serving.
+
+In a separate host replay of the saved code edit, the
 suffix drafter matched 176 of 191 tokens after the first pick using the
 prompt, compared with 8 using output alone. With a 64-row cap, the 15
 verification passes would need to average at most 13.57 ms each to reach
@@ -1045,8 +1054,10 @@ an error if it runs out of attempts without a usable answer. Choose
 
 BookStudio saves the complete paragraphs and dialogue in `script.raw`
 before planning shots. The raw script has no word-count target. The
-writer uses cast aliases such as “the pilot” to identify speakers across
-split lines. When consecutive dialogue paragraphs give the same speaker,
+writer uses cast aliases such as “the young pilot” to identify speakers
+across split lines. In dialogue-only shots it keeps delivery cues such as
+“softly” and removes unsupported gestures from the plan. When consecutive
+dialogue paragraphs give the same speaker,
 it rereads the disputed lines with the book’s explicit attributions and
 the surrounding prose. A speaker can still take consecutive turns.
 If a shot has no lighting to inherit, the writer must specify the light
@@ -1054,7 +1065,9 @@ or darkness. If layout fails, resume from the saved raw script.
 
 Use `until=script` to review the raw script and shot layout. Automatic
 layout respects prose paragraph breaks and can divide a long speech
-across clips without shortening it. Use `until=words` to write detailed
+across clips without shortening it. When a character wakes or goes outside
+within an unspoken paragraph, the planner can give each setting its own
+shot while keeping the raw paragraph intact. Use `until=words` to write detailed
 actions and narration. Both stop before making pictures or sound.
 
 H3 uses the selected reference pictures for appearance and voice samples
@@ -1163,6 +1176,10 @@ are the page acceptances its webui lane runs under go test with
 `OVERGO_WEBUI_LANE=1`, and installed models are checked with `go run ./cmd/validate -smoke`.
 
 ### Benchmarking repeated edits on Flash-Next
+
+Flash-Next loads the converted BF16 and F16 weights needed for decoding
+before sizing its GPU expert cache. This reserves space for the first
+decode round even when the cache uses the remaining device memory.
 
 Use `go run ./cmd/benchmark -draft draft.gguf -tokens 128 model.gguf "prompt"`
 to measure the served Strata suffix and MTP policy. Add

@@ -40,6 +40,8 @@ type placedLine struct {
 
 // part is a chapter of the film, which is put together by itself: a change of one shot leaves the others as they are.
 type part struct {
+	music    []musicSpan
+	start    int    // first sample of this chapter on the project clock
 	marker   string // chapter name even when there is no title card
 	from, to int    // half-open output interval within the chapter, zero end means the whole chapter
 	size     Resolution
@@ -99,7 +101,7 @@ func (f *Film) timeline() ([]part, error) {
 				start += parts[len(parts)-1].runs
 			}
 			chapter = screen.Chapter
-			next := part{marker: f.Script.chapterTitle(chapter)}
+			next := part{marker: f.Script.chapterTitle(chapter), start: start * frameSamples()}
 			if f.Titles {
 				number, err := strconv.Atoi(chapter)
 				if err != nil {
@@ -147,6 +149,10 @@ func (f *Film) timeline() ([]part, error) {
 	}
 	if len(parts) == 0 {
 		return nil, errors.New("the script has no shots")
+	}
+	spans := f.Production.musicSpans(view.Screens, (start+parts[len(parts)-1].runs)*frameSamples())
+	for i := range parts {
+		parts[i].music = spans
 	}
 	return parts, nil
 }

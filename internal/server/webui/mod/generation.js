@@ -554,7 +554,7 @@
     workbench.studio = studio;
     const { capabilities, evidence, controls, status, run } = workbench;
     const { el, api, signal, fmt } = overgo;
-    const models = new Map(capabilities.filter(media).map(cap => [cap.recipe, cap]));
+    const models = new Map(capabilities.filter(c => media(c) || studio?.songActions && c.task === "audio-generation" && !c.refusal).map(cap => [cap.recipe, cap]));
     workbench.slots = { image: mediaSlots(capabilities, "image"), video: mediaSlots(capabilities, "video") };
     if (!models.size) return;
     promptDrops(workbench, overgo);
@@ -592,9 +592,18 @@
       try {
         const page = await api.get("/runs?limit=" + overgo.intakeStripLimit + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""), { signal });
         const runs = page.runs.filter(row => row.outcome === "succeeded" && row.outputs && models.has(row.recipe));
-        const details = await Promise.all(runs.map(row => api.get("/runs?id=" + encodeURIComponent(row.id), { signal })));
+        const details = await Promise.all(runs.map(async row => {
+          const detail = await api.get("/runs?id=" + encodeURIComponent(row.id), { signal });
+          // The first stage of a Fantasi song stores a JSON plan under the
+          // same recipe. Only finished recordings belong in the player.
+          if (models.get(row.recipe).task === "audio-generation") {
+            const items = await api.get("/artifacts?id=" + encodeURIComponent(detail.outputs[0]), { signal });
+            if (items.artifacts?.[0]?.descriptor.media_type !== "audio/wav") return null;
+          }
+          return detail;
+        }));
         if (signal.aborted || mine !== listing) return;
-        const items = details.filter(detail => detail.request).map(detail => {
+        const items = details.filter(detail => detail?.request).map(detail => {
           const cap = models.get(detail.recipe);
           const name = (cap.name || fmt.shortID(cap.recipe)) + " · " + fmt.shortID(detail.id);
           const button = overgo.action("plain", { class: "intake-thumb", "data-run": detail.id, title: name,
@@ -945,7 +954,10 @@
         const listed = await overgo.api.get("/artifacts?id=" + encodeURIComponent(id));
         const mime = (listed.artifacts && listed.artifacts[0] && listed.artifacts[0].descriptor.media_type) || "", kind = overgo.mediaKind(mime);
         if (kind === "image") parts.push(picture(overgo, id, "Generated clip"));
-        else if (kind !== "document") parts.push(el("div", { class: "workbench-outputs" }, played(overgo, kind, id)));
+        else if (kind !== "document") {
+          parts.push(el("div", { class: "workbench-outputs" }, played(overgo, kind, id)));
+          if (kind === "audio" && workbench.studio?.songActions) parts.push(workbench.studio.songActions(id));
+        }
         else if (mime.startsWith("text/")) parts.push(el("p", { text: await (await overgo.api.blob(contentURL(id))).text() }));
       }
       host.replaceChildren(...parts, el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id))));

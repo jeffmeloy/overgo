@@ -133,6 +133,7 @@ type rendition struct {
 	markers    []AudioChapter
 	rate       int
 	sound      []AudioPiece
+	music      []musicSpan
 	words      string
 	pictures   []pictureRange
 	chapters   []part
@@ -217,6 +218,7 @@ func (s *State) rendition(req OutputRequest) (*rendition, error) {
 		}
 		return r, nil
 	}
+	r.music = s.Production.musicSpans(s.Screens, o.Samples)
 	originalMix := s.Production.Mode == followAudio && len(s.order) == 0
 	if originalMix {
 		r.sound = s.Soundtrack.pieces(r.From, r.To, false)

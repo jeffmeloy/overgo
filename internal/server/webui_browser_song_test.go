@@ -90,8 +90,8 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
       document.getElementById("tab-title").textContent!=="Media Studio") return false;
   if (!nav || !stage || !laneShown(stage)) return false;
   const tabs=[...nav.querySelectorAll("button")];
-  if (tabs.map(t=>t.textContent).join("/")!=="Image/Video/Lip sync/BookStudio" ||
-      tabs[2].getAttribute("aria-pressed")!=="true" || !stage.textContent.includes("Full mix · locked")) return false;
+  if (tabs.map(t=>t.textContent).join("/")!=="Image/Video/Music/Lip sync/BookStudio" ||
+      tabs[3].getAttribute("aria-pressed")!=="true" || !stage.textContent.includes("Full mix · locked")) return false;
   window.tabs=tabs;
   tabs[0].click();
   return !laneShown(stage) && laneShown(get("Image variations"));
@@ -101,10 +101,10 @@ func TestWebUIBrowserStudioSongArrangement(t *testing.T) {
 	settle(`!!get("Video generation")?.querySelector(".workflow-columns")`)
 	check(`(() => {
   const stage=get("Lip sync preview"), audio=get("Source recording");
-  tabs[3].click();
+  tabs[4].click();
   if (laneShown(get("Video generation"))) return false;
   if (laneShown(stage)) return false;
-  tabs[2].click();
+  tabs[3].click();
   if (!laneShown(stage) || get("Source recording")!==audio) return false;
   window.cards=[...get("Recording sections").querySelectorAll("button")];
   if(cards.length!==5 || !cards[3].textContent.includes("02:00")) return false;

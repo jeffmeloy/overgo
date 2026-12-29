@@ -1,4 +1,4 @@
-/* Media Studio shares one project across Image, Video, Lip sync and BookStudio. The server handles film operations
+/* Media Studio shares one project across Image, Video, Music, Lip sync and BookStudio. The server handles film operations
    (bookstudio.Operations). The tab shows one film, and sends each change together with what was there before it, so that
    nobody takes back what another person, or an agent, changed meanwhile. */
 export const studio = (function () {
@@ -502,6 +502,7 @@ export const studio = (function () {
           restore = shot && (position.saved?.focus || "shot");
         }
         film = now;
+        if (!music.hidden) showMusic();
         view.hidden = !film;
         if (!film) {
           follow();
@@ -516,7 +517,8 @@ export const studio = (function () {
         showLibrary();
         const recorded = film.production.mode === "avatar-audio" && film.soundtrack;
         if (recorded) performance.show(film.id, film.production, recorded, film.recorded, script.title, film.preview?.portrait, film.production.cuts?.length ? film.screens : undefined, film.transfer_blocked);
-        if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
+        if (musicProject === film.id) { musicProject = ""; workspace("Music"); }
+        else if (changed) workspace(recorded ? "Lip sync" : "BookStudio");
         sources.show(film.production, film.id, film.soundtrack, film.production.mode === "movie" && film.production.footage && film.revision);
         timeline.host.hidden = !film.screens?.length && !film.sequence_error;
         if (timeline.host.hidden) timeline.clear();
@@ -1353,10 +1355,95 @@ export const studio = (function () {
         return el("div", { class: "row my-s2" }, book, button("Add a book", () => book.click()));
       });
       const incoming = el("div", { role: "region", "aria-label": "Studio source" });
-      const modes = ["Image", "Video", "Lip sync", "BookStudio"];
+      const modes = ["Image", "Video", "Music", "Lip sync", "BookStudio"];
       const navigation = el("nav", { class: "studio-workspaces", "aria-label": overgo.title + " workspaces" },
         ...modes.map(name => button(name, () => workspace(name), "quiet")));
       const videos = el("div", { hidden: true, role: "region", "aria-label": "Video generation" });
+      const songs = el("div");
+      let selectedSong = "", musicProject = "";
+      const score = part((id, title, tracks, scenes, locked, file) => {
+        if (!id) return el("p", { class: "note", text: "Open a project to add music. You can also open a track as a recording for Lip sync." });
+        const places = [["", "Whole project"], ...scenes];
+        const target = studioMenu(overgo, "Music destination", places, "");
+        const level = overgo.controlInput({ label: "Music level", attrs: { type: "number", class: "text", min: 1, max: 100, step: 1, required: true } });
+        const save = button("Add music", () => {
+          if (!level.reportValidity()) return;
+          const scene = target.value;
+          const track = { file, level: level.valueAsNumber, ...(scene ? { scene } : {}) };
+          change([...tracks.filter(t => (t.scene || "") !== scene), track]);
+        }, "primary");
+        function change(next) {
+          if (film?.id === id && !locked) edit(["production", "music"], next.length ? next : null, tracks.length ? tracks : null);
+        }
+        const update = () => {
+          const current = tracks.find(t => (t.scene || "") === target.value);
+          level.value = current?.level ?? 20;
+          save.textContent = current ? current.file === file ? "Save level" : "Replace music" : "Add music";
+          save.disabled = locked || !file;
+        };
+        target.addEventListener("change", update);
+        update();
+        return card("Music for " + title,
+          studioPages(overgo, button, tracks, 5, page => el("div", {}, ...page.map(t => {
+            const name = places.find(([key]) => key === (t.scene || ""))?.[1] || t.scene;
+            const remove = button("Remove music", () => change(tracks.filter(other => other !== t)));
+            const use = button("Edit level", () => { selectedSong = t.file; showMusic(t.scene || ""); });
+            use.disabled = remove.disabled = locked;
+            return el("div", { class: "row my-s2" }, el("strong", { text: name + " · " + t.level + "%" }),
+              el("audio", { controls: true, src: contentURL(t.file), "aria-label": name + " music" }), use, remove);
+          }))),
+          locked ? overgo.refused("Unlock sound to change music.") : el("div", {},
+            el("p", { class: "note", text: file ? "Selected track · " + overgo.fmt.shortID(file) : "Choose a generated track or a saved WAV." }),
+            grid(overgo.field("Music destination", target), overgo.field("Music level (%)", level)), save,
+            el("p", { class: "note", text: "Music plays once from the start of the project or scene. Speech levels and lip-sync guides stay unchanged." })));
+      });
+      function showMusic(scene) {
+        const p = film?.production;
+        const scenes = p?.mode === "movie" ? (film.script.scenes || []).map(s => [s.id, s.title || s.id]) : [];
+        score.show(film?.id, film?.script.title, p?.music || [], scenes, !!p?.locks?.sound, selectedSong);
+        if (scene !== undefined) {
+          const menu = score.host.querySelector('[aria-label="Music destination"]');
+          if (menu) { menu.reveal(scene); menu.dispatchEvent(new Event("change")); }
+        }
+      }
+      function chooseSong(file) {
+        selectedSong = file;
+        showMusic("");
+        score.host.scrollIntoView({ block: "nearest" });
+      }
+      const music = el("section", { hidden: true, "aria-label": "Music generation" }, songs);
+      function openMusic() {
+        music.append(score.host);
+        showMusic();
+        if (songs.firstChild || songs.workspace) return;
+        const labels = { caption: "Track description", lyrics: "Lyrics", instrumental: "Instrumental", duration: "Duration (seconds)", vocal_language: "Vocal language" };
+        const capabilities = (Array.isArray(media) ? media : [])
+          .filter(c => c.task === "audio-generation" && c.verification === "verified" && !c.refusal)
+          .map(c => ({ ...c, controls: c.controls.map(control => labels[control.name] ?
+            { ...control, label: labels[control.name], advanced: false } : control) }));
+        if (!capabilities.length) {
+          songs.append(overgo.refused("Activate a verified music recipe to generate a track."));
+          return;
+        }
+        Promise.resolve(overgo.embed("generation", songs, { id: "studio-music", capabilities,
+          contact: detail => el("span", { text: "Track · " + overgo.fmt.shortID(detail.id) }),
+          assist: (_, fields) => {
+            for (const [name, field] of fields) field.input.setAttribute("aria-label", labels[name] || name.replaceAll("_", " "));
+            const toggle = fields.get("instrumental")?.input;
+            const sync = () => {
+              for (const name of ["lyrics", "vocal_language", "audio_codes"]) {
+                const field = fields.get(name);
+                if (field) field.hidden = field.input.disabled = toggle?.value === "true";
+              }
+            };
+            toggle?.addEventListener("change", sync);
+            sync();
+            return el("p", { class: "note", text: "Describe the track and set its length in seconds. Supply your own lyrics for vocals or choose instrumental." });
+          },
+          songActions: file => el("div", { class: "row" }, button("Use this track", () => chooseSong(file)),
+            button("Open as recording", () => selectFilm("", file)))
+        })).catch(err => songs.replaceChildren(overgo.failure(err))).finally(overgo.awaited());
+      }
       let createProject, showDraft;
       function workspace(name) {
         for (const tab of navigation.children) tab.setAttribute("aria-pressed", String(tab.textContent === name));
@@ -1364,6 +1451,11 @@ export const studio = (function () {
           for (const player of performance.host.querySelectorAll("audio, video")) player.pause();
         }
         performance.host.hidden = name !== "Lip sync";
+        music.hidden = name !== "Music";
+        if (music.hidden) {
+          for (const player of music.querySelectorAll("audio")) player.pause();
+          score.host.remove();
+        } else openMusic();
         videos.hidden = name !== "Video";
         if (videos.hidden) for (const player of videos.querySelectorAll("audio, video")) player.pause();
         if (name === "Video" && !videos.firstChild && !videos.workspace) {
@@ -1385,7 +1477,7 @@ export const studio = (function () {
           showDraft(recording);
         }
       }
-      panel.append(navigation, performance.host, videos, canvas.host, incoming, chosen.host, trouble, view, said);
+      panel.append(navigation, performance.host, videos, music, canvas.host, incoming, chosen.host, trouble, view, said);
       const vectors = overgo.capabilities()?.control_vectors && await import("/control_vector.js");
       const drafts = el("div");
       function newDraft() {
@@ -1434,7 +1526,8 @@ export const studio = (function () {
             if (created && incoming.isConnected && asset === page.item.descriptor.id) selectFilm(created.film);
             start.disabled = false;
           },
-          insert: (id, picture) => selectFilm(id, "", picture)
+          insert: (id, picture) => selectFilm(id, "", picture),
+          score: (id, file) => { selectedSong = file; musicProject = id; selectFilm(id); }
         });
         sourceView.layout(narrow.matches);
         incoming.append(sourceView.host);

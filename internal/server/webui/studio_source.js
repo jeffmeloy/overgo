@@ -13,7 +13,7 @@ export async function studioLibrary(overgo, id, signal) {
   return { item, library: [item, ...recent.flatMap(r => r.artifacts || []).filter(row => usable(row) && row.descriptor.id !== id)] };
 }
 
-export function studioSource(overgo, { item, library }, { button, pick, models, media, formats, create, films, insert }) {
+export function studioSource(overgo, { item, library }, { button, pick, models, media, formats, create, films, insert, score }) {
   const { el, field, controlInput, fmt, contentURL } = overgo;
   const { id, media_type } = item.descriptor;
   const kind = overgo.mediaKind(media_type);
@@ -56,8 +56,11 @@ export function studioSource(overgo, { item, library }, { button, pick, models, 
       next.disabled = true;
       tools.append(next, note("A standalone MP4 has no saved motion state. Open the original take to continue it."));
     }
+  }
+  if (kind !== "audio" || media_type === "audio/wav") {
     const destination = menu("Destination project", films.map(f => [f.id, f.title]), "Choose a project");
-    const add = button("Add to scene", () => insert(destination.value, id));
+    const add = kind === "audio" ? button("Use as music", () => score(destination.value, id)) :
+      button("Add to scene", () => insert(destination.value, id));
     destination.onchange = () => { add.disabled = !destination.value; };
     destination.onchange();
     tools.append(field("Destination project", destination), add);

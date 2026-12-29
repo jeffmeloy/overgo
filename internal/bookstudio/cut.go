@@ -242,7 +242,8 @@ func (p part) assemble(level func(file artifact.ID, from, runs float64, after st
 		picture = "range"
 	}
 	add("[%s]apad,atrim=start_sample=%d:end_sample=%d,asettb=1/%d,asetpts=N[whole]", sound, samples(from), samples(to), mixRate)
-	made.args = append(made.args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+picture+"]", "-map", "[whole]")
+	mixed := mixMusic(p.music, p.start+samples(p.from), p.start+samples(cmp.Or(p.to, p.runs)), mixRate, "whole", input, add)
+	made.args = append(made.args, "-filter_complex", strings.Join(graph, ";"), "-map", "["+picture+"]", "-map", "["+mixed+"]")
 	made.args = append(append(made.args, videoEncoding(p.draft)...), "-c:a", "pcm_s16le", "-movie_timescale", strconv.Itoa(mixRate), "-f", "mov")
 	return made, nil
 }
@@ -306,7 +307,7 @@ func wrapped(text string, letters int) []string {
 
 // files are the clips and recordings of a chapter, each once.
 func (p part) files() []artifact.ID {
-	var files []artifact.ID
+	files := musicFiles(p.music, p.start+p.from*frameSamples(), p.start+cmp.Or(p.to, p.runs)*frameSamples())
 	for _, shot := range p.shots {
 		if p.shows(shot) {
 			files = append(files, shot.clip)

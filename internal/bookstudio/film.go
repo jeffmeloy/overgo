@@ -56,6 +56,7 @@ type Film struct {
 // Production keeps the reader's inputs separate from a movie's screenplay, cast and approved takes.
 // Switching back to a mode restores its sources and recipe choices.
 type Production struct {
+	Music       []MusicTrack        `json:"music,omitzero"`
 	Locks       TrackLocks          `json:"locks,omitzero"`
 	Rehearsals  []Rehearsal         `json:"rehearsals,omitzero"`
 	Cuts        []PictureCut        `json:"cuts,omitzero"`
@@ -109,6 +110,9 @@ func (st *Studio) checkProduction(ctx context.Context, f *Film, before Productio
 		return fmt.Errorf("unknown production mode %q", p.Mode)
 	}
 	if err := st.checkRecording(ctx, f, before); err != nil {
+		return err
+	}
+	if err := st.checkMusic(ctx, f, before); err != nil {
 		return err
 	}
 	if p.Still.Valid() && p.Still != before.Still {
@@ -652,6 +656,9 @@ func (st *Studio) write(ctx context.Context, film *Film, previous artifact.ID, c
 // files are the artifacts a film's record names.
 func (f *Film) files() []artifact.ID {
 	files := []artifact.ID{f.Book, f.Production.Recording, f.Production.Still, f.Production.Footage, f.Before, f.Changed, f.After}
+	for _, track := range f.Production.Music {
+		files = append(files, track.File)
+	}
 	for _, take := range f.Production.Rehearsals {
 		files = append(files, take.Clip, take.Sound)
 	}

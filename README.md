@@ -40,7 +40,7 @@ separate bounded smoke runs from broader claims.
 | Area | Operations |
 | --- | --- |
 | Serving | Chat, generation, embeddings, reranking, sequence scoring, streaming, constrained output, prompt caching, live model switching |
-| [Media Studio](#media-studio) | Image variations, video continuation, recording-driven performances, shot editing and long-form BookStudio projects |
+| [Media Studio](#media-studio) | Image variations, video continuation, soundtracks, recording-driven performances, shot editing and long-form BookStudio projects |
 | Media and structured data | Image and video generation (including Wan 2.1 1.3B T2V, InP, Control, and Camera), video editing, speech synthesis, transcription, vision QA, time series, tabular execution |
 | Model lifecycle | GGUF and safetensors intake, Hugging Face integration, conversion, quantization, inspection, construction, adapters, composition |
 | Training | Token prediction, DPO, GRPO, host and CUDA execution, Muon, checkpoint and resume |
@@ -710,8 +710,16 @@ a project. Available actions depend on the recipes registered on the server.
 | --- | --- |
 | Image | Generate variations, apply a project look, edit a selected region or use a picture as a presenter. |
 | Video | Generate clips, compare takes and extend a shot. For native continuation, open the original take with its saved motion state. |
+| Music | [Generate a track](#generate-stereo-audio), listen to saved takes and mix one into a project or a BookStudio scene. |
 | Lip sync | Pair a portrait with an audio track, preview a phrase, assign speakers and direct cutaways on the waveform. |
 | BookStudio | Start with a book, script or idea. Edit the cast and shots, review takes and export a clip, chapter or complete production. |
+
+In **Music**, choose **Use this track** after generation or open a saved
+WAV in Media Studio and choose **Use as music**. Pick a destination,
+adjust **Music level** and choose **Add music**. The track plays once from
+the project or scene start. A scene track plays alongside project music.
+Each has its own level. Undo restores the previous mix without regenerating
+the audio. To drive a performance instead, choose **Open as recording**.
 
 Lip sync accepts narration, dialogue, music and mixed recordings. An optional
 aligned voice guide drives the performance while the original mix stays in

@@ -40,7 +40,7 @@ func (p Production) checkLocks(next Production) error {
 	if l.Picture && (!slices.Equal(p.Cuts, next.Cuts) || !reflect.DeepEqual(p.Alternates, next.Alternates)) {
 		return errors.New("unlock the picture track first")
 	}
-	if l.Sound && (p.GuideOffset != next.GuideOffset || !reflect.DeepEqual(p.Stem, next.Stem) || !reflect.DeepEqual(p.Guides, next.Guides)) {
+	if l.Sound && (!slices.Equal(p.Music, next.Music) || p.GuideOffset != next.GuideOffset || !reflect.DeepEqual(p.Stem, next.Stem) || !reflect.DeepEqual(p.Guides, next.Guides)) {
 		return errLinkedTracks
 	}
 	if !slices.Equal(p.Rehearsals, next.Rehearsals) || !reflect.DeepEqual(p.Ranges, next.Ranges) || !reflect.DeepEqual(p.Directions, next.Directions) || p.Reading != next.Reading || p.Recording != next.Recording || !reflect.DeepEqual(p.Sources, next.Sources) {

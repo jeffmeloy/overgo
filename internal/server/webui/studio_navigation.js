@@ -2,7 +2,7 @@
 // the selected value or sends an edit. A direct jump can cross any page.
 export function studioMenu(overgo, label, choices, initial) {
   const menu = overgo.controlInput({ label, type: "pick" });
-  const size = 30;
+  const size = 24;
   let selected;
   function draw(start) {
     const end = Math.min(start + size, choices.length);

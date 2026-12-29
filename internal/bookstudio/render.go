@@ -304,6 +304,9 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		key, err = movieKey(list.String(), r.words, r.markers)
 	} else {
 		key, err = digest(list.String(), r.sound, r.From, r.To, r.rate, r.words, r.markers)
+		if err == nil && len(r.music) > 0 {
+			key, err = digest(key, r.music)
+		}
 	}
 	if err != nil {
 		return err
@@ -335,7 +338,7 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 		}
 	}
 	say("Assembling the original sound")
-	err = st.stored(ctx, nil, func(dir string) error {
+	err = st.stored(ctx, musicFiles(r.music, r.From, r.To), func(dir string) error {
 		dir, err := filepath.Abs(dir)
 		if err != nil {
 			return err
@@ -363,8 +366,19 @@ func (st *Studio) render(ctx context.Context, s *State, r *rendition, say func(s
 				return err
 			}
 			args = append(args, "-f", "f32le", "-ar", strconv.Itoa(r.rate), "-ac", "2", "-i", filepath.Join(dir, "mix.f32"))
-			streams = append(streams, "-map", "1:a")
-			textTrack = "2:s"
+			index := 2
+			var filters []string
+			mixed := mixMusic(r.music, r.From, r.To, r.rate, "1:a", func(file artifact.ID) int {
+				args = append(args, "-i", filepath.Join(dir, file.DigestHex()))
+				index++
+				return index - 1
+			}, func(format string, values ...any) { filters = append(filters, fmt.Sprintf(format, values...)) })
+			if len(filters) > 0 {
+				streams = append(streams, "-filter_complex", strings.Join(filters, ";"))
+				mixed = "[" + mixed + "]"
+			}
+			streams = append(streams, "-map", mixed)
+			textTrack = strconv.Itoa(index) + ":s"
 		}
 		base := "output-" + key
 		cut := &Cut{Output: &r.OutputRequest, Asked: key, Film: base + ".mp4", Seconds: float64(r.To-r.From) / float64(r.rate)}

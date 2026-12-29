@@ -309,16 +309,6 @@
       "title": "Verify original soundtracks and use the same artifact across Media Studio workspaces including BookStudio.",
       "steps": [
         {
-          "id": "studio-and-bookstudio-music",
-          "title": "Allow Media Studio users, including those working in BookStudio, to generate and attach ACE-Step tracks directly as project soundtracks and scene underscores.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserStudioGenerateSong$'",
-          "files": [
-            "internal/server",
-            "internal/bookstudio"
-          ],
-          "rationale": "Use the existing audio picker, timeline and scene mixer for songs and underscores. Keep vocal guide and delivered mix separate. Verify saved metadata, reuse, undo, missing model behavior and independent speech levels. Usable music generation does not qualify full-song lip sync."
-        },
-        {
           "id": "scorecard-and-quality-gate",
           "title": "Measure latency, memory and vocal and instrumental quality on the scorecard.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestACEStepScorecardQualityAndSpeed$'",
@@ -327,10 +317,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Measure cold and warm 30 s and 60 s paired runs with identical inputs, peak memory, failures and first output. Check stereo duration, silence, clipping, finite samples and alignment with known lyrics. Use separate vocal and instrumental controls and independent listening checks. An empty ASR result alone cannot establish that the track is instrumental.",
-          "depends_on": [
-            "acestep-studio-and-scorecard/studio-and-bookstudio-music"
-          ]
+          "rationale": "Measure cold and warm 30 s and 60 s paired runs with identical inputs, peak memory, failures and first output. Check stereo duration, silence, clipping, finite samples and alignment with known lyrics. Use separate vocal and instrumental controls and independent listening checks. An empty ASR result alone cannot establish that the track is instrumental."
         }
       ]
     },

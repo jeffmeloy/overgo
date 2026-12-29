@@ -47,6 +47,22 @@ func (s *Script) Rewrite(ctx context.Context, ask Ask, id, wish string) error {
 	return s.write(ctx, ask, nil, scene, n, wish)
 }
 
+// deliveryCue keeps how a line is said. The prompt already identifies
+// the speaker, and a neutral tag like "replied the son" gives no direction.
+func deliveryCue(paragraph string) string {
+	tag := strings.Trim(quoted.ReplaceAllString(paragraph, ""), " \t\n,;:.!?—")
+	parts := speechTag.FindStringSubmatch(tag)
+	if parts == nil {
+		return ""
+	}
+	verb := cmp.Or(parts[1], parts[2])
+	switch verb {
+	case "said", "replied", "answered", "continued", "added", "repeated":
+		return parts[3]
+	}
+	return phrase(" ", verb, parts[3])
+}
+
 // write asks for shot n of a scene, and asks again while the review finds something in it. Of answers that all have
 // something, the one with the least is kept.
 func (s *Script) write(ctx context.Context, ask Ask, say func(string), scene *Scene, n int, wish string) error {
@@ -62,7 +78,7 @@ func (s *Script) write(ctx context.Context, ask Ask, say func(string), scene *Sc
 		// supplies one turn. A split speech can span several shots.
 		if paragraphs := strings.Split(shot.Source, "\n\n"); len(paragraphs) == len(shot.Beats) {
 			for i, paragraph := range paragraphs {
-				shot.Beats[i].Tone = strings.Trim(quoted.ReplaceAllString(paragraph, ""), " ,;:.!?—")
+				shot.Beats[i].Tone = deliveryCue(paragraph)
 			}
 		}
 		if len(s.reviewWriting(scene, n)) == 0 {

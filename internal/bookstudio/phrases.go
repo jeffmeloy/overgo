@@ -31,7 +31,7 @@ var (
 	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
 	// Only a speech tag and manner of delivery may remain between
 	// lines. An action such as "she said, lifting the glass" needs a writer.
-	speechTag   = regexp.MustCompile(`^(?:` + speechVerb + ` ` + speechSubject + `|` + speechSubject + ` ` + speechVerb + `)(?:,? (?:[a-z-]+ly|with (?:[a-z-]+ )*(?:force|emphasis|violence|anger|surprise|delight)))?$`)
+	speechTag   = regexp.MustCompile(`^(?:(` + speechVerb + `) ` + speechSubject + `|` + speechSubject + ` (` + speechVerb + `))(?:,? ([a-z-]+ly|with (?:[a-z-]+ )*(?:force|emphasis|violence|anger|surprise|delight)))?$`)
 	castFields  = regexp.MustCompile(`(?i)(?:^|[,;.]\s*)(?:seen|speaks|animal|tells):\s*(?:true|false)\b`)
 	voiceFields = regexp.MustCompile(`(?i)(?:^|\s+)(?:tone|sample):\s*`)
 	firstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine|myself|we|us|our|ours|ourselves)\b`)

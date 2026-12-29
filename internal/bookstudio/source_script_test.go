@@ -211,8 +211,14 @@ func testSpeechAlone(t *testing.T) {
 	}
 	testcheck.NoError(t, s.write(t.Context(), ask, nil, sc, 1, ""))
 	if shot.Action == "" || len(shot.Beats) != 2 || shot.Beats[0].Who != "tomas" || shot.Beats[1].Who != "ines" ||
-		!slices.Equal(shot.says(), []string{"Mate.", "Listen, the bell is ringing."}) || shot.Beats[0].Does != "" || shot.Beats[1].Does != "" || !strings.Contains(shot.Beats[1].Tone, "force") {
+		!slices.Equal(shot.says(), []string{"Mate.", "Listen, the bell is ringing."}) || shot.Beats[0].Does != "" || shot.Beats[1].Does != "" ||
+		shot.Beats[0].Tone != "" || shot.Beats[1].Tone != "bawled with sudden and unexpected force" {
 		t.Fatalf("speech changed or gained an action: %+v", shot)
+	}
+	shot.Source = "“Mate,” Tomas whispered.\n\n“Listen,” she said softly, “the bell is ringing.”"
+	testcheck.NoError(t, s.write(t.Context(), ask, nil, sc, 1, ""))
+	if shot.Beats[0].Tone != "whispered" || shot.Beats[1].Tone != "softly" {
+		t.Errorf("speaker or neutral tag in delivery: %+v", shot.Beats)
 	}
 	for _, text := range []string{"“Listen,” Ines said, lifting her hand.", "Ines nodded. “Listen.”", "“Wait!”\n\nHe turned.", "A notice on the door."} {
 		shot.Source = text

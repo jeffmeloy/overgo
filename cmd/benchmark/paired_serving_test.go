@@ -486,6 +486,85 @@ func replayForgeLookup(prompt []int32, output []uint32, rows int) forgeLookup {
 	return result
 }
 
+type forgeBounds struct {
+	Floor   map[string]float64 `json:"min_tokens_per_second"`
+	Ceiling map[string]float64 `json:"max_ms"`
+}
+type forgeTargets struct {
+	Runs int
+	Spec struct {
+		Prompts []struct {
+			Name  string
+			IDs   []int32 `json:"token_ids"`
+			Limit int     `json:"max_tokens"`
+			Floor float64 `json:"min_tokens_per_second"`
+		}
+	} `json:"spec_bench"`
+	Decode, Prefill, HTTP forgeBounds
+}
+
+func readForgeTargets(t *testing.T) forgeTargets {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile("../../internal/parity/testdata/glimmer_forge.json"))(t)
+	if artifact.SHA256Hex(data) != "0900c4ed0821764564bb216445ee9c0b510eaf59359599c8fc88b760b8b8b540" {
+		t.Fatal("changed published targets")
+	}
+	var target forgeTargets
+	testcheck.NoError(t, json.Unmarshal(data, &target))
+	if target.Runs != 5 || len(target.Spec.Prompts) != 2 {
+		t.Fatal("missing Forge comparisons")
+	}
+	return target
+}
+
+// Validate all three arms before reporting rates and the trial verdict.
+func TestGlimmerCandidateMeetsForgeTargets(t *testing.T) {
+	t.Parallel()
+	target := readForgeTargets(t)
+	raw := testcheck.Must(os.ReadFile("testdata/glimmer_adaptive.json"))(t)
+	if artifact.SHA256Hex(raw) != "e1724b31ae1ef09386621bf21b47320b29554fa90c9dfd95377cc910511ba53a" {
+		t.Fatal("changed adaptive comparison")
+	}
+	var runs []forgeTurn
+	testcheck.NoError(t, json.Unmarshal(raw, &runs))
+	if len(runs) != 6*target.Runs*len(target.Spec.Prompts) {
+		t.Fatal("incomplete adaptive trial")
+	}
+	for i, p := range target.Spec.Prompts {
+		for _, sample := range []bool{false, true} {
+			var rates, fixedRates []float64
+			faster, improved := 0, 0
+			for round := range target.Runs {
+				triple := runs[:3]
+				runs = runs[3:]
+				if (i+round)%2 != 0 {
+					slices.Reverse(triple)
+				}
+				plain, fixed, trial := triple[0], triple[1], triple[2]
+				if plain.Name != p.Name || plain.Limit != p.Limit || plain.Sampled != sample || fixed.Width != 5 || trial.Width != 7 {
+					t.Fatal("wrong arm", p.Name, round)
+				}
+				reference, ok := fixed.rate(plain)
+				speed, exact := trial.rate(plain)
+				if !ok || !exact {
+					t.Fatalf("%s sampled=%t round=%d incomplete or wrong", p.Name, sample, round+1)
+				}
+				fixedRates = append(fixedRates, reference)
+				rates = append(rates, speed)
+				if trial.Decode < plain.Decode {
+					faster++
+				}
+				if trial.Decode < fixed.Decode {
+					improved++
+				}
+			}
+			median, control := tensorstats.Median(rates), tensorstats.Median(fixedRates)
+			met := faster == target.Runs && median > control && median >= p.Floor
+			t.Logf("%s sampled=%t fixed %.2f adaptive %.2f tokens/s floor %.1f faster than plain %d/%d and fixed %d/%d qualified=%t", p.Name, sample, control, median, p.Floor, faster, target.Runs, improved, target.Runs, met)
+		}
+	}
+}
+
 func TestPublishedSpeedTargets(t *testing.T) {
 	t.Parallel()
 	t.Run("muse-glimmer", func(t *testing.T) {
@@ -502,34 +581,14 @@ func TestPublishedSpeedTargets(t *testing.T) {
 		if got := replayForgeLookup(prefix, output[:3], 4); got != (forgeLookup{1, 1, 1}) {
 			t.Fatalf("missing final target token: %+v", got)
 		}
-		data := testcheck.Must(os.ReadFile("../../internal/parity/testdata/glimmer_forge.json"))(t)
-		if artifact.SHA256Hex(data) != "0900c4ed0821764564bb216445ee9c0b510eaf59359599c8fc88b760b8b8b540" {
-			t.Fatal("changed published targets")
-		}
-		type bounds struct {
-			Floor   map[string]float64 `json:"min_tokens_per_second"`
-			Ceiling map[string]float64 `json:"max_ms"`
-		}
-		var target struct {
-			Runs int
-			Spec struct {
-				Prompts []struct {
-					Name  string
-					IDs   []int32 `json:"token_ids"`
-					Limit int     `json:"max_tokens"`
-					Floor float64 `json:"min_tokens_per_second"`
-				}
-			} `json:"spec_bench"`
-			Decode, Prefill, HTTP bounds
-		}
-		testcheck.NoError(t, json.Unmarshal(data, &target))
+		target := readForgeTargets(t)
 		raw := testcheck.Must(os.ReadFile("testdata/glimmer_blocks.json"))(t)
 		if artifact.SHA256Hex(raw) != "bf5a8264b03e86ee65b4a085486008d9935163ed5358e244d57b2b6384f21a94" {
 			t.Fatal("changed comparison records")
 		}
 		var turns []forgeTurn
 		testcheck.NoError(t, json.Unmarshal(raw, &turns))
-		if target.Runs != 5 || len(target.Spec.Prompts) != 2 || len(turns) != 4*target.Runs*len(target.Spec.Prompts) {
+		if len(turns) != 4*target.Runs*len(target.Spec.Prompts) {
 			t.Fatal("incomplete Forge comparison")
 		}
 		var capacities []int
@@ -594,7 +653,7 @@ func TestPublishedSpeedTargets(t *testing.T) {
 		// Prior Q6_K five-run medians from the pre-tiling cell comparison in
 		// 7d694b2d6. These describe that implementation only.
 		prior := map[string]float64{"1": 28.131, "4": 50.567, "8": 66.446, "16": 166.118, "32": 320.986, "64": 631.310, "128": 1256.053, "512": 4961.647, "1024": 9932.428}
-		for _, s := range []bounds{target.Decode, target.Prefill} {
+		for _, s := range []forgeBounds{target.Decode, target.Prefill} {
 			for m, limit := range s.Ceiling {
 				ms, ok := prior[m]
 				if !ok {

@@ -87,7 +87,7 @@ func loadBlockDraft(t *testing.T, h heldRunner, file *gguf.File) *blockDraft {
 // The next position reads the code of the chosen predecessor only.
 // Each unary score is adjusted by a gated bilinear transition.
 func (d *blockDraft) selectIDs(anchor tokenizer.TokenID, pairs, gate []float32) []tokenizer.TokenID {
-	out := make([]tokenizer.TokenID, blockRows-1)
+	out := make([]tokenizer.TokenID, len(gate)/blockRank)
 	for i := range out {
 		prev := d.previous[int(anchor)*blockRank:][:blockRank]
 		var factor [blockRank]float32
@@ -143,7 +143,7 @@ func (s *blockHistory) release(t *testing.T) {
 
 // Only the committed target rows advance history. The mask block is
 // visible to itself, and none of its keys are retained across guesses.
-func (d *blockDraft) propose(t *testing.T, h heldRunner, s *blockHistory, rows []float32, anchor tokenizer.TokenID) []tokenizer.TokenID {
+func (d *blockDraft) propose(t *testing.T, h heldRunner, s *blockHistory, rows []float32, anchor tokenizer.TokenID, want int) []tokenizer.TokenID {
 	b := h.newGraphBuilder()
 	var bindings tensor.InputBindings[driver.DevicePtr]
 	weight := func(name string) *tensor.Tensor {
@@ -228,7 +228,7 @@ func (d *blockDraft) propose(t *testing.T, h heldRunner, s *blockHistory, rows [
 		})
 		testcheck.NoError(t, b.Err())
 	}
-	x = norm(b.FlatSlice(x, blockWidth, blockWidth, blockRows-1), weight("output_norm.weight"))
+	x = norm(b.FlatSlice(x, blockWidth, blockWidth, uint64(want)), weight("output_norm.weight"))
 	gate := b.MulMat(weight("selector_hidden.weight"), x)
 	pairs := b.TopKPairs(b.MulMat(main(*h.weights.Output), x), blockTop)
 	testcheck.NoError(t, b.Err())
@@ -259,7 +259,27 @@ type blockReading struct {
 	First, Decode, Draft time.Duration
 }
 
-func (d *blockDraft) measure(t *testing.T, h heldRunner, name string, prompt []tokenizer.TokenID, limit, width int, sampled bool) blockReading {
+// A 16-row Q6_K product reads its weights once. The old width sweep
+// took 82–98 ms per target pass at 16 rows and 92–114 at 9–15.
+// Spend the full tile only after two uninterrupted accepted windows.
+// A rejection returns to the width chosen on the development prompts.
+func blockOfferWidth(width, remaining int, offers []loopOffer, adaptive bool) int {
+	if adaptive && len(offers) >= 2 {
+		full := true
+		for _, w := range offers[len(offers)-2:] {
+			full = full && len(w.Picks) == len(w.Drafts)+1
+		}
+		if full {
+			width = blockRows - 1
+			if remaining < width {
+				width = 7
+			}
+		}
+	}
+	return min(width, remaining)
+}
+
+func (d *blockDraft) measure(t *testing.T, h heldRunner, name string, prompt []tokenizer.TokenID, limit, width int, sampled, adaptive bool) blockReading {
 	row := blockReading{Name: name, Width: width, Limit: limit, Sampled: sampled, Prompt: prompt}
 	ctx := t.Context()
 	var opts modelapi.GenerateOptions
@@ -315,7 +335,13 @@ func (d *blockDraft) measure(t *testing.T, h heldRunner, name string, prompt []t
 				rows = append(rows, l[i*blockWidth:][:blockWidth]...)
 			}
 		}
-		return d.propose(t, h, &history, rows, ids[len(ids)-1])[:want]
+		// All mask tokens still attend to one another. Only project
+		// the vocabulary and selector for positions that can be used.
+		projected := blockRows - 1
+		if adaptive {
+			projected = want
+		}
+		return d.propose(t, h, &history, rows, ids[len(ids)-1], projected)[:want]
 	}
 	for len(ids) < len(prompt)+limit && !h.vocab.IsEOG(ids[len(ids)-1]) {
 		pending := ids[len(ids)-1:]
@@ -329,7 +355,7 @@ func (d *blockDraft) measure(t *testing.T, h heldRunner, name string, prompt []t
 			continue
 		}
 		var window loopOffer
-		if want := min(width, len(prompt)+limit-len(ids)-1); want > 0 {
+		if want := blockOfferWidth(width, len(prompt)+limit-len(ids)-1, row.Offers, adaptive); want > 0 {
 			before := time.Now()
 			window.Drafts = source(ids, want)
 			row.Draft += time.Since(before)
@@ -420,11 +446,23 @@ type draftPrompt struct {
 }
 
 func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev []draftPrompt, read func(string, string) []byte) {
+	// Keep checking the fixed-width capture that selected the control.
+	if *recordBlocks == "" {
+		compareBlocks(t, roots, pin, dev, read, false)
+	}
+	compareBlocks(t, roots, pin, dev, read, true)
+}
+
+func compareBlocks(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev []draftPrompt, read func(string, string) []byte, candidate bool) {
 	dir := roots.References("muse-glimmer", "b13584-cuda")
 	var draft *blockDraft
 	var h heldRunner
 	var enc *json.Encoder
 	var dec *json.Decoder
+	name, digest, summary := "blocks.jsonl", "9ecd5469d0e500db2e21cedbd210560f29db637844be9662499c64765330c442", "bf5a8264b03e86ee65b4a085486008d9935163ed5358e244d57b2b6384f21a94"
+	if candidate {
+		name, digest, summary = "blocks-adaptive.jsonl", "8261eb31c659d0fc649f67ac7bbe25dfafb7e1a2c33ff78cfc16624b06b37cc6", "e1724b31ae1ef09386621bf21b47320b29554fa90c9dfd95377cc910511ba53a"
+	}
 	if *recordBlocks != "" {
 		start := time.Now()
 		r := testcheck.Must(openNativeFixtureRunner(t, pin.Paths()[0], OpenOptions{}))(t)
@@ -439,7 +477,7 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		defer func() { testcheck.NoError(t, f.Close()) }()
 		enc = json.NewEncoder(f)
 	} else {
-		dec = json.NewDecoder(bytes.NewReader(read(filepath.Join(dir, "blocks.jsonl"), "9ecd5469d0e500db2e21cedbd210560f29db637844be9662499c64765330c442")))
+		dec = json.NewDecoder(bytes.NewReader(read(filepath.Join(dir, name), digest)))
 		dec.DisallowUnknownFields()
 	}
 	type task struct {
@@ -458,7 +496,7 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 			v := parity.Tensor{Sha256: p.Inputs, Shape: []int{len(ids) + len(p.Greedy) - 1, 5, blockWidth}}
 			inputs := testcheck.Must(v.Load(dir, p.Inputs+".f32"))(t)
 			var state blockHistory
-			got = draft.propose(t, h, &state, inputs[:first.Position*5*blockWidth], first.Anchor)
+			got = draft.propose(t, h, &state, inputs[:first.Position*5*blockWidth], first.Anchor, blockRows-1)
 			state.release(t)
 			testcheck.NoError(t, enc.Encode(got))
 		} else {
@@ -474,10 +512,10 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		}
 		development = append(development, task{p.Name, ids, 32})
 	}
-	run := func(q task, width int, sample bool) blockReading {
+	run := func(q task, width int, sample, adaptive bool) blockReading {
 		var a blockReading
 		if enc != nil {
-			a = draft.measure(t, h, q.Name, q.Prompt, q.Limit, width, sample)
+			a = draft.measure(t, h, q.Name, q.Prompt, q.Limit, width, sample, adaptive)
 			testcheck.NoError(t, enc.Encode(a))
 		} else {
 			testcheck.NoError(t, dec.Decode(&a))
@@ -491,8 +529,8 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		}
 		if width > 0 {
 			at := 1
-			for _, w := range a.Offers {
-				if len(w.Drafts) != min(width, q.Limit-at-1) || len(w.Picks) < 1 || len(w.Picks) > len(w.Drafts)+1 || at+len(w.Picks) > len(a.Output) || !slices.Equal(w.Picks, a.Output[at:at+len(w.Picks)]) {
+			for i, w := range a.Offers {
+				if len(w.Drafts) != blockOfferWidth(width, q.Limit-at-1, a.Offers[:i], adaptive) || len(w.Picks) < 1 || len(w.Picks) > len(w.Drafts)+1 || at+len(w.Picks) > len(a.Output) || !slices.Equal(w.Picks, a.Output[at:at+len(w.Picks)]) {
 					t.Fatal("incomplete window")
 				}
 				for j, id := range w.Picks {
@@ -516,7 +554,7 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 	}
 	var plain []blockReading
 	for _, q := range development {
-		plain = append(plain, run(q, 0, false))
+		plain = append(plain, run(q, 0, false, false))
 	}
 	var best int
 	var fastest time.Duration
@@ -525,7 +563,7 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		exact := true
 		offered, kept := 0, 0
 		for i, q := range development {
-			a := run(q, w, false)
+			a := run(q, w, false, candidate)
 			elapsed += a.Decode
 			drafting += a.Draft
 			exact = exact && slices.Equal(a.Output, plain[i].Output)
@@ -540,8 +578,7 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		}
 	}
 	if best == 0 {
-		t.Log("no exact width")
-		return
+		t.Fatal("no exact width")
 	}
 	var workload struct {
 		Spec struct {
@@ -572,14 +609,23 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 			q := task{p.Name, p.IDs, p.Limit}
 			wins, met := 0, 0
 			for round := range 5 {
-				var pair [2]blockReading
-				for j := range pair {
-					a := (i + j + round) % 2
-					pair[a] = run(q, best*a, sample)
-					v := pair[a]
+				var pair [3]blockReading
+				order := []int{0, 2}
+				if candidate {
+					order = []int{0, 1, 2}
+				}
+				if (i+round)%2 != 0 {
+					slices.Reverse(order)
+				}
+				for _, a := range order {
+					v := run(q, [3]int{0, 5, best}[a], sample, candidate && a == 2)
+					pair[a] = v
 					turns = append(turns, turn{v.Name, v.Width, v.Limit, v.Sampled, v.Output, v.Decode})
 				}
-				a, b := pair[0], pair[1]
+				a, b := pair[0], pair[2]
+				if candidate {
+					t.Logf("control width=5 decode=%v exact=%t candidate gain=%.3fx", pair[1].Decode, slices.Equal(a.Output, pair[1].Output), float64(pair[1].Decode)/float64(b.Decode))
+				}
 				exact := slices.Equal(a.Output, b.Output)
 				rate := float64(len(b.Output)-1) / b.Decode.Seconds()
 				if exact && b.Decode < a.Decode {
@@ -594,8 +640,9 @@ func blockComparison(t *testing.T, roots dataroot.Roots, pin model.Recipe, dev [
 		}
 	}
 	if enc != nil {
+		t.Logf("compact digest %s", artifact.SHA256Hex(testcheck.Must(json.Marshal(turns))(t)))
 		t.Logf("peak device %d host %d", testcheck.Must(h.DeviceMemoryStats())(t).PeakBytes, testcheck.Must(processmeasure.SelfPeakWorkingSet())(t))
-	} else if artifact.SHA256Hex(testcheck.Must(json.Marshal(turns))(t)) != "bf5a8264b03e86ee65b4a085486008d9935163ed5358e244d57b2b6384f21a94" {
+	} else if artifact.SHA256Hex(testcheck.Must(json.Marshal(turns))(t)) != summary {
 		t.Fatal("benchmark differs from the recorded pairs")
 	} else if dec.Decode(new(blockReading)) != io.EOF {
 		t.Fatal("extra readings")

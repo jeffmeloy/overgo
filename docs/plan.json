@@ -12,16 +12,6 @@
       "title": "Restore reliable FlashNext loading and reduce unrelated slow test reruns.",
       "steps": [
         {
-          "id": "round",
-          "title": "Allocate the Strata round conversions before sizing the expert cache in the resident load.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestStrataRoundSharesResidentLoad$'",
-          "files": [
-            "internal/inference",
-            "internal/modeldevice"
-          ],
-          "rationale": "SQA-1072. Preserve cleanup, lazy loads and expert memory accounting. Check the FlashNext round, homes, near ties, expert moves and Glimmer reference on the card after the host regression."
-        },
-        {
           "id": "reach",
           "title": "Separate independent fusion data and restrict rewrite work to applicable graphs.",
           "verify": "go test -count=1 ./internal/cuda/executor -run '^TestRewriteSelectionPreservesFusions$'",

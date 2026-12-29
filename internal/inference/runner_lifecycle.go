@@ -277,10 +277,12 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 		}
 		uploaded := processmeasure.Stage(ctx, "weights")
 		recovered, err = loadWithHostRecovery(residency.hostRecovery, plan.strataRound, func() error {
-			return loadResidentWeights(
-				ctx, file, weights, outputProjection, r.loraAdapters, residency, r.worker, r.hyperDraft, plan.expertProfile,
-				plan.strataRound, &r.deviceWeights, &r.rawWeights, &r.decodeWeights,
-			)
+			if residency.deviceNative {
+				if r.rawWeights, err = modeldevice.NewDeviceWeights(r.worker); err != nil {
+					return err
+				}
+			}
+			return r.loadResidentWeights(ctx, outputProjection)
 		}, func() error {
 			return releasePartialStores(&r.decodeWeights, &r.rawWeights, &r.deviceWeights)
 		})
@@ -334,7 +336,7 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 	return nil
 }
 
-// readyCard makes at the load what a first request would otherwise make on the card: the Strata round's stores, the
+// readyCard makes at the load what a first request would otherwise make on the card: the Strata session, the
 // judgement of the model's own drafts (a restore decodes once in the mode the first load's verdict serves), the
 // experts' copies in host memory, and a held runner's decode (readyHeldDecode).
 func (r *Runner) readyCard(ctx context.Context) error {
@@ -526,37 +528,20 @@ func realizedResidencyForOpen(policy recipe.ResidencyPolicy, resident, recovered
 
 // loadResidentWeights: uploads the resident weight stores for a preload open in
 // one pass over the file; the stores stay owned by the caller on failure.
-func loadResidentWeights(
-	ctx context.Context,
-	file *gguf.File,
-	weights model.Weights,
-	outputProjection gguf.TensorInfo,
-	loraAdapters []loadedLoRA,
-	residency residencyBinding,
-	worker *device.Worker,
-	draft *hyperDraft,
-	expertProfile *modeldevice.ExpertProfile,
-	mappedEmbedding bool,
-	deviceWeights **modeldevice.DeviceConvertedWeights,
-	rawWeights **modeldevice.DeviceWeights,
-	decodeWeights **modeldevice.DeviceConvertedWeights,
-) error {
+func (r heldRunner) loadResidentWeights(ctx context.Context, outputProjection gguf.TensorInfo) error {
+	file, weights, draft := r.file, r.weights, r.hyperDraft
+	worker, residency := r.worker, r.card.residency
 	var err error
-	*deviceWeights, err = modeldevice.NewDeviceConvertedWeights(worker, dtype.F32)
+	r.deviceWeights, err = modeldevice.NewDeviceConvertedWeights(worker, dtype.F32)
 	if err != nil {
 		return err
-	}
-	if residency.deviceNative {
-		if *rawWeights, err = modeldevice.NewDeviceWeights(worker); err != nil {
-			return err
-		}
 	}
 	selected := selectedModelTensors(file, weights)
 	if draft != nil && draft.file == nil {
 		// Embedded tensors belong to the same verified shard pass. Include
 		// them in the allocation estimate before sizing the expert cache.
 		selected = append(selected, draft.weights.Tensors()...)
-	} else if err := loadHyperDraft(ctx, draft, file, outputProjection, *rawWeights, *deviceWeights); err != nil {
+	} else if err := loadHyperDraft(ctx, draft, file, outputProjection, r.rawWeights, r.deviceWeights); err != nil {
 		return err
 	}
 	loader := modeldevice.NewLoader(file)
@@ -564,7 +549,7 @@ func loadResidentWeights(
 	var fileBackedExperts []gguf.TensorInfo
 	if residency.deviceNative {
 		adaptedTensors := make(map[string]struct{})
-		for _, loaded := range loraAdapters {
+		for _, loaded := range r.loraAdapters {
 			for name := range loaded.adapter.Weights {
 				adaptedTensors[name] = struct{}{}
 			}
@@ -626,18 +611,18 @@ func loadResidentWeights(
 		}
 		// A Strata round's runner keeps its token embedding in mapped host memory, as Strata does, where the output head
 		// is its own: a step reads a few rows of it, and its card memory goes to the expert cache.
-		if mappedEmbedding && weights.TokenEmbedding.Name != outputProjection.Name {
+		if r.card.strataRound && weights.TokenEmbedding.Name != outputProjection.Name {
 			at := slices.IndexFunc(quantized, func(info gguf.TensorInfo) bool { return info.Name == weights.TokenEmbedding.Name })
 			if at >= 0 {
-				loader.Mapped(*rawWeights, quantized[at:at+1])
+				loader.Mapped(r.rawWeights, quantized[at:at+1])
 				quantized = slices.Delete(quantized, at, at+1)
 			}
 		}
-		loader.Raw(*rawWeights, quantized)
+		loader.Raw(r.rawWeights, quantized)
 		if len(fileBackedExperts) != 0 {
 			// The pass that reads the file fills the experts.
-			loader.Experts(*rawWeights, fileBackedExperts, 0)
-			if expertProfile != nil {
+			loader.Experts(r.rawWeights, fileBackedExperts, 0)
+			if expertProfile := r.card.expertProfile; expertProfile != nil {
 				loader.RankExperts(*expertProfile)
 			}
 		}
@@ -662,14 +647,18 @@ func loadResidentWeights(
 			}
 		}
 		if len(decodeTensors) > 0 {
-			*decodeWeights, err = modeldevice.NewDeviceConvertedWeights(worker, dtype.BF16)
+			r.decodeWeights, err = modeldevice.NewDeviceConvertedWeights(worker, dtype.BF16)
 			if err != nil {
 				return err
 			}
-			loader.Converted(*decodeWeights, decodeTensors)
+			loader.Converted(r.decodeWeights, decodeTensors)
 		}
 	}
-	loader.Converted(*deviceWeights, f32Tensors)
+	loader.Converted(r.deviceWeights, f32Tensors)
+	if r.card.strataRound {
+		_, err = r.loadStrataRound(ctx, loader)
+		return err
+	}
 	return loader.Load(ctx)
 }
 

@@ -93,7 +93,9 @@ func (r *Runner) strataRoundConversions() (bf16, f16 []gguf.TensorInfo, err erro
 		for _, name := range []string{"ffn_gate_inp.weight", "ffn_gate_inp_shexp.weight", "hc_attn_inject.weight", "hc_ffn_inject.weight"} {
 			add(&bf16, prefix+name)
 		}
-		if !r.qsaLayers[layer] {
+		// The cache layout is only known after the resident load. The
+		// compiled layer already says whether it needs the SSM weights.
+		if r.layerProgram(int(layer)).Layer().Recurrent {
 			add(&bf16, prefix+"ssm_alpha.weight")
 			add(&bf16, prefix+"ssm_beta.weight")
 		}
@@ -104,10 +106,8 @@ func (r *Runner) strataRoundConversions() (bf16, f16 []gguf.TensorInfo, err erro
 	return bf16, f16, err
 }
 
-// readyStrataRound makes at the runner's open what a round request otherwise made on the first: the round's stores, its
-// converted weights read from the file and its CPU pool, as Strata's start-up does; Flash-Next's first request after
-// load had spent 0.43 s reading the converted weights. The drafter stays the first drafting request's: made at open, after the load filled the card with experts, its cells
-// took memory a prompt read then took back from them.
+// readyStrataRound checks the resident round and sets up its session.
+// Draft cells wait for the first drafting request so the prompt can use their space.
 func (r heldRunner) readyStrataRound(ctx context.Context) error {
 	if _, err := r.openStrataRound(ctx); err != nil {
 		return err
@@ -184,11 +184,21 @@ func (r heldRunner) planQSASession(ctx context.Context, capacity uint32) (uint32
 	return qsaSessionRing(capacity, r.qsaLayerCount(), free-device, host-pinned)
 }
 
-// openStrataRound makes the round's stores and CPU pool, once.
+// openStrataRound reuses a resident round. Only a runner opened without
+// the round can request these conversions lazily.
 func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 	if r.strata != nil {
 		return r.strata, nil
 	}
+	if r.card.strataRound {
+		return nil, errors.New("strata round: missing stores after resident load")
+	}
+	return r.loadStrataRound(ctx, modeldevice.NewLoader(r.file))
+}
+
+// loadStrataRound finishes the pass with the round's stores. The loader
+// allocates all converted weights before it sizes the expert cache.
+func (r heldRunner) loadStrataRound(ctx context.Context, loader *modeldevice.Loader) (*strataRound, error) {
 	bf16Tensors, f16Tensors, err := r.strataRoundConversions()
 	if err != nil {
 		return nil, err
@@ -198,7 +208,6 @@ func (r heldRunner) openStrataRound(ctx context.Context) (*strataRound, error) {
 		round.f16, err = modeldevice.NewDeviceConvertedWeights(r.worker, dtype.F16)
 	}
 	if err == nil {
-		loader := modeldevice.NewLoader(r.file)
 		loader.Converted(round.bf16, bf16Tensors)
 		loader.Converted(round.f16, f16Tensors)
 		err = loader.Load(ctx)

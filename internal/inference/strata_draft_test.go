@@ -9,13 +9,51 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
+	"overgo/internal/model"
 	"overgo/internal/testcheck"
 )
+
+// The resident load selects conversions before the device cache layout
+// exists. Only recurrent layers need the two SSM projections.
+func TestStrataRoundSharesResidentLoad(t *testing.T) {
+	spec := model.Spec{CommonSpec: model.CommonSpec{Architecture: "qwen4exp", BlockCount: 2, ContextLength: 16, EmbeddingLength: 4, VocabularySize: 1},
+		AttentionSpec: model.AttentionSpec{KeyLength: 2, ValueLength: 2, HeadCountKV: 1}}
+	spec.RecurrentLayers = []bool{true, false}
+	spec.CompressRatios = []uint32{0, 4}
+	spec.NGram = &model.NGramSpec{Size: 3, ConvKernel: 4}
+	r := fixtureRunner(spec, model.Weights{Layers: make([]model.LayerWeights, 2)})
+	r.file = &gguf.File{}
+	r.card.strataRound = true
+	h := heldForTest(r)
+	// Missing resident stores must never cause another read after the
+	// experts took the remaining device memory.
+	r.qsaLayers = []bool{false, true}
+	if _, err := h.openStrataRound(t.Context()); err == nil || !strings.Contains(err.Error(), "resident load") {
+		t.Fatalf("eager round attempted a late load: %v", err)
+	}
+	// A lazy round still reads the actual file. An empty directory lets
+	// us check every requested conversion without a card.
+	r.card.strataRound = false
+	r.qsaLayers = nil
+	_, err := h.openStrataRound(t.Context())
+	if err == nil {
+		t.Fatal("missing conversions accepted")
+	}
+	for _, name := range []string{"blk.0.ssm_alpha", "blk.0.ssm_beta", "blk.1.ffn_gate_inp", "ple_value", "ple_conv1d"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("missing conversion %s not reported: %v", name, err)
+		}
+	}
+	if strings.Contains(err.Error(), "blk.1.ssm_") || h.strata != nil {
+		t.Fatalf("invalid attention conversions or published partial round: %v", err)
+	}
+}
 
 // strataDraftExpertWriter is the pack's expert upload: read fills a chunk's rows from the file, write places its blobs.
 type strataDraftExpertWriter interface {

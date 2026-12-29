@@ -458,17 +458,6 @@
       "title": "Extend the proven paths to chapters, conversation, optional tools and diagnostics.",
       "steps": [
         {
-          "id": "conversation",
-          "title": "Move spoken turn coordination from Chat to a server session.",
-          "verify": "go test -count=1 ./internal/server -run '^TestConversationSessionCancelsOnSpeech$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserChatConversationSession$'",
-          "files": [
-            "internal/server",
-            "internal/apimanifest",
-            "internal/mediacapability"
-          ],
-          "rationale": "Reuse the duplex stream and existing models. Test interruption, stale audio and frames, disconnect, bounded queues, lease cleanup, reconnect and concurrent session isolation. Compare first frame, frame rate and peak memory at both recorded sizes. Keep portrait mode optional. No claim of lip sync before qualification, or wire compatibility without event fixtures."
-        },
-        {
           "id": "chapter",
           "title": "Run the fault report on the actual exported Overgo chapter.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestBookStudioChapterFaultReport$'",

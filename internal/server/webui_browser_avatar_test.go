@@ -335,3 +335,55 @@ func TestWebUIBrowserStudioLiveInsert(t *testing.T) {
 	}
 	check(`!!button("Review offline options") && !probe.mic && !probe.live && probe.videoUploads===1 && !overgo.errors.length`)
 }
+
+// Replace the microphone at the server while the original browser is still
+// receiving a picture. No Stop click or local speech detector cancels it.
+func TestWebUIBrowserChatConversationSession(t *testing.T) {
+	t.Parallel()
+	page := openAvatarPage(t, 1, false)
+	check, settle := page.check, page.settle
+	settle(`!button("Voice turns").hidden && !panel.querySelector(".dictate-button").hidden`)
+	check(`(() => {
+    const send = window.fetch;
+    probe.handles = [];
+    window.fetch = (url, opts) => {
+      if (url === "/interactions/voice") probe.micID = JSON.parse(opts.body).session_id;
+      if (url === "/v1/responses" || url === "/v1/videos/generations" ||
+          (url === "/generation/run" && JSON.parse(opts.body).task === "speech")) {
+        probe.handles.push(opts.headers["X-Overgo-Voice-Turn"]);
+      }
+      return send(url, opts);
+    };
+    get("Avatar portrait").click = () => {};
+    button("Live avatar").click();
+    attachStudio(panel,"Avatar portrait","image/png","` + base64.StdEncoding.EncodeToString(page.png) + `");
+    probe.onVoice = { 2: new Promise(resolve => probe.resume = resolve) };
+    button("Voice turns").click();
+    return true;
+  })()`)
+	pressOn(t, t.Context(), page.browser, `panel.querySelector(".dictate-button")`)
+	check(`panel.querySelector(".dictate-button").getAttribute("aria-pressed") === "true"`)
+	settle(`probe.requests.length === 1 && probe.pictures.length && probe.live && probe.turn === 2`)
+	check(`(() => {
+    if (!probe.micID || probe.handles.length !== 3 || !probe.handles[0] ||
+        !probe.handles.every(id => id === probe.handles[0])) throw Error(JSON.stringify(probe.handles));
+    probe.replacement = new AbortController();
+    overgo.api.stream("/interactions/voice", {session_id:probe.micID},
+        {signal:probe.replacement.signal, events:true}).then(() => probe.ready = true);
+    return true;
+  })()`)
+	settle(`probe.ready && probe.requests[0].signal.aborted && !probe.live && get("Live presenter").hidden`)
+	check(`(() => {
+    probe.replacement.abort();
+    probe.frozen = [probe.starts.length,probe.pictures.length];
+    button("Voice turns").click();
+    probe.resume();
+    return true;
+  })()`)
+	settle(`!probe.mic && overgo.api.inFlight() === 0`)
+	check(`probe.frozen[0] === probe.starts.length && probe.frozen[1] === probe.pictures.length &&
+    probe.requests.length === 1 && probe.speech.length === 1 && !overgo.errors.length`)
+	if page.cancelled.Load() != 1 {
+		t.Fatalf("renderer cancellations = %d", page.cancelled.Load())
+	}
+}

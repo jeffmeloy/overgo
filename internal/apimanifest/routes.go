@@ -49,7 +49,7 @@ type Handlers[H any] struct {
 	RequestLog, RemotePeerAuthority, SlotStatus, SlotAction, LoraAdapters, CatalogModels         H
 	HubSearch, HubDownloads, LibraryRegister, LibraryValidate, AgentTools, AgentProvenance       H
 	AgentSessionList, AgentThread, WorkspaceManifest, WorkspaceSchema, WorkspaceRoutes           H
-	Conversations, ConversationMessages, ConversationLabel, ConversationFollow                   H
+	Conversations, ConversationMessages, ConversationLabel, ConversationFollow, VoiceTurn        H
 	ConversationCancel, ConversationInspect, OperationEvidence, AgentList, AgentSimpleCreate     H
 	AgentDefine, AgentActivate, AgentTransition, AgentStep, AgentApprovalPreview, AgentChat      H
 	AgentObservables, StudioQuestion, StudioOperation, StudioTools, StudioFile, CapabilityTools  H
@@ -186,6 +186,7 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/interactions/messages", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.ConversationMessages},
 		{Path: "/interactions/label", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.ConversationLabel, Inventory: true},
 		{Path: "/interactions/follow", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.ConversationFollow},
+		{Path: "/interactions/voice", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.VoiceTurn, HeldOpen: true, Unrecorded: true},
 		{Path: "/interactions/cancel", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.ConversationCancel},
 		{Path: "/interactions/inspect", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.ConversationInspect},
 		{Path: "/operations/evidence", Authentication: Bearer, Methods: []string{http.MethodGet}, Handler: h.OperationEvidence},

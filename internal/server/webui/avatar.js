@@ -19,7 +19,7 @@ export function avatarMonitor(overgo) {
     brush.clearRect(0, 0, canvas.width, canvas.height);
   }
   let lastLive;
-  async function play(model, portrait, sound, signal, record, note, preview = false) {
+  async function play(model, portrait, sound, signal, record, note, preview = false, voiceTurn) {
     const [width, height] = preview ? [192, 256] : [288, 384];
     signal.throwIfAborted();
     const done = overgo.awaited();
@@ -77,7 +77,7 @@ export function avatarMonitor(overgo) {
         session_id: session, model, reference_1: portrait, record,
         ...(live ? { speech: { recipe: sound.recipe, input: sound.input } } : sound instanceof Blob ? { microphone_wav: await microphoneWAV(sound) } : { driving_audio: sound }),
         width, height, prompt: "A front-facing portrait.", motion: "The presenter speaks to the camera."
-      }, { signal, events: true });
+      }, { signal, events: true, voiceTurn });
       const id = response.headers.get("X-Overgo-Operation");
       for await (const { event, data } of overgo.sseEvents(response)) {
         signal.throwIfAborted();
@@ -163,7 +163,8 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
   let enabled = false, showing = false, portrait, active;
   function interrupt() {
     if (!active) return false;
-    active.abort(); active = null;
+    const turn = active;
+    active = null; turn.abort();
     monitor.clear(); stop.hidden = true; note.textContent = "Avatar stopped";
     return true;
   }
@@ -186,13 +187,14 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
   });
   overgo.listen(window, "pagehide", end);
   composer.input.addEventListener("keydown", interrupt);
-  function begin() {
+  function begin(spoken) {
     interrupt();
     if (!showing || !enabled || !portrait || host.hidden) return;
     monitor.clear();
-    const selection = portrait, spoken = composer.takeVoiceTurn();
+    const selection = portrait;
     const fast = preview.getAttribute("aria-pressed") === "true";
-    const controller = active = new AbortController(), { signal } = controller;
+    const controller = active = spoken || new AbortController(), { signal } = controller;
+    signal.addEventListener("abort", () => { if (active === controller) interrupt(); }, { once: true });
     let queue = Promise.resolve(), pending = "", listening = false;
     stop.hidden = false;
     note.textContent = "Waiting for reply…";
@@ -208,17 +210,18 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
         if (!selection.id) selection.id = (await overgo.api.upload("/artifacts/intake", selection.file, { signal })).id;
         signal.throwIfAborted();
         note.textContent = "Preparing speech…";
-        const sound = fast ? { recipe: speech.recipe, input: overgo.speechInput(speech, text), fallback: () => overgo.synthesize(speech, text, signal) } : await overgo.synthesize(speech, text, signal);
+        const synthesize = () => overgo.synthesize(speech, text, signal, undefined, spoken?.id);
+        const sound = fast ? { recipe: speech.recipe, input: overgo.speechInput(speech, text), fallback: synthesize } : await synthesize();
         signal.throwIfAborted();
         note.textContent = "Live avatar · speaking";
-        await monitor.play(model, selection.id, sound, signal, false, note, fast);
+        await monitor.play(model, selection.id, sound, signal, false, note, fast, spoken?.id);
       }).catch(err => {
         if (signal.aborted) return;
         interrupt(); note.textContent = overgo.friendlyError(err);
       });
     }
     return {
-      token(delta) {
+      async token(delta) {
         if (signal.aborted) return;
         pending += delta;
         // An unfinished token may still become a decimal or continue a word.
@@ -228,6 +231,11 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
           const end = boundary.index + 1;
           const line = pending.slice(start, end);
           if (line.split("```").length % 2 === 0) continue;
+          if (!line.trim()) { start = end; continue; }
+          // Keep one sentence in playback. Backpressure the response
+          // reader before retaining another synthesis or portrait job.
+          await queue;
+          if (signal.aborted) return;
           enqueue(line);
           start = end;
         }
@@ -239,7 +247,7 @@ export function chatAvatar(overgo, composer, thread, model, stopTurn) {
         enqueue(pending);
         queue.then(() => {
           if (signal.aborted) return;
-          active = null; stop.hidden = true;
+          active = null; spoken?.abort(); stop.hidden = true;
           if (!monitor.canvas.hidden) note.textContent = "Ready";
         });
       },

@@ -141,6 +141,11 @@ func (h *Handler) responses(response http.ResponseWriter, request *http.Request)
 	if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
 		return
 	}
+	request, leave := h.voices.join(response, request, true)
+	if leave == nil {
+		return
+	}
+	defer leave()
 	for _, field := range body.Include {
 		if field != "message.output_text.logprobs" {
 			writeInvalidRequestMessage(response, fmt.Sprintf("unsupported include field %q", field))
@@ -436,7 +441,12 @@ func (h *Handler) streamResponses(
 		// Stored turns survive a disconnect. Stop cancels generation, while the
 		// reservation and terminal record share the same durable context.
 		storeContext = context.WithoutCancel(request.Context())
-		ctx, cancel := context.WithCancel(storeContext)
+		execution := storeContext
+		if request.Header.Get(voiceHeader) != "" {
+			// Only an explicitly spoken response ends with its listener.
+			execution = request.Context()
+		}
+		ctx, cancel := context.WithCancel(execution)
 		defer cancel()
 		plan.request = request.WithContext(ctx)
 		turnBuffer = h.inflight.begin(responseID, h.config.MaxStoredResponses, cancel)

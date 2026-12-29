@@ -100,7 +100,7 @@
     // while the last try got no answer from the server, or only a timeout's or a gateway's; any other answer, a
     // refusal too, settles it.
     async submit(path, body, opts) {
-      const signature = path + JSON.stringify(body);
+      const signature = (opts?.voiceTurn || '') + path + JSON.stringify(body);
       const request = requestNumbers.get(signature) || newRequestNumber();
       requestNumbers.delete(signature);
       requestNumbers.set(signature, request);
@@ -124,6 +124,7 @@
       const method = (opts && opts.method) || "POST", raw = opts && opts.mediaType, form = body instanceof FormData;
       const contentType = raw ? { "Content-Type": raw } : form ? {} : { "Content-Type": "application/json" };
       if (opts?.events) contentType.Accept = 'text/event-stream';
+      if (opts?.voiceTurn) contentType['X-Overgo-Voice-Turn'] = opts.voiceTurn;
       return receive(fetch(path, { method, headers: authHeaders(method === "POST" ? contentType : {}), body: method !== "POST" ? undefined : raw || form ? body : JSON.stringify(body), signal: opts && opts.signal }));
     },
     async events(path, handler, opts) {

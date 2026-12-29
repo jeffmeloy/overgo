@@ -132,6 +132,7 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		ConversationMessages: (*Handler).conversationMessages,
 		ConversationLabel:    (*Handler).conversationLabel,
 		ConversationFollow:   (*Handler).conversationFollow,
+		VoiceTurn:            (*Handler).voiceTurn,
 		ConversationCancel:   (*Handler).conversationCancel,
 		ConversationInspect:  (*Handler).conversationInspect,
 		OperationEvidence:    (*Handler).operationEvidence,

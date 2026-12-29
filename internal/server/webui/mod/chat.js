@@ -76,7 +76,27 @@
       let controller = null;
       let activeTurn = null;
       let activeOperation = null;
-      let avatar;
+      let avatar, spoken;
+      const microphone = crypto.getRandomValues(new Uint32Array(4)).join("-");
+      function endSpeech() { spoken?.abort(); }
+      overgo.whileActive(() => endSpeech);
+      overgo.listen(window, "pagehide", endSpeech);
+      // The subscription spans text generation, speech and the last scheduled
+      // picture. Closing either end stops playback and rejects late producers.
+      async function beginSpeech() {
+        const turn = spoken = new AbortController();
+        turn.signal.addEventListener("abort", () => { if (spoken === turn) spoken = null; }, { once: true });
+        try {
+          const response = await overgo.api.stream("/interactions/voice", { session_id: microphone }, { signal: turn.signal, events: true });
+          const events = overgo.sseEvents(response);
+          const { value } = await events.next();
+          if (value?.event !== "voice.ready" || !value.data?.turn_id) throw new Error("Voice session unavailable.");
+          turn.id = value.data.turn_id;
+          events.next().then(() => turn.abort(), () => turn.abort());
+          turn.signal.throwIfAborted();
+          return turn;
+        } catch (err) { turn.abort(); throw err; }
+      }
       let recoveryRow = null;
       let actionPending = false;
       const selected = overgo.conversation();
@@ -504,6 +524,7 @@
       const stopTurn = window.overgo.stopTurn = (keepMic = false) => {
         if (overgo.signal.aborted) return;
         if (!keepMic) avatar?.end();
+        endSpeech();
         if (activeTurn) {
           activeTurn.stopRequested = true;
           updateBusy();
@@ -540,7 +561,11 @@
       }
       const composer = overgo.composer(panel, {
         onSubmit: submit,
-        interrupt: () => { if (avatar?.interrupt() && activeTurn) stopTurn(true); },
+        interrupt: () => {
+          const playing = avatar?.interrupt();
+          if ((playing || spoken) && activeTurn) stopTurn(true);
+          else endSpeech();
+        },
         onStop: stopTurn,
         onChange: () => { composer.input.setCustomValidity(''); saveDraft(); },
         takesAny: () => composer.mode() === 'speech' || !!artifactField(),
@@ -594,6 +619,7 @@
         if (overgo.signal.aborted) return;
         avatar = chatAvatar(overgo, composer, thread, capabilities.live_avatars[0], stopTurn);
       }
+      composer.input.addEventListener("keydown", endSpeech);
       composer.input.value = typeof draft.text === "string" ? draft.text : "";
       if (Array.isArray(draft.attachments)) composer.restoreAttachments(draft.attachments.filter(item => item && typeof item.name === "string" && typeof item.mime === "string" && Number.isFinite(item.size) && item.size >= 0).map(item => ({ name: item.name, mime: item.mime, size: item.size, kind: overgo.mediaKind(item.mime), needsReattach: true,
         sourceArtifact: typeof item.sourceArtifact === 'string' ? item.sourceArtifact : undefined, sourceRun: typeof item.sourceRun === 'string' ? item.sourceRun : undefined, document: item.document === true, textApplied: item.textApplied === true })));
@@ -940,7 +966,7 @@
         return request;
       }
 
-      function streamTurn(path, body, method) { return overgo.api.stream(path, body, { signal: controller.signal, method }); }
+      function streamTurn(path, body, method, voiceTurn) { return overgo.api.stream(path, body, { signal: controller.signal, method, voiceTurn }); }
 
       // A recovery handle belongs to this mounted conversation and model.
       // Terminal events alone clear it; connection loss keeps Resume available.
@@ -970,7 +996,7 @@
               try { sessionStorage.setItem(INFLIGHT_STORAGE, JSON.stringify({ root, response: event.id, model: turn.model })); } catch (_) { /* storage unavailable */ }
               if (turn.stopRequested) cancelTurn(turn);
             }
-            if (event.type === "token") turn.avatar?.token(event.text);
+            if (event.type === "token" && turn.avatar) await turn.avatar.token(event.text);
             yield event;
           }
         }
@@ -981,6 +1007,13 @@
         lastResponseID = terminal.status === "failed" ? turn.previous : latest;
         if (terminal.status === "failed" && !turn.previous && !turn.branch) { moveDraft(""); overgo.rememberConversation(null); }
         if (latest && assistant) { assistant.response = latest; thread.renderMessage(assistant, false); }
+        if (turn.voice && !turn.avatar) {
+          const reader = assistant?.node.querySelector(".read-aloud");
+          if (terminal.status === "completed" && reader && !turn.voice.signal.aborted) {
+            assistant.voiceTurn = turn.voice;
+            reader.click();
+          } else turn.voice.abort();
+        }
         forgetTurn(turn);
         activeTurn = null;
         if (recoveryRow) { recoveryRow.remove(); recoveryRow = null; }
@@ -993,6 +1026,7 @@
 
       function turnFailure(err, turn) {
         turn?.avatar?.finish("failed");
+        turn?.voice?.abort();
         if (overgo.signal.aborted) return;
         if (turn && turn.response && err.status !== 404) {
           showRecovery(err, turn);
@@ -1081,6 +1115,8 @@
         welcome.remove();
         // A new turn moves on from a stopped one; its offer to continue goes.
         avatar?.interrupt();
+        endSpeech();
+        const byVoice = (!mode || mode === "chat") && composer.takeVoiceTurn();
         panel.querySelectorAll("[data-continue]").forEach(button => button.remove());
         const parts = branch ? [] : composer.attachmentParts();
         if (branch) {
@@ -1137,10 +1173,12 @@
           const count = await overgo.quiet(overgo.api.post("/v1/responses/input_tokens", request, { signal: controller.signal }),
             "a hosted model's provider tokenizes, the count route refuses, and the meter stays empty by design");
           controller.signal.throwIfAborted();
-          activeTurn = { response: "", model: modelID, previous: lastResponseID, assistant, users, branch, prompt: { text, attachments }, submitted: sent };
-          activeTurn.avatar = avatar?.begin();
+          const voice = byVoice ? await beginSpeech() : null;
+          controller.signal.throwIfAborted();
+          activeTurn = { response: "", model: modelID, previous: lastResponseID, assistant, users, branch, prompt: { text, attachments }, submitted: sent, voice };
+          activeTurn.avatar = avatar?.begin(activeTurn.voice);
           renderFacts(count ? count.input_tokens : null, null, null);
-          await consumeTurn(await streamTurn("/v1/responses", request, "POST"), assistant, count ? count.input_tokens : null);
+          await consumeTurn(await streamTurn("/v1/responses", request, "POST", activeTurn.voice?.id), assistant, count ? count.input_tokens : null);
         } catch (err) {
           if (overgo.signal.aborted) return;
           if (!mode || mode === "chat") {

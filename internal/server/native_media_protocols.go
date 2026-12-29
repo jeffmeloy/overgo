@@ -378,6 +378,14 @@ func (h *Handler) avatarStream(w http.ResponseWriter, r *http.Request, c Workflo
 		writeInvalidRequest(w, errors.Join(err, errors.New("live video requires session_id, reference_1 and one of driving_audio, microphone_wav or unrecorded speech")))
 		return
 	}
+	r, leave := h.voices.join(w, r, false)
+	if leave == nil {
+		return
+	}
+	defer leave()
+	if id := r.Header.Get(voiceHeader); id != "" {
+		input.Session = id
+	}
 	ctx, release := h.avatars.begin(r.Context(), input.Session, h.config.MaxConcurrent)
 	if release == nil {
 		writeError(w, http.StatusTooManyRequests, "server_busy", "all live video sessions are busy")

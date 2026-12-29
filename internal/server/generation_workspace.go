@@ -971,6 +971,11 @@ func validateWorkflowValue(controlType workflowControlType, raw json.RawMessage)
 // Accept text/event-stream selects created, audio and terminal operation events.
 // Audio carries a zero-based sequence and base64 little-endian FP32 pcm_f32le.
 func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http.Request, capability WorkflowCapability, body workflowRequest) {
+	request, leave := h.voices.join(response, request, false)
+	if leave == nil {
+		return
+	}
+	defer leave()
 	if _, ok := response.(http.Flusher); !ok {
 		writeError(response, http.StatusInternalServerError, "server_error", "streaming is unavailable")
 		return
@@ -987,6 +992,9 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 			return context.Cause(execution)
 		}
 		defer interruptResponseWrite(execution, response)()
+		if err := stream.stopped(); err != nil {
+			return err
+		}
 		stream.named("audio", struct {
 			Sequence   int    `json:"sequence"`
 			SampleRate uint64 `json:"sample_rate"`

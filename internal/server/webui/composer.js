@@ -178,7 +178,7 @@
     if (lifecycle?.streaming) lifecycle.streaming(() => halt.abort());
     let accepted = false, completed, sequence = 0;
     try {
-      const response = await overgo.api.submit('/generation/run', { task: capability.task, recipe: capability.recipe, input, sources: sources || [] }, { signal, events: true });
+      const response = await overgo.api.submit('/generation/run', { task: capability.task, recipe: capability.recipe, input, sources: sources || [] }, { signal, events: true, voiceTurn: lifecycle?.voiceTurn });
       const id = response.headers.get('X-Overgo-Operation');
       if (!id) throw new Error('The speech operation was submitted without a receipt. Check Activity before trying again.');
       accepted = true;
@@ -417,22 +417,22 @@
     const button = overgo.action("plain", { class: "icon-button read-aloud", hidden: true, "aria-label": reading() ? "Stop reading" : "Read aloud", "aria-pressed": String(reading()), title: "Read this reply aloud" }, overgo.icon("speaker"));
     button.addEventListener("click", async () => {
       if (message.reading) { message.reading.abort(); return; }
+      const turn = message.voiceTurn;
+      message.voiceTurn = null;
       const capability = await speechCapability(place);
-      if (!capability || message.reading) return;
+      if (!capability || message.reading || turn?.signal?.aborted) { turn?.abort?.(); return; }
       const named = (capability.controls || []).find((control) => control.type === "text");
-      const halt = message.reading = new AbortController();
-      // turn says this reading is a voice turn's, the one the page started itself; a key in the message box stops it.
-      const turn = message.voiceTurn === true;
-      message.voiceTurn = false;
+      const halt = message.reading = turn?.signal ? turn : new AbortController();
       if (turn) voice.reading = halt;
       const shown = () => message.node.querySelector(".read-aloud") || button;
       shown().setAttribute("aria-pressed", "true"); shown().setAttribute("aria-label", "Stop reading");
       let heard = false;
-      try { await run(capability, { [named ? named.name : "input"]: spokenText(message.content) }, halt.signal); heard = true; }
+      try { await run(capability, { [named ? named.name : "input"]: spokenText(message.content) }, halt.signal, [], { voiceTurn: halt.id }); heard = !halt.signal.aborted; }
       catch (err) { if (err.name !== "AbortError") shown().title = overgo.friendlyError(err); }
       finally {
         if (message.reading === halt) message.reading = null;
         if (voice.reading === halt) voice.reading = null;
+        halt.abort();
         shown().setAttribute("aria-pressed", "false"); shown().setAttribute("aria-label", "Read aloud");
       }
       // A voice turn's reply heard to its end opens the microphone for the next turn (page-voice/converse). A reading
@@ -833,7 +833,7 @@
         if (dictation !== taking) return;
         end(spoken ? "" : "Nothing was heard. Press to try again.");
         if (spoken) input.focus();
-        if (spoken && voice.turns) { voice.owed = true; send(); }
+        if (spoken && voice.turns) send();
       } catch (err) { if (dictation === taking) end(err.name === "AbortError" ? "" : overgo.friendlyError(err)); }
     }
     // listen opens the microphone for the next voice turn, where it is offered and free.
@@ -872,7 +872,7 @@
     const selectedMode = () => modeSelect ? modeSelect.value : options.modes?.[0]?.id || '';
     // modeHost: what a generation mode declares (its model, its controls) rendered by the page.
     const modeHost = el("span", { class: "row mode-controls" });
-    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c),
+    const dictation = dictationControl(input, media, () => transcriptionRecipe(), () => c.disposed || c.readOnly || c.paused, () => submit(c, true),
       () => c.transcriptionChoices.find(choice => choice.recipe === transcriptionRecipe())?.controls?.find(control => control.media === "audio")?.audio, options.interrupt);
     const controls = el("div", { class: "chat-controls" }, send, stop, attach, dictation.button, dictation.turns, dictation.note, picker, modeSelect, ...((options.controls) || []), el("span", { class: "grow" }));
     const transcriptionPicker = overgo.controlInput({ type: "pick", label: 'Transcription model', attrs: { class: 'text' } });
@@ -1257,12 +1257,16 @@
     if (focused === c.send && c.busy) c.stop.focus();
     else if (focused === c.stop && !c.busy) c.send.focus();
   }
-  async function submit(c) {
+  async function submit(c, dictated = false) {
     // The prompt goes as typed: its outer spaces are part of what a model conditions on. Only a blank one is no message.
     const text = c.input.value;
     if (!text.trim() && !c.attachments.length) return;
     if (c.send.disabled) return;
-    if (c.options.onSubmit) await c.options.onSubmit(text, c.attachments.slice(), c.selectedMode());
+    if (c.options.onSubmit) {
+      voice.owed = dictated;
+      try { await c.options.onSubmit(text, c.attachments.slice(), c.selectedMode()); }
+      finally { voice.owed = false; }
+    }
   }
 
   // userLine: the user's turn as the thread shows it, attachments named.
@@ -1399,9 +1403,9 @@
   overgo.decodeBase64 = decodeBase64;
   overgo.speechPlayer = speechPlayer;
   overgo.speechInput = (capability, text, voice) => ({ [overgo.bodyControl(capability.controls)?.name || "input"]: spokenText(text), ...voice });
-  overgo.synthesize = async (capability, text, signal, voice) => {
+  overgo.synthesize = async (capability, text, signal, voice, voiceTurn) => {
     const input = overgo.speechInput(capability, text, voice);
-    const result = await runSpeech(capability, input, signal, [], { deferPlayback: true });
+    const result = await runSpeech(capability, input, signal, [], { deferPlayback: true, voiceTurn });
     return artifactOf(result.data[0].url);
   };
   overgo.userLine = userLine;

@@ -463,6 +463,7 @@ type Handler struct {
 	config   Config
 	inflight inflightRegistry
 	avatars  avatarSessions
+	voices   voiceSessions
 	// runs remembers the numbered workflow submissions, so a repeat starts nothing.
 	runs    runLedger
 	fantasi fantasiMetadata

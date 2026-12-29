@@ -13,6 +13,7 @@ import (
 const UnitFrequencyScale = float32(1)
 
 type ropeOptions struct {
+	mmq                           bool
 	nativeBF16                    bool
 	operation                     Op
 	name                          string
@@ -37,6 +38,9 @@ const (
 
 // RoPEOptions defines rotary coordinates and channel pairing.
 type RoPEOptions struct {
+	// MMQNormal uses the image tower's rounded frequency step for adjacent
+	// pairs. Text with adjacent pairs computes each frequency directly.
+	MMQNormal bool
 	// NativeBF16 selects unscaled native split-half BF16 arithmetic.
 	NativeBF16     bool
 	Layout         RoPELayout
@@ -95,6 +99,7 @@ func (b *Builder) RoPEWithOptions(input *Tensor, options RoPEOptions) *Tensor {
 		return nil
 	}
 	return b.buildRoPE(input, ropeOptions{
+		mmq:        b.mulMatCompute == MulMatComputeMMQ && (operation == OpRoPENeoX || options.MMQNormal),
 		nativeBF16: options.NativeBF16,
 		operation:  operation, name: name, positions: options.Positions,
 		frequencyFactors: options.FrequencyFactors,
@@ -231,7 +236,7 @@ func (b *Builder) buildRoPE(input *Tensor, options ropeOptions) *Tensor {
 		}
 	}
 	attributes := RoPEAttributes{
-		MMQ:              b.mulMatCompute == MulMatComputeMMQ,
+		MMQ:              options.mmq,
 		NativeBF16:       options.nativeBF16,
 		Positions:        slices.Clone(options.positions),
 		RotaryDimensions: options.rotaryDimensions,

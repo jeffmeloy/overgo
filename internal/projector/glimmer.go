@@ -210,7 +210,10 @@ func (r *glimmerVisionRunner) encode(ctx context.Context, source image.Image) (r
 	rotate := func(t *tensor.Tensor) *tensor.Tensor {
 		axis := func(offset uint64, pos []uint32) *tensor.Tensor {
 			part := b.GroupSlice(t, offset, half, heads, 2*half)
-			return b.RoPEWithOptions(part, tensor.RoPEOptions{Layout: tensor.RoPELayoutNormal, Positions: pos, RotaryDimensions: uint32(half), FrequencyBase: s.RopeFrequency, FrequencyScale: 1})
+			return b.RoPEWithOptions(part, tensor.RoPEOptions{
+				Layout: tensor.RoPELayoutNormal, MMQNormal: true, Positions: pos,
+				RotaryDimensions: uint32(half), FrequencyBase: s.RopeFrequency, FrequencyScale: 1,
+			})
 		}
 		return b.Concat(axis(0, grid.x), axis(half, grid.y), 0)
 	}

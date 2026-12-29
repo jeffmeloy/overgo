@@ -752,6 +752,21 @@ func TestBuilderQwen35LayoutOperations(t *testing.T) {
 	}
 }
 
+func TestMMQTextRotaryArithmetic(t *testing.T) {
+	b := NewBuilder()
+	b.SetMulMatCompute(MulMatComputeMMQ)
+	q := b.Input("query", dtype.F32, MustShape(128, 2, 1))
+	for _, layout := range []RoPELayout{RoPELayoutNormal, RoPELayoutNeoX} {
+		rotated := b.RoPEWithOptions(q, RoPEOptions{
+			Layout: layout, Positions: []uint32{233}, RotaryDimensions: 128, FrequencyBase: 500000, FrequencyScale: 1,
+		})
+		testcheck.NoError(t, b.Err())
+		if got := rotated.Attrs.(RoPEAttributes).MMQ; got != (layout == RoPELayoutNeoX) {
+			t.Errorf("text layout %d selected MMQ rotary arithmetic=%t", layout, got)
+		}
+	}
+}
+
 func TestBuilderGetRowsAndRoPE(t *testing.T) {
 	builder := NewBuilder()
 	table := builder.Input("table", dtype.F32, MustShape(8, 16))

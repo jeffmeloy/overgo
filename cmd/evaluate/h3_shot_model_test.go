@@ -749,11 +749,60 @@ func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lip
 	return lips, eyes
 }
 
+// Estimate the movement of each half of the upper face in both
+// directions. Match the same number of pixels at every displacement.
+// Leave a quarter of the crop height for search on either side.
+func upperFaceStep(a, b []byte, width int) float64 {
+	height := len(a) / width
+	r := height / 4
+	var worst float64
+	for _, side := range []int{0, width / 2} {
+		for _, pair := range [][2][]byte{{a, b}, {b, a}} {
+			errorAt := func(dx, dy int) int64 {
+				var sum int64
+				for y := r; y < height-r; y++ {
+					start := y*width + side + r
+					other := start + dy*width + dx
+					for x := range width/2 - 2*r {
+						d := int64(pair[0][start+x]) - int64(pair[1][other+x])
+						sum += d * d
+					}
+				}
+				return sum
+			}
+			best := int64(math.MaxInt64)
+			var x, y int
+			var tied bool
+			for dy := -r; dy <= r; dy++ {
+				for dx := -r; dx <= r; dx++ {
+					err := errorAt(dx, dy)
+					if err < best {
+						x, y, best, tied = dx, dy, err, false
+					} else if err == best {
+						tied = true
+					}
+				}
+			}
+			if tied || x == -r || x == r || y == -r || y == r {
+				return math.Inf(1)
+			}
+			// Use the vertex of the parabola through three adjacent
+			// errors to resolve shifts smaller than a downsampled pixel.
+			offset := func(dx, dy int) float64 {
+				left, right := errorAt(x-dx, y-dy)-best, errorAt(x+dx, y+dy)-best
+				return float64(left-right) / float64(2*(left+right))
+			}
+			worst = max(worst, math.Hypot(float64(x)+offset(1, 0), float64(y)+offset(0, 1)))
+		}
+	}
+	return worst
+}
+
 // In a known pause [lo,hi), replace the span from first through last
 // false opening. Keep consecutive frames so the face can still move.
 // Rank by the worse cut in picture space, reserving the eye traces for
 // independent scoring. Never borrow speech or cross the window boundary.
-func pauseCut(pictures []chainFrame, lips []float64, count func([]float64) int, lo, hi int) (start, end, donor int) {
+func pauseCut(distance func(int, int) float64, lips []float64, count func([]float64) int, lo, hi int) (start, end, donor int) {
 	start, end = lo, hi
 	for start < end && count(lips[start:start+1]) == 0 {
 		start++
@@ -772,10 +821,10 @@ func pauseCut(pictures []chainFrame, lips []float64, count func([]float64) int, 
 		}
 		var entry, release float64
 		if start > 0 {
-			entry, _ = chainDifference(pictures[start-1], pictures[i])
+			entry = distance(start-1, i)
 		}
-		if end < len(pictures) {
-			release, _ = chainDifference(pictures[i+n-1], pictures[end])
+		if end < len(lips) {
+			release = distance(i+n-1, end)
 		}
 		if score := max(entry, release); score < best {
 			best, donor = score, i
@@ -956,17 +1005,33 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 		}
 		upper[i].y = crop
 	}
-	replay := func(name string, pictures []chainFrame) {
+	// A known translation must be measured to the nearest pixel. A flat
+	// patch or a match on the search boundary cannot establish motion.
+	const stride = width / 2
+	patch := upper[0].y
+	shifted := make([]byte, len(patch))
+	if !math.IsInf(upperFaceStep(shifted, shifted, stride), 1) {
+		t.Fatal("ambiguous motion on a uniform patch")
+	}
+	copy(shifted[4*stride+3:], patch)
+	if got := upperFaceStep(patch, shifted, stride); math.Round(got) != 5 {
+		t.Fatalf("3 by 4 translation measured %.2f pixels", got)
+	}
+	copy(shifted[(height/4/4)*stride:], patch)
+	if !math.IsInf(upperFaceStep(patch, shifted, stride), 1) {
+		t.Fatal("accepted a match at the search boundary")
+	}
+	replay := func(name string, distance func(int, int) float64) {
 		t.Helper()
 		lips := slices.Clone(joined[original][frames-1:])
 		eyes := slices.Clone(motion[original][frames-1:])
 		for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
 			lo, hi := pause[0], pause[1]
-			start, end, donor := pauseCut(pictures, lips, count, lo, hi)
+			start, end, donor := pauseCut(distance, lips, count, lo, hi)
 			if donor < lo || donor+end-start > hi || start == end || end >= len(eyes) {
 				t.Fatal("no closed run in pause", pause)
 			}
-			if _, _, bad := pauseCut(pictures, lips, count, start, end); bad >= 0 {
+			if _, _, bad := pauseCut(distance, lips, count, start, end); bad >= 0 {
 				t.Fatal("borrowed from outside the pause or reused the opening")
 			}
 			copy(lips[start:end], lips[donor:donor+end-start])
@@ -974,17 +1039,24 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 			entry := eyes[start-1].step(eyes[start])
 			release := eyes[end-1].step(eyes[end])
 			t.Logf("%s cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", name, frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
-			// Both crops choose the same four frames and make
+			// Both crops and the motion measure choose the same four frames and make
 			// the first release jump farther than any original step.
 			if entry > peak || (release > peak) != (i == 0) || i == 0 && donor != 1 {
 				t.Fatal("unexpected moving replacement seam")
 			}
-			if a, b, _ := pauseCut(pictures, lips, count, lo, hi); a != b {
+			if a, b, _ := pauseCut(distance, lips, count, lo, hi); a != b {
 				t.Fatal("clean pause still requires an edit")
 			}
 		}
 		check(name, joined[original][:frames], lips[1:], 0, 0)
 	}
-	replay("whole", full)
-	replay("upper face", upper)
+	luma := func(pictures []chainFrame) func(int, int) float64 {
+		return func(i, j int) float64 {
+			diff, _ := chainDifference(pictures[i], pictures[j])
+			return diff
+		}
+	}
+	replay("whole", luma(full))
+	replay("upper face", luma(upper))
+	replay("motion", func(i, j int) float64 { return upperFaceStep(upper[i].y, upper[j].y, stride) })
 }

@@ -112,23 +112,35 @@ func (s *Script) speakerNames() map[string]string {
 // about the others.
 func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	s := o.script
-	var list strings.Builder
+	var list []string
 	speakers, named := []string{""}, s.speakerNames()
 	for _, v := range s.Voices {
 		if c := s.character(v.Of); c != nil {
 			speakers = append(speakers, c.ID)
-			fmt.Fprintf(&list, "- %s: %s, %s\n", c.ID, c.Name, c.Description)
+			// The first phrase of a voice often gives the age and role
+			// behind attributions such as "said the old man".
+			role, _, _ := strings.Cut(v.Profile, ",")
+			list = append(list, fmt.Sprintf("- %s: %s", c.ID, strings.TrimSuffix(c.Name+", "+role, ", ")))
 		} else if !v.Tells {
 			speakers = append(speakers, v.ID)
-			fmt.Fprintf(&list, "- %s: %s, who is not seen: %s\n", v.ID, v.Name, v.Profile)
+			list = append(list, fmt.Sprintf("- %s: %s, who is not seen: %s", v.ID, v.Name, v.Profile))
 		}
 	}
+	slices.Sort(list)
+	cast := strings.Join(list, "\n")
 	type quote struct{ in, n int } // a paragraph of the part, and a quotation of it
 	who := map[quote]string{}
+	firstNamed := len(part)
 	var open []quote
 	for i, p := range part {
 		for n, at := range p.quotes() {
-			if id := named[p.saidAs(at)]; id != "" && slices.Contains(speakers, id) {
+			name := p.saidAs(at)
+			line := p.Text[at[0]:at[1]]
+			if name == "" && termStart.MatchString(line) && termPrefix.MatchString(p.Text[:at[0]]) && !strings.ContainsAny(line, "!?") {
+				continue // Keep this decision in Unspoken for review below.
+			}
+			if id := named[name]; id != "" && slices.Contains(speakers, id) {
+				firstNamed = min(firstNamed, i)
 				who[quote{i, n}] = id
 			} else {
 				open = append(open, quote{i, n})
@@ -138,7 +150,19 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	for asked := range slices.Chunk(open, quotesPerQuestion) {
 		// Whoever takes turns with somebody is told by the lines around theirs.
 		var text strings.Builder
-		for i := max(0, asked[0].in-6); i <= min(len(part)-1, asked[len(asked)-1].in+1); i++ {
+		start := max(0, asked[0].in-6)
+		// A long exchange can outlast the context window. Keep the
+		// paragraph introducing it, even after many short replies.
+		for start > 0 && part[start].Text != "" && quoted.FindString(part[start].Text) == part[start].Text {
+			start--
+		}
+		end := min(len(part), asked[len(asked)-1].in+2)
+		// At the opening there may be no known speaker yet. Include
+		// the next exchange for context without asking for more labels.
+		if asked[0] == open[0] && firstNamed >= end && len(open) > len(asked) {
+			end = min(len(part), open[min(len(open), 2*quotesPerQuestion)-1].in+2)
+		}
+		for i := start; i < end; i++ {
 			p, from := part[i], 0
 			fmt.Fprintf(&text, "[%d] ", p.Number)
 			for n, at := range p.quotes() {
@@ -159,11 +183,20 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		for i, q := range asked {
 			p := part[q.in]
 			at := p.quotes()[q.n]
-			fmt.Fprintf(&text, "(%d) %s\n", i+1, p.Text[at[0]:at[1]])
+			fmt.Fprintf(&text, "(%d) in paragraph [%d] %s\n", i+1, p.Number, p.Text[at[0]:at[1]])
+		}
+		// Remind the reader how a continuing exchange was divided. Cast
+		// changes and explicit speaker attributions still take precedence.
+		first := asked[0].in
+		if first >= 2 && quoted.FindString(part[first].Text) == part[first].Text {
+			a, b := who[quote{first - 2, 0}], who[quote{first - 1, 0}]
+			if a != "" && b != "" && a != b {
+				fmt.Fprintf(&text, "\n%s and %s are taking turns. %s just spoke. The next turn is usually %s's. Check each reply against the preceding one.\n", a, b, b, a)
+			}
 		}
 		_, err := put(ctx, o, question[talkAnswer]{
 			rules:   talkRules,
-			about:   "CAST:\n" + list.String() + "\nPARAGRAPHS:\n" + text.String(),
+			about:   "CAST:\n" + cast + "\n\nPARAGRAPHS:\n" + text.String(),
 			choices: map[string][]string{"speakers": speakers},
 			spans:   map[string][2]int{"quotes": {1, len(asked)}, "entries": {len(asked), len(asked)}},
 			check: func(a *talkAnswer) error {

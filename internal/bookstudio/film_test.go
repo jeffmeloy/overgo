@@ -874,9 +874,14 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	m := newServed(t)
 	planner := ferryModel(t)
 	planner.answers[opening(clipRules)] = slices.Repeat([]string{written}, 40)
+	// Both division and staging must describe exactly the shots in
+	// each scene. Check the actual schema received over HTTP.
+	var sizes [][2]int
 	m.looked = func(body string) string {
 		var asked struct {
-			Messages []struct {
+			Temperature float64
+			Penalty     float64 `json:"presence_penalty"`
+			Messages    []struct {
 				Content string `json:"content"`
 			} `json:"messages"`
 			Format struct {
@@ -886,6 +891,24 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 			} `json:"response_format"`
 		}
 		testcheck.NoError(t, json.Unmarshal([]byte(body), &asked))
+		switch asked.Messages[0].Content {
+		case talkRules:
+			if asked.Temperature != 0 || asked.Penalty != 0 {
+				t.Error("speaker labels must allow repetition without sampling")
+			}
+		case shotRules, stageRules:
+			props := asked.Format.JSON.Schema["properties"].(map[string]any)
+			shots := props["shots"].(map[string]any)
+			low, _ := shots["minItems"].(float64)
+			high, _ := shots["maxItems"].(float64)
+			sizes = append(sizes, [2]int{int(low), int(high)})
+			if asked.Messages[0].Content == shotRules {
+				fields := shots["items"].(map[string]any)["properties"].(map[string]any)
+				if fields["events"].(map[string]any)["maxItems"] != float64(4) {
+					t.Error("a clip has time for four events")
+				}
+			}
+		}
 		return testcheck.Must(planner.ask(context.Background(), asked.Messages[0].Content, asked.Messages[1].Content, asked.Format.JSON.Schema))(t)
 	}
 	film := testcheck.Must(m.Create(context.Background(), Film{Shots: 6, Script: Script{Title: "Ferry", Look: Look{Medium: "ink drawing"}}}, ferry))(t)
@@ -898,6 +921,9 @@ func TestAFilmIsPlannedFromItsBook(t *testing.T) {
 	write("qwen")
 	// Between the plan and the writing a person takes a shot away. Undo brings it back, and the others stay written.
 	testcheck.NoError(t, m.run(film.ID, Planning))
+	if !slices.Equal(sizes, [][2]int{{1, 1}, {1, 1}, {3, 3}, {3, 3}, {2, 2}, {2, 2}}) {
+		t.Fatalf("shot count limits over HTTP: %v", sizes)
+	}
 	planned := m.film(film.ID).Script.Scenes[1].Shots
 	testcheck.Must(m.Change(context.Background(), film.ID, func(f *Film) error {
 		f.Script.Scenes[1].Shots = f.Script.Scenes[1].Shots[:len(planned)-1]

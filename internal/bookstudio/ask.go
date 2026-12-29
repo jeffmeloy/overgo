@@ -33,6 +33,12 @@ func (st *Studio) Chat(model string) Ask {
 			}
 			asked = parts
 		}
+		// Assigning speakers is classification. Penalizing a name the
+		// model just used pushes the next line to an unrelated person.
+		temperature, penalty := 0.7, 1.5
+		if system == talkRules {
+			temperature, penalty = 0, 0
+		}
 		raw, _, err := st.post(ctx, "/v1/chat/completions", map[string]any{
 			"model":    model,
 			"messages": []map[string]any{{"role": "system", "content": system}, {"role": "user", "content": asked}},
@@ -41,7 +47,7 @@ func (st *Studio) Chat(model string) Ask {
 			},
 			"max_tokens": limitsNow().ReplyTokens.count(),
 			// Ask the writer to think separately. Only the answer goes into the script.
-			"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
+			"temperature": temperature, "top_p": 0.8, "top_k": 20, "presence_penalty": penalty,
 			"chat_template_kwargs": map[string]any{"enable_thinking": len(pictures) == 0 && !truncated.Load()},
 		})
 		if err != nil {

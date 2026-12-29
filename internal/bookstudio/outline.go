@@ -182,6 +182,20 @@ type peopleAnswer struct {
 	People []person `json:"people" max:"12"`
 }
 
+// Avoid guessing from a passage of dialogue alone. The narrator may be
+// one of the cast when the narration itself uses the first person.
+func namedInThirdPerson(part []Paragraph, name string) bool {
+	mentioned := false
+	for _, p := range part {
+		text := quoted.ReplaceAllString(p.Text, " ")
+		if firstPerson.MatchString(text) {
+			return false
+		}
+		mentioned = mentioned || named(text, name)
+	}
+	return mentioned
+}
+
 // cast adds the people of a part of the book who are new in it.
 func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 	s, teller := o.script, o.script.teller()
@@ -235,6 +249,10 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 					return fmt.Errorf("%s speaks, tells the story or is not seen: give them a voice and a sample", p.Name)
 				}
 				if p.Tells {
+					// Dialogue alone cannot establish first-person narration.
+					if teller == nil && p.Seen && namedInThirdPerson(part, p.Name) {
+						return fmt.Errorf("%s speaks inside the story. The prose has no first-person narrator. Keep the cast and add a separate unseen narrator with voice, tone and sample", p.Name)
+					}
 					tell++
 				}
 				for _, f := range s.reviewLook(p.Name, p.Look) {
@@ -272,6 +290,9 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 		voice := Voice{ID: id, Name: p.Name, Profile: described(p.Voice), Tone: p.Tone, Sample: p.Sample, Tells: p.Tells && teller == nil}
 		if p.Seen {
 			voice.Of = id
+			if at := castFields.FindStringIndex(p.Description); at != nil {
+				p.Description = strings.TrimSpace(p.Description[:at[0]])
+			}
 			s.Characters = append(s.Characters, Character{ID: id, Name: p.Name, Description: p.Description, Look: p.Look, Animal: p.Animal})
 		}
 		if p.Speaks || p.Tells || !p.Seen {
@@ -720,11 +741,11 @@ func (o *outliner) points(ctx context.Context, part []Paragraph, at map[int][]st
 type shotAnswer struct {
 	Title string `json:"title" max:"60"`
 	Shots []struct {
-		Events []string `json:"events" max:"8" each:"100"`
+		Events []string `json:"events" in:"events" each:"100"`
 		Cast   []string `json:"cast" max:"6" one:"cast"`
 		Later  bool     `json:"later"`
 		Leaves []string `json:"leaves" max:"6" one:"cast"`
-	} `json:"shots" max:"10"`
+	} `json:"shots" in:"shots"`
 }
 
 // castList is the characters a question may name, a line and an ID for each: those of "only", or all when it is nil.
@@ -875,10 +896,13 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		read.Scenes = append(slices.Clip(s.Scenes), told)
 		return &read
 	}
+	now := limitsNow()
+	eventLimit := int(now.room(true) / now.SecondsPerEvent.Value)
 	answer, err := put(ctx, o, question[shotAnswer]{
 		rules:   shotRules,
 		about:   fmt.Sprintf("PLACE: %s: %s\nBEFORE: %s\nGONE: %s\nCAST:\n%s\n%s", place.Name, place.Look, before, cmp.Or(strings.Join(slices.Sorted(maps.Keys(away)), ", "), "nobody"), cast, shots.String()),
 		choices: map[string][]string{"cast": ids},
+		spans:   map[string][2]int{"shots": {len(each.shots), len(each.shots)}, "events": {0, eventLimit}},
 		check: func(a *shotAnswer) error {
 			if len(a.Shots) != len(each.shots) {
 				return fmt.Errorf("there are %d entries for %d shots", len(a.Shots), len(each.shots))
@@ -919,8 +943,8 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 						since[who] = i + 1
 					}
 				}
-				if now := limitsNow(); float64(len(shot.Events))*now.SecondsPerEvent.Value > now.room(true) {
-					crowded = append(crowded, fmt.Errorf("shot %d shows %d events, and a clip has time for %d: list those that matter most", i+1, len(shot.Events), int(now.room(true)/now.SecondsPerEvent.Value)))
+				if len(shot.Events) > eventLimit {
+					crowded = append(crowded, fmt.Errorf("shot %d shows %d events, and a clip has time for %d: list those that matter most", i+1, len(shot.Events), eventLimit))
 				}
 			}
 			maps.Copy(asked, listed)
@@ -1007,7 +1031,7 @@ type stageAnswer struct {
 	Landmarks []Landmark  `json:"landmarks" max:"10"`
 	Light     string      `json:"light" max:"200"`
 	UpAndDown string      `json:"up_and_down" max:"200"`
-	Shots     []rowAnswer `json:"shots" max:"10"`
+	Shots     []rowAnswer `json:"shots" in:"shots"`
 }
 
 type rowAnswer struct {
@@ -1121,6 +1145,7 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 		rules:   stageRules,
 		about:   fmt.Sprintf("PLACE: %s (%s): %s\nLANDMARKS SO FAR: %s\nLIGHT SO FAR: %s\nPEOPLE SO FAR: %s\n\n%s", place.Name, place.ID, place.Look, earlier, cmp.Or(light, "none yet"), were, rows.String()),
 		choices: map[string][]string{"cast": cast, "subjects": subjects, "sizes": keys(framingSizes), "sides": keys(framingSides)},
+		spans:   map[string][2]int{"shots": {len(scene.Shots), len(scene.Shots)}},
 		check: func(a *stageAnswer) error {
 			if len(a.Shots) != len(scene.Shots) {
 				return fmt.Errorf("there are %d rows for %d shots", len(a.Shots), len(scene.Shots))

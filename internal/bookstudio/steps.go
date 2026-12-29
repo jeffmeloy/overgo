@@ -66,6 +66,12 @@ func (f *Film) movieReady() error {
 // Steps lists what a film needs now, in the order it is made: all of it, or only what one shot needs. What a script or a
 // recording changes shows only once it is made, so the list grows on the way.
 func (f *Film) Steps(only string) ([]Step, error) {
+	return f.steps(only, (*Studio).Chat)
+}
+
+type writerFor func(*Studio, string) Ask
+
+func (f *Film) steps(only string, writer writerFor) ([]Step, error) {
 	if f.Production.Mode == followAudio && only == "" {
 		_, steps, err := f.recorded()
 		return steps, err
@@ -85,7 +91,7 @@ func (f *Film) Steps(only string) ([]Step, error) {
 		}
 	}
 	if len(f.Script.Scenes) == 0 {
-		return []Step{f.planning()}, nil
+		return []Step{f.planning(writer)}, nil
 	}
 	// Run skips a failed or unavailable step. For a whole book, expose
 	// only the writing until the complete script can be reviewed. This
@@ -97,7 +103,7 @@ func (f *Film) Steps(only string) ([]Step, error) {
 			if shot.Action != "" || only != "" && only != shot.ID {
 				continue
 			}
-			step, err := f.writing(shot)
+			step, err := f.writing(shot, writer)
 			if err != nil {
 				return nil, err
 			}
@@ -152,7 +158,7 @@ func (f *Film) Steps(only string) ([]Step, error) {
 }
 
 // planning is the step that makes a script of the film's book.
-func (f *Film) planning() Step {
+func (f *Film) planning(writer writerFor) Step {
 	if f.Models.Write == "" {
 		return Step{Stage: Planning, Name: f.Script.Title, Waits: noWriter}
 	}
@@ -166,7 +172,7 @@ func (f *Film) planning() Step {
 			return nil, err
 		}
 		wishes := Wishes{Title: film.Script.Title, Look: film.Script.Look, Notes: film.Script.Notes, Shots: film.Shots}
-		script, err := Outline(ctx, book, wishes, st.Chat(film.Models.Write), say)
+		script, err := Outline(ctx, book, wishes, writer(st, film.Models.Write), say)
 		if err != nil {
 			return nil, err
 		}
@@ -185,7 +191,7 @@ func (f *Film) planning() Step {
 const noWriter = "no model is chosen that writes"
 
 // writing is the step that writes a planned shot.
-func (f *Film) writing(shot *Shot) (Step, error) {
+func (f *Film) writing(shot *Shot, writer writerFor) (Step, error) {
 	planned := *shot
 	if f.Models.Write == "" {
 		return Step{Stage: Writing, Name: shot.ID, Waits: noWriter}, nil
@@ -196,7 +202,7 @@ func (f *Film) writing(shot *Shot) (Step, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := film.Script.write(ctx, st.Chat(film.Models.Write), say, scene, n, ""); err != nil {
+		if err := film.Script.write(ctx, writer(st, film.Models.Write), say, scene, n, ""); err != nil {
 			return nil, err
 		}
 		return rewritten(planned, scene.Shots[n]), nil
@@ -558,13 +564,24 @@ func (st *Studio) Run(ctx context.Context, id, shot, until string, say func(stri
 	if err != nil {
 		return err
 	}
+	// A film run is a single writing operation. If reasoning ran out
+	// of room on the outline, do not pay for another cutoff on every
+	// shot. A change of writer or a new run starts independently.
+	var model string
+	var ask Ask
+	writer := func(st *Studio, id string) Ask {
+		if ask == nil || id != model {
+			model, ask = id, st.Chat(id)
+		}
+		return ask
+	}
 	tried := map[string]error{}
 	for {
 		film, err := st.Film(ctx, id)
 		if err != nil {
 			return err
 		}
-		steps, err := film.Steps(shot)
+		steps, err := film.steps(shot, writer)
 		if err != nil {
 			return err
 		}

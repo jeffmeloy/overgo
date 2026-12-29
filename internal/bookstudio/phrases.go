@@ -26,7 +26,14 @@ var (
 	// Printed emphasis and footnote signs in Gutenberg dialogue are silent.
 	printedEmphasis = regexp.MustCompile(`(^|[^\pL\pN_])_([^_\n]+)_($|[^\pL\pN_])`)
 	// A speech that goes on in the next paragraph is not closed in this one.
-	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
+	quoted      = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
+	castFields  = regexp.MustCompile(`(?i)(?:^|[,;.]\s*)(?:seen|speaks|animal|tells):\s*(?:true|false)\b`)
+	voiceFields = regexp.MustCompile(`(?i)(?:^|\s+)(?:tone|sample):\s*`)
+	firstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
+	// A lowercase quotation used as part of a noun phrase or indirect
+	// statement can be a term in the prose, as in "made for ‘speed’".
+	termPrefix = regexp.MustCompile(`(?i)\b(?:a|an|the|and|or|but|for|of|to|from|in|on|with|by|as|that|he|she|it|they|we|you|i)\s+$`)
+	termStart  = regexp.MustCompile(`^["“]['’]?\p{Ll}`)
 	// An illustration may have a quoted caption. Neither is part of the dialogue.
 	illustration = regexp.MustCompile(`(?i)^\[\s*illustration\s*(:[^\]]*)?\]$`)
 	// A story sets a machine's or a loudspeaker's words apart by a label ("Warning!", "Quest updated:"), by marks around
@@ -166,6 +173,9 @@ func outdoors(place string) bool {
 
 // described is what a voice is like, without a line of its own that a model adds to it.
 func described(voice string) string {
+	if at := voiceFields.FindStringIndex(voice); at != nil && at[0] > 0 {
+		voice = voice[:at[0]]
+	}
 	return strings.Trim(strings.Join(strings.Fields(quotation.ReplaceAllString(voice, ". ")), " "), " .")
 }
 

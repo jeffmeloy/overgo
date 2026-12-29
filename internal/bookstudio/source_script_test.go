@@ -22,6 +22,7 @@ func TestScriptAgainstSource(t *testing.T) {
 	t.Parallel()
 	t.Run("lighting", testScriptLightingAndNegatedCamera)
 	t.Run("casting", testCastingAfterTruncation)
+	t.Run("writer-run", testWriterRun)
 	t.Run("attributions", testSourceAttributions)
 	t.Run("portraits", testPortraitAndNotes)
 	t.Run("continuations", testPromptCompiler)
@@ -76,7 +77,7 @@ func TestScriptAgainstSource(t *testing.T) {
 					if p.Number != q.Paragraph || plainWords(text) != plainWords(q.Line) {
 						t.Fatalf("quote %d at paragraph %d: %q, want %d %q", n, p.Number, text, q.Paragraph, q.Line)
 					}
-					if named[p.saidAs(at)] == "" {
+					if q.Speaker != "" && named[p.saidAs(at)] == "" {
 						open = append(open, q.Speaker)
 					}
 					if q.Speaker == "" {
@@ -103,6 +104,12 @@ func TestScriptAgainstSource(t *testing.T) {
 			}
 			left := len(open)
 			ask := func(ctx context.Context, system, text string, schema map[string]any, pics ...string) (string, error) {
+				// The first batch ends on “Nothing.” The next exchange
+				// identifies the boy answering his aunt. Keep it as
+				// context, without asking the model to label it twice.
+				if tc.silent > 0 && left == len(open) && (!strings.Contains(text, "His aunt Polly stood") || strings.Contains(text, "(9)")) {
+					t.Fatal("the opening exchange lost its context or asked for extra answers")
+				}
 				want := min(8, left)
 				items := schema["properties"].(inOrder)[0].Shape
 				if items["minItems"] != want || items["maxItems"] != want {
@@ -248,13 +255,7 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	}
 }
 
-func testCastingAfterTruncation(t *testing.T) {
-	t.Parallel()
-	// The live writer used all six attempts on the same 4096-token limit.
-	// The direct answer fit but omitted the narrator. It still needs review.
-	actor := person{Name: "Mr. White (Silas White)", Seen: true, Speaks: true, Look: "old man with a grey beard", Voice: "elderly", Sample: "Hark at the wind."}
-	narrator := person{Name: "Narrator", Tells: true, Voice: "calm", Sample: "The fire burned brightly."}
-	var requested []bool
+func cutoffWriter(t *testing.T, thinking *[]bool, answer func(int) any) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Template struct {
@@ -265,16 +266,13 @@ func testCastingAfterTruncation(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		requested = append(requested, req.Template.Thinking)
-		reply := peopleAnswer{People: []person{actor, narrator}}
+		*thinking = append(*thinking, req.Template.Thinking)
+		n := len(*thinking)
 		finish := "stop"
-		switch len(requested) {
-		case 1:
+		if n == 1 {
 			finish = "length"
-		case 2:
-			reply.People = reply.People[:1]
 		}
-		body, err := json.Marshal(reply)
+		body, err := json.Marshal(answer(n))
 		if err != nil {
 			t.Error(err)
 			return
@@ -283,18 +281,62 @@ func testCastingAfterTruncation(t *testing.T) {
 			t.Error(err)
 		}
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
+
+func testCastingAfterTruncation(t *testing.T) {
+	t.Parallel()
+	// The live writer used all six attempts on the same 4096-token limit.
+	// The direct answer fit but omitted the narrator. It still needs review.
+	actor := person{Name: "Mr. White (Silas White)", Description: "host, seen: true, speaks: true, tells: false", Seen: true, Speaks: true,
+		Look: "old man with a grey beard", Voice: "elderly. Tone: nervous. Sample: Hark at the wind.", Sample: "Hark at the wind."}
+	narrator := person{Name: "Narrator", Tells: true, Voice: "calm", Sample: "The fire burned brightly."}
+	var requested []bool
+	server := cutoffWriter(t, &requested, func(n int) any {
+		reply := peopleAnswer{People: []person{actor, narrator}}
+		if n == 2 || n == 3 {
+			reply.People = reply.People[:1]
+			reply.People[0].Tells = n == 3
+		}
+		return reply
+	})
 	studio := Studio{Client: server.Client(), Server: server.URL}
 	ask := studio.Chat("writer")
 	o := outliner{script: &Script{}, ask: ask, say: func(string) {}}
-	testcheck.NoError(t, o.cast(t.Context(), []Paragraph{{1, "“Hark at the wind,” said Mr. White."}}))
-	if len(o.script.Characters) != 1 || o.script.Characters[0].Name != "Mr. White" || o.script.teller() == nil {
+	testcheck.NoError(t, o.cast(t.Context(), []Paragraph{{1, "“I hear the wind,” said Mr. White."}}))
+	if len(o.script.Characters) != 1 || o.script.Characters[0].Name != "Mr. White" || o.script.teller() == nil || o.script.teller().Of != "" {
 		t.Errorf("cast %+v", o.script)
+	}
+	if c := o.script.character("mr-white"); c == nil || c.Description != "host" || o.script.voice(c.ID).Profile != "elderly" {
+		t.Errorf("cast notes or a voice sample leaked into the description: %+v", o.script)
 	}
 	testcheck.Must(ask(t.Context(), "another", "question", map[string]any{}))(t)
 	testcheck.Must(studio.Chat("writer")(t.Context(), "a new", "operation", map[string]any{}))(t)
-	if !slices.Equal(requested, []bool{true, false, false, false, true}) {
+	if !slices.Equal(requested, []bool{true, false, false, false, false, true}) {
 		t.Errorf("thinking requests %v", requested)
+	}
+}
+
+func testWriterRun(t *testing.T) {
+	t.Parallel()
+	m := newServed(t)
+	f := river()
+	f.Models.Write = "writer"
+	for i := range f.Script.Scenes[0].Shots {
+		f.Script.Scenes[0].Shots[i].Action = ""
+	}
+	film := testcheck.Must(m.Create(t.Context(), f, ""))(t)
+	var thinking []bool
+	m.Server = cutoffWriter(t, &thinking, func(int) any { return json.RawMessage(written) }).URL
+	testcheck.NoError(t, m.run(film.ID, Writing))
+	if len(thinking) < 3 || !thinking[0] || slices.Contains(thinking[1:], true) {
+		t.Errorf("retried exhausted reasoning budget across shots: %v", thinking)
+	}
+	for _, shot := range m.film(film.ID).Script.Scenes[0].Shots {
+		if shot.Action == "" {
+			t.Errorf("shot %s is unwritten", shot.ID)
+		}
 	}
 }
 
@@ -303,6 +345,21 @@ func testSourceAttributions(t *testing.T) {
 	s := Script{Characters: []Character{{ID: "m", Name: "Sergeant-Major Morris"}, {ID: "w", Name: "Mrs. White"}, {ID: "h", Name: "Herbert White"}}}
 	for _, c := range s.Characters {
 		s.Voices = append(s.Voices, Voice{ID: c.ID, Of: c.ID})
+	}
+	// A live casting pass reversed two entries. Speaker assignment
+	// should see the same question whichever order they were returned in.
+	var prompts []string
+	reader := outliner{script: &s, talk: map[int][]Talk{}, say: func(string) {}}
+	reader.ask = func(_ context.Context, _, question string, _ map[string]any, _ ...string) (string, error) {
+		prompts = append(prompts, question)
+		return `{"quotes":[{"quote":1,"who":"w"}]}`, nil
+	}
+	for range 2 {
+		testcheck.NoError(t, reader.hear(t.Context(), []Paragraph{{1, "“Hello, Herbert.”"}, {2, "Mrs. White put down the phone."}, {3, "Morris arrived."}}))
+		slices.Reverse(s.Voices)
+	}
+	if len(prompts) != 2 || prompts[0] != prompts[1] {
+		t.Fatal("the dialogue request depends on casting order")
 	}
 	turn := Paragraph{Text: "“When?” Herbert replied: “Today.”"}
 	if turn.saidAs(turn.quotes()[0]) != "" || turn.saidAs(turn.quotes()[1]) != "herbert" {

@@ -60,6 +60,7 @@ var (
 	possessive  = regexp.MustCompile(`['’](s\b|\s|$)`)
 	// goesOut is somebody who leaves a room for the outdoors in one sentence, which is easily read over.
 	goesOut    = regexp.MustCompile(`(?i)\b(jump(s|ed)?|ran|runs?|rush(es|ed)?|went|go(es)?|step(s|ped)?|walk(s|ed)?|climb(s|ed)?|hurr(y|ies|ied)|storm(s|ed)?)\s+(\w+\s+){0,2}(outside|outdoors|((on|in)?to|up|down|along) the (street|road|path|garden|yard|sidewalk|pavement))\b`)
+	wakes      = regexp.MustCompile(`(?i)\b(awoke|woke|awakes|wakes up|awakened)\b`)
 	lightShift = regexp.MustCompile(`(?i)\b(the sun (was|went|had gone) down|went to bed in the dark|no light on the table|in the dark(ness)?|by moonlight|before (daylight|dawn)|the next (morning|day|evening|night)|at (sunset|dusk|dawn|nightfall|midnight)|dreamed of [A-Z]\w*)\b`)
 	jumpsBack  = regexp.MustCompile(`(?i)\b((let me|let's|i'll|i should|i need to|i have to) back up|(minutes|hours?|days|weeks|months|years) earlier|earlier that (night|evening|day|morning|afternoon)|before (all )?(this|that) (started|began|happened))\b`)
 

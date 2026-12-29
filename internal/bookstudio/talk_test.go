@@ -636,4 +636,37 @@ func TestProseBreaksFollowTheBook(t *testing.T) {
 	if !slices.Equal(silent, each.paragraphs[10:]) {
 		t.Error("automatic layout shortened or divided the unspoken text")
 	}
+
+	// One source paragraph can cross settings. A new layout must
+	// preserve it for the next edit and give its point to one shot.
+	s := crossing()
+	s.Scenes = nil
+	text := []string{"Ines dreamed of a lake. Boats drifted past.", "She woke in her cabin.", "She went outside onto the jetty."}
+	source := strings.Join(text, " ")
+	s.Raw = []rawScene{{Chapter: 1, Place: "jetty", People: []string{"ines"}, Paragraphs: []rawParagraph{
+		{Number: 42, Source: source, Points: []string{"point-1"}, Changes: []Cast{{Who: "ines", Outfit: "coat"}}},
+	}}}
+	m := ferryModel(t)
+	m.answers[opening(placeRules)] = []string{`{"places":[
+		{"name":"Lake","first":1,"outdoors":true,"people":["ines"],"look":"blue water at dawn"},
+		{"name":"Cabin","first":2,"people":["ines"],"look":"wooden walls in pale light"},
+		{"name":"the jetty","first":3,"outdoors":true,"people":["ines"],"look":"a jetty in fog"}]}`}
+	m.answers[opening(shotRules)] = slices.Repeat([]string{`{"shots":[{"cast":["ines"],"events":[]}]}`}, 3)
+	m.answers[opening(stageRules)] = slices.Repeat([]string{stageOf(stageRow("ines"))}, 3)
+	testcheck.NoError(t, s.layout(t.Context(), 0, m.ask, func(string) {}))
+	if len(s.Scenes) != 3 || len(s.Raw) != 1 || len(s.Raw[0].Paragraphs) != 1 || s.Raw[0].Paragraphs[0].Source != source {
+		t.Fatalf("wanted three settings for one intact paragraph, got %d scenes and %+v", len(s.Scenes), s.Raw)
+	}
+	var points []string
+	for i, place := range []string{"lake", "cabin", "jetty"} {
+		scene := s.Scenes[i]
+		if scene.Place != place || len(scene.Shots) != 1 || scene.Shots[0].Source != text[i] ||
+			!slices.Equal(scene.Shots[0].Cast, []Cast{{Who: "ines", Outfit: "coat"}}) {
+			t.Fatalf("setting %d: %+v", i, scene)
+		}
+		points = append(points, scene.Shots[0].Points...)
+	}
+	if !slices.Equal(points, []string{"point-1"}) {
+		t.Errorf("story points after the split: %v", points)
+	}
 }

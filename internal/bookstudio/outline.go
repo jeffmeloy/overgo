@@ -152,7 +152,11 @@ func (s *Script) layout(ctx context.Context, shots int, ask Ask, say func(string
 				o.changes[c.Who] = append(o.changes[c.Who], change{p.Number, c.Outfit})
 			}
 		}
-		stretches = append(stretches, each)
+		parts, err := o.layoutPlaces(ctx, each)
+		if err != nil {
+			return err
+		}
+		stretches = append(stretches, parts...)
 	}
 	o.shotsFor(stretches, shots)
 	for i, whole := range stretches {
@@ -176,6 +180,64 @@ func (s *Script) layout(ctx context.Context, shots int, ask Ask, say func(string
 		}
 	}
 	return nil
+}
+
+// The raw place list can only name whole paragraphs. Let the same
+// planner distinguish a dream from waking or a room from the outdoors
+// inside an unspoken paragraph. It can keep the setting unchanged.
+func (o *outliner) layoutPlaces(ctx context.Context, each stretch) ([]stretch, error) {
+	var result []stretch
+	start := 0
+	for i, p := range each.paragraphs {
+		if len(o.talk[p.Number]) != 0 || !goesOut.MatchString(p.Text) && !wakes.MatchString(p.Text) {
+			continue
+		}
+		var parts []Paragraph
+		sentences := sentencesUpTo(0, p.Text)
+		from := 0
+		for j := 1; j <= len(sentences); j++ {
+			if j == len(sentences) || goesOut.MatchString(sentences[j]) || wakes.MatchString(sentences[j]) {
+				parts = append(parts, Paragraph{len(parts) + 1, strings.Join(sentences[from:j], " ")})
+				from = j
+			}
+		}
+		if len(parts) < 2 {
+			continue
+		}
+		// Local section numbers must never pick up another paragraph's
+		// dialogue or costume changes. Restore the book number for staging.
+		script := *o.script
+		script.Places = slices.Clip(script.Places)
+		local := outliner{script: &script, ask: o.ask, say: o.say}
+		found, err := local.places(ctx, each.chapter, parts)
+		if err != nil {
+			return nil, fmt.Errorf("places within paragraph %d: %w", p.Number, err)
+		}
+		if len(found) == 1 {
+			continue
+		}
+		o.script.Places = script.Places
+		if start < i {
+			before := each
+			before.paragraphs = each.paragraphs[start:i]
+			result = append(result, before)
+		}
+		for _, place := range found {
+			var text []string
+			for _, part := range place.paragraphs {
+				text = append(text, part.Text)
+			}
+			place.ahead = each.ahead
+			place.paragraphs = []Paragraph{{p.Number, strings.Join(text, " ")}}
+			result = append(result, place)
+		}
+		start = i + 1
+	}
+	if start < len(each.paragraphs) {
+		each.paragraphs = each.paragraphs[start:]
+		result = append(result, each)
+	}
+	return result, nil
 }
 
 // rejoin puts the last scene back into the one before it, which it goes on from: a place is planned in pieces to keep each

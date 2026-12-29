@@ -33,12 +33,13 @@ func TestScriptAgainstSource(t *testing.T) {
 		file                       string
 		names                      []string
 		paragraphs, spoken, silent int
+		introduced                 []int // the preceding paragraph names the speaker in this cast
 	}{
 		// W. W. Jacobs, The Monkey's Paw, part I. Ledger 4bef9121 through P066.
-		{"testdata/paw.json", []string{"Mr. White", "Mrs. White", "Herbert White", "Sergeant-Major Morris"}, 66, 76, 0},
+		{"testdata/paw.json", []string{"Mr. White", "Mrs. White", "Herbert White", "Sergeant-Major Morris"}, 66, 76, 0, nil},
 		// Mark Twain, The Adventures of Tom Sawyer, Project Gutenberg #74,
 		// chapter I. Text e9eecfcf and ledger ceff2942, including the footnote.
-		{"testdata/tom.json", []string{"Aunt Polly", "Tom", "Sid", "The New Boy"}, 110, 78, 6},
+		{"testdata/tom.json", []string{"Aunt Polly", "Tom", "Sid", "The New Boy"}, 110, 78, 6, []int{52, 63, 88, 93}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			var ref struct {
@@ -80,7 +81,7 @@ func TestScriptAgainstSource(t *testing.T) {
 					if p.Number != q.Paragraph || plainWords(text) != plainWords(q.Line) {
 						t.Fatalf("quote %d at paragraph %d: %q, want %d %q", n, p.Number, text, q.Paragraph, q.Line)
 					}
-					if q.Speaker != "" && named[p.saidAs(at)] == "" {
+					if q.Speaker != "" && named[p.saidAs(at)] == "" && !(i == 0 && slices.Contains(tc.introduced, p.Number)) {
 						open = append(open, q.Speaker)
 					}
 					if q.Speaker == "" {

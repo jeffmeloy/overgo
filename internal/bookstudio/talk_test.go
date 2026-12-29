@@ -497,6 +497,49 @@ func TestScriptSpeakerAliases(t *testing.T) {
 	}
 }
 
+func TestIntroducedSpeech(t *testing.T) {
+	t.Parallel()
+	s := Script{
+		Characters: []Character{{ID: "tomas", Name: "Tomas"}, {ID: "ines", Name: "Ines", Aliases: []string{"the pilot"}}},
+		Voices:     []Voice{{ID: "tomas", Of: "tomas"}, {ID: "ines", Of: "ines"}},
+	}
+	book := testcheck.Must(ReadBook("The harbour was still.\n\nThen Ines asked:\n\n“Are you ready?”\n\nTomas replied:\n\n\"Yes.\"\n\nThe pilot said:\n\n“Go.”\n\nTomas said:\n\n“Wait,” Ines said."))(t)
+	o := outliner{script: &s, talk: map[int][]Talk{}, say: func(string) {}, ask: func(context.Context, string, string, map[string]any, ...string) (string, error) {
+		return "", fmt.Errorf("asked the model to guess an explicit speaker")
+	}}
+	for _, part := range book.Chapters[0].parts(7) {
+		testcheck.NoError(t, o.hear(t.Context(), part))
+	}
+	beats := []Beat{{Who: "ines", Line: "Are you ready?"}, {Who: "tomas", Line: "Yes."}, {Who: "ines", Line: "Go."}, {Who: "ines", Line: "Wait."}}
+	for i, want := range beats {
+		if got := o.talk[3+2*i]; len(got) != 1 || got[0].Who != want.Who || got[0].Line != want.Line {
+			t.Errorf("turn %d = %v, want %v", i, got, want)
+		}
+	}
+	s.Scenes = []Scene{{Chapter: 1, Shots: []Shot{{Beats: beats}}}}
+	if got := s.reviewBook(book); len(got) != 0 {
+		t.Fatal(got)
+	}
+	beats[0].Who = "tomas"
+	if got := s.reviewBook(book); len(got) != 1 || !strings.Contains(got[0].Detail, "Ines") {
+		t.Fatalf("missed incorrect speaker after a paragraph break: %v", got)
+	}
+	// The introduction governs just the opening quote. A shared name
+	// in another introduction gives neither speaker priority.
+	s.Characters[0].Name, s.Characters[1].Name = "Tomas Stone", "Ines Stone"
+	m := &model{t: t, answers: map[string][]string{opening(talkRules): {
+		`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"tomas"}]}`,
+	}}}
+	o.ask = m.ask
+	testcheck.NoError(t, o.hear(t.Context(), []Paragraph{
+		{10, "Tomas called:"}, {11, "“Hello!” There was an echo. “Who is there?”"},
+		{12, "Stone answered:"}, {13, "“A friend.”"},
+	}))
+	if got := o.talk[11]; len(got) != 2 || got[0].Who != "tomas" || got[1].Who != "ines" || len(o.talk[13]) != 1 || o.talk[13][0].Who != "tomas" {
+		t.Fatalf("introductory tag leaked: %v", o.talk)
+	}
+}
+
 func TestThoughtsAndSpeechTags(t *testing.T) {
 	t.Parallel()
 	const actor = `{"name":"Ines","aliases":["the pilot"],"seen":true,"look":"a woman in green","voice":"low","sample":"Ready."`

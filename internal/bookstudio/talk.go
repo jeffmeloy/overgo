@@ -53,6 +53,25 @@ func (p Paragraph) quotes() [][]int {
 	return found
 }
 
+// A name introducing direct speech can end the preceding paragraph.
+// Only the opening quote can inherit it. A local attribution takes priority.
+func introduction(part []Paragraph, i int) string {
+	if i == 0 || !(strings.HasPrefix(part[i].Text, "“") || strings.HasPrefix(part[i].Text, "\"")) {
+		return ""
+	}
+	if match := saysNext.FindStringSubmatch(part[i-1].Text); match != nil {
+		return plainWords(match[1])
+	}
+	return ""
+}
+
+func speakerTag(part []Paragraph, i int, at []int) string {
+	if tag := part[i].saidAs(at); tag != "" || at[0] != 0 {
+		return tag
+	}
+	return introduction(part, i)
+}
+
 // Read explicit attributions on either side. In "Wait!" Ines said,
 // "Go!" the comma can also introduce a new line. A name introducing
 // the next quotation must not override the preceding speaker.
@@ -169,7 +188,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	var open []quote
 	for i, p := range part {
 		for n, at := range p.quotes() {
-			name := p.saidAs(at)
+			name := speakerTag(part, i, at)
 			line := p.Text[at[0]:at[1]]
 			if name == "" && termStart.MatchString(line) && termPrefix.MatchString(p.Text[:at[0]]) && !strings.ContainsAny(line, "!?") {
 				continue // Keep this decision in Unspoken for review below.

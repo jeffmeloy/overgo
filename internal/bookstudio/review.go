@@ -263,10 +263,10 @@ func (s *Script) reviewBook(book Book) []Finding {
 	names := s.speakerNames()
 	next, stop := iter.Pull(func(yield func(word) bool) {
 		for i, ch := range book.Chapters {
-			for _, p := range ch.Paragraphs {
+			for j, p := range ch.Paragraphs {
 				for n, at := range p.quotes() {
 					q := p.Text[at[0]:at[1]]
-					name := p.saidAs(at)
+					name := speakerTag(ch.Paragraphs, j, at)
 					if name == "" && unspoken[UnspokenQuote{p.Number, n + 1, q}] {
 						continue
 					}

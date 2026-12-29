@@ -81,17 +81,24 @@ func ReadBook(text string) (Book, error) {
 	return book, nil
 }
 
-// parts divides a chapter into pieces of at most that many words, between paragraphs.
+// parts batches whole paragraphs for input. A speaker introduction and
+// its quotation belong in the same request, even at a batch boundary.
 func (c Chapter) parts(words int) [][]Paragraph {
 	var parts [][]Paragraph
 	from, count := 0, 0
-	for i, p := range c.Paragraphs {
-		n := len(strings.Fields(p.Text))
+	for i := 0; i < len(c.Paragraphs); {
+		end := i + 1
+		n := len(strings.Fields(c.Paragraphs[i].Text))
+		for end < len(c.Paragraphs) && introduction(c.Paragraphs, end) != "" {
+			n += len(strings.Fields(c.Paragraphs[end].Text))
+			end++
+		}
 		if i > from && count+n > words {
 			parts = append(parts, c.Paragraphs[from:i])
 			from, count = i, 0
 		}
 		count += n
+		i = end
 	}
 	return append(parts, c.Paragraphs[from:])
 }

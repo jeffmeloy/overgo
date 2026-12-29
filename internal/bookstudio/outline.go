@@ -271,10 +271,10 @@ func (o *outliner) cast(ctx context.Context, part []Paragraph) error {
 	listed := func(p person) bool { return s.character(slug(p.Name)) != nil || s.voice(slug(p.Name)) != nil }
 	// Count each speech tag once per paragraph, even across a split line.
 	tags := map[string]int{}
-	for _, para := range part {
+	for i, para := range part {
 		seen := map[string]bool{}
 		for _, at := range para.quotes() {
-			if tag := para.saidAs(at); tag != "" && !seen[tag] {
+			if tag := speakerTag(part, i, at); tag != "" && !seen[tag] {
 				tags[tag]++
 				seen[tag] = true
 			}

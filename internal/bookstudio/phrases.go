@@ -69,7 +69,7 @@ var (
 	saidBy          = regexp.MustCompile(`^\s*(?:` + invertedSpeech + `\s+(?:the ([a-z]+-[a-z]+)|(` + properName + `)|(` + epithet + `))|(` + properName + `|` + epithet + `)\s+` + speechVerb + `)\b`)
 	saidByPronoun   = regexp.MustCompile(`^\s*(?:(?i:he|she|they|I)\s+` + speechVerb + `|` + speechVerb + `\s+(?i:he|she|they|I))\b`)
 	introducesQuote = regexp.MustCompile(`^\s*[:,]\s*["“]`)
-	saysNext        = regexp.MustCompile(`\b(` + properName + `|` + epithet + `)\s+` + speechVerb + `\s*[:,]\s*$`)
+	saysNext        = regexp.MustCompile(`\b(?:(?:Then|Finally|But|And)\s+)?(` + properName + `|` + epithet + `)\s+` + speechVerb + `\s*[:,]\s*$`)
 	saidInside      = regexp.MustCompile(`(?i),\s*(I|he|she|they)\s+(said|asked|yelled|shouted|muttered|replied|answered|whispered|repeated|cried|screamed|gasped)\b`)
 	// quotation is something the person says, put into the description of their voice: a sentence, or some words at its end.
 	// A "surfer" drawl and a '50s announcer are descriptions.

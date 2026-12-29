@@ -106,6 +106,15 @@ func (f *Film) ready(key, name string, request any) (Made, error) {
 }
 
 func (f *Film) picture(p Picture) (Made, error) {
+	// A supplied portrait needs neither a drawing prompt nor a first outfit to redraw.
+	if made := f.Made[p.key()]; made.given() {
+		if c := f.Script.character(p.Of); c != nil {
+			if _, err := c.in(p.Outfit); err != nil {
+				return Made{}, err
+			}
+			return made, nil
+		}
+	}
 	request, err := f.pictureRequest(p)
 	if err != nil {
 		return Made{}, err

@@ -593,6 +593,39 @@ func TestTakesWithFaultsAreDrawnAgain(t *testing.T) {
 	}
 }
 
+func TestGivenPortraitNeedsNoDrawing(t *testing.T) {
+	t.Parallel()
+	f := Film{Script: *crossing(), Made: map[string]Made{}}
+	p := Picture{Of: "tomas"}
+	file := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("portrait")))(t)
+	for _, look := range []string{"", "carrying the lantern"} {
+		f.Script.character(p.Of).Look = look
+		f.Made[p.key()] = Made{File: file}
+		if got, err := f.picture(p); err != nil || got.File != file {
+			t.Errorf("given portrait with %q: %v %v", look, got, err)
+		}
+		for _, m := range []Made{{}, {File: file, Asked: "older request"}} {
+			f.Made[p.key()] = m
+			if _, err := f.picture(p); err == nil || !strings.Contains(err.Error(), "without a story prop") {
+				t.Errorf("generated portrait with %q: %v", look, err)
+			}
+		}
+	}
+	// The supplied coat portrait is usable even without the first outfit.
+	f.Models.Redraw = "edit"
+	coat := Picture{Of: "ines", Outfit: "coat"}
+	f.Made[coat.key()] = Made{File: file}
+	if got, err := f.picture(coat); err != nil || got.File != file {
+		t.Errorf("supplied outfit: %v %v", got, err)
+	}
+	for _, bad := range []Picture{{Of: "unknown"}, {Of: p.Of, Outfit: "unknown"}} {
+		f.Made[bad.key()] = Made{File: file}
+		if _, err := f.picture(bad); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}
+
 // Only the deliberately substituted reference changes in each request.
 func TestLookExchangeChangesOnePicture(t *testing.T) {
 	t.Parallel()

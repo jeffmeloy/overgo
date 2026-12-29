@@ -305,22 +305,6 @@
       ]
     },
     {
-      "id": "acestep-intake-and-reference",
-      "title": "Pin ACE-Step inputs and reference outputs before building the native path.",
-      "steps": [
-        {
-          "id": "reference-capture",
-          "title": "Capture pinned fixed-seed upstream reference tensors and stereo audio for one vocal song and one instrumental track.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestACEStepReferenceCapturePresent$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/parity"
-          ],
-          "rationale": "Use a pinned reference build and two original, authorized 30 s fixtures, one vocal and one instrumental. Freeze seeds, prompts, input noise, schedule, tolerances, hardware and numerical precision. Bind the blueprint, 5 Hz codes, conditioning, step zero and final latents, decoded 48 kHz stereo PCM, wall time and peak VRAM to the actual inputs. Compare independently before enabling a runtime. No external worker in serving."
-        }
-      ]
-    },
-    {
       "id": "acestep-native-components",
       "title": "Implement native music inference with the existing Qwen3 and CUDA execution paths.",
       "steps": [
@@ -333,10 +317,7 @@
             "internal/model",
             "internal/latentmusic"
           ],
-          "rationale": "Reuse Overgo's authoritative Qwen3 transformer and tokenizer (zero duplicated LLM code) to execute the 5Hz LM planner given caption, optional lyrics, target duration, and plain ISO vocal_language code (e.g. 'en', 'pt'). Parse structured output (BPM, key, caption CoT, lyrics, and 5Hz acoustic code sequence) and verify greedy token/code parity against the pinned reference plus clean host-only parser unit tests.",
-          "depends_on": [
-            "acestep-intake-and-reference/reference-capture"
-          ]
+          "rationale": "Reuse Overgo's authoritative Qwen3 transformer and tokenizer (zero duplicated LLM code) to execute the 5Hz LM planner given caption, optional lyrics, target duration, and plain ISO vocal_language code (e.g. 'en', 'pt'). Parse structured output (BPM, key, caption CoT, lyrics, and 5Hz acoustic code sequence) and verify greedy token/code parity against the pinned reference plus clean host-only parser unit tests."
         },
         {
           "id": "text-lyric-encoder",
@@ -347,10 +328,7 @@
             "internal/model",
             "internal/latentmusic"
           ],
-          "rationale": "Encode song captions, metadata, and structured lyrics (including [verse]/[chorus]/[Instrumental] markers) through Overgo's existing Qwen3 encoder/embedding path into DiT conditioning tensors. Verify cosine/Linf hidden-state parity against the pinned reference without introducing a second Qwen3 implementation.",
-          "depends_on": [
-            "acestep-intake-and-reference/reference-capture"
-          ]
+          "rationale": "Encode song captions, metadata, and structured lyrics (including [verse]/[chorus]/[Instrumental] markers) through Overgo's existing Qwen3 encoder/embedding path into DiT conditioning tensors. Verify cosine/Linf hidden-state parity against the pinned reference without introducing a second Qwen3 implementation."
         },
         {
           "id": "oobleck-audio-vae",
@@ -362,10 +340,7 @@
             "internal/audiodsp",
             "internal/media"
           ],
-          "rationale": "Reuse CUDA operators for the 1D audio codec, snake activations and transposed convolutions. Compare full and bounded chunk decoding against the pinned output including duration, overlap boundaries, amplitude and both channels. Scale to longer tracks only after the short comparison. Defer encoding until a real caller needs it.",
-          "depends_on": [
-            "acestep-intake-and-reference/reference-capture"
-          ]
+          "rationale": "Reuse CUDA operators for the 1D audio codec, snake activations and transposed convolutions. Compare full and bounded chunk decoding against the pinned output including duration, overlap boundaries, amplitude and both channels. Scale to longer tracks only after the short comparison. Defer encoding until a real caller needs it."
         },
         {
           "id": "turbo-dit-denoiser",

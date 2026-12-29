@@ -106,6 +106,13 @@ func TestScriptAgainstSource(t *testing.T) {
 			}
 			left := len(open)
 			ask := func(ctx context.Context, system, text string, schema map[string]any, pics ...string) (string, error) {
+				// Later exchanges refer back to the father and son in
+				// the opening. Keep the whole passage through the last batch.
+				for _, p := range []Paragraph{part[0], part[len(part)-1]} {
+					if !strings.Contains(text, fmt.Sprintf("[%d] ", p.Number)) {
+						t.Fatalf("speaker question with %d labels left lacks paragraph %d", left, p.Number)
+					}
+				}
 				// The first batch ends on “Nothing.” The next exchange
 				// identifies the boy answering his aunt. Keep it as
 				// context, without asking the model to label it twice.

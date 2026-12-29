@@ -136,7 +136,6 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 	cast := strings.Join(list, "\n")
 	type quote struct{ in, n int } // a paragraph of the part, and a quotation of it
 	who := map[quote]string{}
-	firstNamed := len(part)
 	var open []quote
 	for i, p := range part {
 		for n, at := range p.quotes() {
@@ -146,7 +145,6 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 				continue // Keep this decision in Unspoken for review below.
 			}
 			if id := named[name]; id != "" && slices.Contains(speakers, id) {
-				firstNamed = min(firstNamed, i)
 				who[quote{i, n}] = id
 			} else {
 				open = append(open, quote{i, n})
@@ -154,22 +152,11 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		}
 	}
 	for asked := range slices.Chunk(open, quotesPerQuestion) {
-		// Whoever takes turns with somebody is told by the lines around theirs.
+		// Read the same passage as casting. A later exchange can refer to
+		// someone introduced at the start, even after several other speakers.
 		var text strings.Builder
-		start := max(0, asked[0].in-6)
-		// A long exchange can outlast the context window. Keep the
-		// paragraph introducing it, even after many short replies.
-		for start > 0 && part[start].Text != "" && quoted.FindString(part[start].Text) == part[start].Text {
-			start--
-		}
-		end := min(len(part), asked[len(asked)-1].in+2)
-		// At the opening there may be no known speaker yet. Include
-		// the next exchange for context without asking for more labels.
-		if asked[0] == open[0] && firstNamed >= end && len(open) > len(asked) {
-			end = min(len(part), open[min(len(open), 2*quotesPerQuestion)-1].in+2)
-		}
-		for i := start; i < end; i++ {
-			p, from := part[i], 0
+		for i, p := range part {
+			from := 0
 			fmt.Fprintf(&text, "[%d] ", p.Number)
 			for n, at := range p.quotes() {
 				mark := who[quote{i, n}]

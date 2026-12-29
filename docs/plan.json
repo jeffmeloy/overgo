@@ -12,6 +12,30 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "upper-face",
+          "title": "Check whether matching only the upper face avoids the whole-picture release jump in the saved development clip.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "files": [
+            "cmd/evaluate/h3_shot_model_test.go"
+          ],
+          "rationale": "25ec11c86 missed on the leading release despite six of 23 possible runs meeting the original movement bound. Compare the same luma rule on the middle half of the width and the second quarter of the height, above the changing mouth in the locked frontal view. Freeze that crop before testing. Use no eye coordinates for selection. Keep both results, all joins and timing controls. No rendering, release or held credit."
+        },
+        {
+          "id": "host-tests",
+          "title": "Consolidate related model profile, tool parsing and delta product tests and run the four independent checks in parallel.",
+          "verify": "go test -race -count=1 ./internal/model ./internal/modelapi ./internal/tensor/reference -run '^(TestLoopedBlockBuildsFromItsProfile|TestMuseGlimmerProfileBuildsItsLayers|TestChannelToolCallsParse|TestExecuteGatedDeltaProduct)$'",
+          "files": [
+            "internal/model/block_loop_test.go",
+            "internal/model/block_glimmer_test.go",
+            "internal/model/block_profile_test.go",
+            "internal/modelapi/chat_parse_test.go",
+            "internal/modelapi/chat_recipients_test.go",
+            "internal/tensor/reference/gated_delta_fused_test.go",
+            "internal/tensor/reference/gated_delta_product_test.go"
+          ],
+          "rationale": "SQA-1064. Retain independent test names and coverage while removing single-test files. Check the shared packages under the race detector. This host work can proceed during the device sweep."
+        },
+        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

@@ -12,15 +12,6 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
-          "id": "staging",
-          "title": "Keep dialogue-only passages free of invented actions and cut between fixed camera sizes.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(ScriptAgainstSource|TheLinesOfAShotAreTheBooks|APlanIsMendedBeforeItsShotsAreWritten)$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "A live shot plan invented a hand gesture from a raised voice and retried a static shot after inheriting an incompatible opening. Preserve real actions, review camera moves and allow explicit rewrites. Keep live chapter review open."
-        },
-        {
           "id": "writer-context",
           "title": "Let the writer use the space left after the prepared prompt instead of imposing a 4096-token reply ceiling.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^Test(AServersModelIsAskedForJSON|ScriptAgainstSource)$' \u0026\u0026 go test -count=1 ./internal/server -run '^Test(ProtocolContextOverflow|ChatCompletionMaxCompletionTokens)$'",

@@ -14,6 +14,8 @@ const properName = `(?:(?:Mr|Mrs|Ms|Miss|Dr|Sir|Lady)\.?\s+)?[A-Z][\w'’-]+(?:\
 
 const speechVerb = `(?:said|asked|yelled|shouted|bawled|muttered|replied|called|whispered|cried|gasped|exclaimed|groaned|snapped|growled|mumbled|screamed|murmured|announced|declared|continued|added|answered|inquired|repeated)`
 
+const speechSubject = `(?:` + properName + `|he|she|they|I|(?:the|his|her) [a-z-]+)`
+
 // notVisible is said of who is not in the picture; "barely visible" is in it.
 const notVisible = `\b(not|no longer|never)( yet)? visible\b|n['’]t visible\b`
 
@@ -26,7 +28,10 @@ var (
 	// Printed emphasis and footnote signs in Gutenberg dialogue are silent.
 	printedEmphasis = regexp.MustCompile(`(^|[^\pL\pN_])_([^_\n]+)_($|[^\pL\pN_])`)
 	// A speech that goes on in the next paragraph is not closed in this one.
-	quoted      = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
+	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
+	// Only a speech tag and manner of delivery may remain between
+	// lines. An action such as "she said, lifting the glass" needs a writer.
+	speechTag   = regexp.MustCompile(`^(?:` + speechVerb + ` ` + speechSubject + `|` + speechSubject + ` ` + speechVerb + `)(?:,? (?:[a-z-]+ly|with (?:[a-z-]+ )*(?:force|emphasis|violence|anger|surprise|delight)))?$`)
 	castFields  = regexp.MustCompile(`(?i)(?:^|[,;.]\s*)(?:seen|speaks|animal|tells):\s*(?:true|false)\b`)
 	voiceFields = regexp.MustCompile(`(?i)(?:^|\s+)(?:tone|sample):\s*`)
 	firstPerson = regexp.MustCompile(`(?i)\b(i|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
@@ -69,6 +74,7 @@ var (
 
 	closer        = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)
 	negatedCloser = regexp.MustCompile(`(?i)\b(never|not|does\s+not|doesn['’]t|do\s+not|don['’]t|without)\s+(?:camera\s+)?$`)
+	fixedCamera   = regexp.MustCompile(`(?i)\b(?:static|locked[- ]off|still camera|fixed camera)\b`)
 	bracketed     = regexp.MustCompile(`\s*\([^)]*\)$`)
 	wrecked       = regexp.MustCompile(`(?i)\b(ruin|collaps|destr[ou]|wreck|burn|flood|broken|explo|damag|rubble)`)
 	// inALight ends the name of a place that is drawn again in another light: "The Jetty by Day".

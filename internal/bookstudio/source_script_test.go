@@ -24,6 +24,7 @@ func TestScriptAgainstSource(t *testing.T) {
 	t.Run("casting", testCastingAfterTruncation)
 	t.Run("writer-run", testWriterRun)
 	t.Run("attributions", testSourceAttributions)
+	t.Run("speech-only", testSpeechAlone)
 	t.Run("portraits", testPortraitAndNotes)
 	t.Run("continuations", testPromptCompiler)
 	for _, tc := range []struct {
@@ -197,6 +198,30 @@ func testPortraitAndNotes(t *testing.T) {
 	}
 }
 
+func testSpeechAlone(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	sc := &s.Scenes[0]
+	shot := &sc.Shots[1]
+	shot.Source = "“Mate,” replied the son.\n\n“Listen,” bawled Ines, with sudden and unexpected force; “the bell is ringing.”"
+	shot.Talk = []Talk{{Who: "tomas", Line: "Mate."}, {Who: "ines", Line: "Listen, the bell is ringing."}}
+	shot.Action, shot.Beats, shot.Points = "", nil, nil
+	ask := func(context.Context, string, string, map[string]any, ...string) (string, error) {
+		return "", fmt.Errorf("asked for action in a staged exchange")
+	}
+	testcheck.NoError(t, s.write(t.Context(), ask, nil, sc, 1, ""))
+	if shot.Action == "" || len(shot.Beats) != 2 || shot.Beats[0].Who != "tomas" || shot.Beats[1].Who != "ines" ||
+		!slices.Equal(shot.says(), []string{"Mate.", "Listen, the bell is ringing."}) || shot.Beats[0].Does != "" || shot.Beats[1].Does != "" || !strings.Contains(shot.Beats[1].Tone, "force") {
+		t.Fatalf("speech changed or gained an action: %+v", shot)
+	}
+	for _, text := range []string{"“Listen,” Ines said, lifting her hand.", "Ines nodded. “Listen.”", "“Wait!”\n\nHe turned.", "A notice on the door."} {
+		shot.Source = text
+		if err := s.write(t.Context(), ask, nil, sc, 1, ""); err == nil || !strings.Contains(err.Error(), "asked for action") {
+			t.Errorf("lost the action of %q", text)
+		}
+	}
+}
+
 func testScriptLightingAndNegatedCamera(t *testing.T) {
 	t.Parallel()
 	// Negated camera move instructions ("never moves closer", "does not push in") must not false-positive
@@ -252,6 +277,26 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	}))
 	if got := s.Scenes[1].Shots[0].Light; got != "warm hearth firelight and oil lamp glow" {
 		t.Fatalf("inherited parlour light = %q, want warm hearth firelight and oil lamp glow", got)
+	}
+	// The live stage plan held a wide frame followed by a static
+	// medium frame. Using the previous closing as the new opening
+	// made the reviewer see a push-in on three successive attempts.
+	wide := framingAnswer{"wide", "front", "parlour"}
+	medium := framingAnswer{"medium", "front", "mr-white"}
+	rows := stageAnswer{Shots: []rowAnswer{
+		{Camera: "wide, static", Opening: wide, Closing: wide},
+		{Camera: "medium, static", Opening: medium, Closing: medium},
+		{Camera: "medium, static", Opening: medium, Closing: medium},
+	}}
+	sc := Scene{Shots: []Shot{{Opens: ByCut}, {Opens: InTake}, {Opens: InTake}}}
+	staged := rows.apply(s, &sc, nil, "", nil)
+	if staged.Shots[1].Opens != ByCut || staged.opening(1) != Framing(medium) || !staged.continues(2) || len(s.reviewPlan(staged, 1)) != 0 {
+		t.Fatalf("static framing change: %+v", staged.Shots)
+	}
+	rows.Shots[1].Camera = "camera pushes closer"
+	staged = rows.apply(s, &sc, nil, "", nil)
+	if !staged.continues(1) || !slices.ContainsFunc(s.reviewPlan(staged, 1), func(f Finding) bool { return f.Code == "moves_in_before_a_continuation" }) {
+		t.Error("a real camera move escaped review")
 	}
 }
 

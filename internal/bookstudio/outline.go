@@ -877,7 +877,11 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 	_, away := o.gone(s.Scenes, each)
 	o.say(fmt.Sprintf("%s, %s: %d shots", scene.ID, place.Name, len(each.shots)))
 	var shots strings.Builder
+	speech := make([]bool, len(each.shots))
 	for i, shot := range each.shots {
+		speech[i] = len(shot.paragraphs) > 0 && !slices.ContainsFunc(shot.paragraphs, func(p Paragraph) bool {
+			return !speechAlone(p.Text, shot.talk)
+		})
 		fmt.Fprintf(&shots, "SHOT %d\nLINES:\n%s\n%s\n", i+1, cmp.Or(strings.Join(s.told(shot.talk), "\n"), "none"), numbered(shot.paragraphs))
 	}
 	// Each of them is asked about once, and an answer that stays as it is after that says how it is. Asked once for the whole
@@ -906,6 +910,15 @@ func (o *outliner) divide(ctx context.Context, each stretch, points map[int][]st
 		check: func(a *shotAnswer) error {
 			if len(a.Shots) != len(each.shots) {
 				return fmt.Errorf("there are %d entries for %d shots", len(a.Shots), len(each.shots))
+			}
+			// Do this before deriving presence or the staging request.
+			// A model turned a raised voice into a hand gesture here.
+			for i, onlySpeech := range speech {
+				if onlySpeech {
+					a.Shots[i].Events = nil
+					a.Shots[i].Leaves = nil
+					a.Shots[i].Later = false
+				}
 			}
 			var crowded []error
 			// Whom this answer is asked about has been asked when the question is put. They stay away through the rest of it, so that every shot that only lists them
@@ -1313,6 +1326,15 @@ func (a *stageAnswer) apply(s *Script, divided *Scene, here [][]Cast, light stri
 		light = cmp.Or(answered(row.Light), light)
 		shot.Light = light
 		shot.Closing = Framing(row.Closing)
+		// A static shot held at a different size from the preceding
+		// frame needs a cut. Otherwise the inherited opening silently
+		// turns it into a camera move and triggers another staging pass.
+		if scene.continues(n) && fixedCamera.MatchString(shot.Camera) && !movesCloser(shot.Camera) {
+			before, opening := scene.opening(n), Framing(row.Opening)
+			if before.known() && opening.known() && opening.Size == shot.Closing.Size && opening.Size != before.Size {
+				shot.Opens = ByCut
+			}
+		}
 		if !scene.continues(n) {
 			shot.Opening = Framing(row.Opening)
 		}

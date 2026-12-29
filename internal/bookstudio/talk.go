@@ -338,6 +338,26 @@ type share struct {
 	talk       []Talk
 }
 
+// speechAlone identifies dialogue without a physical action to stage.
+// An unquoted paragraph, a notice or a line from off screen needs its
+// own treatment. Check each gap so that an action cannot hide in a tag.
+func speechAlone(source string, talk []Talk) bool {
+	if len(talk) == 0 || slices.ContainsFunc(talk, func(t Talk) bool { return t.Who == "" }) {
+		return false
+	}
+	for paragraph := range strings.SplitSeq(source, "\n\n") {
+		if !quoted.MatchString(paragraph) {
+			return false
+		}
+		for _, gap := range quoted.Split(paragraph, -1) {
+			if words := strings.Trim(gap, " \t\n,;:.!?—"); words != "" && !speechTag.MatchString(words) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // last is the number of the last paragraph a shot tells.
 func (s share) last() int { return s.paragraphs[len(s.paragraphs)-1].Number }
 

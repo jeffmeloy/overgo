@@ -184,6 +184,13 @@ func TestTheLinesOfAShotAreTheBooks(t *testing.T) {
 	// Asked for a shot, the model can choose no other words, and the review does not ask it to change the book's.
 	m := ferryModel(t)
 	s := outlined(t, m)
+	// The source has only a line and "he said". The planner's
+	// proposed pointing gesture has no support in it.
+	bellShot := &s.Scenes[1].Shots[1]
+	if len(bellShot.Events) != 0 {
+		t.Fatalf("invented action in speech: %v", bellShot.Events)
+	}
+	bellShot.Source += " Ines waits beside the post."
 	m.answers[opening(clipRules)], m.asked = []string{written}, nil
 	testcheck.NoError(t, s.write(context.Background(), m.ask, nil, &s.Scenes[1], 1, ""))
 	says := s.Scenes[1].Shots[1].Beats

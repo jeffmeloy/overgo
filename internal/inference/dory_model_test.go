@@ -313,6 +313,7 @@ func TestDoryMatchesItsReference(t *testing.T) {
 	pin := testcheck.Must(model.OpenPinnedRecipe("dory2", roots.ResolveModelPath("NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF")))(t)
 	q := testcheck.Must(pin.VerifyQuantization(ctx, roots.Models))(t)
 	x := readLoopReference(t, roots, pin, q.SourceSHA256)
+	t.Run("self-speculation", func(t *testing.T) { x.selfSpeculation(t, q) })
 	t.Run("loops", func(t *testing.T) {
 		x.requests(t, pin.Paths()[0], q.Path)
 	})

@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "pause-boundaries",
+          "title": "Compare fixed and flexible pause boundaries without touching spoken frames on the saved whisper.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Three fixed-boundary scores picked the same bad seam. Vary only the allowed interval. Search every interval covering the openings inside each pause and every disjoint closed run of equal length in that pause. Keep both cut neighbors for scoring. Minimize the worse full-frame luma cut, then the number of replaced frames and then the earliest start and donor. Do not use eye movement to choose. Keep the original peak, both halves, the full lag and all failed fixed controls. Check that no speech index changes. No new renders, held evidence or automatic use."
+        },
+        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

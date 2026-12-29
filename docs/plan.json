@@ -8,6 +8,26 @@
   },
   "items": [
     {
+      "id": "retest-impact",
+      "title": "Make slow test progress and the cost of remaining verification visible while the suite runs.",
+      "steps": [
+        {
+          "id": "progress",
+          "title": "Report the current count, failures and previous durations of remaining checks at the measured revision.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestNewChecksInAMixedLaneRunBeforeOlderPasses$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestStatusReportsNewTestsInMixedLanes$'",
+          "files": [
+            "internal/plan/test_passes.go",
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/lane_starve_test.go",
+            "cmd/loop/status.go",
+            "cmd/loop/lanes_run_test.go",
+            "README.md"
+          ],
+          "rationale": "Use the existing lane readings. Sum prior test time only for work still due, including skipped checks. Keep unknown durations visible. Distinguish the revision read from the revision queued. Never present mixed or missing readings as a complete inventory or treat prior time as a deadline. Do not change test selection, order or credit."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

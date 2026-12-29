@@ -25,6 +25,7 @@ func TestScriptAgainstSource(t *testing.T) {
 	t.Run("incomplete-cast", testIncompleteCast)
 	t.Run("writer-run", testWriterRun)
 	t.Run("attributions", testSourceAttributions)
+	t.Run("shot-history", testShotHistory)
 	t.Run("speech-only", testSpeechAlone)
 	t.Run("portraits", testPortraitAndNotes)
 	t.Run("continuations", testPromptCompiler)
@@ -166,6 +167,43 @@ func TestScriptAgainstSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testShotHistory(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	sc := &s.Scenes[0]
+	sc.Shots[0].Source = "Ines had promised to wait for him."
+	sc.Shots[0].Action = "Ines lifts the lantern."
+	sc.Shots[1].Source = "The bell rang.\n\nHe stood."
+	sc.Shots[1].Closes = "Tomas still sits beside the post."
+	sc.Shots[2].Source = "He stood.\n\nHe called out."
+	sc.Shots[2].Talk = []Talk{{Who: "tomas", Line: "Wait!"}}
+	sc.Shots = append(sc.Shots, Shot{ID: "later", Source: "The ferry sank.", Action: "The boat capsizes."})
+	if first := s.assignment(sc, 0); strings.Contains(first, "The bell rang.") || strings.Contains(first, "The ferry sank.") {
+		t.Fatal("the first shot saw later prose")
+	}
+	check := func(prompt string) {
+		t.Helper()
+		before, current, ok := strings.Cut(prompt, "CURRENT SHOT")
+		if !ok || !strings.Contains(current, "He stood.") || !strings.Contains(current, "tomas: Wait!") {
+			t.Fatal("the assignment lost its own prose or lines")
+		}
+		for _, want := range []string{"Ines had promised", "Ines lifts the lantern.", "ines: Nobody is coming back.", "The bell rang.", "speaker: The last ferry leaves at nine.", "Tomas still sits beside the post."} {
+			if !strings.Contains(before, want) || strings.Contains(current, want) {
+				t.Errorf("misplaced history %q in %s", want, prompt)
+			}
+		}
+		if strings.Contains(before, "He stood.") || strings.Contains(prompt, "The ferry sank.") || strings.Contains(prompt, "The boat capsizes.") {
+			t.Error("an overlapping paragraph or future shot entered the history")
+		}
+	}
+	check(s.assignment(sc, 2))
+	// A cut to a new scene still needs the preceding exchange.
+	next := Scene{ID: "sc2", Chapter: 1, Place: "jetty", Shots: sc.Shots[2:]}
+	sc.Shots = sc.Shots[:2]
+	s.Scenes = append(s.Scenes, next)
+	check(s.assignment(&s.Scenes[1], 0))
 }
 
 func testPortraitAndNotes(t *testing.T) {

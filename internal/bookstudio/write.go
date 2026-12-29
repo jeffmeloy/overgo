@@ -150,6 +150,7 @@ func (s *Script) assignment(scene *Scene, n int) string {
 	shot := &scene.Shots[n]
 	var out strings.Builder
 	say := func(format string, args ...any) { fmt.Fprintf(&out, format+"\n", args...) }
+	s.shotHistory(scene, n, say)
 	place := scene.Place
 	if at := s.place(scene.Place); at != nil {
 		place = at.Name + ": " + at.Look
@@ -185,7 +186,7 @@ func (s *Script) assignment(scene *Scene, n int) string {
 		}
 	}
 	if scene.continues(n) {
-		say("CONTINUES the take before it, whose last frame shows: %s", scene.Shots[n-1].Closes)
+		say("CONTINUES the take from the previous closing frame.")
 	}
 	if scene.continues(n + 1) {
 		say("ENDS where the next shot starts:")
@@ -198,10 +199,6 @@ func (s *Script) assignment(scene *Scene, n int) string {
 		if point := find(s.Points, func(p *StoryPoint) bool { return p.ID == id }); point != nil {
 			say("- %s: %s", point.Told, point.Summary)
 		}
-	}
-	say("SAID BEFORE")
-	for _, line := range s.lastLines(shot) {
-		say("- %s", line)
 	}
 	source := strings.Split(shot.Source, "\n\n")
 	paragraphs := make([]Paragraph, len(source))
@@ -223,23 +220,58 @@ func (s *Script) assignment(scene *Scene, n int) string {
 	return out.String()
 }
 
-// lastLines are the lines heard in the scene of a shot and the one before it, up to that shot.
-func (s *Script) lastLines(shot *Shot) []string {
-	var before, here []string
+// Keep the preceding scene and the part of this scene already written.
+// A rewrite must not see later shots as things that have already happened.
+func (s *Script) shotHistory(scene *Scene, n int, say func(string, ...any)) {
+	var previous *Scene
 	for i := range s.Scenes {
-		before, here = here, nil
-		for _, earlier := range s.Scenes[i].Shots {
-			if earlier.ID == shot.ID {
-				return append(before, here...)
+		if &s.Scenes[i] == scene || scene.ID != "" && s.Scenes[i].ID == scene.ID {
+			if i > 0 {
+				previous = &s.Scenes[i-1]
 			}
-			for _, beat := range earlier.Beats {
+			break
+		}
+	}
+	if previous == nil && n == 0 {
+		return
+	}
+	say("EARLIER SHOTS for continuity only. Use these to identify people and follow the action. Do not replay them.")
+	show := func(sc *Scene, end int) {
+		for i := range end {
+			shot := &sc.Shots[i]
+			say("Chapter %d, %s, %s", sc.Chapter, s.name(sc.Place), shot.ID)
+			// A long speech split across shots shares its source paragraph.
+			// Leave that paragraph with the shot that finishes it.
+			next := &scene.Shots[0]
+			if i+1 < len(sc.Shots) {
+				next = &sc.Shots[i+1]
+			}
+			first, _, _ := strings.Cut(next.Source, "\n\n")
+			source := strings.TrimSuffix("\n\n"+shot.Source, "\n\n"+first)
+			if prose := strings.TrimSpace(source); prose != "" {
+				say("Book: %s", prose)
+			}
+			for _, at := range shot.Places {
+				say("Opening position of %s: %s", at.Who, at.Place)
+			}
+			if shot.Action != "" {
+				say("Action: %s", shot.Action)
+			}
+			for _, beat := range shot.Beats {
 				if beat.Line != "" {
-					here = append(here, beat.Line)
+					say("- %s: %s", cmp.Or(beat.Voice, beat.Who), beat.Line)
 				}
+			}
+			if shot.Closes != "" {
+				say("Closing frame: %s", shot.Closes)
 			}
 		}
 	}
-	return nil
+	if previous != nil {
+		show(previous, len(previous.Shots))
+	}
+	show(scene, n)
+	say("\nCURRENT SHOT. Write only this plan, its PARAGRAPHS and LINES.")
 }
 
 // apply puts an answer into a planned shot. What the book has people say, and where they are at the first frame, stays as

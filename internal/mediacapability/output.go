@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentmusic"
 	"overgo/internal/latentvideo"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
@@ -37,6 +38,8 @@ func OutputContent(output any) (artifact.Content, error) {
 			Data: value.Data, MediaType: value.MediaType, Frames: value.Frames,
 			Channels: value.Channels, Height: value.Height, Width: value.Width, FPS: value.FPS,
 		})
+	case latentmusic.Audio:
+		return value.Content()
 	case speechsynth.Audio:
 		return speechsynth.WAVContent(value)
 	// A forecast and a table model's predictions are published as their stages stored them, each under its own

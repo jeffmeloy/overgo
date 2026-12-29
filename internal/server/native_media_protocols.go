@@ -19,6 +19,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/bookstudio"
 	"overgo/internal/media"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
@@ -173,7 +174,15 @@ func videoOutput(mediaType string) bool {
 }
 
 func (h *Handler) nativeAudioSpeech(response http.ResponseWriter, request *http.Request) {
-	capability, fields, ok := h.nativeWorkflowRequest(response, request, recipe.TaskSpeech)
+	h.nativeAudioOutput(response, request, recipe.TaskSpeech)
+}
+
+func (h *Handler) nativeAudioGeneration(response http.ResponseWriter, request *http.Request) {
+	h.nativeAudioOutput(response, request, recipe.TaskAudioGeneration)
+}
+
+func (h *Handler) nativeAudioOutput(response http.ResponseWriter, request *http.Request, task recipe.Task) {
+	capability, fields, ok := h.nativeWorkflowRequest(response, request, task)
 	if !ok {
 		return
 	}
@@ -183,6 +192,10 @@ func (h *Handler) nativeAudioSpeech(response http.ResponseWriter, request *http.
 		return
 	}
 	if request.Header.Get("Accept") == "text/event-stream" {
+		if task != recipe.TaskSpeech {
+			writeInvalidRequestMessage(response, "music output is a complete stereo WAV")
+			return
+		}
 		h.speechOutputStream(response, request, capability, workflowRequest{Task: capability.Task, Recipe: capability.Recipe, Input: input})
 		return
 	}
@@ -191,7 +204,7 @@ func (h *Handler) nativeAudioSpeech(response http.ResponseWriter, request *http.
 		return
 	}
 	if len(status.Outputs) != 1 {
-		writeError(response, http.StatusInternalServerError, "invalid_output", "speech generation requires one audio artifact")
+		writeError(response, http.StatusInternalServerError, "invalid_output", "audio generation requires one audio artifact")
 		return
 	}
 	store, ok := h.requireBrowseStore(response, request)
@@ -203,7 +216,7 @@ func (h *Handler) nativeAudioSpeech(response http.ResponseWriter, request *http.
 		defer closer.Close()
 	}
 	if err != nil || !found || !strings.HasPrefix(descriptor.MediaType, "audio/") {
-		writeError(response, http.StatusInternalServerError, "invalid_output", "speech output is not an audio artifact")
+		writeError(response, http.StatusInternalServerError, "invalid_output", "generation output is not an audio artifact")
 		return
 	}
 	response.Header().Set("X-Overgo-Artifact", status.Outputs[0].String()) // the audio artifact, for provenance
@@ -285,7 +298,7 @@ func (h *Handler) selectNativeWorkflowCapability(
 	}
 	var match WorkflowCapability
 	for _, capability := range capabilities {
-		if capability.Task != task || capability.Refusal != "" {
+		if capability.Task != task || capability.Refusal != "" || (task == recipe.TaskAudioGeneration && capability.Verification != modelrecipe.StateVerified) {
 			continue
 		}
 		if model == "" || model == capability.Recipe.String() || model == capability.model.String() {

@@ -122,7 +122,7 @@ func NewStoreGenerationWorkspace(store *overgodb.Store, catalog generationCatalo
 // forecasting and table models the store activates were listed to no page:
 // the page's real-use journey, the first to ask a served store for them,
 // found neither (page-close/real-use, 2026-11-28).
-var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskActivityDetection, recipe.TaskImageEmbedding}
+var generationTasks = []recipe.Task{recipe.TaskImageGen, recipe.TaskVideoGen, recipe.TaskSpeech, recipe.TaskAudioGeneration, recipe.TaskVQA, recipe.TaskForecast, recipe.TaskTabular, recipe.TaskActivityDetection, recipe.TaskImageEmbedding}
 
 // generationRunKeyPrefix roots every generation run record's batch key.
 const generationRunKeyPrefix = "generation/run/"
@@ -221,6 +221,10 @@ func (workspace *storeGenerationWorkspace) WorkflowCapabilities(ctx context.Cont
 // staged is false for a program with no stage to run.
 func (workspace *storeGenerationWorkspace) listing(entry discovery.CatalogEntry, directory string, program recipe.Program, execution modelrecipe.CapabilityEvidenceSelection, refusal string, state modelrecipe.VerificationState) (WorkflowCapability, bool) {
 	definition := program.Definition()
+	// Music is offered only through a verified, active four-stage recipe.
+	if definition.Task == recipe.TaskAudioGeneration && (state != modelrecipe.StateVerified || refusal != "" || directory == "") {
+		return WorkflowCapability{}, false
+	}
 	stages := program.Stages()
 	if len(stages) == 0 {
 		return WorkflowCapability{}, false
@@ -293,7 +297,7 @@ func unrecipedMedia(entry discovery.CatalogEntry, directory string) []WorkflowCa
 	if err != nil {
 		return []WorkflowCapability{unlistable(entry, directory, err)}
 	}
-	if !slices.Contains(generationTasks, source.Task) {
+	if source.Task == recipe.TaskAudioGeneration || !slices.Contains(generationTasks, source.Task) {
 		return nil
 	}
 	return []WorkflowCapability{{

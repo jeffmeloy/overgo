@@ -17,6 +17,7 @@ import (
 	"overgo/internal/enhancerchat"
 	"overgo/internal/heldfile"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentmusic"
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelintake"
@@ -274,6 +275,7 @@ var Catalog = sync.OnceValue(func() map[recipe.Task]Capability {
 		recipe.TaskTabular:           inventoryCapability(tabularInventory, tabularExecutor),
 		recipe.TaskSeq2Seq:           inventoryCapability(modelartifact.FromHFPathContext, seq2seqExecutor),
 		recipe.TaskSpeech:            speechCapability(),
+		recipe.TaskAudioGeneration:   musicCapability(),
 		recipe.TaskTranscription:     transcriptionCapability(),
 		recipe.TaskActivityDetection: inventoryCapability(activityInventory, activityExecutor),
 		recipe.TaskImageGen:          imageCapability(),
@@ -606,4 +608,20 @@ func thoughtBankInventory(ctx context.Context, path string, identify modelartifa
 		{Path: filepath.Join(path, "tokenizer.json"), Name: "tokenizer", Role: artifact.ComponentTokenizer},
 		{Path: filepath.Join(path, "generation_config.json"), Name: "generation", Role: artifact.ComponentConfig},
 	}, identify)
+}
+
+func musicCapability() Capability {
+	return Capability{Resolve: ACEStepSource, Execute: lazyExecutor(func() capabilityruntime.Executor {
+		return sessionExecutor(capabilityruntime.NewModelSessionDirector[latentmusic.Request, *latentmusic.Generator, latentmusic.Audio](
+			"audio-generation", imageDevice, recipe.SessionRequestCapacity, latentmusic.Request.Validate,
+			func(ctx context.Context, _ artifact.Repository, path string, _ recipe.Program, _ latentmusic.Request) (*latentmusic.Generator, error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				return latentmusic.Open(path)
+			}, func(ctx context.Context, _ *latentmusic.Generator, _ latentmusic.Request) error { return ctx.Err() }, latentmusic.RegisterRuntime))
+	}), ValidationInput: func(_, prompt string) (string, error) {
+		raw, err := json.Marshal(latentmusic.Request{Caption: prompt, Duration: latentmusic.DefaultDuration, Instrumental: true, Schedule: latentmusic.Turbo})
+		return string(raw), err
+	}}
 }

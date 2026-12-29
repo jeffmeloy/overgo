@@ -30,7 +30,8 @@ type Endpoint[H any] struct {
 type Handlers[H any] struct {
 	Health, Metrics, Models, Completions, NativeCompletions, Infill, ChatCompletions, Responses  H
 	ChatInputTokens, ResponsesInputTokens, AnthropicInputTokens, AnthropicMessages, Embeddings   H
-	NativeImageGeneration, NativeVideoGeneration, NativeAudioSpeech, NativeAudioTranscriptions   H
+	NativeImageGeneration, NativeVideoGeneration, NativeAudioGeneration                          H
+	NativeAudioSpeech, NativeAudioTranscriptions                                                 H
 	FantasiModels, FantasiCapabilities, FantasiStatus, FantasiImage, FantasiVideo                H
 	FantasiJob, FantasiCancel                                                                    H
 	LiveTranscription, NativeEmbeddings, Rerank, ApplyTemplate, Tokenize, Detokenize, Properties H
@@ -81,6 +82,7 @@ func Catalog[H any](h Handlers[H]) []Endpoint[H] {
 		{Path: "/v1/embeddings", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.Embeddings},
 		{Path: "/v1/images/generations", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.NativeImageGeneration},
 		{Path: "/v1/videos/generations", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.NativeVideoGeneration},
+		{Path: "/v1/audio/generations", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.NativeAudioGeneration},
 		{Path: "/v1/audio/speech", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.NativeAudioSpeech},
 		{Path: "/v1/audio/transcriptions", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.NativeAudioTranscriptions},
 		{Path: "/v1/audio/transcriptions/live", Authentication: Bearer, Methods: []string{http.MethodPost}, Handler: h.LiveTranscription},

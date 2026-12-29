@@ -61,8 +61,7 @@ func PrepareSource(ctx context.Context, store artifact.Repository, task recipe.T
 	return modelID, definition, nil
 }
 
-// ACEStepSource supplies library intake only. The catalog has no music
-// executor until the native stages and reference comparison qualify.
+// ACEStepSource pins all four stages to the same composite inventory.
 func ACEStepSource(ctx context.Context, path string, identify modelartifact.Identifier) (Source, error) {
 	inventory, err := modelrecipe.ACEStepInventory(ctx, path, identify)
 	if err != nil {

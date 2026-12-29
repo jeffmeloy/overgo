@@ -9,12 +9,6 @@ import (
 	"overgo/internal/media"
 )
 
-// encodedWAVContract is the stored form of a synthesized speech clip: the
-// same output kind the encoded image and video contracts publish.
-var encodedWAVContract = artifact.DocumentContract{
-	Kind: artifact.KindOutput, MediaType: media.WAVMediaType, Schema: "overgo.encoded-audio.wav.v1",
-}
-
 // WAVContent is the WAV a recording is published as, and the form a whole
 // reading is stored in, so the answer the store keeps is the bytes that were
 // published. The WAV written is mono.
@@ -26,7 +20,7 @@ func WAVContent(audio Audio) (artifact.Content, error) {
 	if err != nil {
 		return artifact.Content{}, err
 	}
-	return encodedWAVContract.OwnedContentBytes(data)
+	return media.WAVContract.OwnedContentBytes(data)
 }
 
 // DecodeContent rebuilds the synthesized audio from its recorded WAV

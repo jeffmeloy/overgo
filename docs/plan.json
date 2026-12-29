@@ -309,18 +309,6 @@
       "title": "Serve one registered music capability to Media Studio, including BookStudio, and Fantasi.",
       "steps": [
         {
-          "id": "mediacapability-and-http",
-          "title": "Wire ACE-Step 1.5 Turbo into internal/mediacapability, OvergoDB artifact storage, GPU scheduler, and Overgo's HTTP generation API.",
-          "verify": "go test -count=1 ./internal/server -run '^TestMusicGenerationCapabilityAndRoute$'",
-          "files": [
-            "internal/mediacapability",
-            "internal/server",
-            "internal/apimanifest",
-            "internal/artifact"
-          ],
-          "rationale": "One catalog entry owns caption, optional lyrics, instrumental selection, duration bounds, language, seed and schedule. Reuse the GPU scheduler, Jobs, artifact store and media encoder. Keep edits reversible. Reject conflicting controls and preserve input lineage, cancellation, replay and inactive model behavior. Require the measured recipe before advertising the capability."
-        },
-        {
           "id": "fantasi-music-gateway",
           "title": "Expose music models in internal/server/fantasi.go and implement Fantasi's /lm, /synth, and /job protocol end-to-end.",
           "verify": "go test -count=1 ./internal/server -run '^TestFantasiMusicGateway$'",
@@ -328,10 +316,7 @@
             "internal/server",
             "internal/apimanifest"
           ],
-          "rationale": "Match Fantasi’s client. Advertise active music and vocal support. Submit vocals through POST /lm, return a one-element blueprint array and accept that object at POST /synth. Send instrumentals straight to /synth. Poll GET /job?id=…, return MP3 in the first multipart part for result=1 and support POST cancel=1. Test malformed input, unauthorized requests, cancellation and failed jobs without duplicating rendering or storage.",
-          "depends_on": [
-            "acestep-serving-and-fantasi/mediacapability-and-http"
-          ]
+          "rationale": "Match Fantasi’s client. Advertise active music and vocal support. Submit vocals through POST /lm, return a one-element blueprint array and accept that object at POST /synth. Send instrumentals straight to /synth. Poll GET /job?id=…, return MP3 in the first multipart part for result=1 and support POST cancel=1. Test malformed input, unauthorized requests, cancellation and failed jobs without duplicating rendering or storage."
         }
       ]
     },
@@ -347,10 +332,7 @@
             "internal/server",
             "internal/bookstudio"
           ],
-          "rationale": "Use the existing audio picker, timeline and scene mixer for songs and underscores. Keep vocal guide and delivered mix separate. Verify saved metadata, reuse, undo, missing model behavior and independent speech levels. Usable music generation does not qualify full-song lip sync.",
-          "depends_on": [
-            "acestep-serving-and-fantasi/mediacapability-and-http"
-          ]
+          "rationale": "Use the existing audio picker, timeline and scene mixer for songs and underscores. Keep vocal guide and delivered mix separate. Verify saved metadata, reuse, undo, missing model behavior and independent speech levels. Usable music generation does not qualify full-song lip sync."
         },
         {
           "id": "scorecard-and-quality-gate",
@@ -394,10 +376,7 @@
             "internal/server",
             "internal/mediacapability"
           ],
-          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result.",
-          "depends_on": [
-            "acestep-serving-and-fantasi/mediacapability-and-http"
-          ]
+          "rationale": "Advertise the tool only after ACE-Step serving is usable. Check admission, disabled state, job identity, cancellation and error propagation with a scripted result."
         }
       ]
     },

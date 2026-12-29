@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"overgo/internal/artifact"
 )
 
 type audioOutputKey struct{}
@@ -73,14 +75,31 @@ func DecodeFloat32LE(data []byte) ([]float32, error) {
 	return samples, nil
 }
 
+// WAVContract is shared by speech and generated stereo recordings.
+var WAVContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: WAVMediaType, Schema: "overgo.encoded-audio.wav.v1"}
+
 // EncodeWAVPCM16 encodes mono samples (clipped to [-1, 1]) as a 16-bit PCM
 // RIFF/WAVE byte slice, readable through DecodeAudio.
 func EncodeWAVPCM16(samples []float32, sampleRate int) ([]byte, error) {
-	if sampleRate <= 0 {
+	return EncodePlanarWAVPCM16(samples, sampleRate, 1)
+}
+
+// EncodePlanarWAVPCM16 interleaves one or two contiguous channel planes
+// directly into the WAV payload without copying the floating-point track.
+func EncodePlanarWAVPCM16(samples []float32, sampleRate, channels int) ([]byte, error) {
+	if (channels != 1 && channels != 2) || len(samples)%channels != 0 {
+		return nil, errors.New("media: expected whole mono or stereo frames")
+	}
+	align := channels * pcm16Bytes
+	if sampleRate <= 0 || uint64(sampleRate) > math.MaxUint32/uint64(align) {
 		return nil, fmt.Errorf("media: WAV sample rate %d", sampleRate)
 	}
+	const header = riffHeaderBytes + wavChunkHeaderBytes + wavFormatMinimumBytes + wavChunkHeaderBytes
+	if len(samples) > (min(math.MaxUint32, math.MaxInt)-header)/pcm16Bytes {
+		return nil, errors.New("media: WAV exceeds RIFF capacity")
+	}
 	dataBytes := len(samples) * pcm16Bytes
-	out := make([]byte, riffHeaderBytes+wavChunkHeaderBytes+wavFormatMinimumBytes+wavChunkHeaderBytes+dataBytes)
+	out := make([]byte, header+dataBytes)
 	copy(out[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-wavChunkHeaderBytes))
 	copy(out[8:riffHeaderBytes], "WAVE")
@@ -89,17 +108,20 @@ func EncodeWAVPCM16(samples []float32, sampleRate int) ([]byte, error) {
 	binary.LittleEndian.PutUint32(out[fmtStart+4:fmtStart+8], wavFormatMinimumBytes)
 	body := fmtStart + wavChunkHeaderBytes
 	binary.LittleEndian.PutUint16(out[body:body+2], wavPCM)
-	binary.LittleEndian.PutUint16(out[body+2:body+4], 1) // mono
+	binary.LittleEndian.PutUint16(out[body+2:body+4], uint16(channels))
 	binary.LittleEndian.PutUint32(out[body+4:body+8], uint32(sampleRate))
-	binary.LittleEndian.PutUint32(out[body+8:body+12], uint32(sampleRate*pcm16Bytes))
-	binary.LittleEndian.PutUint16(out[body+12:body+14], pcm16Bytes)
+	binary.LittleEndian.PutUint32(out[body+8:body+12], uint32(sampleRate*align))
+	binary.LittleEndian.PutUint16(out[body+12:body+14], uint16(align))
 	binary.LittleEndian.PutUint16(out[body+14:body+16], pcm16Bits)
 	dataStart := body + wavFormatMinimumBytes
 	copy(out[dataStart:dataStart+4], "data")
 	binary.LittleEndian.PutUint32(out[dataStart+4:dataStart+8], uint32(dataBytes))
 	payload := out[dataStart+wavChunkHeaderBytes:]
-	for index, sample := range samples {
-		binary.LittleEndian.PutUint16(payload[index*pcm16Bytes:], uint16(pcm16(sample)))
+	frames := len(samples) / channels
+	for ch := range channels {
+		for frame, sample := range samples[ch*frames : (ch+1)*frames] {
+			binary.LittleEndian.PutUint16(payload[frame*align+ch*pcm16Bytes:], uint16(pcm16(sample)))
+		}
 	}
 	return out, nil
 }

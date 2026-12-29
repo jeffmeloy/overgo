@@ -3,7 +3,6 @@ package latentmusic
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -11,44 +10,6 @@ const (
 	semanticCodes  = 64000
 	codesPerSecond = 5
 )
-
-// parseBlueprint reads the flat metadata section of the planner's assistant
-// turn. Lyrics stay with the user turn, including line breaks and markers.
-func parseBlueprint(section, lyrics string) (Blueprint, error) {
-	fields := make(map[string]string)
-	var last string
-	for line := range strings.SplitSeq(strings.TrimSpace(section), "\n") {
-		if strings.HasPrefix(line, "  ") && last == "caption" {
-			fields[last] += " " + strings.TrimSpace(line)
-			continue
-		}
-		k, v, ok := strings.Cut(line, ": ")
-		if !ok || fields[k] != "" || strings.TrimSpace(v) == "" {
-			return Blueprint{}, fmt.Errorf("invalid planner field %q", k)
-		}
-		fields[k] = strings.TrimSpace(v)
-		last = k
-	}
-	p := Blueprint{Caption: fields["caption"], KeyScale: fields["keyscale"], Language: fields["language"], Lyrics: lyrics}
-	for k, dst := range map[string]*int{"bpm": &p.BPM, "duration": &p.Duration, "timesignature": &p.TimeSignature} {
-		v := fields[k]
-		if k == "timesignature" {
-			v = strings.TrimSuffix(v, "/4")
-		}
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return Blueprint{}, fmt.Errorf("invalid planner %s: %w", k, err)
-		}
-		*dst = n
-	}
-	if len(fields) != 6 {
-		return Blueprint{}, errors.New("expected six planner fields")
-	}
-	if err := p.validate(); err != nil {
-		return Blueprint{}, err
-	}
-	return p, nil
-}
 
 func (p Blueprint) validate() error {
 	if strings.TrimSpace(p.Caption) == "" || strings.TrimSpace(p.KeyScale) == "" ||

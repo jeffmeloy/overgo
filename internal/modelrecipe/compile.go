@@ -49,6 +49,9 @@ const (
 	ModuleDiffusionImagePrepare    recipe.ModuleID = "model.diffusion-image-prepare"
 	ModuleDiffusionImageIntegrate  recipe.ModuleID = "model.diffusion-image-integrate"
 	ModuleDiffusionImageDecode     recipe.ModuleID = "model.diffusion-image-decode"
+	ModuleACEStepEncode            recipe.ModuleID = "model.ace-step-encode"
+	ModuleACEStepDenoise           recipe.ModuleID = "model.ace-step-denoise"
+	ModuleACEStepDecode            recipe.ModuleID = "model.ace-step-decode"
 	ModuleACEStepPlan              recipe.ModuleID = "model.ace-step-plan"
 	ModuleOscillatorVideoPrepare   recipe.ModuleID = "model.oscillator-video-prepare"
 	ModuleOscillatorVideoIntegrate recipe.ModuleID = "model.oscillator-video-integrate"
@@ -478,9 +481,9 @@ var diffusionImageCapability = linearCapability{placement: recipe.PlacementHost,
 // stage owns its component session even when the composite is only staged.
 var aceStepCapability = linearCapability{placement: recipe.PlacementHybrid, stages: []scalarStage{
 	{node: "plan", module: ModuleACEStepPlan, input: "condition", output: "plan", inputData: recipe.DataText, outData: recipe.DataPromptConditioning, session: recipe.SessionCapacity},
-	{node: "encode", module: "model.ace-step-encode", input: "plan", output: "conditioning", inputData: recipe.DataPromptConditioning, outData: recipe.DataTensor, session: recipe.SessionCapacity},
-	{node: "denoise", module: "model.ace-step-denoise", input: "conditioning", output: "latent", inputData: recipe.DataTensor, outData: recipe.DataAudioTensor, session: recipe.SessionCapacity},
-	{node: "decode", module: "model.ace-step-decode", input: "latent", output: "audio", inputData: recipe.DataAudioTensor, outData: recipe.DataGeneratedAudio, session: recipe.SessionCapacity},
+	{node: "encode", module: ModuleACEStepEncode, input: "plan", output: "conditioning", inputData: recipe.DataPromptConditioning, outData: recipe.DataTensor, session: recipe.SessionCapacity},
+	{node: "denoise", module: ModuleACEStepDenoise, input: "conditioning", output: "latent", inputData: recipe.DataTensor, outData: recipe.DataAudioTensor, session: recipe.SessionCapacity},
+	{node: "decode", module: ModuleACEStepDecode, input: "latent", output: "audio", inputData: recipe.DataAudioTensor, outData: recipe.DataGeneratedAudio, session: recipe.SessionCapacity},
 }}
 
 var oscillatorVideoCapability = linearCapability{placement: recipe.PlacementHost, stages: []scalarStage{

@@ -39,6 +39,7 @@ var routeCatalog = sync.OnceValue(func() []routeDescriptor {
 		FantasiCancel:             fantasiRoute((*Handler).fantasiCancel),
 		NativeVideoGeneration:     (*Handler).nativeVideoGeneration,
 		NativeAudioSpeech:         (*Handler).nativeAudioSpeech,
+		NativeAudioGeneration:     (*Handler).nativeAudioGeneration,
 		NativeAudioTranscriptions: (*Handler).nativeAudioTranscriptions,
 		LiveTranscription:         (*Handler).liveTranscription,
 		NativeEmbeddings:          (*Handler).nativeEmbeddings,

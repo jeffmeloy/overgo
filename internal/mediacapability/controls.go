@@ -15,6 +15,7 @@ import (
 	"overgo/internal/drama3"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
+	"overgo/internal/latentmusic"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
@@ -27,6 +28,7 @@ import (
 	"overgo/internal/sensenovarecipe"
 	"overgo/internal/speechactivity"
 	"overgo/internal/speechsynth"
+	"overgo/internal/strictjson"
 	"overgo/internal/tabularicl"
 	"overgo/internal/vqaserve"
 )
@@ -98,6 +100,7 @@ var requestTypes = map[recipe.ModuleID]any{
 	modelrecipe.ModuleLatentVideoPrepare:     latentvideo.WanRequest{},
 	modelrecipe.ModuleReferenceVideoPrepare:  latentvideo.ReferenceEditRequest{},
 	modelrecipe.ModuleSpeechTokenize:         speechsynth.SynthesisRequest{},
+	modelrecipe.ModuleACEStepPlan:            latentmusic.Request{},
 	modelrecipe.ModuleCodecSpeechSpeak:       drama3.Request{},
 	modelrecipe.ModuleVQAPrepare:             vqaserve.Request{},
 	modelrecipe.ModuleTabularPredict:         tabularicl.Request{},
@@ -130,6 +133,24 @@ func Controls(entry recipe.ModuleID, directory string) ([]Control, string) {
 		return nil, fmt.Sprintf("entry module %s declares no page request", entry)
 	}
 	controls, refusal := describe(reflect.TypeOf(request))
+	if entry == modelrecipe.ModuleACEStepPlan {
+		for i := range controls {
+			switch controls[i].Name {
+			case "caption":
+				controls[i].CheckRequest = func(raw json.RawMessage) error {
+					var r latentmusic.Request
+					if err := strictjson.DecodeBytes(raw, &r); err != nil {
+						return err
+					}
+					return r.Validate()
+				}
+			case "duration":
+				controls[i].Required = true
+				controls[i].Bounds = &Bounds{Default: latentmusic.DefaultDuration, Step: 1}
+				controls[i].Help = fmt.Sprintf("Length in seconds, 1 through %d.", latentmusic.MaxDuration)
+			}
+		}
+	}
 	if refusal != "" || directory == "" {
 		return byRole(controls), refusal
 	}

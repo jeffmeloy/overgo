@@ -149,6 +149,27 @@ JPEG portrait you have permission to animate. **Fast preview** uses
 Leave **Live avatar** off for audio alone. Check lip timing before using
 a preview in a finished video.
 
+### Generate stereo audio
+
+With a verified ACE-Step 1.5 Turbo recipe active, send a caption and a
+duration in whole seconds to `POST /v1/audio/generations`. The response
+contains a 48 kHz stereo WAV. Its `X-Overgo-Artifact` header identifies
+the saved recording. Use the same server credentials as for speech.
+
+```bash
+curl --fail-with-body http://127.0.0.1:8080/v1/audio/generations \
+  -H "Authorization: Bearer $OVERGO_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"caption":"Felt piano and brushed snare","instrumental":true,"duration":30,"seed":40219}' \
+  -o take.wav
+```
+
+For vocals, omit `instrumental` and supply optional `lyrics` and a two-letter
+`vocal_language` such as `en` or `pt`. English is the default. The other
+defaults are 120 BPM, C major and 4/4. Set `bpm`, `keyscale` and
+`timesignature` to change them. The only supported `schedule` is
+`turbo-8-shift-3`. The service accepts 1–180 seconds. The independent
+numerical comparisons cover two 30-second requests.
+
 ## Measured improvement
 
 `go run ./cmd/validate -scorecard` prints the user scorecard for every

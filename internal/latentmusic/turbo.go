@@ -13,6 +13,7 @@ import (
 	"overgo/internal/graphruntime"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/safetensors"
+	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/torchrng"
 )
@@ -110,47 +111,53 @@ func turboNoise(ctx context.Context, s *graphruntime.ResidentSession, seed int64
 
 type turboInput struct {
 	caption, lyrics []float32
+	frames          int
 	codes           []int
 	useHints        bool
 	seed            int64
 }
 
-// prepareTurbo follows the fixed metadata recipe. The instrumental case
-// supplies silence as its source, even when the planner computed hints.
-func prepareTurbo(ctx context.Context, s *graphruntime.ResidentSession, root string, p Blueprint, seed int64, instrumental bool) (turboInput, error) {
+type musicPlan struct {
+	blueprint    Blueprint
+	codes        []int
+	seed         int64
+	instrumental bool
+}
+
+func planTurbo(ctx context.Context, s *graphruntime.ResidentSession, root string, p Blueprint, seed int64, instrumental bool) (musicPlan, error) {
 	if err := ctx.Err(); err != nil {
-		return turboInput{}, err
+		return musicPlan{}, err
 	}
 	if err := p.validate(); err != nil {
-		return turboInput{}, err
+		return musicPlan{}, err
 	}
 	if p.Duration > silenceLength/(framesPerCode*codesPerSecond) {
-		return turboInput{}, errors.New("duration exceeds Turbo silence reference")
+		return musicPlan{}, errors.New("duration exceeds Turbo silence reference")
 	}
 	planner, err := openText(filepath.Join(root, "acestep-5Hz-lm-1.7B"))
 	if err != nil {
-		return turboInput{}, err
+		return musicPlan{}, err
 	}
 	codes, err := planner.generate(ctx, s, p)
 	if err = errors.Join(err, planner.source.Close()); err != nil {
-		return turboInput{}, err
+		return musicPlan{}, err
 	}
+	return musicPlan{p, codes, seed, instrumental}, nil
+}
+
+func (plan musicPlan) encode(ctx context.Context, s *graphruntime.ResidentSession, root string) (turboInput, error) {
 	text, err := openText(filepath.Join(root, "Qwen3-Embedding-0.6B"))
 	if err != nil {
 		return turboInput{}, err
 	}
-	caption, lyrics, err := text.encode(ctx, s, p)
+	caption, lyrics, err := text.encode(ctx, s, plan.blueprint)
 	if err = errors.Join(err, text.source.Close()); err != nil {
 		return turboInput{}, err
 	}
-	return turboInput{caption: caption, lyrics: lyrics, codes: codes, useHints: !instrumental, seed: seed}, nil
+	return turboInput{caption: caption, lyrics: lyrics, frames: plan.blueprint.Duration * framesPerCode * codesPerSecond, codes: plan.codes, useHints: !plan.instrumental, seed: plan.seed}, nil
 }
 
-func (in turboInput) stereo(ctx context.Context, s *graphruntime.ResidentSession, root string, observe observeStage) ([]float32, error) {
-	latent, err := in.denoise(ctx, s, filepath.Join(root, "acestep-v15-turbo"), observe)
-	if err != nil {
-		return nil, err
-	}
+func turboStereo(ctx context.Context, s *graphruntime.ResidentSession, root string, latent []float32) ([]float32, error) {
 	// The chunked decoder was compared with the full 30-second decode
 	// in two 15-second blocks. Keep that working set for longer inputs.
 	const chunk = 15 * codesPerSecond * framesPerCode
@@ -166,18 +173,25 @@ func (observe observeStage) record(name string, x []float32) {
 }
 
 func (in turboInput) encode(ctx context.Context, s *graphruntime.ResidentSession, src *safetensors.Source, dir string, observe observeStage) (cond, source []float32, err error) {
-	silence, err := silenceFrames(dir, len(in.codes)*framesPerCode)
-	if err != nil {
-		return nil, nil, err
-	}
-	levels, err := codeLevels(in.codes)
+	// timbre_fix_frame is independent of the requested output duration.
+	const timbreFrames = 750
+	silence, err := silenceFrames(dir, max(in.frames, timbreFrames))
 	if err != nil {
 		return nil, nil, err
 	}
 	g := newTurboGraph()
-	condition := g.condition(in.caption, in.lyrics, silence)
-	hints := g.hints(levels)
-	p, err := g.compile(ctx, s, src, dir, condition, hints)
+	condition := g.condition(in.caption, in.lyrics, silence[:timbreFrames*acousticWidth])
+	outputs := []*tensor.Tensor{condition}
+	var hints *tensor.Tensor
+	if len(in.codes) > 0 {
+		levels, err := codeLevels(in.codes)
+		if err != nil {
+			return nil, nil, err
+		}
+		hints = g.hints(levels)
+		outputs = append(outputs, hints)
+	}
+	p, err := g.compile(ctx, s, src, dir, outputs...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -188,8 +202,10 @@ func (in turboInput) encode(ctx context.Context, s *graphruntime.ResidentSession
 	}
 	cond = out[condition].Data
 	observe.record("condition", cond)
-	observe.record("hints", out[hints].Data)
-	source = silence
+	if hints != nil {
+		observe.record("hints", out[hints].Data)
+	}
+	source = silence[:in.frames*acousticWidth]
 	if in.useHints {
 		source = out[hints].Data
 	}
@@ -200,7 +216,7 @@ func (in turboInput) denoise(ctx context.Context, s *graphruntime.ResidentSessio
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(in.codes) == 0 || len(in.codes) > silenceLength/framesPerCode || len(in.caption) == 0 || len(in.lyrics) == 0 || len(in.lyrics)%1024 != 0 || len(in.caption)%1024 != 0 {
+	if in.frames <= 0 || in.frames > silenceLength || (in.useHints || len(in.codes) > 0) && len(in.codes)*framesPerCode != in.frames || len(in.caption) == 0 || len(in.lyrics) == 0 || len(in.lyrics)%1024 != 0 || len(in.caption)%1024 != 0 {
 		return nil, errors.New("invalid Turbo conditioning layout")
 	}
 	src, err := safetensors.OpenSource(dir)
@@ -212,7 +228,7 @@ func (in turboInput) denoise(ctx context.Context, s *graphruntime.ResidentSessio
 	if err != nil {
 		return nil, err
 	}
-	frames := len(in.codes) * framesPerCode
+	frames := in.frames
 	n := (frames + patchFrames - 1) / patchFrames
 	keys := len(cond) / turboWidth
 	x, err = turboNoise(ctx, s, in.seed, frames)

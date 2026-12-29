@@ -43,8 +43,10 @@ func TestACEStepTurboEndToEndParity(t *testing.T) {
 			}
 			render := func(label string, record observeStage) (turboInput, []float32) {
 				start := time.Now()
-				in := testcheck.Must(prepareTurbo(t.Context(), s, root, p, r.Seed, r.Name == "instrumental"))(t)
-				pcm := testcheck.Must(in.stereo(t.Context(), s, root, record))(t)
+				plan := testcheck.Must(planTurbo(t.Context(), s, root, p, r.Seed, r.Name == "instrumental"))(t)
+				in := testcheck.Must(plan.encode(t.Context(), s, root))(t)
+				latent := testcheck.Must(in.denoise(t.Context(), s, filepath.Join(root, "acestep-v15-turbo"), record))(t)
+				pcm := testcheck.Must(turboStereo(t.Context(), s, root, latent))(t)
 				elapsed := time.Since(start)
 				stats := testcheck.Must(s.Stats())(t)
 				t.Log(label, "wall", elapsed, "session peak device bytes", stats.Device.PeakBytes, "held", stats.HeldBytes)

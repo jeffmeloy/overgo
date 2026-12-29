@@ -108,3 +108,17 @@ func (ctx *cancelAtSecondPoll) Err() error {
 	}
 	return ctx.Context.Err()
 }
+
+func TestPlanarWAVStereo(t *testing.T) {
+	samples := []float32{.5, .25, -.5, -.25}
+	data := testcheck.Must(EncodePlanarWAVPCM16(samples, 48000, 2))(t)
+	decoded, _, err := DecodeAudio(t.Context(), data, 4)
+	if err != nil || decoded.Format.Channels != 2 || decoded.Format.SampleRate != 48000 || !slices.Equal(decoded.Samples, []float32{.5, -.5, .25, -.25}) {
+		t.Fatal(decoded, err)
+	}
+	for _, ch := range []int{0, 2, 3} {
+		if _, err := EncodePlanarWAVPCM16(samples[:3], 48000, ch); err == nil {
+			t.Fatal("invalid layout accepted", ch)
+		}
+	}
+}

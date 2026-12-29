@@ -128,7 +128,7 @@ var tuningTable = []tuningValue{
 	{file: tuningInference + "span_slots.go", name: "speculatingGraphExecs",
 		trades: "a recapture (13 to 60 ms) against the card memory a kept graph holds (up to 16 MiB)",
 		basis:  "measured here: a third chat after two others recaptured six graphs with sixteen kept and none with 48"},
-	{file: tuningInference + "strata_draft_round.go", name: "strataDraftMaxTokens",
+	{file: tuningInference + "strata_round.go", name: "strataRoundMaxTokens",
 		trades: "a window's width against its verify's cost", basis: strataSource + "generate.cpp's max_t 6 at --spec 4 with the suffix drafter"},
 	{file: tuningInference + "strata_draft_round.go", name: "strataDraftMaxDrafts",
 		trades: "a chain's accepted drafts against its tail's verify", basis: strataSource + "generate.cpp's S_mtp - 1 = 3"},

@@ -65,8 +65,8 @@ const (
 
 // strataRoundStagingBlobs is the most blobs a window's PCIe share reads: each of its tokens' share of their routed
 // experts at the most share a round takes (strataRoundPCIeShare), so no window's share overflows the card's staging.
-func strataRoundStagingBlobs() int {
-	return strataRoundMaxTokens * (strataPoolRouted * strataRoundPCIeNum(strataRoundPCIeShare) >> strataPoolShareShift)
+func strataRoundStagingBlobs(window int) int {
+	return window * (strataPoolRouted * strataRoundPCIeNum(strataRoundPCIeShare) >> strataPoolShareShift)
 }
 
 // The plan's counts (GpuPlanSink::counts): the VRAM groups, every GPU entry, the PCIe groups; a blob's parts; and the

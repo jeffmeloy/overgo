@@ -1,20 +1,125 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
+	"overgo/internal/strataspec"
 	"overgo/internal/testcheck"
 )
 
 func TestBenchmarkSamplingContract(t *testing.T) {
+	t.Run("explicit served Strata draft", func(t *testing.T) {
+		args := []string{"-draft", "pack.gguf", "-cache-prompt", "model.gguf", "hello"}
+		opts := testcheck.Must(parseOptions(args))(t)
+		var run runMetrics
+		generation := testcheck.Must(run.generationOptions(opts))(t)
+		if opts.Draft != "pack.gguf" || !generation.StrataRound || !generation.SpeculativeDecode || generation.PlainDecode || generation.OnDraftSpan == nil ||
+			!generation.DeviceGreedy || !generation.ContinueAfterEOG || !generation.CachePrompt {
+			t.Fatalf("served generation = %+v", generation)
+		}
+		generation.OnDraftSpan(5, 3)
+		generation.OnDraftSpan(2, 0)
+		if *run.Drafts != (draftCounts{Spans: 2, Drafted: 7, Accepted: 3}) {
+			t.Fatalf("draft counts = %+v", run.Drafts)
+		}
+		for _, conflict := range []string{"-context-shift", "-batch-sequences=1", "-temperature=1", "-device-top-k",
+			"-speculative", "-lora=adapter", "-publish", "-compare=speculative", "-draft=", "-draft=remote://fake/pack"} {
+			if _, err := parseOptions(slices.Insert(args, 2, conflict)); err == nil {
+				t.Errorf("accepted %s with a served Strata draft", conflict)
+			}
+		}
+		if _, err := parseOptions([]string{"-measure-paired", "protocol", "-fixture", "suite", "-case", "one", "-draft", "pack.gguf", "model.gguf"}); err == nil {
+			t.Error("paired capture silently ignored -draft")
+		}
+	})
+	t.Run("calibration is separate and records longer offers", func(t *testing.T) {
+		args := []string{"-lookup-calibration", "dev.json", "model.gguf", "held"}
+		if _, err := parseOptions(args); err == nil {
+			t.Fatal("accepted lookup without a draft")
+		}
+		opts := testcheck.Must(parseOptions(slices.Insert(args, 0, "-draft", "pack.gguf")))(t)
+		if opts.LookupCalibration != "dev.json" {
+			t.Fatal("lost calibration")
+		}
+		if _, err := parseOptions(slices.Insert(args, 0, "-draft", "pack.gguf", "-cache-prompt")); err == nil {
+			t.Fatal("allowed calibration prompt reuse")
+		}
+		var run runMetrics
+		generation := testcheck.Must(run.generationOptions(opts))(t)
+		generation.OnDraftSpan(7, 6)
+		generation.OnDraftSpan(5, 5)
+		if run.Drafts.Wide != 1 {
+			t.Fatalf("wide offers %+v", run.Drafts)
+		}
+	})
+	t.Run("reported round binds the pack and refuses fallback", func(t *testing.T) {
+		result, _ := pairedFixture(t)
+		result.Residency, result.RealizedResidency = recipe.ResidencyHybridNative, recipe.RealizedExpertOffloaded
+		result.Speculative = true
+		result.StrataRound = &strataControl{MaxDraftTokens: 5, DraftID: testcheck.Must(artifact.IdentifyBytes(artifact.KindDraft, []byte("pack")))(t)}
+		for _, runs := range [][]runMetrics{result.WarmupRuns, result.Runs} {
+			for i := range runs {
+				runs[i].HostLogitTokens, runs[i].DeviceSelectedTokens = 0, result.TokensPerSequence
+				runs[i].Drafts = &draftCounts{}
+			}
+		}
+		result.Runs[0].Drafts.observe(2, 1)
+		opts := options{Tokens: 4, Runs: 3, Warmup: 1, Speculative: true}
+		config := benchmarkConfiguration(opts, nil)
+		result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(config, result.StrataRound))(t)
+		if result.OptionsDigest == testcheck.Must(config.Digest())(t) {
+			t.Fatal("Strata and NextN share an options digest")
+		}
+		data := testcheck.Must(json.Marshal(result))(t)
+		var printed benchmarkResult
+		testcheck.NoError(t, json.Unmarshal(data, &printed))
+		testcheck.NoError(t, validateBenchmarkResult(printed))
+		if *printed.StrataRound != *result.StrataRound || *printed.Runs[0].Drafts != *result.Runs[0].Drafts {
+			t.Fatal("printed run lost its served round or draft counts")
+		}
+		printed.StrataRound.DraftID = testcheck.Must(artifact.IdentifyBytes(artifact.KindDraft, []byte("other")))(t)
+		if validateBenchmarkResult(printed) == nil {
+			t.Fatal("accepted a different draft pack under the same digest")
+		}
+		calibration := &lookupCalibration{Prompts: benchmarkWorkloadDigest([]string{"development"}), Duration: 1}
+		result.StrataRound.Lookup = calibration
+		result.StrataRound.MaxDraftTokens = strataspec.LookupWindow - 1
+		calibration.Profile.RecordRun(9, 7)
+		for w := 1; w <= strataspec.LookupWindow; w++ {
+			calibration.Profile.RecordTime(w, 1)
+		}
+		result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(config, result.StrataRound))(t)
+		testcheck.NoError(t, validateBenchmarkResult(result))
+		calibration.Profile.RecordTime(7, 2)
+		if validateBenchmarkResult(result) == nil {
+			t.Fatal("window cost changed without rebinding")
+		}
+		calibration.Profile.Rounds[7] = 0
+		result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(config, result.StrataRound))(t)
+		if validateBenchmarkResult(result) == nil {
+			t.Fatal("accepted incomplete calibration")
+		}
+		result.StrataRound.Lookup = nil
+		for _, depth := range []int{0, 1, 3, 7} {
+			result.StrataRound.MaxDraftTokens = depth
+			result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(config, result.StrataRound))(t)
+			if validateBenchmarkResult(result) == nil {
+				t.Errorf("accepted %d-token fallback as the served round", depth)
+			}
+		}
+	})
 	t.Run("greedy budget preserves the EOG winner", func(t *testing.T) {
-		generation := testcheck.Must(benchmarkGenerationOptions(options{Tokens: 4, Temperature: 0, TopK: 40}))(t)
+		var run runMetrics
+		generation := testcheck.Must(run.generationOptions(options{Tokens: 4, Temperature: 0, TopK: 40}))(t)
 		sampler := generation.Sampler
-		if !generation.ContinueAfterEOG || generation.MaxNewTokens != 4 || !generation.DeviceGreedy || !sampler.IsRawGreedy() {
+		if generation.StrataRound || generation.SpeculativeDecode || generation.OnDraftSpan != nil || !generation.ContinueAfterEOG ||
+			generation.MaxNewTokens != 4 || !generation.DeviceGreedy || !sampler.IsRawGreedy() {
 			t.Error("greedy benchmark cannot use device argmax")
 		}
 		id, err := sampler.Sample([]float32{10, 1, 0})
@@ -57,7 +162,8 @@ func TestBenchmarkSamplingContract(t *testing.T) {
 				t.Fatalf("bounded selection %d != full %d: %v", b, a, err)
 			}
 		}
-		generation, err := benchmarkGenerationOptions(options{Temperature: 0.5, TopK: 2, Tokens: 4})
+		var run runMetrics
+		generation, err := run.generationOptions(options{Temperature: 0.5, TopK: 2, Tokens: 4})
 		if err != nil || generation.DeviceGreedy || !generation.ContinueAfterEOG {
 			t.Fatalf("stochastic generation options = %+v %v", generation, err)
 		}

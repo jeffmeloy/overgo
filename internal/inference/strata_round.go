@@ -13,6 +13,7 @@ import (
 	"overgo/internal/model"
 	"overgo/internal/modeldevice"
 	"overgo/internal/processcontrol"
+	"overgo/internal/strataspec"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tokenizer"
@@ -283,6 +284,13 @@ func (w *strataRoundWeights) hyper(prefix string, inject bool) executor.StrataRo
 	return hyper
 }
 
+func (r *Runner) strataWindowCapacity() int {
+	if r.card.lookupBursts {
+		return strataspec.LookupWindow
+	}
+	return strataRoundMaxTokens
+}
+
 // strataRoundGeometry determines the verifier's allocation sizes before any
 // cell, weight or live state address is bound.
 func (r heldRunner) strataRoundGeometry(capacity uint32) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
@@ -295,8 +303,8 @@ func (r heldRunner) strataRoundGeometry(capacity uint32) (executor.StrataRoundSp
 		EmbeddingRow: strataRoundEmbedBytes, Vocab: int64(s.VocabularySize),
 		SharedFF: int64(s.SharedExpertFF), ConvChannels: int64(s.SSMInnerSize) + tensor.PairedExtent*int64(s.SSMGroupCount)*int64(s.SSMStateSize),
 		ValueDim: int64(s.SSMInnerSize), ValueHeads: int64(s.SSMTimeStepRank), KeyHeads: int64(s.SSMGroupCount),
-		MaxTokens: strataRoundMaxTokens, Resident: resident, ExpertFF: strataRoundExpertFF,
-		StagingBlobs: strataRoundStagingBlobs(),
+		MaxTokens: r.strataWindowCapacity(), Resident: resident, ExpertFF: strataRoundExpertFF,
+		StagingBlobs: strataRoundStagingBlobs(r.strataWindowCapacity()),
 		RopeFreqBase: tensor.QSARopeBase,
 	}
 	var blobs []modeldevice.ExpertBlobLayer

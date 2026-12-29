@@ -1001,6 +1001,24 @@ Device checks are the `cudatest` tests the landing's cuda lane runs, browser che
 are the page acceptances its webui lane runs under go test with
 `OVERGO_WEBUI_LANE=1`, and installed models are checked with `go run ./cmd/validate -smoke`.
 
+### Benchmarking repeated edits on Flash-Next
+
+Use `go run ./cmd/benchmark -draft draft.gguf -tokens 128 model.gguf "prompt"`
+to measure the served Strata suffix and MTP policy. Add
+`-lookup-calibration edits.json` to try longer matches with fixed expert
+placement. Supply a JSON array of separate edit prompts with enough repeated
+text for all eight window widths. The first pass warms the graphs. The
+second measures costs and checks the same tokens. The report includes
+calibration time, the prompt digest, measured costs and counts of wider
+offers. These options use greedy single-sequence decoding and leave serving
+defaults unchanged.
+
+On six development edits outside calibration, Flash-Next IQ4_XS with the
+Q2_0 draft matched all 518 tokens in each of five pairs. The combined
+rate rose from 68.47 to 71.08 tokens/s on a 48 GiB RTX 4090 D. The
+ordinary-text check used no wider windows. This experiment does not
+establish a speed on a 24 GiB RTX 3090.
+
 ## References
 
 - [API manifest](docs/api_manifest.json) — commands, routes, typed contracts

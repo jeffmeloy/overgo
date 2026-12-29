@@ -53,8 +53,7 @@ func originalRepairPrompts(t *testing.T, r *inference.Runner, tools []modelapi.C
 	return prompts
 }
 
-// Use the original solver's active recipe without changing its width.
-func openRepairPanel(t *testing.T, tools ...modelapi.ChatTool) (*sequencePanel, *inference.Runner) {
+func logPanelSource(t *testing.T) {
 	t.Helper()
 	t.Logf("development speed rounds SignPower=%+v", evaluation.SignPower(panelRounds))
 	ctx := t.Context()
@@ -69,6 +68,13 @@ func openRepairPanel(t *testing.T, tools ...modelapi.ChatTool) (*sequencePanel, 
 	} else {
 		t.Logf("commit=%s", head)
 	}
+}
+
+// Use the original solver's active recipe without changing its width.
+func openRepairPanel(t *testing.T, tools ...modelapi.ChatTool) (*sequencePanel, *inference.Runner) {
+	t.Helper()
+	logPanelSource(t)
+	ctx := t.Context()
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
 	start := processmeasure.NewStopwatch()
 	r := openSolverFixture(t, path, "model:sha256:896a878974e5de3ba5d60acbe0029ecbb025b8e499d51bbbebb5437818cbf8f4")

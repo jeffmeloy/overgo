@@ -8,29 +8,6 @@
   },
   "items": [
     {
-      "id": "saved-state-and-prefix",
-      "title": "Speed up the models Overgo already serves: concurrent sequences, a shared prefix, packed rows, longer lookup drafts and saved-state parts.",
-      "steps": [
-        {
-          "id": "lookup-bursts",
-          "title": "Offer longer lookup drafts where measured tokens per second rise.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestLookupDraftsOnRepairEdits$'",
-          "requires_win": true,
-          "files": [
-            "internal/strataspec",
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/cuda/kernel",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "cmd/benchmark",
-            "cmd/evaluate"
-          ],
-          "rationale": "The suffix drafter offers at most 5 tokens (strata_round.go:60: window 6) and lost a trial on ordinary text. Copy no Glimmer Forge length or threshold. On the development repair edits measure accepted run length by match length and each window's verify cost; offer lengths chosen from those records, no acceptance model. cmd/benchmark opens no Strata round (main.go:370): add a served open, today's offer as control. Win: all five interleaved pairs faster on edits the choice never read; ordinary text reported."
-        }
-      ]
-    },
-    {
       "id": "edit-evidence",
       "title": "Judge an edit to a model against controls drawn from what was measured.",
       "steps": [

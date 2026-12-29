@@ -1,21 +1,140 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/inference"
 	"overgo/internal/modelapi"
+	"overgo/internal/recipe"
 	"overgo/internal/sampling"
+	"overgo/internal/strataspec"
 )
 
 const (
 	greedyBudgetProtocol = "greedy/continue-after-eog/v1"
 	topKBudgetProtocol   = "top-k-temperature/continue-after-eog/v1"
 )
+
+// The served suffix/MTP control has six rows, one for the pending token.
+// An attached hyper draft or a model's own NextN head declares a shorter span.
+type strataControl struct {
+	DraftID        artifact.ID        `json:"draft_id"`
+	MaxDraftTokens int                `json:"max_draft_tokens"`
+	Lookup         *lookupCalibration `json:"lookup,omitempty"`
+}
+
+func (s strataControl) matches(residency recipe.RealizedResidency) bool {
+	want := 5
+	if s.Lookup != nil {
+		want = strataspec.LookupWindow - 1
+	}
+	return residency == recipe.RealizedExpertOffloaded && s.MaxDraftTokens == want
+}
+
+// Calibration pays for two passes. Only the second supplies window costs.
+// The benchmark carries the profile with the model, pack and device identity.
+type lookupCalibration struct {
+	Prompts  string                   `json:"workload_digest"`
+	Profile  strataspec.LookupProfile `json:"profile"`
+	Duration time.Duration            `json:"duration_ns"`
+}
+
+func (c lookupCalibration) valid() bool {
+	if !artifact.ValidHexDigest(c.Prompts) || c.Duration <= 0 {
+		return false
+	}
+	for w := 1; w <= strataspec.LookupWindow; w++ {
+		if c.Profile.Rounds[w] <= 0 || c.Profile.Elapsed[w] <= 0 {
+			return false
+		}
+	}
+	for _, bucket := range c.Profile.Runs {
+		for _, count := range bucket {
+			if count > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *lookupCalibration) calibrate(ctx context.Context, r *inference.Runner, opts options, measured []string) error {
+	prompts, err := benchmarkPrompts(options{PromptSuite: opts.LookupCalibration})
+	if err != nil {
+		return err
+	}
+	for _, p := range prompts {
+		if slices.Contains(measured, p) {
+			return errors.New("benchmark: calibration and measurement share a prompt")
+		}
+	}
+	c.Prompts = benchmarkWorkloadDigest(prompts)
+	begin := time.Now()
+	pass := func() ([]string, error) {
+		probe := strataspec.LookupTrial{Calibrate: true}
+		picks := make([]string, len(prompts))
+		for i, p := range prompts {
+			var metrics runMetrics
+			gen, err := metrics.generationOptions(opts)
+			if err != nil {
+				return nil, err
+			}
+			gen.Lookup = &probe
+			ids, _, err := r.Generate(ctx, p, gen)
+			if err != nil {
+				return nil, err
+			}
+			digest := newTokenDigest()
+			for _, id := range ids {
+				digest.add(id)
+			}
+			picks[i] = digest.sum()
+		}
+		c.Profile = probe.Profile
+		return picks, nil
+	}
+	warm, err := pass()
+	if err != nil {
+		return err
+	}
+	calibrated, err := pass()
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(warm, calibrated) {
+		return errors.New("benchmark: calibration changed token choices")
+	}
+	c.Duration = time.Since(begin)
+	if !c.valid() {
+		return errors.New("benchmark: calibration needs successful measurements at all widths and at least one complete lookup offer")
+	}
+	return nil
+}
+
+// OnDraftSpan reports nonempty proposals from either source, even when
+// none of their tokens are accepted. It does not identify the source.
+type draftCounts struct {
+	Spans    int `json:"spans"`
+	Wide     int `json:"wide_spans,omitempty"`
+	Drafted  int `json:"drafted_tokens"`
+	Accepted int `json:"accepted_tokens"`
+}
+
+func (d *draftCounts) observe(drafted, accepted int) {
+	d.Spans++
+	if drafted > 5 {
+		d.Wide++
+	}
+	d.Drafted += drafted
+	d.Accepted += accepted
+}
 
 func benchmarkProtocol(temperature float64) string {
 	if temperature == 0 {
@@ -36,15 +155,21 @@ func benchmarkSampler(options options) (*sampling.Sampler, error) {
 	return sampling.New(benchmarkSamplingConfig(options))
 }
 
-func benchmarkGenerationOptions(options options) (modelapi.GenerateOptions, error) {
+func (m *runMetrics) generationOptions(options options) (modelapi.GenerateOptions, error) {
 	sampler, err := benchmarkSampler(options)
 	if err != nil {
 		return modelapi.GenerateOptions{}, err
 	}
-	return modelapi.GenerateOptions{MaxNewTokens: options.Tokens, Sampler: sampler,
+	generation := modelapi.GenerateOptions{MaxNewTokens: options.Tokens, Sampler: sampler,
 		ContinueAfterEOG: true, DeviceGreedy: sampler.IsRawGreedy(),
 		SpeculativeDecode: options.Speculative, ContextShift: options.ContextShift, CachePrompt: options.CachePrompt,
-	}, nil
+	}
+	if options.Draft != "" {
+		m.Drafts = &draftCounts{}
+		generation.StrataRound = true
+		generation.OnDraftSpan = m.Drafts.observe
+	}
+	return generation, nil
 }
 
 // validateBenchmarkResult refuses to publish a legacy or incomplete measurement
@@ -71,7 +196,12 @@ func validateBenchmarkResult(result benchmarkResult) error {
 			return errors.New("benchmark: adapter identity is unbound")
 		}
 	}
-	optionsDigest, err := benchmarkResultConfiguration(result).Digest()
+	round := result.StrataRound
+	if round != nil && (round.Lookup != nil && (result.CachePrompt || !round.Lookup.valid()) || !round.matches(result.RealizedResidency) || round.DraftID.Kind() != artifact.KindDraft ||
+		!result.Speculative || result.ContextShift || result.BatchSequences != 0 || result.Temperature != 0 || len(result.AdapterIDs) != 0) {
+		return errors.New("benchmark: incompatible served Strata round")
+	}
+	optionsDigest, err := benchmarkOptionsDigest(benchmarkResultConfiguration(result), round)
 	if err != nil || result.OptionsDigest != optionsDigest {
 		return errors.Join(err, errors.New("benchmark: options digest differs from measured configuration"))
 	}
@@ -128,6 +258,11 @@ func validateBenchmarkResult(result benchmarkResult) error {
 			run.DeviceSelectedTokens < 0 || run.DeviceTopKTokens < 0 ||
 			run.HostLogitTokens+run.DeviceSelectedTokens+run.DeviceTopKTokens != run.OutputTokens {
 			return fmt.Errorf("benchmark: run %d has incomplete output or selection-path evidence", index)
+		}
+		if d := run.Drafts; (d != nil) != (round != nil) || d != nil && (run.DeviceSelectedTokens != expected ||
+			d.Spans < 0 || d.Wide < 0 || d.Wide > d.Spans || round.Lookup == nil && d.Wide != 0 || d.Drafted < d.Spans+5*d.Wide || d.Drafted > (d.Spans-d.Wide)*5+d.Wide*round.MaxDraftTokens ||
+			d.Accepted < 0 || d.Accepted > d.Drafted || d.Spans+d.Accepted > expected) {
+			return fmt.Errorf("benchmark: run %d has inconsistent Strata draft counts or selection path", index)
 		}
 		if run.TotalMilliseconds <= 0 || math.IsNaN(run.TotalMilliseconds) || math.IsInf(run.TotalMilliseconds, 0) ||
 			run.TTFTMilliseconds < 0 || run.TTFTMilliseconds > run.TotalMilliseconds {

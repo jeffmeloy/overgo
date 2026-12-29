@@ -28,6 +28,7 @@ func TestTimedBenchmarksWaitBeforeLoading(t *testing.T) {
 	cancel()
 	for _, args := range [][]string{
 		{"model.gguf", "hello"},
+		{"-draft", "pack.gguf", "model.gguf", "hello"},
 		{"-compare", "cache_prompt", "model.gguf", "hello"},
 		{"strata"},
 		{"family-mix", "model.gguf"},
@@ -136,8 +137,8 @@ func TestSummarizeRuns(t *testing.T) {
 	}
 }
 
-// TestBenchmarkInputsAreReads holds the two files a benchmark run opens by a path of its options, its prompt suite and
-// each adapter it applies, to the read notes a covered test's credit is carried on: each is noted whether it is there
+// TestBenchmarkInputsAreReads holds a benchmark's prompt suite, draft pack and
+// each adapter it applies to the read notes a covered test's credit is carried on: each is noted whether it is there
 // or not, and what a pass holds it by moves once it is added or changed, so a pass is not carried over another suite or
 // another adapter under the same name (SQA-928).
 func TestBenchmarkInputsAreReads(t *testing.T) {
@@ -148,6 +149,7 @@ func TestBenchmarkInputsAreReads(t *testing.T) {
 	t.Setenv(dataroot.ReadsEnvironment, notes)
 	suite := filepath.Join(base, "datasets", "prompts", "suite.json")
 	adapter := filepath.Join(base, "models", "lora", "adapter.safetensors")
+	draft := filepath.Join(base, "models", "pack.gguf")
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(suite), 0o755))
 	testcheck.NoError(t, os.MkdirAll(filepath.Dir(adapter), 0o755))
 	if prompts, err := benchmarkPrompts(options{PromptSuite: suite}); !errors.Is(err, fs.ErrNotExist) {
@@ -156,8 +158,11 @@ func TestBenchmarkInputsAreReads(t *testing.T) {
 	if ids, err := benchmarkAdapterIDs([]string{adapter}); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("an absent adapter was identified as %v: %v", ids, err)
 	}
+	if _, _, err := openBenchmarkRunner(t.Context(), dataroot.Roots{}, options{Draft: draft}); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an absent explicit draft did not stop the open: %v", err)
+	}
 	noted := testcheck.Must(dataroot.ReadNotes(notes, base))(t)
-	for _, name := range []string{"datasets/prompts/suite.json", "models/lora/adapter.safetensors"} {
+	for _, name := range []string{"datasets/prompts/suite.json", "models/lora/adapter.safetensors", "models/pack.gguf"} {
 		if !slices.Contains(noted, name) {
 			t.Errorf("the absent %s a run asked for is not noted; the notes are %q", name, noted)
 		}

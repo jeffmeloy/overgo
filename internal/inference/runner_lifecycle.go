@@ -94,6 +94,9 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 			return fail(err)
 		}
 	}
+	if options.LookupBursts && (!strataRound || !options.HoldExperts) {
+		return fail(errors.New("inference: lookup bursts require fixed expert placement and a served Strata draft"))
+	}
 	if options.Draft != "" && !strataRound {
 		if !residency.deviceF32 && !residency.deviceNative {
 			return fail(errors.New("inference: a draft layer needs device-resident weights"))
@@ -175,7 +178,7 @@ func OpenWithProgram(ctx context.Context, loaded *modelrecipe.LoadedProgram, opt
 		promptCacheCapacity: promptCacheCapacity, promptBoundaryTokens: promptBoundaryTokens, promptChunkTokens: devicePromptChunkTokens,
 		card: cardLoad{
 			residency: residency, deviceOrdinal: options.DeviceOrdinal, claims: claims, expertProfile: expertProfile,
-			strataRound: strataRound, strataDraft: options.Draft, holdExperts: options.HoldExperts,
+			strataRound: strataRound, lookupBursts: options.LookupBursts, strataDraft: options.Draft, holdExperts: options.HoldExperts,
 			spanKernels: options.SpanKernels, f32Cache: options.F32Cache, judgeOwnDrafts: options.JudgeOwnDrafts,
 			projections: servedProjections(file.ViewDirectory(), weights.Layers, spec.Profile().Runtime.MMQ),
 		},
@@ -195,7 +198,7 @@ type cardLoad struct {
 	expertProfile *modeldevice.ExpertProfile
 	// strataRound: the runner is opened for Strata's round, its drafter on the card while it is loaded (strataDraft): a
 	// fact of the open that declarations read without the lock (SpeculativeDraftTokens).
-	strataRound                        bool
+	strataRound, lookupBursts          bool
 	strataDraft                        string
 	holdExperts, spanKernels, f32Cache bool
 	// projections is the path the load multiplies its projections and keeps its cache on: the open's choice for its

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 
@@ -91,8 +92,13 @@ func (w *strataDrafterRecord) front(t, row0 int64) error {
 	for token := range t {
 		args[token] = w.hyper(s.Attention, token, false, 0, 0, w.inject, w.mixed)
 	}
-	if err := launchStrataFusedGRRead(w.state, w.functions, args, w.xn); err != nil {
-		return err
+	// The verifier holds eight rows, but the staged BF16 projection
+	// has kernels for one through six. Each row has its own outputs.
+	// Reuse normalization scratch after each group on the same stream.
+	for group := range slices.Chunk(args, strataGRStagedMax) {
+		if err := launchStrataFusedGRRead(w.state, w.functions, group, w.xn); err != nil {
+			return err
+		}
 	}
 	// ---- attention: K/V into the layer's own cache
 	if err := launchStrataNativeQuantizeQ81(w.state, w.functions, w.mixed, w.xq, int32(n), int32(t)); err != nil {
@@ -379,7 +385,8 @@ type StrataDraft struct {
 // next step runs, as the drafter prefetches each draft's n-gram rows (prefetch_ple). commit, the window's commit
 // readied, is launched first in the same run as the round graph, as Strata runs its commit and its first draft step
 // as one: apart, each window waited on the device worker once more.
-func (e *Executor) DraftStrata(ctx context.Context, d *StrataDrafter, tokens []int32, p int64, a int, minP float32, commit StrataCommit, drafted func(int32)) (StrataDraft, error) {
+// stopChain can decline the remaining steps once the catch-up graph returns its first token.
+func (e *Executor) DraftStrata(ctx context.Context, d *StrataDrafter, tokens []int32, p int64, a int, minP float32, commit StrataCommit, stopChain func(int32) bool, drafted func(int32)) (StrataDraft, error) {
 	if d.spec.WindowResidual == 0 {
 		return StrataDraft{}, errors.New("mtp: the drafter reads no verify window")
 	}
@@ -458,6 +465,9 @@ func (e *Executor) DraftStrata(ctx context.Context, d *StrataDrafter, tokens []i
 	}
 	draft.Tokens[0], draft.Probabilities[0] = atomic.LoadInt32(&out[0]), loadFloat(&prob[0])
 	draft.Count = 1
+	if stopChain != nil && stopChain(draft.Tokens[0]) {
+		steps = 1
+	}
 	for j := 1; j < steps && draft.Probabilities[j-1] >= minP; j++ {
 		if err := launch(d.stepExec[j]); err != nil {
 			return draft, err
@@ -499,7 +509,7 @@ func (e *Executor) FirstDraftStrata(ctx context.Context, d *StrataDrafter, resid
 	}); err != nil {
 		return StrataDraft{}, err
 	}
-	return e.DraftStrata(ctx, d, []int32{token}, cell, 0, minP, StrataCommit{}, nil)
+	return e.DraftStrata(ctx, d, []int32{token}, cell, 0, minP, StrataCommit{}, nil, nil)
 }
 
 // PrefillStrataDrafter is prefill's draft K/V: the n prompt cells from cell0, rows the main model's final residual

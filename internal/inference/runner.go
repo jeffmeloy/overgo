@@ -272,6 +272,8 @@ type OpenOptions struct {
 	// drafter, placed on the card as Strata's rt pack holds it before the experts are, and is not attached as the trunk's
 	// own draft layer.
 	StrataRound bool
+	// LookupBursts reserves the verifier's full capacity for measured edit offers.
+	LookupBursts bool
 	// F32Cache keeps every attention layer's K/V in the F32 cache, where a layer whose geometry Strata's cells hold
 	// would keep int8 cells: the path a held-out check holds the cells to.
 	F32Cache bool

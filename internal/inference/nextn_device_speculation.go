@@ -65,7 +65,7 @@ func (r *Runner) deviceSpeculationReady(options modelapi.GenerateOptions) bool {
 // a round runner's are its window's drafts beside the pending token.
 func (r *Runner) SpeculativeDraftTokens() int {
 	if r.card.strataRound {
-		return strataRoundMaxTokens - 1
+		return r.strataWindowCapacity() - 1
 	}
 	if !r.deviceSpeculationReady(modelapi.GenerateOptions{SpeculativeDecode: true}) {
 		return 0

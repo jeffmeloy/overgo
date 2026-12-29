@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"time"
 
 	"overgo/internal/artifact"
@@ -20,6 +21,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
+	"overgo/internal/fsatomic"
 	"overgo/internal/inference"
 	"overgo/internal/landing"
 	"overgo/internal/modelapi"
@@ -29,6 +31,7 @@ import (
 	"overgo/internal/remoteprovider"
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
+	"overgo/internal/strataspec"
 	"overgo/internal/tensorstats"
 	"overgo/internal/tokenizer"
 )
@@ -49,31 +52,33 @@ const (
 )
 
 type options struct {
-	Model          string
-	Prompt         string
-	PromptSuite    string
-	CompareFactor  string
-	Device         int
-	Tokens         int
-	Runs           int
-	Warmup         int
-	CachePrompt    bool
-	BatchSequences int
-	ContextShift   bool
-	Speculative    bool
-	Temperature    float64
-	TopK           int
-	DeviceTopK     bool
-	LoRA           []string
-	Publish        bool
-	CPUProfile     string
-	CheckPaired    string
-	RecordPaired   string
-	PairedRecord   string
-	ReplayPaired   string
-	MeasurePaired  string
-	Fixture        string
-	Case           string
+	Model             string
+	Prompt            string
+	PromptSuite       string
+	CompareFactor     string
+	Device            int
+	Tokens            int
+	Runs              int
+	Warmup            int
+	CachePrompt       bool
+	BatchSequences    int
+	ContextShift      bool
+	Speculative       bool
+	Draft             string
+	LookupCalibration string
+	Temperature       float64
+	TopK              int
+	DeviceTopK        bool
+	LoRA              []string
+	Publish           bool
+	CPUProfile        string
+	CheckPaired       string
+	RecordPaired      string
+	PairedRecord      string
+	ReplayPaired      string
+	MeasurePaired     string
+	Fixture           string
+	Case              string
 }
 
 type benchmarkOptions = options
@@ -105,6 +110,8 @@ type runMetrics struct {
 	benchmarkrecord.DeviceOperations
 	KernelLaunchesPerToken   float64 `json:"custom_kernel_launches_per_output_token"`
 	SynchronizationsPerToken float64 `json:"stream_synchronizations_per_output_token"`
+
+	Drafts *draftCounts `json:"drafts,omitempty"`
 }
 
 type summaryMetrics struct {
@@ -150,6 +157,7 @@ type benchmarkResult struct {
 	BatchSequences         int                     `json:"batch_sequences"`
 	RepairPanelWidth       int                     `json:"qualified_repair_panel_width,omitempty"`
 	Speculative            bool                    `json:"speculative"`
+	StrataRound            *strataControl          `json:"strata_round,omitempty"`
 	ContextShift           bool                    `json:"context_shift"`
 	Temperature            float64                 `json:"temperature"`
 	TopK                   int                     `json:"top_k"`
@@ -181,6 +189,8 @@ func parseOptions(args []string) (options, error) {
 	flags.IntVar(&result.Warmup, "warmup", defaultBenchmarkWarmup, "unmeasured warmup runs")
 	flags.BoolVar(&result.ContextShift, "context-shift", false, "enable rolling context shift")
 	flags.BoolVar(&result.Speculative, "speculative", false, "enable NextN MTP speculative decode")
+	flags.StringVar(&result.LookupCalibration, "lookup-calibration", "", "with -draft, separate JSON prompt suite to price longer lookup windows before timing")
+	flags.StringVar(&result.Draft, "draft", "", "matching draft GGUF for the served Strata suffix/MTP round (single-sequence greedy runs)")
 	flags.Float64Var(&result.Temperature, "temperature", 0, "sampling temperature")
 	flags.IntVar(&result.TopK, "top-k", 40, "sampling top-K limit")
 	flags.BoolVar(&result.DeviceTopK, "device-top-k", false, "transfer bounded top-K candidates")
@@ -196,6 +206,20 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&result.ReplayPaired, "replay-paired", "", "judge the store record (its ID, the argument) of this frozen paired serving protocol (JSON) again, read-only and without a device: as its protocol's rule judged it when it was measured, and as the rule the protocol freezes judges it now")
 	if err := flags.Parse(args); err != nil {
 		return options{}, err
+	}
+	explicit := clioptions.ExplicitOverrides(flags)
+	if explicit.Has("lookup-calibration") && (result.Draft == "" || strings.TrimSpace(result.LookupCalibration) == "" || result.CachePrompt) {
+		return options{}, errors.New("benchmark: -lookup-calibration requires a prompt suite, -draft and no prompt cache")
+	}
+	if explicit.Has("draft") {
+		if strings.TrimSpace(result.Draft) == "" || remoteprovider.IsRemoteLocation(result.Draft) {
+			return options{}, errors.New("benchmark: -draft requires a local Strata draft GGUF")
+		}
+		if result.BatchSequences != 0 || result.ContextShift || result.Temperature != 0 || result.DeviceTopK ||
+			explicit.Has("speculative") || explicit.Has("lora") || result.Publish || result.CompareFactor != "" || result.MeasurePaired != "" {
+			return options{}, errors.New("benchmark: -draft requires single-sequence greedy generation without -context-shift, -device-top-k, -speculative, -lora, publication or paired comparison")
+		}
+		result.Speculative = true
 	}
 	if result.MeasurePaired != "" || result.Fixture != "" || result.Case != "" {
 		if result.MeasurePaired == "" || result.Fixture == "" || result.Case == "" || flags.NArg() != 1 ||
@@ -348,6 +372,45 @@ func profileArms(ctx context.Context, options options, prompts []string) (benchm
 	return measureArms(ctx, options, prompts)
 }
 
+// openBenchmarkRunner keeps ordinary runs independent of the store's active draft.
+// A served open can attach an incompatible pack as a different kind of draft,
+// so check what the runner actually loaded before timing the first request.
+func openBenchmarkRunner(ctx context.Context, roots dataroot.Roots, options options) (*inference.Runner, *strataControl, error) {
+	path := roots.ResolveModelPath(options.Model)
+	open := modelcli.BuildOpenOptions(options.Device, options.LoRA, 1)
+	if options.Draft == "" {
+		runner, err := modelcli.OpenRunner(ctx, roots.Store, path, open)
+		return runner, nil, err
+	}
+	open.Draft = roots.ResolveModelPath(options.Draft)
+	open.LookupBursts = options.LookupCalibration != ""
+	open.HoldExperts = open.LookupBursts
+	before, err := os.Stat(dataroot.ReadPath(open.Draft))
+	if err != nil {
+		return nil, nil, err
+	}
+	runner, err := modelcli.OpenServedRunner(ctx, roots.Store, path, open)
+	if err != nil {
+		return nil, nil, err
+	}
+	round := &strataControl{MaxDraftTokens: runner.SpeculativeDraftTokens()}
+	if open.LookupBursts {
+		round.Lookup = &lookupCalibration{}
+	}
+	if !runner.SpeculatesByDefault() || !round.matches(runner.RealizedResidency()) {
+		return nil, nil, errors.Join(fmt.Errorf("benchmark: -draft requires the served Strata suffix/MTP round, got %s with %d draft tokens", runner.RealizedResidency(), round.MaxDraftTokens), runner.Close())
+	}
+	round.DraftID, err = artifact.IdentifyFile(artifact.KindDraft, open.Draft)
+	if err != nil {
+		return nil, nil, errors.Join(err, runner.Close())
+	}
+	after, err := os.Stat(open.Draft)
+	if err != nil || !fsatomic.SameFileVersion(before, after) {
+		return nil, nil, errors.Join(errors.New("benchmark: draft changed during load"), err, runner.Close())
+	}
+	return runner, round, nil
+}
+
 // measureArms loads the model, measures the baseline arm and, when a
 // comparison factor is set, the candidate arm interleaved with it, and
 // returns the validated results and which arm ran first in each pair.
@@ -371,10 +434,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
-	openOptions := modelcli.BuildOpenOptions(options.Device, options.LoRA, 1)
-	runner, err := modelcli.OpenRunner(
-		ctx, roots.Store, roots.ResolveModelPath(options.Model), openOptions,
-	)
+	runner, round, err := openBenchmarkRunner(ctx, roots, options)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
@@ -397,10 +457,6 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 	if err != nil {
 		return benchmarkResult{}, nil, nil, fmt.Errorf("benchmark adapter identity: %w", err)
 	}
-	optionsDigest, err := benchmarkOptionsDigest(options, adapters)
-	if err != nil {
-		return benchmarkResult{}, nil, nil, err
-	}
 	description, err := runner.RecipeRuntimeDescription(recipe.TaskInference)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
@@ -420,6 +476,17 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
+	var lookup *strataspec.LookupTrial
+	if round != nil && round.Lookup != nil {
+		if err := round.Lookup.calibrate(ctx, runner, options, prompts); err != nil {
+			return benchmarkResult{}, nil, nil, err
+		}
+		lookup = &strataspec.LookupTrial{Profile: round.Lookup.Profile}
+	}
+	optionsDigest, err := benchmarkOptionsDigest(benchmarkConfiguration(options, adapters), round)
+	if err != nil {
+		return benchmarkResult{}, nil, nil, err
+	}
 	promptIDs := make([][]tokenizer.TokenID, len(prompts))
 	for index, prompt := range prompts {
 		promptIDs[index], err = runner.TokenizeText(prompt, true, false)
@@ -434,7 +501,9 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		if arm.BatchSequences > 0 {
 			return executeContinuousBatch(ctx, runner, arm, batchPrompts(promptIDs, index, arm.BatchSequences), runPromptDigest(prompts, index, arm.BatchSequences), index)
 		}
-		generation, samplerErr := benchmarkGenerationOptions(arm)
+		metrics := runMetrics{Run: index, PromptTokens: len(ids)}
+		generation, samplerErr := metrics.generationOptions(arm)
+		generation.Lookup = lookup
 		if samplerErr != nil {
 			return runMetrics{}, samplerErr
 		}
@@ -444,17 +513,15 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		}
 		timing := benchmarkrecord.StartGenerationTiming()
 		promptEvaluation := modelapi.PromptEvaluation{}
-		outputTokens := 0
 		outputDigest := newTokenDigest()
-		hostLogitTokens, deviceSelectedTokens := 0, 0
 		generation.OnPromptEvaluated = func(evaluation modelapi.PromptEvaluation) { promptEvaluation = evaluation }
 		generation.OnToken = func(event modelapi.TokenEvent) error {
-			outputTokens++
+			metrics.OutputTokens++
 			outputDigest.add(event.ID)
 			if len(event.Logits) == 0 {
-				deviceSelectedTokens++
+				metrics.DeviceSelectedTokens++
 			} else {
-				hostLogitTokens++
+				metrics.HostLogitTokens++
 			}
 			return timing.Token()
 		}
@@ -470,11 +537,8 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		if statsErr != nil {
 			return runMetrics{}, statsErr
 		}
-		metrics := runMetrics{
-			Run: index, PromptDigest: benchmarkPromptDigest(prompt), OutputDigests: []string{outputDigest.sum()},
-			PromptTokens: len(ids), OutputTokens: outputTokens,
-			HostLogitTokens: hostLogitTokens, DeviceSelectedTokens: deviceSelectedTokens,
-		}
+		metrics.PromptDigest = benchmarkPromptDigest(prompt)
+		metrics.OutputDigests = []string{outputDigest.sum()}
 		return metrics.measured(promptEvaluation, total, ttft, decode, beforeExecution, afterExecution), nil
 	}
 	var candidate benchmarkOptions
@@ -575,6 +639,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 		TokensPerSequence:      options.Tokens,
 		RequestedRuns:          options.Runs,
 		Speculative:            options.Speculative,
+		StrataRound:            round,
 		ContextShift:           options.ContextShift,
 		CachePrompt:            options.CachePrompt,
 		BatchSequences:         options.BatchSequences,
@@ -604,7 +669,7 @@ func measureArms(ctx context.Context, options options, prompts []string) (benchm
 	candidateResult.Summary = summarizeRuns(candidateRuns)
 	candidateResult.CachePrompt = candidate.CachePrompt
 	candidateResult.Speculative = candidate.Speculative
-	candidateResult.OptionsDigest, err = benchmarkOptionsDigest(candidate, adapters)
+	candidateResult.OptionsDigest, err = benchmarkOptionsDigest(benchmarkConfiguration(candidate, adapters), round)
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}

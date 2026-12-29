@@ -128,14 +128,24 @@ type strataDraftSource func(ids []tokenizer.TokenID, want int) []tokenizer.Token
 
 // strataRoundDraft holds the chain prepared beside the last commit and the choice the policy will observe.
 type strataRoundDraft struct {
+	samples    []lookupSample
+	wide       int
 	mtp        executor.StrataDraft
 	fromLookup bool
 	match      int
+	policy     *strataspec.DraftPolicy
+}
+
+// Keep the complete offer during calibration only. Comparing it against the
+// eventual greedy output also scores the part a short probe never verified.
+type lookupSample struct {
+	start, match int
+	ids          [strataspec.LookupWindow - 1]int32
 }
 
 // strataRoundDrafts offers the MTP chain or an earlier continuation of the same suffix. The policy prices
 // full windows before the request's remaining output limits the offer.
-func (r *Runner) strataRoundDrafts(ids []tokenizer.TokenID, draft *strataRoundDraft) strataDraftSource {
+func (r *Runner) strataRoundDrafts(ids []tokenizer.TokenID, draft *strataRoundDraft, trial *strataspec.LookupTrial) strataDraftSource {
 	// The suffix history starts afresh for each request. The policy learns over the runner's life.
 	if r.strataSuffix == nil {
 		r.strataSuffix = strataspec.NewSuffixDrafter(strataSuffixMinMatch, strataSuffixMaxMatch,
@@ -146,14 +156,30 @@ func (r *Runner) strataRoundDrafts(ids []tokenizer.TokenID, draft *strataRoundDr
 	for _, token := range ids {
 		r.strataSuffix.Append(int32(token))
 	}
-	var lookup [strataRoundMaxTokens - 1]int32
-	var offered [strataRoundMaxTokens - 1]tokenizer.TokenID
-	return func(_ []tokenizer.TokenID, want int) []tokenizer.TokenID {
+	draft.policy = r.strataPolicy
+	if trial != nil {
+		draft.policy = trial.Baseline(strataRoundMaxTokens)
+	}
+	var lookup [strataspec.LookupWindow - 1]int32
+	var offered [strataspec.LookupWindow - 1]tokenizer.TokenID
+	return func(history []tokenizer.TokenID, want int) []tokenizer.TokenID {
 		size, proposal := strataRoundWindowSize(draft.mtp), draft.mtp.Tokens
-		k := r.strataSuffix.Propose(len(lookup), lookup[:])
+		k := r.strataSuffix.Propose(r.strataWindowCapacity()-1, lookup[:])
 		draft.fromLookup, draft.match = false, r.strataSuffix.LastMatch()
 		if k > 0 && lookup[0] == proposal[0] {
-			if pick := r.strataPolicy.Choose(size, k, draft.match); pick.Lookup {
+			pick := draft.policy.Choose(size, min(k, strataRoundMaxTokens-1), draft.match)
+			if trial != nil {
+				limit := min(k, want) + 1
+				if trial.Calibrate {
+					if k == len(lookup) && k <= want {
+						draft.samples = append(draft.samples, lookupSample{len(history), draft.match, lookup})
+					}
+					pick = strataspec.Pick{Lookup: true, T: trial.Profile.Probe(limit)}
+				} else if draft.wide > 0 {
+					pick = strataspec.Pick{Lookup: true, T: draft.wide}
+				}
+			}
+			if pick.Lookup {
 				size, proposal, draft.fromLookup = pick.T, lookup[:], true
 			}
 		}
@@ -279,7 +305,7 @@ func (r heldRunner) generateStrataRound(
 					int64(prompt.position), strataDraftMinP)
 			}
 		}
-		source = r.strataRoundDrafts(ids, &draft)
+		source = r.strataRoundDrafts(ids, &draft, options.Lookup)
 	} else if !options.PlainDecode {
 		source = r.strataTestDrafts
 	}
@@ -323,7 +349,17 @@ func (r heldRunner) generateStrataRound(
 		loopErr = r.worker.Spin(ctx, true)
 		defer func() { _ = r.worker.Spin(ctx, false) }()
 	}
-	out := make([]int32, strataRoundMaxTokens)
+	out := make([]int32, r.strataWindowCapacity())
+	// A wider window must end before a tier transition. Its successor
+	// can rely on the original six-row swap lead even at that boundary.
+	draftLimit := func() int {
+		limit := strataRoundMaxTokens
+		if options.Lookup != nil {
+			untilSwap := int(strataAdaptTokens - round.tier.committed%strataAdaptTokens)
+			limit = max(limit, min(len(out), untilSwap))
+		}
+		return min(limit, options.MaxNewTokens-generated) - 1
+	}
 	// adapting is the adaptive tier's answer while its goroutine runs, nil otherwise.
 	var adapting chan error
 	for loopErr == nil && !stop && generated < options.MaxNewTokens {
@@ -333,7 +369,7 @@ func (r heldRunner) generateStrataRound(
 		window := []int32{int32(ids[len(ids)-1])}
 		var drafted []tokenizer.TokenID
 		if source != nil && !first {
-			drafted = source(ids, min(strataRoundMaxTokens, options.MaxNewTokens-generated)-1)
+			drafted = source(ids, draftLimit())
 		}
 		drafted = drafted[:options.ReasoningDrafts(len(drafted))]
 		started := time.Now()
@@ -429,13 +465,34 @@ func (r heldRunner) generateStrataRound(
 			ahead := []int32{out[kept-1]}
 			// What is not read ahead the window reads itself.
 			_ = r.strataRoundPrefetch(ctx, round, ahead)
-			draft.mtp, loopErr = r.cuda.DraftStrata(ctx, round.drafter, out[:len(window)], position, kept-1, strataDraftMinP, commit, func(token int32) {
+			var stopChain func(int32) bool
+			draft.wide = 0
+			if trial := options.Lookup; trial != nil && (trial.Calibrate || trial.Profile.Rounds[1] > 0) {
+				// Charge verification, commit and catch-up to this window.
+				// Further predictions belong to the next one. When its suffix
+				// wins on the frozen data only the first prediction is needed.
+				stopChain = func(token int32) bool {
+					if trial.Calibrate {
+						if !first && draft.fromLookup {
+							trial.Profile.RecordTime(len(window), time.Since(started))
+						}
+						return false
+					}
+					var offer [strataspec.LookupWindow - 1]int32
+					want := options.ReasoningDrafts(draftLimit())
+					k := r.strataSuffix.Propose(want, offer[:])
+					draft.wide = trial.Profile.Wide(offer[:k], token, r.strataSuffix.LastMatch(), strataRoundMaxTokens)
+					return draft.wide != 0
+				}
+			}
+			draft.mtp, loopErr = r.cuda.DraftStrata(ctx, round.drafter, out[:len(window)], position, kept-1, strataDraftMinP, commit, stopChain, func(token int32) {
 				ahead = append(ahead, token)
 				_ = r.strataRoundPrefetch(ctx, round, ahead)
 			})
 			// the round's window, its accepted drafts and its time (verify, commit and draft) teach the policy
 			if loopErr == nil && !first {
-				r.strataPolicy.Observe(draft.fromLookup, len(window), agreed, draft.match, float64(time.Since(started))/float64(time.Millisecond))
+				elapsed := time.Since(started)
+				draft.policy.Observe(draft.fromLookup, len(window), agreed, draft.match, float64(elapsed)/float64(time.Millisecond))
 			}
 		}
 		if adapting != nil {
@@ -459,6 +516,17 @@ func (r heldRunner) generateStrataRound(
 	}
 	if endErr == nil && !r.ownsDevicePromptCache(live) {
 		endErr = live.Release()
+	}
+	if trial := options.Lookup; trial != nil && trial.Calibrate && loopErr == nil && endErr == nil {
+		for _, sample := range draft.samples {
+			if sample.start+len(sample.ids) <= len(ids) {
+				n := 0
+				for n < len(sample.ids) && sample.ids[n] == int32(ids[sample.start+n]) {
+					n++
+				}
+				trial.Profile.RecordRun(sample.match, n)
+			}
+		}
 	}
 	return ids, next, triggered, errors.Join(loopErr, endErr)
 }

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/controlvector"
 	"overgo/internal/sampling"
+	"overgo/internal/strataspec"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -243,6 +244,8 @@ type GenerateOptions struct {
 	// StrataRound decodes a greedy request through Strata's decode round (strata-port/decode) where the model is at
 	// Flash-Next's geometry; off, the runner decodes as before.
 	StrataRound bool
+	// Lookup is a request's isolated suffix-window comparison on a prepared runner.
+	Lookup *strataspec.LookupTrial
 	// OnDraftSpan: each speculative verify span's drafted tokens and how
 	// many of them the trunk accepted.
 	OnDraftSpan func(drafted, accepted int)

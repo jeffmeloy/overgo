@@ -130,7 +130,7 @@ func pairedFixture(t *testing.T) (benchmarkResult, benchmarkResult) {
 	for index := range candidate.Runs {
 		candidate.Runs[index].TotalMilliseconds -= 10
 	}
-	candidate.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(options{Tokens: 4, Runs: 3, Warmup: 1, CachePrompt: true}, nil))(t)
+	candidate.OptionsDigest = testcheck.Must(benchmarkResultConfiguration(candidate).Digest())(t)
 	return baseline, candidate
 }
 

@@ -92,8 +92,17 @@ func benchmarkConfiguration(options options, adapters []artifact.ID) benchmarkre
 	}
 }
 
-func benchmarkOptionsDigest(options options, adapters []artifact.ID) (string, error) {
-	return benchmarkConfiguration(options, adapters).Digest()
+// The paired record's configuration has no draft identity. Keep its digest
+// unchanged for ordinary runs and bind the pack and window for served runs.
+func benchmarkOptionsDigest(config benchmarkrecord.BenchmarkConfiguration, round *strataControl) (string, error) {
+	if round == nil {
+		return config.Digest()
+	}
+	id, err := artifact.JSONID(artifact.KindEvidence, struct {
+		benchmarkrecord.BenchmarkConfiguration
+		StrataRound *strataControl `json:"strata_round"`
+	}{config, round})
+	return id.DigestHex(), err
 }
 
 func validHex(value string) bool {

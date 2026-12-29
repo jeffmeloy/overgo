@@ -108,8 +108,5 @@ func bindFixtureBenchmarkIdentity(t *testing.T, result *benchmarkResult, commit 
 	result.ModuleDigest = benchmarkPromptDigest("fixture module")
 	// The adapters a run with no LoRA files holds, as the command builds them.
 	result.AdapterIDs = testcheck.Must(benchmarkAdapterIDs(nil))(t)
-	result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(options{Tokens: result.TokensPerSequence,
-		Runs: result.RequestedRuns, Warmup: result.RequestedWarmup, CachePrompt: result.CachePrompt,
-		BatchSequences: result.BatchSequences, ContextShift: result.ContextShift, Speculative: result.Speculative,
-		Temperature: result.Temperature, TopK: result.TopK, DeviceTopK: result.DeviceTopK}, result.AdapterIDs))(t)
+	result.OptionsDigest = testcheck.Must(benchmarkOptionsDigest(benchmarkResultConfiguration(*result), result.StrataRound))(t)
 }

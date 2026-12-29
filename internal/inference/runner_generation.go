@@ -203,6 +203,9 @@ func (r heldRunner) generateHeld(
 	// deviceGreedy (deviceGreedyOn) keeps the prompt cache: it starts from a cached prefix and keeps its last state.
 	awaitsTrigger := options.Sampler.GreedyUntilTrigger()
 	deviceGreedy := useDeviceCache && r.deviceGreedyOn(options)
+	if options.Lookup != nil && (!r.card.lookupBursts || !deviceGreedy || !r.strataRoundDrafter(options, deviceGreedy)) {
+		return nil, "", errors.New("inference: lookup trials require a prepared greedy Strata round")
+	}
 	defer func() {
 		if boundary != nil && !r.ownsDevicePromptCache(boundary) {
 			resultErr = errors.Join(resultErr, boundary.Release())

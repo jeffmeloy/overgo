@@ -8,6 +8,23 @@
   },
   "items": [
     {
+      "id": "writer-review",
+      "title": "Show source dialogue problems before detailed script writing, without rendering or changing the script.",
+      "steps": [
+        {
+          "id": "early",
+          "title": "Compare the saved raw script and the in-progress shot plan with the original book as soon as each is available.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^(TestMovieDialogueAgainstStoredBook|TestScriptAgainstSource|TestAFilmIsPlannedFromItsBook)$'",
+          "files": [
+            "internal/bookstudio/operations.go",
+            "internal/bookstudio/review.go",
+            "internal/bookstudio/talk_test.go"
+          ],
+          "rationale": "State currently hides every source warning until no writing step remains. Use the same source, speaker tags, narration handling and exclusion checks on raw turns, planned lines in unwritten shots and actual beats in written shots. Keep advice nonblocking. Test absent and wrong speakers, omissions and correct mixed progress through the real store. Preserve final and independent chapter checks."
+        }
+      ]
+    },
+    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

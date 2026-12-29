@@ -446,7 +446,8 @@
           "files": [
             "cmd/evaluate",
             "internal/inference",
-            "internal/modelintake"
+            "internal/modelintake",
+            "README.md"
           ],
           "rationale": "LatentPort reports 2.19x faster first token at about 16K when a 4B state is translated for a 27B. State the expected figure first, from recorded prefill rates and the bridge's time. The local 4B is safetensors, the 27B UD-Q6_K; their match to the bridge's revisions is unchecked. Control: the bridged state of another history of the same length. Win: by the exact paired test over histories, bridged answers match the target's own more often than the control's; first token faster in all five interleaved rounds."
         },

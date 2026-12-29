@@ -237,6 +237,23 @@ at both 4× and 8× compression. The longest of 1,147 requests from the
 had 13,131 tokens. No request qualified for a comparison of accuracy,
 memory or speed.
 
+### Transferring a prompt between models
+
+In the [LPBridge experiment](cmd/evaluate/bridge_trial_model_test.go),
+Qwen3.5-4B read 16,384 tokens and handed its translated state to
+Qwen3.8-27B. On an RTX 4090 D, median time to the first token fell from
+24.57 seconds to 15.70 seconds across five alternating pairs. Both GGUF
+models were already loaded. The first token differed in all five pairs.
+
+On eight 2,048-token AMI meeting excerpts, neither the translated state
+nor a different team's state reproduced the 27B model's next eight
+tokens on any excerpt. In a separate follow-up, each excerpt started
+with its meeting ID. When asked for that ID after transfer, both the
+27B model reading the text and the bridge returned 8 of 8 correct IDs.
+The wrong-history control returned 0 of 8. Three of the eight correct
+answers differed only in their end marker. The bridge remains
+evaluation-only.
+
 ### Repair token use
 
 On [24 development repairs](cmd/evaluate/lptune_model_test.go), Qwen4-35B-A3B

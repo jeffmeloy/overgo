@@ -3,7 +3,6 @@ package bookstudio
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -182,7 +181,14 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			}
 		}
 	}
-	for asked := range slices.Chunk(open, quotesPerQuestion) {
+	tagged := maps.Clone(who)
+	last := func(i int) quote { return quote{i, len(part[i].quotes()) - 1} }
+	assign := func(asked []quote, reread bool) error {
+		labels, choices := who, speakers
+		if reread {
+			// Only show source tags and keep every line already judged spoken.
+			labels, choices = tagged, speakers[1:]
+		}
 		// Read the same passage as casting. A later exchange can refer to
 		// someone introduced at the start, even after several other speakers.
 		var text strings.Builder
@@ -190,7 +196,7 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			from := 0
 			fmt.Fprintf(&text, "[%d] ", p.Number)
 			for n, at := range p.quotes() {
-				mark := who[quote{i, n}]
+				mark := labels[quote{i, n}]
 				if number := slices.Index(asked, quote{i, n}); number >= 0 {
 					mark = fmt.Sprint(number + 1)
 				}
@@ -212,8 +218,10 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		// Remind the reader how a continuing exchange was divided. Cast
 		// changes and explicit speaker attributions still take precedence.
 		first := asked[0].in
-		if first >= 2 && quoted.FindString(part[first].Text) == part[first].Text {
-			a, b := who[quote{first - 2, 0}], who[quote{first - 1, 0}]
+		if reread {
+			text.WriteString("\nRead these spoken turns afresh. The same speaker can continue across paragraphs. Check whether the next line answers the previous one. A tag on an answer identifies the respondent. Only explicit attributions are marked.\n")
+		} else if first >= 2 && quoted.FindString(part[first].Text) == part[first].Text {
+			a, b := who[last(first-2)], who[last(first-1)]
 			if a != "" && b != "" && a != b {
 				fmt.Fprintf(&text, "\n%s and %s are taking turns. %s just spoke. The next turn is usually %s's. Check each reply against the preceding one.\n", a, b, b, a)
 			}
@@ -221,12 +229,12 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		answer, err := put(ctx, o, question[talkAnswer]{
 			rules:   talkRules,
 			about:   "CAST:\n" + cast + "\n\nPARAGRAPHS:\n" + text.String(),
-			choices: map[string][]string{"speakers": speakers},
+			choices: map[string][]string{"speakers": choices},
 			spans:   map[string][2]int{"quotes": {1, len(asked)}, "entries": {len(asked), len(asked)}},
 			check: func(a *talkAnswer) error {
 				told := map[int]bool{}
 				for _, q := range a.Quotes {
-					if q.Quote < 1 || q.Quote > len(asked) || !slices.Contains(speakers, q.Who) {
+					if q.Quote < 1 || q.Quote > len(asked) || !slices.Contains(choices, q.Who) {
 						return fmt.Errorf("the quotations are 1 to %d, and %q is said to say %d", len(asked), q.Who, q.Quote)
 					}
 					if told[q.Quote] {
@@ -239,26 +247,6 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 						return fmt.Errorf("quotation %d has no entry", n+1)
 					}
 				}
-				cand := maps.Clone(who)
-				for _, q := range a.Quotes {
-					cand[asked[q.Quote-1]] = q.Who
-				}
-				var same []error
-				// Compare the actual last and first lines across a closed
-				// paragraph break. Never challenge two explicit tags.
-				for i := 1; i < len(part); i++ {
-					prev, next := strings.TrimSpace(part[i-1].Text), strings.TrimSpace(part[i].Text)
-					if !(strings.HasSuffix(prev, "”") || strings.HasSuffix(prev, "\"")) || !(strings.HasPrefix(next, "“") || strings.HasPrefix(next, "\"")) {
-						continue
-					}
-					a, b := quote{i - 1, len(part[i-1].quotes()) - 1}, quote{i, 0}
-					if id := cand[a]; id != "" && id == cand[b] && (slices.Contains(asked, a) || slices.Contains(asked, b)) {
-						same = append(same, fmt.Errorf("paragraphs [%d] and [%d] have the same speaker %s across a new quoted paragraph. Check for a change of speaker against the surrounding dialogue", part[i-1].Number, part[i].Number, id))
-					}
-				}
-				if len(same) > 0 {
-					return better{errors.Join(same...)}
-				}
 				return nil
 			},
 		})
@@ -267,6 +255,32 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		}
 		for _, q := range answer.Quotes {
 			who[asked[q.Quote-1]] = q.Who
+		}
+		return nil
+	}
+	for asked := range slices.Chunk(open, quotesPerQuestion) {
+		if err := assign(asked, false); err != nil {
+			return err
+		}
+	}
+	// Check both ends of each exchange after all batches have answered.
+	// Reread only disputed lines. Replaying a whole batch with its old
+	// labels can change unrelated lines and reinforce the original guess.
+	disputed := map[quote]bool{}
+	for i := 1; i < len(part); i++ {
+		prev, next := strings.TrimSpace(part[i-1].Text), strings.TrimSpace(part[i].Text)
+		if !(strings.HasSuffix(prev, "”") || strings.HasSuffix(prev, "\"")) || !(strings.HasPrefix(next, "“") || strings.HasPrefix(next, "\"")) {
+			continue
+		}
+		a, b := last(i-1), quote{i, 0}
+		if id := who[a]; id != "" && id == who[b] {
+			disputed[a], disputed[b] = true, true
+		}
+	}
+	revisit := slices.DeleteFunc(open, func(q quote) bool { return !disputed[q] })
+	for asked := range slices.Chunk(revisit, quotesPerQuestion) {
+		if err := assign(asked, true); err != nil {
+			return err
 		}
 	}
 	for i, p := range part {

@@ -451,6 +451,50 @@ func TestScriptSpeakerAliases(t *testing.T) {
 	if got := o.talk[6]; len(got) != 2 || got[1].Who != "ines" {
 		t.Errorf("changed speakers within a paragraph: %v", got)
 	}
+
+	// A batch assigned a question to the person explicitly answering it.
+	// Reread that line on its own, without suggesting the previous guess
+	// or changing an unrelated line. A speaker can also really continue.
+	for _, tc := range []struct{ question, answer, who string }{
+		{"“Will you steer? The tide is turning.”", "“I will,” the boy said. “Where to?”", "ines"},
+		{"“Wait for me!”", "“I'm coming,” the boy called.", "tomas"},
+	} {
+		m.asked = nil
+		m.answers[opening(talkRules)] = []string{
+			`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"tomas"}]}`,
+			fmt.Sprintf(`{"quotes":[{"quote":1,"who":%q}]}`, tc.who),
+		}
+		testcheck.NoError(t, o.hear(t.Context(), []Paragraph{
+			{8, "“Watch the harbour.”"}, {9, "A bell rang."},
+			{10, tc.question}, {11, tc.answer},
+		}))
+		if len(m.asked) != 2 || strings.Contains(m.asked[1], "YOUR LAST ANSWER") ||
+			!strings.Contains(m.asked[1], "[10] (1) "+tc.question) || !strings.Contains(m.asked[1], "[11] (tomas)") ||
+			len(o.talk[8]) != 1 || o.talk[8][0].Who != "ines" || len(o.talk[10]) != 1 || o.talk[10][0].Who != tc.who ||
+			len(o.talk[11]) != 1 || o.talk[11][0].Who != "tomas" {
+			t.Fatalf("rereading %s: questions %v, talk %v", tc.question, m.asked, o.talk)
+		}
+	}
+	// An exchange split between requests must let the reader revisit the
+	// earlier guess too. The reply confirms the boy was the respondent.
+	var exchange []Paragraph
+	var labels []string
+	for n := 1; n < quotesPerQuestion; n++ {
+		exchange = append(exchange, Paragraph{n, "“Ready,” she said."})
+		labels = append(labels, fmt.Sprintf(`{"quote":%d,"who":"ines"}`, n))
+	}
+	exchange = append(exchange, Paragraph{8, "“Can you see me?”"}, Paragraph{9, "“Yes, Ines.”"})
+	m.asked = nil
+	m.answers[opening(talkRules)] = []string{
+		`{"quotes":[` + strings.Join(labels, ",") + `,{"quote":8,"who":"tomas"}]}`,
+		`{"quotes":[{"quote":1,"who":"tomas"}]}`,
+		`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"tomas"}]}`,
+	}
+	testcheck.NoError(t, o.hear(t.Context(), exchange))
+	if len(m.asked) != 3 || !strings.Contains(m.asked[2], "[8] (1) “Can you see me?”\n[9] (2) “Yes, Ines.”") ||
+		strings.Contains(m.asked[2], "(ines)") || o.talk[8][0].Who != "ines" || o.talk[9][0].Who != "tomas" {
+		t.Fatalf("exchange across two requests: %v, talk %v", m.asked, o.talk)
+	}
 }
 
 func TestThoughtsAndSpeechTags(t *testing.T) {

@@ -331,6 +331,25 @@ func testScriptLightingAndNegatedCamera(t *testing.T) {
 	if got := s.Scenes[1].Shots[0].Light; got != "warm hearth firelight and oil lamp glow" {
 		t.Fatalf("inherited parlour light = %q, want warm hearth firelight and oil lamp glow", got)
 	}
+	// At a different time the room has no established light. Repeating
+	// an empty answer cannot make a usable shot, even after all retries.
+	night := *s
+	night.Scenes = []Scene{{Chapter: 2, Place: "parlour", Shots: []Shot{{Cast: []Cast{{Who: "mr-white"}}}}}}
+	reader := outliner{ask: ask, say: func(string) {}, script: &night, anew: map[string]bool{}}
+	dark := stretch{chapter: 2, place: "parlour", people: []string{"mr-white"}, paragraphs: []Paragraph{{13, "The fire had gone out."}}}
+	if err := reader.stage(t.Context(), &night.Scenes[0], dark); err == nil || !strings.Contains(err.Error(), "no light") {
+		t.Fatalf("accepted unresolved light: %v", err)
+	}
+	reader.ask = func(_ context.Context, _, about string, _ map[string]any, _ ...string) (string, error) {
+		if strings.Contains(about, "no light") {
+			return strings.Replace(reply, `"light":""`, `"light":"darkness, the fire is out"`, 1), nil
+		}
+		return reply, nil
+	}
+	testcheck.NoError(t, reader.stage(t.Context(), &night.Scenes[0], dark))
+	if got := night.Scenes[0].Shots[0].Light; got != "darkness, the fire is out" {
+		t.Fatalf("retried night lighting = %q", got)
+	}
 	// The live stage plan held a wide frame followed by a static
 	// medium frame. Using the previous closing as the new opening
 	// made the reviewer see a push-in on three successive attempts.

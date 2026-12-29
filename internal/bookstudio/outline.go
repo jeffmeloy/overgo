@@ -1304,13 +1304,18 @@ func (o *outliner) stage(ctx context.Context, scene *Scene, each stretch) error 
 			if each.continuesAfter {
 				planned.Shots = append(planned.Shots, Shot{Opens: InTake})
 			}
+			missingLight := false
 			for i := range a.Shots {
 				if planned.Shots[first+i].Light == "" {
-					wrong = append(wrong, fmt.Errorf("shot %d has no light: describe the light or darkness in the passage", i+1))
+					missingLight = true
+					wrong = append(wrong, fmt.Errorf("shot %d has no light to inherit. Describe the actual light or darkness in the passage", i+1))
 				}
 				for _, f := range s.reviewPlan(planned, first+i) {
 					wrong = append(wrong, fmt.Errorf("shot %d: %s", i+1, f))
 				}
+			}
+			if missingLight {
+				return errors.Join(wrong...)
 			}
 			if len(wrong) > 0 {
 				return better{errors.Join(wrong...)}

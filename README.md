@@ -1046,7 +1046,11 @@ an error if it runs out of attempts without a usable answer. Choose
 BookStudio saves the complete paragraphs and dialogue in `script.raw`
 before planning shots. The raw script has no word-count target. The
 writer uses cast aliases such as “the pilot” to identify speakers across
-split lines. If layout fails, resume from the saved script.
+split lines. When consecutive dialogue paragraphs give the same speaker,
+it rereads the disputed lines with the book’s explicit attributions and
+the surrounding prose. A speaker can still take consecutive turns.
+If a shot has no lighting to inherit, the writer must specify the light
+or darkness. If layout fails, resume from the saved raw script.
 
 Use `until=script` to review the raw script and shot layout. Automatic
 layout respects prose paragraph breaks and can divide a long speech

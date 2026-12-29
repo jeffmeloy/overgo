@@ -52,8 +52,8 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 	}
 	light := cmp.Or(shot.Light, s.Look.Light)
 	told := director.Shot{
-		// H3 is told the light and the medium before the action as well as in the description.
-		Action: strings.TrimSpace(phrase(" ", light, s.Look.Medium) + " " + shot.Action),
+		// Style and light already have their own sections.
+		Action: strings.TrimSpace(shot.Action),
 		Style:  s.Look.Style(), Light: light, Camera: shot.Camera, Layout: shot.Layout, Sound: shot.Sound,
 		Closing: shot.Closes, Leads: sc.leads(n),
 	}
@@ -77,6 +77,7 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		if err != nil {
 			return fail("%w", err)
 		}
+		look = s.withoutProps(look, shot.Props)
 		send(Picture{Of: who.ID, Outfit: member.Outfit}, director.Character, who.Name, look)
 		numbers[who.ID] = len(brief.Pictures)
 		if slices.ContainsFunc(shot.Beats, func(b Beat) bool { return b.spoken() && b.Who == who.ID }) {
@@ -110,16 +111,21 @@ func (s *Script) Brief(sc *Scene, n int) (Brief, error) {
 		}
 		send(Picture{Of: prop.ID}, director.Object, prop.Name, prop.Look)
 	}
+	continues := sc.continues(n)
+	if continues {
+		before := &sc.Shots[n-1]
+		told.Continues = &director.Continuation{From: before.Closes, Framing: s.framing(before.Closing, sc.Place), Held: limitsNow().held()}
+	}
 	for _, at := range shot.Places {
+		if continues && sc.Shots[n-1].has(at.Who) {
+			// The tail already places the returning actors.
+			continue
+		}
 		if number := numbers[at.Who]; number > 0 {
 			told.Positions = append(told.Positions, director.Position{Subject: number, Place: at.Place, Posture: at.Posture})
 		}
 	}
 	told.Beats = s.beats(shot, numbers)
-	if sc.continues(n) {
-		before := &sc.Shots[n-1]
-		told.Continues = &director.Continuation{From: before.Closes, Framing: s.framing(before.Closing, sc.Place), Held: limitsNow().held()}
-	}
 	brief.Prompt = strings.TrimSpace(shot.Prompt)
 	if brief.Prompt != "" {
 		if err := director.Check(brief.Prompt, len(brief.Pictures), len(brief.Voices)); err != nil {
@@ -157,4 +163,24 @@ func (s *Script) beats(shot *Shot, numbers map[string]int) []director.Beat {
 		told = append(told, seen)
 	}
 	return told
+}
+
+// Reference portraits persist across the whole film. Keep an object out of
+// them and out of the shot description until the shot actually uses it.
+func (s *Script) withoutProps(look string, present []string) string {
+	for _, prop := range s.Props {
+		name := onlyWords(prop.Name)
+		if name == "" || slices.Contains(present, prop.ID) || nameAt(look, name) < 0 {
+			continue
+		}
+		parts := strings.FieldsFunc(look, func(r rune) bool { return r == ',' || r == ';' })
+		kept := parts[:0]
+		for _, part := range parts {
+			if nameAt(part, name) < 0 {
+				kept = append(kept, strings.TrimSpace(part))
+			}
+		}
+		look = strings.Join(kept, ", ")
+	}
+	return look
 }

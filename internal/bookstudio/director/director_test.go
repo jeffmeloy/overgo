@@ -68,7 +68,7 @@ Lighting continuity: Pale morning fog light
 
 detailed_description:
 The target video uses a hand-painted animation with crisp visual clarity. Pale morning fog light.
-[Shot 1] Medium view, still camera inside <Subject 3>. post: at the end of the jetty. <Subject 1> is beside the post, kneeling. The single brass lantern appearing in this shot is <Subject 4>. <Subject 2> coils a rope. <Subject 2> (S1) speaks expressively in the voice timbre referenced from <Audio 2> with dynamic emotional delivery (tired): <d>[English] No crossing today.</d> <Subject 2> closes their lips. <Subject 1> sets the lantern down, showing vivid worry across their face and eyes. <Subject 1> (S2) speaks expressively in the voice timbre referenced from <Audio 1>: <d>[English] Wait, what happened?</d> <Subject 1> closes their lips. <Subject 2> looks at the water with a blank expression.
+[Shot 1] Medium view, still camera inside <Subject 3>. post: at the end of the jetty. <Subject 1> is beside the post, kneeling. The single brass lantern appearing in this shot is <Subject 4>. <Subject 2> coils a rope. <Subject 2> (S1) speaks expressively in the voice timbre referenced from <Audio 2> with dynamic emotional delivery (tired): <d>[English] No crossing today.</d> <Subject 2> closes their lips. <Subject 1> sets the lantern down, showing vivid worry across their face and eyes. <Subject 1> (S2) speaks expressively in the voice timbre referenced from <Audio 1>: <d>[English] Wait, what happened?</d> <Subject 1> closes their lips. <Subject 2> looks at the water with a blank expression. After speaking, lips remain closed in quiet ambient silence.
 
 overall_soundscape:
 Water against wood.
@@ -92,7 +92,7 @@ func TestAContinuationOpensAsTheShotBeforeItCloses(t *testing.T) {
 		"<Subject 2> is clearly visible in frame. The target video",
 		"[Shot 1] During the opening 0.917s, seamlessly hold",
 		"Continuing seamlessly from Ines at the post with matching lighting and wardrobe, the camera opens in the exact framing the preceding clip closed on, a medium view of Ines,",
-		"No one speaks. By the closing frame, The boat is gone, in a wide view. Hold the final 1.5 seconds",
+		"No one speaks. All characters keep their mouths closed in quiet ambient atmosphere. By the closing frame, The boat is gone, in a wide view. Hold the final 1.5 seconds",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q is missing from:\n%s", want, got)

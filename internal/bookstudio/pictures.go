@@ -55,6 +55,10 @@ func (f *Film) pictureRequest(p Picture) (pictureRequest, error) {
 	if err != nil {
 		return request, err
 	}
+	look = s.withoutProps(look, nil)
+	if look == "" {
+		return request, fmt.Errorf("describe %s without a story prop before drawing the portrait", c.Name)
+	}
 	who := "Single centered full-body head-to-toe standing character render of ONE solitary person with realistic human body proportions " + backdrop + ", expressive face clearly visible, strictly one solitary figure centered in frame"
 	if c.Animal {
 		who = "Single centered full-body side-three-quarter character render of ONE solitary animal resting naturally " + backdrop + ", face and eyes clearly visible, strictly one solitary animal centered in frame"

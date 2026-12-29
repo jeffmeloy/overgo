@@ -155,7 +155,8 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		var said []Talk
 		for n, at := range p.quotes() {
 			id := who[quote{i, n}]
-			line := strings.Trim(p.Text[at[0]:at[1]], "\"“”[]<>*_ ")
+			text := strings.ReplaceAll(p.Text[at[0]:at[1]], "[*]", "")
+			line := strings.Trim(text, "\"“”[]<>* ")
 			switch last := len(said) - 1; {
 			case id == "":
 				s.Unspoken = append(s.Unspoken, UnspokenQuote{p.Number, n + 1, p.Text[at[0]:at[1]]})

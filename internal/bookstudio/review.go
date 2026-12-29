@@ -70,6 +70,12 @@ func (s *Script) reviewLook(name, look string) []Finding {
 		found = append(found, Finding{Code: "picture_of_more_than_a_person", Detail: fmt.Sprintf("%s: it says %q, which every shot would repeat", about, strings.ToLower(words)),
 			Fix: "Describe the body, the face and the clothes of someone who stands with empty hands."})
 	}
+	for _, prop := range s.Props {
+		if propName := onlyWords(prop.Name); propName != "" && nameAt(look, propName) >= 0 {
+			found = append(found, Finding{Code: "spoiler_prop_in_look", Detail: fmt.Sprintf("%s names the story prop %q, which every shot would repeat before it enters the story", about, prop.Name),
+				Fix: "Describe only the character and clothes; keep story props out of the reusable character look."})
+		}
+	}
 	return found
 }
 
@@ -460,11 +466,21 @@ func (s *Script) saidBefore(shot *Shot, line string) string {
 	return ""
 }
 
+// movesCloser reports whether a camera instruction asks to push/move closer, ignoring explicit negations like "never moves closer".
+func movesCloser(camera string) bool {
+	for _, loc := range closer.FindAllStringIndex(camera, -1) {
+		if !negatedCloser.MatchString(camera[:loc[0]]) {
+			return true
+		}
+	}
+	return false
+}
+
 // reviewTake checks a shot against the shot before it that it continues, and the one that continues it.
 func (s *Script) reviewTake(sc *Scene, n int, report reporter) {
 	shot := &sc.Shots[n]
 	opening := sc.opening(n)
-	if sc.continues(n+1) && (closer.MatchString(shot.Camera) || opening.known() && nearness[shot.Closing.Size] > nearness[opening.Size]) {
+	if sc.continues(n+1) && (movesCloser(shot.Camera) || opening.known() && nearness[shot.Closing.Size] > nearness[opening.Size]) {
 		report("moves_in_before_a_continuation", false, "Hold the camera or follow someone at one distance, and go closer with a cut.", "The camera moves in, which ends closer than planned, and the next shot continues from there")
 	}
 	if !sc.continues(n) {

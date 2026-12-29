@@ -165,10 +165,13 @@ func trim(v reflect.Value, tag reflect.StructTag) {
 			trim(v.Index(i), reflect.StructTag(fmt.Sprintf(`max:%q one:%q`, tag.Get("each"), tag.Get("one"))))
 		}
 	case reflect.String:
-		text := v.String()
+		text := stripReasoning(v.String())
 		if strings.Trim(text, ` .()"'`) == "empty" {
 			v.SetString("")
 			return
+		}
+		if text != v.String() {
+			v.SetString(text)
 		}
 		if most, err := strconv.Atoi(tag.Get("max")); err != nil || utf8.RuneCountInString(text) < most || strings.HasSuffix(text, ".") {
 			return
@@ -183,6 +186,38 @@ func trim(v reflect.Value, tag reflect.StructTag) {
 			v.SetString(text[:at])
 		}
 	}
+}
+
+// Work in byte offsets of the original string, even when case folding
+// would change its length. Discard an unfinished note through end of field.
+func stripReasoning(text string) string {
+	if !strings.Contains(text, "<") {
+		return text
+	}
+	var parts []string
+	from, depth := 0, 0
+	for _, at := range thoughtTag.FindAllStringIndex(text, -1) {
+		if strings.Contains(text[at[0]:at[1]], "/") {
+			if depth == 0 {
+				parts = nil
+			} else {
+				depth--
+			}
+		} else {
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(text[from:at[0]]))
+			}
+			depth++
+		}
+		from = at[1]
+	}
+	if from == 0 {
+		return text
+	}
+	if depth == 0 {
+		parts = append(parts, strings.TrimSpace(text[from:]))
+	}
+	return strings.TrimSpace(strings.Join(parts, " "))
 }
 
 // shapeOf is the JSON schema of a Go type. Its fields' tags bound it: max:"n" is the most letters of a string or entries

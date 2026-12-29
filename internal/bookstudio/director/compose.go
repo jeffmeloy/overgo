@@ -88,8 +88,12 @@ func Compose(shot Shot) (string, error) {
 	for i, ref := range shot.References {
 		n := i + 1
 		look := ""
-		if ref.Look != "" {
-			look = ", " + strings.TrimSuffix(ref.Look, ".")
+		cleaned := ref.Look
+		if ref.Role == Character {
+			cleaned = strings.Trim(portraitSetting.ReplaceAllString(cleaned, ""), " ,;.")
+		}
+		if cleaned != "" {
+			look = ", " + strings.TrimSuffix(cleaned, ".")
 		}
 		definitions = append(definitions, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s.", n, ref.Name, n, look))
 		keep := "fully_preserved"
@@ -152,7 +156,7 @@ func (shot Shot) describe(speakers map[int]int) string {
 	if camera != "" {
 		say("%s.", camera)
 	}
-	if shot.Layout != "" {
+	if shot.Continues == nil && shot.Layout != "" {
 		say("%s", shot.Layout)
 	}
 	var places []string
@@ -160,9 +164,11 @@ func (shot Shot) describe(speakers map[int]int) string {
 		if at.Subject <= 0 || at.Subject > len(shot.References) {
 			continue
 		}
-		place := fmt.Sprintf("<Subject %d> is %s", at.Subject, at.Place)
-		if at.Posture != "" {
-			place += ", " + strings.TrimSuffix(at.Posture, ".")
+		placeText := strings.TrimSuffix(strings.TrimSpace(at.Place), ".")
+		postureText := strings.TrimSuffix(strings.TrimSpace(at.Posture), ".")
+		place := fmt.Sprintf("<Subject %d> is %s", at.Subject, placeText)
+		if postureText != "" && !strings.EqualFold(placeText, postureText) && !strings.Contains(strings.ToLower(placeText), strings.ToLower(postureText)) {
+			place += ", " + postureText
 		}
 		places = append(places, place)
 	}
@@ -175,11 +181,18 @@ func (shot Shot) describe(speakers map[int]int) string {
 			say("The single %s appearing in this shot is <Subject %d>.", withoutThe(ref.Name), i+1)
 		}
 	}
+	spokenWords := 0
 	for _, beat := range shot.Beats {
 		parts = append(parts, shot.tell(beat, speakers))
+		if line := sentence(beat.Line); line != "" {
+			spokenWords += len(strings.Fields(line))
+		}
 	}
 	if len(speakers) == 0 {
-		say("No one speaks.")
+		say("No one speaks. All characters keep their mouths closed in quiet ambient atmosphere.")
+	} else if spokenWords <= 8 {
+		// Short spoken lines leave trailing silence where H3 can invent speech unless explicitly quiet-tailed.
+		say("After speaking, lips remain closed in quiet ambient silence.")
 	}
 	if last := strings.TrimSuffix(shot.Closing, "."); last != "" {
 		if shot.ClosingIn != "" {

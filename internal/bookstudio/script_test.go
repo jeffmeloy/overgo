@@ -51,9 +51,10 @@ func TestABookIsReadAtItsHeadingsAndBlankLines(t *testing.T) {
 func TestALineIsWhatTheActorSays(t *testing.T) {
 	t.Parallel()
 	for from, want := range map[string]string{
-		`"Run," I said, turning round. "Now."`:         "Run, Now.",
-		"Narrator: The ferry was gone.":                "The ferry was gone.",
-		"(silent)":                                     "",
+		`"Run," I said, turning round. "Now."`:     "Run, Now.",
+		"Narrator: The ferry was gone.":            "The ferry was gone.",
+		"_Look_ _here_ at file_name and a_b_c.[*]": "Look here at file_name and a_b_c.",
+		"(silent)": "",
 		"So I called her up and she said she was fine": "So I called her up and she said she was fine.",
 		"“I hardly think he will come,”":               "I hardly think he will come.",
 		"But you promised—":                            "But you promised—",
@@ -145,7 +146,7 @@ func TestABriefSendsWhatThePromptNumbers(t *testing.T) {
 		t.Errorf("sends %v and %v", first.Pictures, first.Voices)
 	}
 	for _, want := range []string{
-		"<Subject 2> is Ines from <Picture 2>, a woman in a green coat.", "<Subject 4> is the lantern from <Picture 4>", "] pale fog ink drawing The two wait.",
+		"<Subject 2> is Ines from <Picture 2>, a woman in a green coat.", "<Subject 4> is the lantern from <Picture 4>", "] The two wait.",
 		"<d>[English] Nobody is coming back.</d>", "By the closing frame, Ines looks at the river, in a medium view, waist up, of Ines from the front. Hold the final 1.5 seconds",
 	} {
 		if !strings.Contains(first.Prompt, want) {
@@ -339,5 +340,56 @@ func TestAServersModelIsAskedForJSON(t *testing.T) {
 		if _, err := ask(context.Background(), "rules", "about", schema); err == nil || !strings.Contains(err.Error(), reason) {
 			t.Errorf("got %v, want %q", err, reason)
 		}
+	}
+}
+
+func testPromptCompiler(t *testing.T) {
+	t.Parallel()
+	s := crossing()
+	s.Characters[1].Look = "a boy in a dark wool coat, single figure on a clean neutral grey studio backdrop"
+	s.Characters = append(s.Characters, Character{ID: "morris", Name: "Sergeant-Major Morris", Look: "tall burly soldier in dress uniform, clean neutral gray studio backdrop"})
+	scene := &s.Scenes[0]
+	scene.Shots[0].Layout = "jetty: dark timber planks running into fog."
+	scene.Shots[0].Places = []Position{
+		{Who: "tomas", Place: "standing by the post", Posture: "standing by the post"},
+	}
+	// Shot 1 continues shot 0: tomas is already on screen, morris enters newly.
+	scene.Shots[1].Layout = "jetty: dark timber planks running into fog."
+	scene.Shots[1].Cast = append(scene.Shots[1].Cast, Cast{Who: "morris"})
+	scene.Shots[1].Places = []Position{
+		{Who: "tomas", Place: "still by the post", Posture: "slumped"},
+		{Who: "morris", Place: "at the gate", Posture: "standing tall"},
+	}
+
+	first := testcheck.Must(s.Brief(scene, 0))(t)
+	if strings.Contains(first.Prompt, "studio backdrop") {
+		t.Errorf("portrait studio boilerplate leaked into subject_definitions:\n%s", first.Prompt)
+	}
+	summaryPart, _, _ := strings.Cut(first.Prompt, "\n\nretention_analysis:")
+	if strings.Contains(summaryPart, "pale fog ink drawing") {
+		t.Errorf("style/light duplicated inside summary section:\n%s", summaryPart)
+	}
+	if strings.Contains(first.Prompt, "standing by the post, standing by the post") {
+		t.Errorf("duplicate Place==Posture emitted:\n%s", first.Prompt)
+	}
+	if !strings.Contains(first.Prompt, "After speaking, lips remain closed in quiet ambient silence.") {
+		t.Errorf("short spoken shot missing quiet-tail guard:\n%s", first.Prompt)
+	}
+
+	second := testcheck.Must(s.Brief(scene, 1))(t)
+	if strings.Contains(second.Prompt, "studio backdrop") {
+		t.Errorf("entrant brought a portrait background: %s", second.Prompt)
+	}
+	if strings.Contains(second.Prompt, "jetty: dark timber planks running into fog.") {
+		t.Errorf("continuation shot repeated full Layout:\n%s", second.Prompt)
+	}
+	if strings.Contains(second.Prompt, "still by the post") {
+		t.Errorf("continuation shot re-emitted already-present actor position:\n%s", second.Prompt)
+	}
+	if !strings.Contains(second.Prompt, "at the gate, standing tall") {
+		t.Errorf("continuation shot dropped newly entering actor position:\n%s", second.Prompt)
+	}
+	if !strings.Contains(second.Prompt, "All characters keep their mouths closed in quiet ambient atmosphere.") {
+		t.Errorf("silent continuation shot missing closed-mouths guard:\n%s", second.Prompt)
 	}
 }

@@ -19,7 +19,10 @@ const notVisible = `\b(not|no longer|never)( yet)? visible\b|n['’]t visible\b`
 const amount = `([£$€]?\d[\d,.:]*(st|nd|rd|th|s)?\b|\b((twen|thir|for|fif|six|seven|eigh|nine)ty|(thir|four|fif|six|seven|eigh|nine)teen|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|million|pounds?|shillings?|pence|dollars?|cents?|euros?)\b)`
 
 var (
-	heading = regexp.MustCompile(`(?i)^(#+\s+\S.*|((chapter|part|act|section|book)\s+(\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|the\s+\w+)|prologue|epilogue)\b([.:]?|.{0,80}[^.!?,;:"”])|[ivxlc]{1,7}[.:]?)$`)
+	heading    = regexp.MustCompile(`(?i)^(#+\s+\S.*|((chapter|part|act|section|book)\s+(\d+|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|the\s+\w+)|prologue|epilogue)\b([.:]?|.{0,80}[^.!?,;:"”])|[ivxlc]{1,7}[.:]?)$`)
+	thoughtTag = regexp.MustCompile(`(?i)<\s*/?\s*think\s*>`)
+	// Printed emphasis and footnote signs in Gutenberg dialogue are silent.
+	printedEmphasis = regexp.MustCompile(`(^|[^\pL\pN_])_([^_\n]+)_($|[^\pL\pN_])`)
 	// A speech that goes on in the next paragraph is not closed in this one.
 	quoted = regexp.MustCompile(`(?m)["“][^"”\n]{2,}(["”]|$)`)
 	// An illustration may have a quoted caption. Neither is part of the dialogue.
@@ -53,9 +56,10 @@ var (
 	noAnswer    = regexp.MustCompile(`(?i)^\W*(none|nothing|n/?a|not applicable)\W*$`)
 	noLine      = regexp.MustCompile(`(?i)^[(\[\s]*(no\s+(dialogue|line|speech)|none|silent|silence|n/?a|\.\.\.)[)\]\s.]*$`)
 
-	closer    = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)
-	bracketed = regexp.MustCompile(`\s*\([^)]*\)$`)
-	wrecked   = regexp.MustCompile(`(?i)\b(ruin|collaps|destr[ou]|wreck|burn|flood|broken|explo|damag|rubble)`)
+	closer        = regexp.MustCompile(`(?i)\b(push(es|ing)?|zoom(s|ing)?|doll(y|ies|ying)|creep(s|ing)?|eas(e|es|ing)|drift(s|ing)?|camera( slowly| smoothly| steadily)? mov(es|ing))[ -]+((very|a|slowly|smoothly|steadily|gently|slightly|subtly|little|fraction) )*(in|closer|tighter)\b`)
+	negatedCloser = regexp.MustCompile(`(?i)\b(never|not|does\s+not|doesn['’]t|do\s+not|don['’]t|without)\s+(?:camera\s+)?$`)
+	bracketed     = regexp.MustCompile(`\s*\([^)]*\)$`)
+	wrecked       = regexp.MustCompile(`(?i)\b(ruin|collaps|destr[ou]|wreck|burn|flood|broken|explo|damag|rubble)`)
 	// inALight ends the name of a place that is drawn again in another light: "The Jetty by Day".
 	inALight = regexp.MustCompile(`(?i)[\s,(]+((by|at|in|before|after)\s+(the\s+)?)?(day(light|time|break)?|night(fall|time)?|dawn|dusk|sunrise|sunset|noon|morning|evening|afternoon|twilight|moonlight|lamplight|firelight|sun(light|shine)?|rain|snow|fog|storm|darkness|dark)\)?$`)
 	// wentDark ends the name of a place whose light has gone out: "The Jetty in the Dark".
@@ -118,6 +122,8 @@ var wordings = []struct {
 		"a shot is one take", "Move the camera there, or make it two shots."},
 	{"voice_in_the_picture", regexp.MustCompile(`(?i)\b(voice-?over|narrat(or|ion|es|ing)|monologue|(disembodied|robotic)\s+voice)\b`),
 		"H3 makes a voice say something", "Describe only what is seen and the sounds of the place; the narrated line belongs to a beat."},
+	{"reasoning_leaked", regexp.MustCompile(`(?i)<\s*/?\s*think\s*>|\bthinking\s+process\s*:|\blet['’]s\s+(carefully\s+)?(analyze|think\s+step\s+by\s+step)\b`),
+		"model reasoning leaked into the script text", "Keep only the visible action or spoken line, without reasoning notes."},
 }
 
 func inCapitals(s string) bool {
@@ -170,7 +176,10 @@ func described(voice string) string {
 // spokenLine is a line as it is to be said: without quotation marks, the book's "he said", or the name of who says it, and
 // ended where the book's comma stood.
 func spokenLine(line string) string {
-	line = strings.TrimSpace(line)
+	line = strings.TrimSpace(strings.ReplaceAll(line, "[*]", ""))
+	for printedEmphasis.MatchString(line) {
+		line = printedEmphasis.ReplaceAllString(line, "$1$2$3")
+	}
 	if noLine.MatchString(line) {
 		return ""
 	}

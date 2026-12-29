@@ -117,7 +117,12 @@ The server uses full-precision KV by default. The experimental int8 cache
 saved memory but changed two close token choices in the initial comparison.
 The [reference checks](docs/COMPATIBILITY.md) cover output accuracy.
 The [Glimmer Forge RTX 3090 targets](internal/parity/testdata/glimmer_forge.json)
-remain performance goals.
+remain performance goals. In a host replay of the saved code edit, the
+suffix drafter matched 176 of 191 tokens after the first pick using the
+prompt, compared with 8 using output alone. With a 64-row cap, the 15
+verification passes would need to average at most 13.57 ms each to reach
+938.6 tokens/s. The zero-entropy prompt yielded no suffix matches. This
+replay measures token reuse only. It does not change serving defaults.
 
 For image prompts, add
 `-mmproj /path/to/Muse-Glimmer-1.5-30B-GGUF/ggml-org/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf`

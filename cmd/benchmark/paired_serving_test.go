@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/benchmarkrecord"
@@ -19,6 +21,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/strataspec"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensorstats"
 	"overgo/internal/testcheck"
@@ -453,9 +456,52 @@ func (b forgeTurn) rate(a forgeTurn) (float64, bool) {
 	return float64(len(b.Output)-1) * 1e9 / float64(b.Decode), true
 }
 
+type forgeLookup struct {
+	passes, kept, offered int
+}
+
+func replayForgeLookup(prompt []int32, output []uint32, rows int) forgeLookup {
+	// Use the same 3 to 64 token matches as strataRoundDrafts, without
+	// the learned choice between lookup and a second model. One row
+	// always belongs to the target, including a mismatch or final bonus.
+	d := strataspec.NewSuffixDrafter(3, 64, len(prompt)+len(output))
+	d.Append(prompt...)
+	d.Append(int32(output[0]))
+	offer := make([]int32, rows-1)
+	var result forgeLookup
+	for at := 1; at < len(output); {
+		n := d.Propose(min(len(offer), len(output)-at-1), offer)
+		kept := 0
+		for kept < n && uint32(offer[kept]) == output[at+kept] {
+			kept++
+		}
+		result.passes++
+		result.kept += kept
+		result.offered += n
+		for _, id := range output[at : at+kept+1] {
+			d.Append(int32(id))
+		}
+		at += kept + 1
+	}
+	return result
+}
+
 func TestPublishedSpeedTargets(t *testing.T) {
 	t.Parallel()
 	t.Run("muse-glimmer", func(t *testing.T) {
+		// The first pick completes the prompt's trigram. Accept 4 and 5,
+		// reject 6, take 8 from the target and finish with a single pick.
+		prefix := []int32{1, 2, 3, 4, 5, 6, 1, 2}
+		output := []uint32{3, 4, 5, 8, 9}
+		if got := replayForgeLookup(prefix, output, 4); got != (forgeLookup{2, 2, 3}) {
+			t.Fatalf("rejected suffix and tail: %+v", got)
+		}
+		if got := replayForgeLookup(nil, output, 4); got != (forgeLookup{4, 0, 0}) {
+			t.Fatalf("lookahead leaked into a fresh request: %+v", got)
+		}
+		if got := replayForgeLookup(prefix, output[:3], 4); got != (forgeLookup{1, 1, 1}) {
+			t.Fatalf("missing final target token: %+v", got)
+		}
 		data := testcheck.Must(os.ReadFile("../../internal/parity/testdata/glimmer_forge.json"))(t)
 		if artifact.SHA256Hex(data) != "0900c4ed0821764564bb216445ee9c0b510eaf59359599c8fc88b760b8b8b540" {
 			t.Fatal("changed published targets")
@@ -469,6 +515,7 @@ func TestPublishedSpeedTargets(t *testing.T) {
 			Spec struct {
 				Prompts []struct {
 					Name  string
+					IDs   []int32 `json:"token_ids"`
 					Limit int     `json:"max_tokens"`
 					Floor float64 `json:"min_tokens_per_second"`
 				}
@@ -485,9 +532,15 @@ func TestPublishedSpeedTargets(t *testing.T) {
 		if target.Runs != 5 || len(target.Spec.Prompts) != 2 || len(turns) != 4*target.Runs*len(target.Spec.Prompts) {
 			t.Fatal("incomplete Forge comparison")
 		}
+		var capacities []int
+		for key := range target.Decode.Ceiling {
+			capacities = append(capacities, testcheck.Must(strconv.Atoi(key))(t))
+		}
+		slices.Sort(capacities)
 		for i, p := range target.Spec.Prompts {
 			for _, sample := range []bool{false, true} {
 				var rates []float64
+				var stream []uint32
 				faster, wrong := 0, 0
 				for round := range target.Runs {
 					a, b := turns[0], turns[1]
@@ -503,6 +556,10 @@ func TestPublishedSpeedTargets(t *testing.T) {
 						wrong++
 						continue
 					}
+					if stream != nil && !slices.Equal(stream, a.Output) {
+						t.Fatal("the repeated draws no longer share a single stream", p.Name, sample)
+					}
+					stream = a.Output
 					rates = append(rates, rate)
 					if b.Decode < a.Decode {
 						faster++
@@ -511,6 +568,24 @@ func TestPublishedSpeedTargets(t *testing.T) {
 				if wrong > 0 {
 					t.Logf("%s sampled=%t unqualified, %d/%d incomplete or wrong", p.Name, sample, wrong, target.Runs)
 					continue
+				}
+				// Replay each distinct sequence once. The time budget includes
+				// lookup, target verification, rejected rows and rollback.
+				for _, rows := range capacities {
+					with := replayForgeLookup(p.IDs, stream, rows)
+					without := replayForgeLookup(nil, stream, rows)
+					picks := len(stream) - 1
+					if len(p.IDs) == 0 || with.passes+with.kept != picks || without.passes+without.kept != picks {
+						t.Fatal("incomplete suffix replay", p.Name, rows)
+					}
+					// Expected counts from an independent backward scan of
+					// the three most recent prior matches for each trigram.
+					if p.Name == "code-edit" && rows == 64 && (with != (forgeLookup{15, 176, 366}) || without != (forgeLookup{183, 8, 149})) ||
+						p.Name == "zero-entropy" && (with.offered != 0 || without.offered != 0) {
+						t.Fatal("lookup differs from the reference scan", p.Name, rows, with, without)
+					}
+					budget := float64(time.Second/time.Millisecond) * float64(picks) / (p.Floor * float64(with.passes))
+					t.Logf("%s sampled=%t lookup cap=%d rows, kept %d/%d vs output-only %d/%d, passes %d vs %d, target budget %.3f ms/pass", p.Name, sample, rows, with.kept, with.offered, without.kept, without.offered, with.passes, without.passes, budget)
 				}
 				median := tensorstats.Median(rates)
 				t.Logf("%s sampled=%t median %.2f tokens/s floor %.1f met=%t faster %d/%d", p.Name, sample, median, p.Floor, median >= p.Floor, faster, target.Runs)

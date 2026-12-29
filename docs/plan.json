@@ -12,18 +12,6 @@
       "title": "Add model-specific drafters behind the one draft source type, only where measured faster.",
       "steps": [
         {
-          "id": "suffix-screen",
-          "title": "Measure how much of each Forge stream the existing suffix drafter can recover without a model.",
-          "verify": "go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
-          "files": [
-            "cmd/benchmark",
-            "internal/strataspec",
-            "internal/inference/strata_round_generate.go",
-            "README.md"
-          ],
-          "rationale": "6143d799e missed the 24 GB RTX 3090 floors. Replay the exact token streams on host. Compare causal offers from the prompt and accepted prefix with an output-only control. Account for the first token, mismatches, bonus picks and tail. Price the required time per target pass against the published floors for all reported decode shapes. No inferred speed credit or GPU rerun."
-        },
-        {
           "id": "forge-targets",
           "title": "Qualify a new Glimmer verifier against the published RTX 3090 24 GB floors.",
           "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestMuseGlimmerMatchesItsReference$/^dflash2$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPublishedSpeedTargets$/^muse-glimmer$'",
@@ -34,10 +22,7 @@
             "internal/modelintake",
             "cmd/benchmark"
           ],
-          "rationale": "Require a new verifier with measured savings over 6143d799e. Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.\n\nNote: For Q6_K with the pinned Q8_0 drafter, check first proposals against b13584. Choose the fastest exact width 1-15 by total decode time on draft-prose and draft-code, 32 greedy picks each, ties narrower. Then alternate five pairs on each Forge prompt at 48 and 192 picks, greedy and separately the recorded sampler defaults. Time decode after first. Report each miss and unknown. No credit for unavailable HTTP inputs or unverified output.",
-          "depends_on": [
-            "drafting/suffix-screen"
-          ]
+          "rationale": "Require a new verifier with measured savings over 6143d799e. Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.\n\nNote: For Q6_K with the pinned Q8_0 drafter, check first proposals against b13584. Choose the fastest exact width 1-15 by total decode time on draft-prose and draft-code, 32 greedy picks each, ties narrower. Then alternate five pairs on each Forge prompt at 48 and 192 picks, greedy and separately the recorded sampler defaults. Time decode after first. Report each miss and unknown. No credit for unavailable HTTP inputs or unverified output."
         }
       ]
     },

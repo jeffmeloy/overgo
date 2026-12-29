@@ -937,39 +937,54 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	// Replay only frame indices. Decode quarter-size luma for the second
 	// window plus its predecessor, keeping the original audio clock.
 	original := join + "original-bt709.mp4"
-	const plane = (1344 / 4) * (768 / 4)
+	const width, height = 1344 / 4, 768 / 4
+	const plane = width * height
 	raw := chainDecode(t, filepath.Join(base, original), "-an", "-vf", fmt.Sprintf("trim=start_frame=%d,setpts=PTS-STARTPTS,scale=iw/4:ih/4:flags=area", frames-1), "-pix_fmt", "gray", "-f", "rawvideo")
 	if len(raw) != (frames+1)*plane {
 		t.Fatal("incomplete second window")
 	}
-	pictures := make([]chainFrame, frames+1)
-	for i := range pictures {
-		pictures[i].y = raw[i*plane : (i+1)*plane]
+	full := make([]chainFrame, frames+1)
+	upper := make([]chainFrame, len(full))
+	for i := range full {
+		p := raw[i*plane : (i+1)*plane]
+		full[i].y = p
+		// On the locked frontal shot, leave out the speaking mouth and
+		// the sides of the set. Use the same crop for every candidate.
+		crop := make([]byte, 0, plane/8)
+		for y := height / 4; y < height/2; y++ {
+			crop = append(crop, p[y*width+width/4:y*width+3*width/4]...)
+		}
+		upper[i].y = crop
 	}
-	lips := slices.Clone(joined[original][frames-1:])
-	eyes := slices.Clone(motion[original][frames-1:])
-	for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
-		lo, hi := pause[0], pause[1]
-		start, end, donor := pauseCut(pictures, lips, count, lo, hi)
-		if donor < lo || donor+end-start > hi || start == end || end >= len(eyes) {
-			t.Fatal("no closed run in pause", pause)
+	replay := func(name string, pictures []chainFrame) {
+		t.Helper()
+		lips := slices.Clone(joined[original][frames-1:])
+		eyes := slices.Clone(motion[original][frames-1:])
+		for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
+			lo, hi := pause[0], pause[1]
+			start, end, donor := pauseCut(pictures, lips, count, lo, hi)
+			if donor < lo || donor+end-start > hi || start == end || end >= len(eyes) {
+				t.Fatal("no closed run in pause", pause)
+			}
+			if _, _, bad := pauseCut(pictures, lips, count, start, end); bad >= 0 {
+				t.Fatal("borrowed from outside the pause or reused the opening")
+			}
+			copy(lips[start:end], lips[donor:donor+end-start])
+			copy(eyes[start:end], eyes[donor:donor+end-start])
+			entry := eyes[start-1].step(eyes[start])
+			release := eyes[end-1].step(eyes[end])
+			t.Logf("%s cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", name, frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
+			// Both crops choose the same four frames and make
+			// the first release jump farther than any original step.
+			if entry > peak || (release > peak) != (i == 0) || i == 0 && donor != 1 {
+				t.Fatal("unexpected moving replacement seam")
+			}
+			if a, b, _ := pauseCut(pictures, lips, count, lo, hi); a != b {
+				t.Fatal("clean pause still requires an edit")
+			}
 		}
-		if _, _, bad := pauseCut(pictures, lips, count, start, end); bad >= 0 {
-			t.Fatal("borrowed from outside the pause or reused the opening")
-		}
-		copy(lips[start:end], lips[donor:donor+end-start])
-		copy(eyes[start:end], eyes[donor:donor+end-start])
-		entry := eyes[start-1].step(eyes[start])
-		release := eyes[end-1].step(eyes[end])
-		t.Logf("moving cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
-		// The closest whole-picture match hides the opening but makes
-		// the first release jump farther than any original step.
-		if entry > peak || (release > peak) != (i == 0) {
-			t.Fatal("unexpected moving replacement seam")
-		}
-		if a, b, _ := pauseCut(pictures, lips, count, lo, hi); a != b {
-			t.Fatal("clean pause still requires an edit")
-		}
+		check(name, joined[original][:frames], lips[1:], 0, 0)
 	}
-	check("moving", joined[original][:frames], lips[1:], 0, 0)
+	replay("whole", full)
+	replay("upper face", upper)
 }

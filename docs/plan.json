@@ -300,7 +300,7 @@
             "internal/modelintake",
             "cmd/benchmark"
           ],
-          "rationale": "Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass."
+          "rationale": "Bind convolution and selector to the trunk. Read goinfer blockdraft/dflash2.go, copy none. Choose verify span by captured accepted tokens per cost beyond today's 8. Require exact greedy and all five pairs faster than plain. Forge P1 spec-bench floors in tok/s are 261.2 zero-entropy and 938.6 code edit. Require ≥514.5 aggregate for 8/8 complete 12K projects and ≤10.16 ms short TPOT at 1×130K + 7×4K. Score every Forge target per workload. Missing or wrong outputs never pass.\n\nNote: For Q6_K with the pinned Q8_0 drafter, check first proposals against b13584. Choose the fastest exact width 1-15 by total decode time on draft-prose and draft-code, 32 greedy picks each, ties narrower. Then alternate five pairs on each Forge prompt at 48 and 192 picks, greedy and separately the recorded sampler defaults. Time decode after first. Report each miss and unknown. No credit for unavailable HTTP inputs or unverified output."
         }
       ]
     },

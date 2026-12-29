@@ -12,6 +12,15 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
+          "id": "lighting",
+          "title": "Carry the actual lighting into each shot when a staging reply refers back to the preceding shot or scene.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(ScriptAgainstSource|ABookBecomesPlannedShots|APlanIsMendedBeforeItsShotsAreWritten)$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Eight of the 27 shots in the first Paw outline had only a reference to previous lighting. A shot renderer sees its own text. Keep the previous lighting in this case, allow real changes to override it and preserve the whole chapter comparison."
+        },
+        {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

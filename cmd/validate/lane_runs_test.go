@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/landing"
@@ -68,5 +69,51 @@ func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	if reach := testcheck.Must(plan.ReadTestReach(trunk))(t)[testKey("./probes", "TestElsewhere")]; reach.Commit != results[testKey("./probes", "TestElsewhere")].Commit ||
 		reach.Machine != plan.MachineIdentity() || reach.Spawns || !slices.Equal(slices.Collect(reach.Functions()), []string{"probes/guard.go Require"}) {
 		t.Errorf("the test that declared itself inapplicable keeps the reach %+v; want its guard and the machine it ran on, at its result's commit", reach)
+	}
+}
+
+// A changed caller input can invalidate a prediction. Rerun even the
+// predicted misses, and keep the result of the run in every case.
+func TestOperationPredictionReplaysTheTest(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "ops/op_test.go", `package ops
+import ("testing"; "os")
+func TestOperation(t *testing.T) {
+	if Pick(os.Getenv("FIXTURE_OPERATION")) < 0 { t.Fatal("bad operation") }
+}
+`)
+	lanes := Plan{LanesKept: trunk, Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./ops"}}}}
+	for index, tc := range []struct {
+		input, want string
+		value       int
+	}{
+		{"a", "", 1}, {"a", "case missed and test passed", 2}, {"b", "case executed", 3}, {"a", "", 4}, {"b", "test failed", -1},
+	} {
+		testcheck.WriteTextFile(t, root, "ops/op.go", fmt.Sprintf(`package ops
+const (a="a"; b="b")
+func Pick(v string) int {
+	switch v {
+	case a: return 0
+	case b: return %d
+	}
+	return -1
+}
+`, tc.value))
+		head := commitFixture(t, root, fmt.Sprintf("operation %d", index))
+		lanes.Standing = testcheck.Must(reachedStanding(t.Context(), root, trunk))(t)
+		lanes.Suites[0].Environment = []string{"FIXTURE_OPERATION=" + tc.input}
+		var out strings.Builder
+		err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+		result := testcheck.Must(plan.ReadTestResults(trunk))(t)["overgo/ops TestOperation"]
+		if index > 0 && !strings.Contains(out.String(), "models 0/1 current, 0 failing, 1 due (1 previous passes") {
+			t.Errorf("missing previous pass in rerun summary: %s", out.String())
+		}
+		if result.Commit != head || result.Failed != (tc.value < 0) || (err != nil) != result.Failed ||
+			strings.Contains(out.String(), "predicted miss") != (tc.want != "") || (tc.want != "" && !strings.Contains(out.String(), "observed "+tc.want)) {
+			t.Fatalf("step %d: %+v, %v\n%s", index, result, err, out.String())
+		}
 	}
 }

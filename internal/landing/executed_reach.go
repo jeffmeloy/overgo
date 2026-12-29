@@ -49,6 +49,9 @@ const webuiStatic = "internal/server/webui_static.go"
 // every changed path, and the paths outside any package, which the record of what each lane reads decides
 // (StillHolds).
 type codeChanges struct {
+	// caseBody identifies an edit confined to one dispatch arm. It can
+	// predict the next counter but cannot make a result stand.
+	caseBody string
 	// Only edits to existing assets can use a previous cache inventory.
 	webuiModified                                  []string
 	methodSetChanged                               bool
@@ -438,6 +441,9 @@ func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, err
 			}
 			for _, key := range changed {
 				changes.functions[key] = true
+			}
+			if edit.caseBody != "" {
+				changes.caseBody = edit.caseBody
 			}
 			if packageLevel {
 				changes.packages[directory] = true
@@ -906,6 +912,7 @@ func eachGoFileHolding(tree treeAt, match string, patterns []string, visit func(
 
 // fileEdit holds only the differences and method signatures, not the syntax of historical files.
 type fileEdit struct {
+	caseBody                  string
 	functions, names, imports []string
 	packageLevel              bool
 	methods                   [2]map[string]string
@@ -920,13 +927,32 @@ func (tree treeAt) edit(file string, before, after []byte) (fileEdit, error) {
 		if err != nil || strings.HasSuffix(file, "_test.go") {
 			return edit, err
 		}
+		var arms [2]map[string]*ast.CaseClause
 		for side, source := range [][]byte{before, after} {
 			if len(source) == 0 {
 				continue
 			}
-			edit.methods[side], edit.pkg, err = methodSets(file, source)
+			fset := token.NewFileSet()
+			parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
 			if err != nil {
 				return edit, err
+			}
+			edit.pkg = parsed.Name.Name
+			edit.methods[side] = methodSets(file, source, fset, parsed)
+			if len(edit.functions) == 1 && len(edit.names) == 0 && len(edit.imports) == 0 && !edit.packageLevel {
+				for _, decl := range parsed.Decls {
+					if fn, ok := decl.(*ast.FuncDecl); ok && plan.FunctionKey(file, fn) == edit.functions[0] {
+						arms[side] = plan.DispatchCases(fn)
+					}
+				}
+			}
+		}
+		// A fresh FileSet starts at 1. Require identical bytes outside
+		// the same body, including its label and every switch guard.
+		for name, a := range arms[0] {
+			if b := arms[1][name]; b != nil && bytes.Equal(before[:a.Colon], after[:b.Colon]) && bytes.Equal(before[a.End()-1:], after[b.End()-1:]) {
+				edit.caseBody = edit.functions[0] + " case " + name
+				break
 			}
 		}
 		return edit, nil
@@ -1794,22 +1820,25 @@ func declarationTokens(fset *token.FileSet, source []byte, declaration ast.Node)
 // package changed beyond other tests' own functions; the machine it ran on, whether it started a process, a change to its
 // own function (testEntries) and the paths outside any package are left to the caller (executedReach, CurrentTestsAt).
 func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool {
-	return executionChange(reach, pkg, changes) == ""
+	return len(executionChanges(reach, pkg, changes)) == 0
 }
 
-func executionChange(reach plan.TestReach, pkg string, changes codeChanges) string {
+func executionChanges(reach plan.TestReach, pkg string, changes codeChanges) []string {
+	var reasons []string
 	if changes.testPackages[strings.TrimPrefix(pkg, "./")] {
-		return "test package changed, " + pkg
+		reasons = append(reasons, "test package changed, "+pkg)
 	}
 	const open = webuiStatic + " openWebUI"
 	for function := range reach.Functions() {
 		// An older or incomplete profile may name only the handler.
 		if function == webuiStatic+" serveWebUIAssets" && changes.functions[open] && !reach.Ran(open) {
-			return "WebUI assets changed, incomplete coverage of " + open
+			reasons = append(reasons, "WebUI assets changed, incomplete coverage of "+open)
 		}
-		file, _, _ := strings.Cut(function, " ")
-		if directory := filepath.ToSlash(filepath.Dir(file)); changes.packages[directory] {
-			return "package changed, " + directory
+		if len(changes.packages) > 0 {
+			file, _, _ := strings.Cut(function, " ")
+			if directory := filepath.ToSlash(filepath.Dir(file)); changes.packages[directory] && !slices.Contains(reasons, "package changed, "+directory) {
+				reasons = append(reasons, "package changed, "+directory)
+			}
 		}
 		if changes.functions[function] {
 			// openWebUI returns the embedded subtree. A covered server
@@ -1819,10 +1848,11 @@ func executionChange(reach plan.TestReach, pkg string, changes codeChanges) stri
 				!slices.ContainsFunc(changes.webuiModified, func(name string) bool { return !slices.Contains(reach.UnopenedWebUI, name) }) {
 				continue
 			}
-			return "function changed, " + function
+			reasons = append(reasons, "function changed, "+function)
 		}
 	}
-	return ""
+	slices.Sort(reasons)
+	return slices.Compact(reasons)
 }
 
 // StillHolds says whether a result kept under key, a test of pkg in lane, or the lane itself run whole (pkg empty),
@@ -2033,10 +2063,12 @@ func holdsOver(index func() (laneIndex, error), root string, results map[string]
 		var fallback ReachFallback
 		var elsewhere []string
 		if judge != nil && pkg != "" {
-			var due string
-			fallback, due, elsewhere = judge(pkg, key, result)
-			if fallback == "" && (due != "" || len(elsewhere) == 0) {
-				return verdict(due, "")
+			var impact codeImpact
+			fallback, impact, elsewhere = judge(pkg, key, result)
+			if fallback == "" && (impact.due != "" || len(elsewhere) == 0) {
+				got := verdict(impact.due, "")
+				got.Overlap, got.MissedCase = impact.overlap, impact.missed
+				return got
 			}
 		}
 		base, _, _ := sinceStood(diff, result)
@@ -2058,7 +2090,7 @@ func holdsOver(index func() (laneIndex, error), root string, results map[string]
 // another run, if any, and which changed paths its lane's reach decides: those outside any
 // package, left to the lane's reads, and those that changed a package at its level, which reach the test where its test
 // imports the package (SQA-667).
-type ReachJudge func(pkg, key string, result plan.TestResult) (fallback ReachFallback, due string, elsewhere []string)
+type ReachJudge func(pkg, key string, result plan.TestResult) (fallback ReachFallback, impact codeImpact, elsewhere []string)
 
 // ReachFallback is why a kept result's lane judges it by its package reach rather than by what its run executed: the
 // reach its run kept is missing, kept at another commit than the result, started a process whose code its coverage could
@@ -2228,17 +2260,17 @@ func runMismatch(key string, reach plan.TestReach, recorded bool, machine string
 }
 
 func recordedReach(changes func(base string) (codeChanges, error), reaches map[string]plan.TestReach, machine string) ReachJudge {
-	return func(pkg, key string, result plan.TestResult) (ReachFallback, string, []string) {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, codeImpact, []string) {
 		reach, recorded := reaches[key]
 		if why := runMismatch(key, reach, recorded, machine, result); why != "" {
-			return "", why, nil
+			return "", codeImpact{due: why}, nil
 		}
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {
-			return fallback, "", nil
+			return fallback, codeImpact{}, nil
 		}
 		// A pass whose changes since cannot be read holds nothing.
 		_, changed, err := sinceStood(changes, result)
-		return judgeChanges(reach, pkg, changed, err)
+		return judgeChanges(reach, pkg, key, changed, err)
 	}
 }
 
@@ -2288,11 +2320,27 @@ func sinceStood[T any](read func(base string) (T, error), result plan.TestResult
 	return base, changed, err
 }
 
-func judgeChanges(reach plan.TestReach, pkg string, changed codeChanges, err error) (ReachFallback, string, []string) {
+type codeImpact struct {
+	due, missed string
+	overlap     bool
+}
+
+func judgeChanges(reach plan.TestReach, pkg, key string, changed codeChanges, err error) (ReachFallback, codeImpact, []string) {
 	if err != nil {
-		return "", "unknown, cannot read changes, " + err.Error(), nil
+		return "", codeImpact{due: "unknown, cannot read changes, " + err.Error()}, nil
 	}
-	return "", executionChange(reach, pkg, changed), changed.buildPaths()
+	reasons := executionChanges(reach, pkg, changed)
+	if len(reasons) > 0 {
+		_, test, _ := strings.Cut(key, " ")
+		if changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test] {
+			reasons = append(reasons, "test changed, "+test)
+		}
+	}
+	impact := codeImpact{due: strings.Join(reasons, " | "), overlap: len(reasons) > 1}
+	if changed.caseBody != "" && len(reasons) == 1 && len(changed.functions) == 1 && len(changed.packageLevel) == 0 && len(changed.testPackages) == 0 && reach.MissedCase(changed.caseBody) {
+		impact.missed = changed.caseBody
+	}
+	return "", impact, changed.buildPaths()
 }
 
 func (changed codeChanges) buildPaths() []string {
@@ -2500,14 +2548,14 @@ func DueReaches(ctx context.Context, root, own string, known func() map[string]p
 // nextRunReach is the ReachJudge of a test's next run at the commit its result names: it executes what its last run
 // executed, as known keeps it, wherever that ran, judged across the changes since as executedReach judges a kept run.
 func nextRunReach(changes func(base string) (codeChanges, error), known func() map[string]plan.TestReach) ReachJudge {
-	return func(pkg, key string, result plan.TestResult) (ReachFallback, string, []string) {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, codeImpact, []string) {
 		reach, recorded := known()[key]
 		reach.Commit = result.Commit
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {
-			return fallback, "", nil
+			return fallback, codeImpact{}, nil
 		}
 		changed, err := changes(result.Commit)
-		return judgeChanges(reach, pkg, changed, err)
+		return judgeChanges(reach, pkg, key, changed, err)
 	}
 }
 
@@ -2519,6 +2567,11 @@ type Standing struct {
 	Fallback      ReachFallback
 	// Due names the rule that requires another run. A standing result has no reason to run.
 	Due string
+	// Overlap means several code changes reached this one test.
+	Overlap bool
+	// MissedCase names an edited operation whose previous counter was zero.
+	// It is only a prediction to check on a required rerun.
+	MissedCase string
 }
 
 // StandingResults is the one rule as a re-test reads it at the checkout at root, whose HEAD its tests run at, against

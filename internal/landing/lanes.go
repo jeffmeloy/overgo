@@ -1489,3 +1489,75 @@ func (candidate lane) owns(directory string) bool {
 		return directory == base || recursive && strings.HasPrefix(directory, base+"/")
 	})
 }
+
+// retestImpact prices only this candidate against recorded slow passes.
+// Earlier outstanding edits and changes to the data remain the runner's
+// responsibility. No estimate publishes a judgment or changes the queue.
+func (l *landing) retestImpact(ctx context.Context, log io.Writer) error {
+	results, err := plan.ReadTestResults(l.home)
+	if err != nil || len(results) == 0 {
+		return err
+	}
+	root := l.stageRoot()
+	tree := newTreeAt(ctx, root, "")
+	tree.readers = l.census()
+	delta, err := changesSince(tree, l.builtOn())
+	if err != nil {
+		return err
+	}
+	changes := func(string) (codeChanges, error) { return delta, nil }
+	judge, err := executedReach(changes, l.home)
+	if err != nil {
+		return err
+	}
+	index := lanesIndexed(ctx, root, tree.readers, nil)
+	holds := ownFunctionHolds(holdsOver(index, root, results, func(plan.TestResult) string { return "" }, changedPaths(changes), judge, tree.readers), changes, results)
+	module := gomodule.Declared(root) + "/"
+	var inspected, reported bool
+	for _, lane := range RetestLaneNames(ctx) {
+		var affected, unknown, overlap, miss, fallback, untimed int
+		var wall time.Duration
+		for key, result := range results {
+			if result.Lane != lane || !result.Passed() {
+				continue
+			}
+			pkg, _, named := strings.Cut(key, " ")
+			dir, local := strings.CutPrefix(pkg, module)
+			if !named || !local {
+				continue
+			}
+			inspected = true
+			got := holds(lane, "./"+dir, key)
+			if got.Holds {
+				continue
+			}
+			if strings.HasPrefix(got.Due, "unknown") || got.Due == "machine changed" {
+				unknown++
+				continue
+			}
+			affected++
+			if got.Overlap {
+				overlap++
+			}
+			if got.MissedCase != "" {
+				miss++
+			}
+			if got.Fallback != "" {
+				fallback++
+			}
+			if result.Wall > 0 {
+				wall += result.Wall
+			} else {
+				untimed++
+			}
+		}
+		if affected+unknown > 0 {
+			reported = true
+			fmt.Fprintf(log, "land: slow test estimate from recorded passes, %s %d affected, %s summed test time, %d untimed, %d overlapping, %d package fallback, %d predicted misses, %d unknown\n", lane, affected, wall.Round(time.Millisecond), untimed, overlap, fallback, miss, unknown)
+		}
+	}
+	if inspected && !reported {
+		fmt.Fprintln(log, "land: slow test estimate, no recorded passes affected")
+	}
+	return nil
+}

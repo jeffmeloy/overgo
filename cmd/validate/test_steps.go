@@ -12,12 +12,14 @@ import (
 // laneStep is one go test run of a lane: its arguments, the package it runs and its place among the lane's packages,
 // the one test it runs, none where it runs its package whole, why it is due and whether package reach judged it.
 type laneStep struct {
-	arguments []string
-	path      string
-	pkg       int
-	test      string
-	due       string
-	fallback  landing.ReachFallback
+	arguments  []string
+	path       string
+	pkg        int
+	test       string
+	due        string
+	missedCase string
+	overlap    bool
+	fallback   landing.ReachFallback
 	// unlisted is why the package's tests could not be listed, so the step runs it whole.
 	unlisted error
 }
@@ -64,7 +66,7 @@ func testSteps(root string, lane landing.CycleLane, standing func(pkg, test stri
 			case stands.Holds:
 				left[index]++
 			default:
-				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name, due: dueReason(stands), fallback: stands.Fallback})
+				steps = append(steps, laneStep{arguments: lane.Run(pkg, name), path: pkg, pkg: index, test: name, due: dueReason(stands), fallback: stands.Fallback, missedCase: stands.MissedCase, overlap: stands.Overlap})
 			}
 		}
 	}

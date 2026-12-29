@@ -663,7 +663,10 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 		for i := range lanes {
 			lane := &lanes[i]
 			lane.skipped = progress.previous[lane.suite.Name].Skipped
-			progress.owed[lane.suite.Name] = lane.owes(owedBefore, lane.steps, nil, nil)
+			name := lane.suite.Name
+			now := lane.owes(owedBefore, lane.steps, nil, nil)
+			progress.owed[name] = now
+			lane.reportImpact(output, owedBefore, now, progress.previous[name])
 		}
 		flushResults()
 	}
@@ -973,6 +976,21 @@ func executeLanes(ctx context.Context, output io.Writer, root, storeRoot string,
 				// Go reports the module declared by the checkout under test.
 				pkg := reaches.module + "/" + strings.TrimPrefix(step.path, "./")
 				wall := tested.Wall(plan.PassedTest(pkg, step.test))
+				if arm := step.missedCase; arm != "" {
+					observation := "unknown"
+					hit, seen := tested.Reach.Cases[arm]
+					switch {
+					case halted || errors.Is(err, testevidence.ErrInapplicable):
+					case err != nil:
+						observation = "test failed"
+					case tested.ReachErr != nil || tested.Reach.Spawns || !seen:
+					case hit:
+						observation = "case executed"
+					default:
+						observation = "case missed and test passed"
+					}
+					fmt.Fprintf(output, "validate -run: %s %s predicted miss of %s, observed %s (%s)\n", pkg, step.test, arm, observation, wall)
+				}
 				if tested.ReadsErr != nil {
 					fmt.Fprintf(output, "validate -run: what %s read of the data is not kept, so its pass is held by the whole data root: %v\n", step.test, tested.ReadsErr)
 				}

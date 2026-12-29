@@ -254,8 +254,10 @@ func TestInapplicabilityCannotHideUnreadableCoverage(t *testing.T) {
 		changed := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{}, testEntries: map[string]bool{}}
 		change(changed)
 		judge := testcheck.Must(executedReach(func(string) (codeChanges, error) { return changed, nil }, trunk))(t)
-		fallback, due, _ := judge("./work", plan.PassedTest("fixture/work", test), result)
-		return fallback, due
+		key := plan.PassedTest("fixture/work", test)
+		holds := StillHolds(t.Context(), kept, map[string]plan.TestResult{key: result}, func() (string, error) { return "", nil }, changedPaths(func(string) (codeChanges, error) { return changed, nil }), judge, nil)
+		got := holds(lane.Name, "./work", key)
+		return got.Fallback, got.Due
 	}
 	for _, check := range []struct {
 		name, test string

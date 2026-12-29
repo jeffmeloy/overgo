@@ -1159,8 +1159,20 @@ checkout. [skill.md](skill.md) describes the checks for each step.
 The gate runs cheap, deterministic checks (format, fix, rules, form,
 Linux/Windows vet, derive, verify, invariants, reached unit tests, and directly
 edited GPU packages) before committing, and runs remaining reached slow/GPU suites
-post-commit as the commit's recorded re-test; a red re-test blocks unrelated
-landings until fixed. Priorities are fewer components, facts classified once
+afterward. A failed re-test blocks unrelated landings until fixed.
+
+For Go edits, the landing log estimates the slow tests the candidate touches
+from their recorded passes. Each test counts once even when multiple changes
+reach it. The time sums previous test durations. It can overlap with work
+already due and excludes queue time. A drop in the number of current passes
+means more results need verification. Failures are reported separately.
+
+The re-test log lists overlapping code changes. For an edit confined to one
+named switch case, a previous zero counter can predict that the test will
+miss the case again. The test still runs. The log compares the prediction
+with the new counter and outcome. Missing counters give no credit.
+
+Priorities are fewer components, facts classified once
 through existing owners, and less repeated work; rules that matter are enforced
 by the gate. The [loop driver](cmd/loop/main.go) supervises workers under
 configured limits and operator stops.

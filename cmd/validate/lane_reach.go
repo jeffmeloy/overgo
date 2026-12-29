@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
@@ -198,4 +200,33 @@ func changedFiles(ctx context.Context, root string, cache map[string][]string, b
 	// before held.
 	cache[base+".."+at] = strings.FieldsFunc(string(listed), func(separator rune) bool { return separator == 0 })
 	return cache[base+".."+at], nil
+}
+
+// reportImpact compares inventories before the new run publishes its first result.
+func (lane dueLane) reportImpact(output io.Writer, results map[string]plan.TestResult, now, previous plan.LaneOwed) {
+	name := lane.suite.Name
+	if now.Owed == 0 && previous.Owed == 0 && previous.Failing == 0 && now.Failing == 0 {
+		return
+	}
+	var repeated, overlap, untimed int
+	var wall time.Duration
+	for _, step := range lane.steps {
+		last := stepResult(step, results)
+		if last.Commit != "" && last.Passed() {
+			repeated++
+		}
+		if step.overlap {
+			overlap++
+		}
+		if last.Wall > 0 {
+			wall += last.Wall
+		} else {
+			untimed++
+		}
+	}
+	fmt.Fprintf(output, "validate -run: %s %d/%d current, %d failing, %d due (%d previous passes, %d with multiple causes, %s summed prior time, %d untimed)", name, now.Tests-now.Owed-now.Failing, now.Tests, now.Failing, now.Owed, repeated, overlap, wall.Round(time.Millisecond), untimed)
+	if previous.Tests > 0 {
+		fmt.Fprintf(output, ", previously %d/%d current at %.12s", previous.Tests-previous.Owed-previous.Failing, previous.Tests, previous.Commit)
+	}
+	fmt.Fprintln(output)
 }

@@ -1294,6 +1294,18 @@ var invariantPackages = []string{analysisPackage, "./internal/commanddoc", "./in
 // internal/landing 252 s here and 292 s there at ff47d11d6, the dispatch refusal test 47 s and 41 s at 6862d5287
 // (SQA-516).
 func (l *landing) invariants(ctx context.Context) error {
+	// The estimate and invariant tests only read the candidate. Join before
+	// publication and keep the estimate out of the tests' output stream.
+	if l.Log != nil && l.home.Checkout() != "" && slices.ContainsFunc(l.paths, func(p string) bool { return strings.HasSuffix(p, ".go") }) {
+		var log strings.Builder
+		var work sync.WaitGroup
+		work.Go(func() {
+			if err := l.retestImpact(ctx, &log); err != nil {
+				fmt.Fprintf(&log, "land: slow test estimate unavailable: %v\n", err)
+			}
+		})
+		defer func() { work.Wait(); fmt.Fprint(l.Log, log.String()) }()
+	}
 	held := slices.DeleteFunc(slices.Clone(invariantPackages), func(pattern string) bool {
 		_, err := os.Stat(filepath.Join(l.stageRoot(), filepath.FromSlash(pattern)))
 		return err != nil

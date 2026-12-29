@@ -44,15 +44,9 @@ import (
 
 // methodSets are the methods the Go source declares, by receiver type and name (plan.FunctionKey's), each as
 // the types of its receiver, parameters and results, which decide what a type's method set holds and which interfaces
-// it satisfies whatever its body or the names of its parameters; and the file's package name.
-func methodSets(file string, source []byte) (methods map[string]string, pkg string, err error) {
-	methods = map[string]string{}
-	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, file, source, parser.SkipObjectResolution)
-	if err != nil {
-		return nil, "", err
-	}
-	pkg = parsed.Name.Name
+// it satisfies whatever its body or the names of its parameters.
+func methodSets(file string, source []byte, fset *token.FileSet, parsed *ast.File) map[string]string {
+	methods := map[string]string{}
 	for _, declaration := range parsed.Decls {
 		function, isFunction := declaration.(*ast.FuncDecl)
 		if !isFunction || function.Recv == nil {
@@ -70,7 +64,7 @@ func methodSets(file string, source []byte) (methods map[string]string, pkg stri
 		_, name, _ := strings.Cut(plan.FunctionKey(file, function), " ")
 		methods[name] = strings.Join(signature, " ")
 	}
-	return methods, pkg, nil
+	return methods
 }
 
 // fieldsOf are the fields of a list that may be absent.

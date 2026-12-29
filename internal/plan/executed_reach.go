@@ -105,7 +105,7 @@ func CommandReach(root, module, folder string) (ExecutedReach, error) {
 	if err != nil {
 		return ExecutedReach{Children: children}, err
 	}
-	executed, err := ExecutedFunctions(root, module, profile)
+	executed, err := profileFunctions(root, module, profile, nil)
 	switch {
 	case err != nil:
 		return ExecutedReach{Children: children}, err
@@ -132,22 +132,33 @@ func coverArguments(arguments []string, root, module, profile string) []string {
 // or ffmpeg lost their reach); nor does a child of the test's binary under the run's folder (CoveredRun).
 var spawnStarters = []string{"internal/processcontrol/module_child.go moduleChild"}
 
-// ExecutedFunctions are the functions of the checkout at root, of module, a coverage profile says ran, each keyed by its
+// profileFunctions are the functions of the checkout at root, of module, a coverage profile says ran, each keyed by its
 // file and name ("internal/x/file.go Name", "internal/x/file.go Recv.Name").
-func ExecutedFunctions(root, module, profile string) ([]string, error) {
+func profileFunctions(root, module, profile string, cases map[string]bool) ([]string, error) {
 	data, err := os.ReadFile(profile)
 	if err != nil {
 		return nil, err
 	}
 	spans := map[string][]functionSpan{}
+	// The function entry normally precedes its cases in a Go profile. Only
+	// look for counters of dispatchers we saw run. Missing or reordered
+	// counters give no evidence that a case was bypassed.
+	active := map[string]string{}
+	registered := map[string]bool{}
 	var executed []string
 	for line := range strings.Lines(string(data)) {
 		// "overgo/internal/x/file.go:12.34,15.2 3 1": the block's file, its first line, and how many times it ran.
 		fields := strings.Fields(line)
-		if len(fields) != 3 || fields[2] == "0" {
+		if len(fields) != 3 {
 			continue
 		}
 		location, _, cut := strings.Cut(fields[0], ",")
+		if arm, ok := active[location]; ok {
+			cases[arm] = cases[arm] || fields[2] != "0"
+		}
+		if fields[2] == "0" {
+			continue
+		}
 		file, position, found := strings.Cut(location, ":")
 		relative, inModule := strings.CutPrefix(file, module+"/")
 		if !cut || !found || !inModule {
@@ -167,6 +178,15 @@ func ExecutedFunctions(root, module, profile string) ([]string, error) {
 		for _, span := range known {
 			if start >= span.first && start <= span.last {
 				executed = append(executed, span.key)
+				if cases != nil && len(span.cases) > 0 && !registered[span.key] {
+					registered[span.key] = true
+					for pos, arm := range span.cases {
+						active[module+"/"+pos] = arm
+					}
+					if arm, ok := active[location]; ok {
+						cases[arm] = true
+					}
+				}
 				break
 			}
 		}
@@ -206,6 +226,41 @@ var parsedFiles sync.Map
 type functionSpan struct {
 	key         string
 	first, last int
+	cases       map[string]string
+}
+
+// DispatchCases identifies unambiguous operation names in a single
+// top-level switch. A guard is never part of a case body.
+func DispatchCases(fn *ast.FuncDecl) map[string]*ast.CaseClause {
+	if fn.Body == nil {
+		return nil
+	}
+	var arms map[string]*ast.CaseClause
+	for _, stmt := range fn.Body.List {
+		sw, ok := stmt.(*ast.SwitchStmt)
+		if !ok {
+			continue
+		}
+		if arms != nil || sw.Tag == nil {
+			return nil
+		}
+		arms = map[string]*ast.CaseClause{}
+		for _, item := range sw.Body.List {
+			arm := item.(*ast.CaseClause)
+			if len(arm.Body) == 0 || len(arm.List) != 1 {
+				continue
+			}
+			name, ok := arm.List[0].(*ast.Ident)
+			if !ok {
+				continue
+			}
+			if arms[name.Name] != nil {
+				return nil
+			}
+			arms[name.Name] = arm
+		}
+	}
+	return arms
 }
 
 // functionSpans are the functions file declares, as parsed from source.
@@ -218,7 +273,16 @@ func functionSpans(file string, source []byte) ([]functionSpan, error) {
 	var spans []functionSpan
 	for _, declaration := range parsed.Decls {
 		if function, isFunction := declaration.(*ast.FuncDecl); isFunction {
-			spans = append(spans, functionSpan{FunctionKey(file, function), fset.Position(function.Pos()).Line, fset.Position(function.End()).Line})
+			span := functionSpan{key: FunctionKey(file, function), first: fset.Position(function.Pos()).Line, last: fset.Position(function.End()).Line}
+			for name, arm := range DispatchCases(function) {
+				// Match the entry counter at the first statement, never the guard.
+				pos := fset.Position(arm.Body[0].Pos())
+				if span.cases == nil {
+					span.cases = map[string]string{}
+				}
+				span.cases[fmt.Sprintf("%s:%d.%d", file, pos.Line, pos.Column)] = span.key + " case " + name
+			}
+			spans = append(spans, span)
 		}
 	}
 	return spans, nil
@@ -530,7 +594,8 @@ func MachineIdentity() string {
 // (spawnStarters), and the machine it ran on; the caller names the commit it passed at. A test whose own source starts
 // one runs uncovered (NewCoveredRun), and has no profile to read.
 func passReach(root, module, profile string) (ExecutedReach, error) {
-	executed, err := ExecutedFunctions(root, module, profile)
+	cases := map[string]bool{}
+	executed, err := profileFunctions(root, module, profile, cases)
 	if err != nil {
 		return ExecutedReach{}, err
 	}
@@ -541,5 +606,5 @@ func passReach(root, module, profile string) (ExecutedReach, error) {
 	if !spawns && len(executed) == 0 {
 		return ExecutedReach{}, errors.New("the coverage profile names no function of the module")
 	}
-	return ExecutedReach{Machine: MachineIdentity(), Spawns: spawns, Functions: executed}, nil
+	return ExecutedReach{Machine: MachineIdentity(), Spawns: spawns, Functions: executed, Cases: cases}, nil
 }

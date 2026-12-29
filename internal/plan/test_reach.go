@@ -29,6 +29,10 @@ type TestReach struct {
 	// (RecordTestReaches), so the mark is judged by the code it was read over, not by the commit it last ran at (SQA-814).
 	ProbedAt string `json:"probed_at,omitempty"`
 	Executed []int  `json:"executed,omitempty"`
+	// Missed indexes explicit zero counters. Missing coverage cannot
+	// predict a miss, and no prediction grants test credit.
+	Missed []int `json:"missed,omitempty"`
+	cases  []string
 	// UnopenedWebUI names files the embedded server indexed but did not read.
 	// Absence carries no evidence about a file.
 	UnopenedWebUI []string `json:"unopened_webui,omitempty"`
@@ -61,6 +65,16 @@ func (reach TestReach) Functions() iter.Seq[string] {
 	}
 }
 
+// MissedCase reports only a recorded zero for this case body.
+func (reach TestReach) MissedCase(arm string) bool {
+	for _, i := range reach.Missed {
+		if reach.cases[i] == arm {
+			return true
+		}
+	}
+	return false
+}
+
 // Ran reports whether this covered run executed every named function.
 func (reach TestReach) Ran(functions ...string) bool {
 required:
@@ -78,6 +92,7 @@ required:
 // testReaches is the record: the function keys once each, each test's reach by PassedTest, and each cycle cell's last
 // two reaches by its identity (CellReach).
 type testReaches struct {
+	Cases     []string             `json:"cases,omitempty"`
 	Functions []string             `json:"functions"`
 	Tests     map[string]TestReach `json:"tests"`
 	Cells     map[string]TestReach `json:"cells,omitempty"`
@@ -95,6 +110,10 @@ func readReaches(trunk processlock.Trunk) (testReaches, error) {
 			if err := checkIndices(key, reach.Executed, len(kept.Functions)); err != nil {
 				return testReaches{}, err
 			}
+			if err := checkIndices(key, reach.Missed, len(kept.Cases)); err != nil {
+				return testReaches{}, err
+			}
+			reach.cases = kept.Cases
 			reach.table = kept.Functions
 			reaches[key] = reach
 		}
@@ -141,6 +160,7 @@ type ExecutedReach struct {
 	// it executed: the record keeps that probe in place of the run's (RecordTestReaches).
 	Standing          bool
 	Functions         []string
+	Cases             map[string]bool
 	UnopenedWebUI     []string
 	Children          int
 	Build, Inputs     string
@@ -154,6 +174,7 @@ type ExecutedReach struct {
 func RecordTestReaches(trunk processlock.Trunk, reaches map[string]ExecutedReach) error {
 	ancestor := ancestorOf(trunk.Checkout())
 	return keepReaches(trunk, func(kept *testReaches, function func(string) int) (changed bool) {
+		armIndex := recordTable(&kept.Cases)
 		for _, test := range slices.Sorted(maps.Keys(reaches)) {
 			reach := reaches[test]
 			recorded, known := kept.Tests[test]
@@ -161,6 +182,11 @@ func RecordTestReaches(trunk processlock.Trunk, reaches map[string]ExecutedReach
 				continue
 			}
 			made := keptReach(reach, function)
+			for _, arm := range slices.Sorted(maps.Keys(reach.Cases)) {
+				if !reach.Cases[arm] {
+					made.Missed = append(made.Missed, armIndex(arm))
+				}
+			}
 			if reach.Standing && recorded.Spawns {
 				made.ProbedAt, made.Executed = recorded.ProbedAt, recorded.Executed
 			}
@@ -210,7 +236,9 @@ func keepReaches(trunk processlock.Trunk, change func(kept *testReaches, functio
 	changed := change(&kept, recordTable(&kept.Functions))
 	pruned := pruneRecords(trunk.Checkout(), nil, kept.Tests)
 	functions, compacted := compactTable(kept.Functions, func(reach TestReach) []int { return reach.Executed }, kept.Tests, kept.Cells)
-	if kept.Functions = functions; !changed && !pruned && !compacted {
+	cases, casesCompacted := compactTable(kept.Cases, func(reach TestReach) []int { return reach.Missed }, kept.Tests)
+	kept.Cases = cases
+	if kept.Functions = functions; !changed && !pruned && !compacted && !casesCompacted {
 		return nil
 	}
 	return jsonfile.WriteCompact(path, kept, runRecordMode)

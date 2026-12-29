@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -36,10 +37,12 @@ func TestPick(t *testing.T) {
 }
 `,
 	})
-	profile := filepath.Join(t.TempDir(), "profile.out")
+	covered := plan.NewCoveredRun(f.repo, "fixture", t.TempDir(), []string{"test", "-count=1", "./work"}, "./work", "TestPick", false)
+	defer covered.Close()
+	profile := filepath.Join(covered.Folder(), "profile.out")
 	run := func() (string, error) {
 		out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
-			Path: "go", Args: []string{"test", "-count=1", "-coverprofile=" + profile, "./work"}, Dir: f.repo,
+			Path: "go", Args: covered.Arguments, Dir: f.repo,
 		})
 		return string(out), err
 	}
@@ -72,7 +75,8 @@ func TestPick(t *testing.T) {
 	trunk := trunkAt(t, t.TempDir())
 	base := f.git("rev-parse", "HEAD")
 	const key = "fixture/work TestPick"
-	reach := plan.ExecutedReach{Commit: base, Machine: plan.MachineIdentity(), Functions: testcheck.Must(plan.ExecutedFunctions(f.repo, "fixture", profile))(t)}
+	reach := testcheck.Must(covered.Reach())(t)
+	reach.Commit = base
 	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
 	results := map[string]plan.TestResult{key: {Commit: base, Lane: "models", Reads: map[string]string{}}}
 	current := func() bool {
@@ -88,5 +92,67 @@ func TestPick(t *testing.T) {
 	}
 	if out, err := run(); err == nil || !strings.Contains(out, "wrong route") {
 		t.Fatalf("the replay did not fail its assertion: %v\n%s", err, out)
+	}
+}
+
+// Use go test's own counters, the saved reach and the ordinary lane judgment.
+func TestRetestImpact(t *testing.T) {
+	t.Parallel()
+	const file = "work/pick.go"
+	const source = `package work
+const (left = 1; right = 2)
+func Pick(v int) int {
+	switch v {
+	case left:
+		return scale(v)
+	case right:
+		return 7
+	}
+	return 0
+}
+func scale(v int) int { return v*2 }
+`
+	f := newRepoFixture(t, map[string]string{file: source, "work/pick_test.go": `package work
+import "testing"
+func TestPick(t *testing.T) {
+	if Pick(left) != 2 { t.Fatal("wrong route") }
+}
+`})
+	const key = "fixture/work TestPick"
+	base := f.git("rev-parse", "HEAD")
+	home := trunkAt(t, t.TempDir())
+	ctx := withLanes(t.Context(), []lane{{name: "models", packages: []string{"./work"}}})
+	run := plan.NewCoveredRun(f.repo, "fixture", t.TempDir(), []string{"test", "-count=1", "./work"}, "./work", "TestPick", false)
+	defer run.Close()
+	if out, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: "go", Args: run.Arguments, Dir: f.repo}); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	reach := testcheck.Must(run.Reach())(t)
+	reach.Commit = base
+	testcheck.NoError(t, plan.RecordTestReaches(home, map[string]plan.ExecutedReach{key: reach}))
+	results := map[string]plan.TestResult{key: {Commit: base, Lane: "models", Wall: 3 * time.Second, Reads: map[string]string{}}}
+	testcheck.NoError(t, plan.RecordEachTestResult(home, results))
+	for _, tc := range []struct {
+		name, edit      string
+		overlap, shadow bool
+	}{
+		{"other case", strings.Replace(source, "return 7", "return 8", 1), false, true},
+		{"executed case", strings.Replace(source, "scale(v)", "scale(v+1)", 1), false, false},
+		{"guard", strings.Replace(source, "switch v", "switch v+1", 1), false, false},
+		{"overlap", strings.Replace(strings.Replace(source, "return 7", "return 8", 1), "v*2", "v*3", 1), true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.write(file, tc.edit)
+			var log strings.Builder
+			l := &landing{Options: Options{Repo: f.repo, Log: &log}, home: home, paths: []string{file}, details: map[string]string{}}
+			testcheck.NoError(t, l.invariants(ctx))
+			got := testcheck.Must(StandingResults(ctx, f.repo, home, results))(t)("models", "./work", key)
+			if got.Holds || !strings.Contains(got.Due, "pick.go Pick") || strings.Contains(got.Due, "pick.go scale") != tc.overlap {
+				t.Errorf("wrong rerun reasons: %+v", got)
+			}
+			if !strings.Contains(log.String(), "models 1 affected, 3s") || strings.Contains(log.String(), "1 overlapping") != tc.overlap || strings.Contains(log.String(), "1 predicted miss") != tc.shadow {
+				t.Errorf("impact: %q", log.String())
+			}
+		})
 	}
 }

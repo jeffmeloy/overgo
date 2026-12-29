@@ -8,24 +8,6 @@
   },
   "items": [
     {
-      "id": "retest-impact",
-      "title": "Explain and forecast slow tests reached by a change before landing it.",
-      "steps": [
-        {
-          "id": "coverage",
-          "title": "Count affected passes once, report overlapping changes and check switch case predictions against real reruns.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRetestImpact$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/validate",
-            "README.md"
-          ],
-          "rationale": "Changes to shared graph compilation reached hundreds of device runs. Use the existing reach and timing records, distinguish uncertain cases, and test narrower predictions in the ordinary reruns without granting extra credit. Preserve machine, input, package and test checks."
-        }
-      ]
-    },
-    {
       "id": "studio-performance",
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [

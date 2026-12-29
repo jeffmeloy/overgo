@@ -12,6 +12,15 @@
       "title": "Evaluate unedited scripts against their books before spending time on pictures or sound. Correct the writer and replay affected passages. Keep the source, raw responses and output for independent review.",
       "steps": [
         {
+          "id": "answer-budget",
+          "title": "Recover truncated writer requests and honor explicit speaker cues when planning and reviewing a chapter.",
+          "verify": "go test -count=1 ./internal/bookstudio -run '^Test(ScriptAgainstSource|TheBookSaysWhoSpeaks)$'",
+          "files": [
+            "internal/bookstudio"
+          ],
+          "rationale": "Both books exhausted the writer budget. Exercise the actual chat request and validation path after a cutoff, keep retries bounded, test ambiguous and interrupted dialogue, and compare both source replays. Keep the two complete live script reviews in source before any chapter export."
+        },
+        {
           "id": "source",
           "title": "Integrate the tested v14 writer in Overgo and check complete scripts against the original prose without rendering.",
           "verify": "go test -count=1 ./internal/bookstudio -run '^TestScriptAgainstSource$'",

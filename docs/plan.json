@@ -12,15 +12,6 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
-          "id": "pause-cuts",
-          "title": "Test replacing silent mouth openings with a moving segment from the same pause on the saved two-window whisper.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
-          "files": [
-            "cmd/evaluate/h3_shot_model_test.go"
-          ],
-          "rationale": "Use the calibrated lip trace to locate false openings and closed intervals within each silent part of the second window. Rank equal-length disjoint runs by the worse of the two luma cuts, with no access to eye movement. Replay the selected indices against the independent eye landmarks, the original movement peak, all three lag checks and both pauses. Reject missing donors and bad seams. Keep a negative result. This is a development replay only. No rendering or held credit."
-        },
-        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

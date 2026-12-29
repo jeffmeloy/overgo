@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"path/filepath"
@@ -699,11 +700,22 @@ func inesMouthControls(t *testing.T, base string) (map[string][]float64, func([]
 	}
 }
 
+type eyePair [2][2]float64
+
+// Outer eye displacement in pixels on equal-size exports.
+func (p eyePair) step(q eyePair) float64 {
+	var d float64
+	for i, a := range p {
+		d = max(d, math.Hypot(a[0]-q[i][0], a[1]-q[i][1]))
+	}
+	return d
+}
+
 // MediaPipe Face Landmarker float16 v1, 0.10.32 CPU IMAGE mode.
 // The offline recorder reads each frame independently, without audio.
 // Normalize inner lip separation by outer eye width on these frontal
 // views so a change of scale or roll does not move the measuring region.
-func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lips, movement map[string][]float64) {
+func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lips map[string][]float64, eyes map[string][]eyePair) {
 	t.Helper()
 	path := filepath.Join(base, file)
 	pinShotFixtures(t, map[string]string{path: digest})
@@ -718,29 +730,58 @@ func inesFaceTraces(t *testing.T, base, file, digest string, frames ...int) (lip
 	if !slices.Equal(marks.Indices, []int{13, 14, 61, 291, 33, 263}) {
 		t.Fatal("unexpected landmark order")
 	}
-	lips, movement = make(map[string][]float64), make(map[string][]float64)
+	lips, eyes = make(map[string][]float64), make(map[string][]eyePair)
 	for _, c := range marks.Clips {
 		pinShotFixtures(t, map[string]string{filepath.Join(base, c.File): c.SHA256})
 		if !slices.Contains(frames, len(c.Frames)) || lips[c.File] != nil {
 			t.Fatal("incomplete or duplicate take", c.File)
 		}
-		lips[c.File], movement[c.File] = make([]float64, len(c.Frames)), make([]float64, len(c.Frames))
+		lips[c.File], eyes[c.File] = make([]float64, len(c.Frames)), make([]eyePair, len(c.Frames))
 		for i, p := range c.Frames {
 			if len(p) != len(marks.Indices) || p[4] == p[5] {
 				t.Fatalf("%s frame %d has no unique measurable face", c.File, i)
 			}
 			dist := func(a, b int) float64 { return math.Hypot(p[a][0]-p[b][0], p[a][1]-p[b][1]) }
 			lips[c.File][i] = dist(0, 1) / dist(4, 5)
-			if i > 0 {
-				// Outer eye displacement in pixels on equal-size exports.
-				for _, eye := range []int{4, 5} {
-					a, b := c.Frames[i-1][eye], p[eye]
-					movement[c.File][i] = max(movement[c.File][i], math.Hypot(a[0]-b[0], a[1]-b[1]))
-				}
-			}
+			eyes[c.File][i] = eyePair{p[4], p[5]}
 		}
 	}
-	return lips, movement
+	return lips, eyes
+}
+
+// In a known pause [lo,hi), replace the span from first through last
+// false opening. Keep consecutive frames so the face can still move.
+// Rank by the worse cut in picture space, reserving the eye traces for
+// independent scoring. Never borrow speech or cross the window boundary.
+func pauseCut(pictures []chainFrame, lips []float64, count func([]float64) int, lo, hi int) (start, end, donor int) {
+	start, end = lo, hi
+	for start < end && count(lips[start:start+1]) == 0 {
+		start++
+	}
+	for end > start && count(lips[end-1:end]) == 0 {
+		end--
+	}
+	donor = -1
+	if start == end {
+		return start, end, donor
+	}
+	best := math.Inf(1)
+	for i, n := lo, end-start; i+n <= hi; i++ {
+		if i < end && i+n > start || count(lips[i:i+n]) != 0 {
+			continue
+		}
+		var entry, release float64
+		if start > 0 {
+			entry, _ = chainDifference(pictures[start-1], pictures[i])
+		}
+		if end < len(pictures) {
+			release, _ = chainDifference(pictures[i+n-1], pictures[end])
+		}
+		if score := max(entry, release); score < best {
+			best, donor = score, i
+		}
+	}
+	return start, end, donor
 }
 
 // Same portrait, neutral headshot, seed 43, two eight-second draws.
@@ -852,9 +893,13 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 	var peak float64
 	for i, name := range []string{"original", "held-frame", "matched-frame", "region"} {
 		clip := join + name + "-bt709.mp4"
-		span, jumps := joined[clip], motion[clip]
+		span, eyes := joined[clip], motion[clip]
 		if len(span) != 2*frames {
 			t.Fatal("missing paired export", name)
+		}
+		jumps := make([]float64, len(eyes))
+		for k := 1; k < len(eyes); k++ {
+			jumps[k] = eyes[k-1].step(eyes[k])
 		}
 		if i == 0 {
 			// Repeat two frames at the midpoint of the delayed phrase.
@@ -888,4 +933,43 @@ func checkShiftedWhisper(t *testing.T, base string, wave, stereo func(string) []
 			t.Fatal("join control changed", name)
 		}
 	}
+
+	// Replay only frame indices. Decode quarter-size luma for the second
+	// window plus its predecessor, keeping the original audio clock.
+	original := join + "original-bt709.mp4"
+	const plane = (1344 / 4) * (768 / 4)
+	raw := chainDecode(t, filepath.Join(base, original), "-an", "-vf", fmt.Sprintf("trim=start_frame=%d,setpts=PTS-STARTPTS,scale=iw/4:ih/4:flags=area", frames-1), "-pix_fmt", "gray", "-f", "rawvideo")
+	if len(raw) != (frames+1)*plane {
+		t.Fatal("incomplete second window")
+	}
+	pictures := make([]chainFrame, frames+1)
+	for i := range pictures {
+		pictures[i].y = raw[i*plane : (i+1)*plane]
+	}
+	lips := slices.Clone(joined[original][frames-1:])
+	eyes := slices.Clone(motion[original][frames-1:])
+	for i, pause := range [][2]int{{1, 1 + shift}, {1 + shift + n, len(lips)}} {
+		lo, hi := pause[0], pause[1]
+		start, end, donor := pauseCut(pictures, lips, count, lo, hi)
+		if donor < lo || donor+end-start > hi || start == end || end >= len(eyes) {
+			t.Fatal("no closed run in pause", pause)
+		}
+		if _, _, bad := pauseCut(pictures, lips, count, start, end); bad >= 0 {
+			t.Fatal("borrowed from outside the pause or reused the opening")
+		}
+		copy(lips[start:end], lips[donor:donor+end-start])
+		copy(eyes[start:end], eyes[donor:donor+end-start])
+		entry := eyes[start-1].step(eyes[start])
+		release := eyes[end-1].step(eyes[end])
+		t.Logf("moving cut [%d,%d) from %d, entry %.2f px, release %.2f px, original peak %.2f px", frames-1+start, frames-1+end, frames-1+donor, entry, release, peak)
+		// The closest whole-picture match hides the opening but makes
+		// the first release jump farther than any original step.
+		if entry > peak || (release > peak) != (i == 0) {
+			t.Fatal("unexpected moving replacement seam")
+		}
+		if a, b, _ := pauseCut(pictures, lips, count, lo, hi); a != b {
+			t.Fatal("clean pause still requires an edit")
+		}
+	}
+	check("moving", joined[original][:frames], lips[1:], 0, 0)
 }

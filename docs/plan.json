@@ -12,6 +12,15 @@
       "title": "Prove speech, singing and long recordings separately. Expose additional tools only where the actual result has been demonstrated.",
       "steps": [
         {
+          "id": "motion-cuts",
+          "title": "Test whether measuring head motion directly keeps moving pause replacements inside the original movement bound.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "Whole-frame and upper-face luma both picked a leading release of 12.93 px above the 12.77 px original peak. On the same saved whisper, split the existing upper crop in half. Match each half by squared pixel error over translations within a quarter of the crop height. Rank consecutive closed donors by the worst displacement across halves, directions and cuts. Reject ambiguous or boundary matches. Keep the independent eye landmarks, all original timing and silence checks and both negative controls. Report either outcome. No export, rendering, automatic use or held credit."
+        },
+        {
           "id": "held-audio",
           "title": "Qualify a revised pause treatment for speech and other audio on independent recordings.",
           "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioHeldAudioTimingAndPauses$' \u0026\u0026 go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStudioPortraitSyncAcrossWindows$'",

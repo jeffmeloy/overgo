@@ -12,6 +12,30 @@
       "title": "Build the recurrent-state edit and measure each published claim once on Overgo's own tasks before building on it.",
       "steps": [
         {
+          "id": "compaction-vs-caches",
+          "title": "Compare compaction with the caches Overgo has, on real long histories.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCompactionOnRealHistories$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "README.md"
+          ],
+          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported. Count every AMI transcript, separating those without manual summary links. Use each linked meeting as one history at its native length, with the deployed chat template, page IDs and human queries. Check the selector on the longest excluded request. Explain measured loop costs and cache eligibility in the README."
+        },
+        {
+          "id": "lptune-savings",
+          "title": "Test whether the published state edit saves output tokens at an equal pass rate.",
+          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStateEditOnTheRepairPanel$'",
+          "requires_win": true,
+          "files": [
+            "cmd/evaluate",
+            "internal/evaluation",
+            "internal/modelintake/edit_model.go"
+          ],
+          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win. Use only the 24 spent ranks of wave one. Freeze ordinary search, permissions, budgets, checks, neighbor and audit. Rotate arms by rank with one model, one cache entry and separate tool stores. Shuffle B and G independently per layer and head with Go PCG(1,2). Require one-sided paired sign flips of token totals at 0.05 and at least as many audited solves against each control. Charge failures. Report timeouts and withdrawals. Record once and replay. No tuning or activation."
+        },
+        {
           "id": "dory-loop-cost",
           "title": "Measure what each loop count solves and costs.",
           "verify": "go test -count=1 -tags=modeltest ./internal/evaluation -run '^TestLoopCountCostOnHeldOutTasks$'",
@@ -21,28 +45,6 @@
             "internal/evaluation"
           ],
           "rationale": "NVIDIA reports most of Dory's gain at the second loop and two loops cheaper per solved task than one. Each declared count and cache mode on Overgo's held-out suites, Qwen3.5-4B beside them, sampling as each suite's protocol says. Report solved counts, wins and losses between consecutive counts on the same tasks by family, ArmCost per arm. Supported: the step to two loops gains by the exact grouped test and nets more than all later steps together; cost: card seconds per solved task lower at two, same test. Use the standing chat-template shares of MMLU-Pro and BBH. Report each family separately. Flip whole subjects or BBH tasks, joining groups that share a source. Test the signed cross product of total card time and solves for the cost comparison. Charge every attempt. Require both effects and the larger net gain on both families for the declared default cache mode. Report the other mode and Qwen as controls. Rotate schedules on each question and save the first run for replay."
-        },
-        {
-          "id": "lptune-savings",
-          "title": "Test whether the published state edit saves output tokens at an equal pass rate.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestStateEditOnTheRepairPanel$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "LatentPort reports 37.0% fewer output tokens on Qwen4-35B-A3B, 64 of 100 passed against 63. Test LPTune-Qwen4-35b-Efficient at its config's strength against strength zero and the same edit with entries shuffled within each head, on the development repair panel as frozen. Unit: one task. Win: fewer output tokens summed over attempts, reasoning and tool calls counted, by the exact paired test against both; solved tasks read as no loss, the least detectable rate printed. The 27B adapter follows a win."
-        },
-        {
-          "id": "compaction-vs-caches",
-          "title": "Compare compaction with the caches Overgo has, on real long histories.",
-          "verify": "go test -count=1 -tags=modeltest ./cmd/evaluate -run '^TestCompactionOnRealHistories$'",
-          "requires_win": true,
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Compare compaction with the full cache on real histories at their own lengths, at each ratio the selector's config lists. Cases below its minimum are excluded and counted; none left: inapplicable. Controls, same kept count and protected ends: random, most recent positions. Unit: one history, its questions one group, evidence outside protected ends. Win: the selector beats random on accuracy by the exact test and reads as no loss against the full cache; peak memory falls. Timing and int8-cell bytes reported."
         }
       ]
     },

@@ -497,6 +497,54 @@ func TestScriptSpeakerAliases(t *testing.T) {
 	}
 }
 
+func TestDisputedTurnContext(t *testing.T) {
+	t.Parallel()
+	s := Script{
+		Characters: []Character{{ID: "tomas", Name: "Tomas"}, {ID: "ines", Name: "Ines"}},
+		Voices:     []Voice{{ID: "tomas", Of: "tomas"}, {ID: "ines", Of: "ines"}},
+	}
+	m := &model{t: t, answers: map[string][]string{opening(talkRules): {
+		`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"tomas"},{"quote":3,"who":"tomas"}]}`,
+		`{"quotes":[{"quote":1,"who":"ines"}]}`,
+	}}}
+	o := outliner{script: &s, talk: map[int][]Talk{}, ask: m.ask}
+	part := []Paragraph{
+		{21, "“The chart is in the cabin.”"},
+		{22, "“Read it while I’m out.”"},
+		{23, "“Should we sail at dawn?”"},
+		{24, "“Yes,” Tomas said."},
+	}
+	testcheck.NoError(t, o.hear(t.Context(), part))
+	if len(m.asked) != 2 {
+		t.Fatalf("expected one reread beside the named reply, got %d requests", len(m.asked))
+	}
+	_, follow, _ := strings.Cut(m.asked[1], "QUOTATIONS TO ASSIGN:")
+	for _, cue := range []string{"[22] tomas (inferred)", "[24] tomas (explicit)", "(1) in paragraph [23]", "ines and tomas are taking turns"} {
+		if !strings.Contains(follow, cue) {
+			t.Errorf("missing %q in %s", cue, follow)
+		}
+	}
+	if strings.Contains(follow, "(2) in paragraph") || strings.Contains(follow, "[23] tomas") ||
+		o.talk[21][0].Who != "ines" || o.talk[22][0].Who != "tomas" || o.talk[23][0].Who != "ines" || o.talk[24][0].Who != "tomas" {
+		t.Errorf("disputed guesses shown or neighboring speakers changed: %s, %v", follow, o.talk)
+	}
+	// If the named reply really is a continuation, reconsider the other
+	// disputed turn once, without moving the confirmed speaker.
+	part[2].Text = "“One more thing.”"
+	part[3].Text = "“Keep the chart dry,” Tomas said."
+	m.asked = nil
+	m.answers[opening(talkRules)] = []string{
+		`{"quotes":[{"quote":1,"who":"ines"},{"quote":2,"who":"tomas"},{"quote":3,"who":"tomas"}]}`,
+		`{"quotes":[{"quote":1,"who":"tomas"}]}`,
+		`{"quotes":[{"quote":1,"who":"tomas"}]}`,
+	}
+	testcheck.NoError(t, o.hear(t.Context(), part))
+	if len(m.asked) != 3 || !strings.Contains(m.asked[2], "(1) in paragraph [22]") || strings.Contains(m.asked[2], "(2) in paragraph") ||
+		o.talk[22][0].Who != "tomas" || o.talk[23][0].Who != "tomas" || o.talk[24][0].Who != "tomas" {
+		t.Fatalf("continued speech was reassigned or repeatedly questioned: %v, %v", m.asked, o.talk)
+	}
+}
+
 func TestIntroducedSpeech(t *testing.T) {
 	t.Parallel()
 	s := Script{

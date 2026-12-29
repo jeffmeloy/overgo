@@ -8,21 +8,6 @@
   },
   "items": [
     {
-      "id": "writer-context",
-      "title": "Repair the unedited raw chapter using the surrounding prose and the script's established turns.",
-      "steps": [
-        {
-          "id": "neighbors",
-          "title": "Give disputed dialogue the surrounding turns without revealing either disputed guess.",
-          "verify": "go test -count=1 ./internal/bookstudio -run '^TestDisputedTurnContext$' \u0026\u0026 go test -count=1 ./internal/bookstudio -run '^Test(ScriptAgainstSource|ScriptSpeakerAliases|IntroducedSpeech)$'",
-          "files": [
-            "internal/bookstudio"
-          ],
-          "rationale": "The unedited ecef349f9 raw script kept 1617/1617 words but a reread moved the error from P073 to P072. Distinguish inferred neighbors from explicit tags. Never impose alternation. Replay the native dialogue stage on the whole chapter, then check all 165 quotations independently. Keep rendering paused."
-        }
-      ]
-    },
-    {
       "id": "slow-checks",
       "title": "Restore reliable FlashNext loading and reduce unrelated slow test reruns.",
       "steps": [

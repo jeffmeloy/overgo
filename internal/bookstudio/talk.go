@@ -201,11 +201,12 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		}
 	}
 	tagged := maps.Clone(who)
+	var disputed map[quote]bool
 	last := func(i int) quote { return quote{i, len(part[i].quotes()) - 1} }
 	assign := func(asked []quote, reread bool) error {
 		labels, choices := who, speakers
 		if reread {
-			// Only show source tags and keep every line already judged spoken.
+			// Only mark source tags in the prose. Keep every line already judged spoken.
 			labels, choices = tagged, speakers[1:]
 		}
 		// Read the same passage as casting. A later exchange can refer to
@@ -238,10 +239,34 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 		// changes and explicit speaker attributions still take precedence.
 		first := asked[0].in
 		if reread {
-			text.WriteString("\nRead these spoken turns afresh. The same speaker can continue across paragraphs. Check whether the next line answers the previous one. A tag on an answer identifies the respondent. Only explicit attributions are marked.\n")
-		} else if first >= 2 && quoted.FindString(part[first].Text) == part[first].Text {
-			a, b := who[last(first-2)], who[last(first-1)]
-			if a != "" && b != "" && a != b {
+			text.WriteString("\nRead these spoken turns afresh. Check the exchange from both ends. A question and its answer usually have different speakers. The same speaker can continue across paragraphs.\n")
+			// Keep the undisputed turns next to the question, distinguishing
+			// the script's earlier reading from an attribution in the book.
+			neighbor := func(q quote) {
+				if who[q] == "" || disputed[q] {
+					return
+				}
+				source := "inferred"
+				if tagged[q] != "" {
+					source = "explicit"
+				}
+				p := part[q.in]
+				at := p.quotes()[q.n]
+				fmt.Fprintf(&text, "Neighbor [%d] %s (%s) %s\n", p.Number, who[q], source, p.Text[at[0]:at[1]])
+			}
+			for _, q := range asked {
+				if q.n == 0 && q.in > 0 {
+					neighbor(last(q.in - 1))
+				}
+				if q == last(q.in) && q.in+1 < len(part) {
+					neighbor(quote{q.in + 1, 0})
+				}
+			}
+		}
+		if first >= 2 && quoted.FindString(part[first].Text) == part[first].Text {
+			prev, recent := last(first-2), last(first-1)
+			a, b := who[prev], who[recent]
+			if a != "" && b != "" && a != b && !disputed[prev] && !disputed[recent] {
 				fmt.Fprintf(&text, "\n%s and %s are taking turns. %s just spoke. The next turn is usually %s's. Check each reply against the preceding one.\n", a, b, b, a)
 			}
 		}
@@ -282,25 +307,46 @@ func (o *outliner) hear(ctx context.Context, part []Paragraph) error {
 			return err
 		}
 	}
-	// Check both ends of each exchange after all batches have answered.
-	// Reread only disputed lines. Replaying a whole batch with its old
-	// labels can change unrelated lines and reinforce the original guess.
-	disputed := map[quote]bool{}
+	// Check a line beside a named speaker first. One mistaken assignment
+	// can make three lines look like one speaker. Replacing both guesses
+	// at once moved the mistake one paragraph earlier.
+	var pairs [][2]quote
 	for i := 1; i < len(part); i++ {
 		prev, next := strings.TrimSpace(part[i-1].Text), strings.TrimSpace(part[i].Text)
 		if !(strings.HasSuffix(prev, "”") || strings.HasSuffix(prev, "\"")) || !(strings.HasPrefix(next, "“") || strings.HasPrefix(next, "\"")) {
 			continue
 		}
 		a, b := last(i-1), quote{i, 0}
-		if id := who[a]; id != "" && id == who[b] {
-			disputed[a], disputed[b] = true, true
+		if who[a] != "" && who[a] == who[b] {
+			pairs = append(pairs, [2]quote{a, b})
 		}
 	}
-	revisit := slices.DeleteFunc(open, func(q quote) bool { return !disputed[q] })
-	for asked := range slices.Chunk(revisit, quotesPerQuestion) {
-		if err := assign(asked, true); err != nil {
-			return err
+	var reviewed map[quote]bool
+	for _, anchored := range []bool{true, false} {
+		disputed = map[quote]bool{}
+		for _, pair := range pairs {
+			a, b := pair[0], pair[1]
+			if (tagged[a] != "" || tagged[b] != "") != anchored || who[a] != who[b] {
+				continue
+			}
+			for _, q := range pair {
+				if tagged[q] == "" && !reviewed[q] {
+					disputed[q] = true
+				}
+			}
 		}
+		var revisit []quote
+		for _, q := range open {
+			if disputed[q] {
+				revisit = append(revisit, q)
+			}
+		}
+		for asked := range slices.Chunk(revisit, quotesPerQuestion) {
+			if err := assign(asked, true); err != nil {
+				return err
+			}
+		}
+		reviewed = disputed
 	}
 	for i, p := range part {
 		var said []Talk

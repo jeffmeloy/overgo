@@ -40,7 +40,7 @@ func TestControlVectorRanksAmongRealControls(t *testing.T) {
 	// Match the existing projection fixture's single tap pending layer-scan.
 	layer := 2 * depth / 3
 	t.Logf("development path=%s layer=%d preservation=%s k=%d real controls=%d alpha=%g", path, layer, keep.Source, len(keep.Cases), n, alpha)
-	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, panelCapture(t, r))
+	arms, zero := panelArms(t, spec.Architecture, depth, width, layer, keep, panelDirection{}, panelCapture(t, r))
 
 	measure := developmentScorer(t, r, draw(2), draw(3))
 	var scores []panelScore
@@ -135,14 +135,15 @@ func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
 	spec := r.Spec()
 	depth, width := int(spec.BlockCount), int(spec.EmbeddingLength)
 	capture := panelCapture(t, r)
-	direction := testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, 1, depth-1, panelContrasts(0), nil, capture))(t)
-	direction.Mode = "project-pos"
 	if !r.SupportsControlVectors() {
 		t.Fatal("control programs unavailable")
 	}
 	draw := func(index int) evaluation.GroupedChoiceSuite {
 		return testcheck.Must(evaluation.TextCalibrationDraw(reading.Model, reading.Selected, index))(t)
 	}
+	training := testcheck.Must(taskContrasts(draw(2), draw(3)))(t)
+	direction := testcheck.Must(controlvector.Extract(t.Context(), spec.Architecture, depth, width, 1, depth-1, training, nil, capture))(t)
+	direction.Mode = "project-pos"
 	measure := developmentScorer(t, r, draw(4), draw(5))
 	stock := measure(nil)
 	if stock.total == stock.retained || stock.retained == 0 {
@@ -160,6 +161,10 @@ func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
 			row[i] = -row[i]
 		}
 		reverse := measure(testcheck.Must(controlvector.Compile(config, spec.Architecture, depth, width))(t))
+		// Reuse the original forward direction for ranking the chosen layer.
+		for i := range row {
+			row[i] = -row[i]
+		}
 		t.Logf("layer %d forward %+v reverse %+v", layer, forward, reverse)
 		changed = changed || forward != stock || reverse != stock
 		if forward.improves() && comparePanel(forward, reverse) > 0 && (chosen == 0 || comparePanel(forward, top) > 0) {
@@ -177,7 +182,7 @@ func TestControlVectorLayerScanHoldsOnUnseenPrompts(t *testing.T) {
 	keep := draw(1)
 	alpha := evaluation.SignPower(len(keep.Cases)).Alpha
 	n := panelControls(alpha)
-	arms, zero := panelArms(t, spec.Architecture, depth, width, chosen, keep, capture)
+	arms, zero := panelArms(t, spec.Architecture, depth, width, chosen, keep, panelDirection{"generated arithmetic", direction.Directions[chosen]}, capture)
 	rankOn := developmentScorer(t, r, draw(6), draw(7))
 	rankOn(zero)
 	var scores []panelScore
